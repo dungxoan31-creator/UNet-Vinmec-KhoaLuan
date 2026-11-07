@@ -100,3 +100,12 @@ desktop.ini
 ~$*.docx
 ~$*.xlsx
 ~$*.pptx
+
+# Harness and agent skill caches
+.agents/skills/
+.agents/agents/
+.claude/
+.harness/
+harness/
+.worktreeinclude
+untitled.drawio
