@@ -13,7 +13,7 @@ pinned: false
 > Dự án Khóa luận Tốt nghiệp Hệ thống Thông tin Quản lý (MIS / ITBA / AI) – Trường Đại học Kinh tế Quốc dân (NEU).  
 > Dữ liệu được kiểm tra cho model được chọn trong workspace này là MMOTU 2D ở mức ảnh; workspace không có ảnh/mặt nạ Vinmec và không báo cáo hiệu năng trên dữ liệu Vinmec. Repository chưa có tài liệu xác nhận tài trợ, ủy quyền hoặc endorsement của Vinmec; tên repository và lịch sử dự án không chứng minh liên kết chính thức.
 
-> **Trạng thái bằng chứng:** RUO research prototype. Xem manifest `evaluation/selected_model.json` và [Model Card](MODEL_CARD.md) để biết ứng viên đang chọn, cấu hình và chỉ số validation image-level; đây không phải kết quả test độc lập hay bằng chứng hiệu quả lâm sàng. Tính độc lập theo bệnh nhân chưa được xác minh; cổng đánh giá độc lập đang BLOCKED và chưa có clinician validation. Xem [release runbook](docs/evaluation/release_runbook.md) để biết phạm vi kiểm thử được phép và các cổng Go-live.
+> **Trạng thái bằng chứng:** RUO research prototype. Xem manifest `evaluation/selected_model.json` và [Model Card](MODEL_CARD.md) để biết ứng viên đang chọn, cấu hình và chỉ số validation image-level; đây không phải kết quả test độc lập hay bằng chứng hiệu quả lâm sàng. Tính độc lập theo bệnh nhân chưa được xác minh; cổng đánh giá độc lập đang BLOCKED và chưa có clinician validation.
 
 > **Giới hạn triển khai:** Cơ sở dữ liệu hiện tại là SQLite; PostgreSQL chưa được triển khai/kiểm thử. DICOM chỉ hỗ trợ ảnh siêu âm 2D một frame với tập định dạng pixel giới hạn; cine và nhiều ảnh xám 12/16-bit chưa được hỗ trợ. CDSS đối chiếu một tập quy tắc nghiên cứu, không bao phủ toàn bộ O-RADS; trường hợp ngoài phạm vi phải để bác sĩ đánh giá. Policy nang noãn của dự án dùng `<30 mm`, khác ngưỡng `≤30 mm` trong ACR. Kích thước từ mask là proxy 2D và số vùng Watershed chưa được xác nhận là số nang toàn buồng trứng.
 
@@ -142,12 +142,6 @@ UNet-Vinmec-KhoaLuan/
 ├── evaluation/              # Minh chứng kiểm thử kỹ thuật và metric phân đoạn
 │   ├── selected_model.json  # Manifest chỉ định mô hình phục vụ với mã băm SHA-256
 │   └── protocols/           # Giao thức đánh giá chuẩn hóa
-├── docs/                    # Tài liệu học thuật & kỹ thuật
-│   ├── thesis/              # Tài liệu Khóa luận Tốt nghiệp & phụ lục
-│   │   └── report/          # Toàn văn Khóa luận (PDF, DOCX, MD, mẫu phiếu kết quả siêu âm)
-│   ├── architecture/        # Thiết kế kiến trúc hệ thống
-│   ├── clinical_validation/ # Ma trận luật tất định O-RADS v2022 & IOTA Simple Rules
-│   └── deployment/          # Hướng dẫn triển khai, vận hành & bảo mật
 ├── data/                    # Thư mục runtime & demo workspace
 │   └── demo_workspace/      # Không gian demo độc lập, an toàn với synthetic data
 ├── scripts/                 # Bộ công cụ xử lý dữ liệu, kiểm toán và khởi chạy demo

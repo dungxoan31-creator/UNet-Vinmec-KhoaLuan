@@ -4,7 +4,7 @@ SPA thuần HTML/CSS/ES modules. FastAPI phục vụ `index.html` và `/static`;
 
 ## Mở ứng dụng
 
-Từ thư mục repository, cấu hình `APP_JWT_SECRET`, `APP_PATIENT_PID_HMAC_SECRET`, `APP_ADMIN_PASSWORD` và `APP_DOCTOR_PASSWORD` trong môi trường. Giữ khóa HMAC riêng và ổn định trong suốt vòng đời cơ sở dữ liệu; xem [sổ tay vận hành](../docs/evaluation/release_runbook.md). Sau đó khởi chạy qua launcher chuẩn hóa:
+Từ thư mục repository, cấu hình `APP_JWT_SECRET`, `APP_PATIENT_PID_HMAC_SECRET`, `APP_ADMIN_PASSWORD` và `APP_DOCTOR_PASSWORD` trong môi trường. Giữ khóa HMAC riêng và ổn định trong suốt vòng đời cơ sở dữ liệu. Sau đó khởi chạy qua launcher chuẩn hóa:
 
 ```powershell
 # Kiểm tra điều kiện tiên quyết (CheckOnly)
@@ -14,14 +14,11 @@ powershell -ExecutionPolicy Bypass -File scripts/run_prototype.ps1 -CheckOnly
 powershell -ExecutionPolicy Bypass -File scripts/run_prototype.ps1 -RuntimeDir "artifacts/prototype-runtime" -Port 8000
 ```
 
-Mở `http://127.0.0.1:8000`. Màn đăng nhập hỗ trợ tài khoản bác sĩ và quản trị viên thật với mật khẩu đã cấu hình trong môi trường. Xem chi tiết tại [release_runbook.md](../docs/evaluation/release_runbook.md). Không mở `index.html` trực tiếp bằng `file://` vì app dùng module, Worker và API cùng origin.
+Mở `http://127.0.0.1:8000`. Màn đăng nhập hỗ trợ tài khoản bác sĩ và quản trị viên thật với mật khẩu đã cấu hình trong môi trường. Không mở `index.html` trực tiếp bằng `file://` vì app dùng module, Worker và API cùng origin.
 
-## Tài liệu giao diện
+## Cấu trúc giao diện
 
-- [Sitemap, luồng, RBAC, design system, API và checklist](../docs/reports/Workspace_V2_Design_and_API.md).
-- [Gallery ảnh chụp desktop và tablet](../artifacts/workspace-v2/gallery.html).
 - [Tokens](css/workspace-tokens.css), [styles](css/workspace.css), [modules](app/).
-- `legacy-workspace.html` giữ bản FE cũ để đối chiếu, không phải route của app mới.
 
 ## Kiểm thử
 
@@ -34,7 +31,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify_workspace_v2.
 
 `-SkipBrowser` chỉ kiểm tra syntax và logic thuần; dùng chuyển hướng stdout/stderr để lưu log của lần chạy.
 
-Lệnh `npm run syntax-check` chỉ kiểm tra cú pháp JavaScript, không phân tích static type; tên `type-check` cũ là alias tương thích. Verifier chạy các Node test đang tồn tại và ba browser suite tự quản runtime cô lập: viewer, safety và roundtrip API/DB/model với ảnh tổng hợp. Xem [phạm vi và mapping coverage](../docs/frontend-verification.md); screenshot/evidence safety được ghi trong `artifacts/qa-clinical-fixed/`. Không coi `-SkipBrowser` là xác minh browser đầy đủ.
+Lệnh `npm run syntax-check` kiểm tra cú pháp JavaScript. Verifier chạy các Node test và browser test suite tự quản runtime cô lập: viewer, safety và roundtrip API/DB/model với ảnh tổng hợp. Không coi `-SkipBrowser` là xác minh browser đầy đủ.
 
 ## Giới hạn tích hợp
 
