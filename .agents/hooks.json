@@ -1,0 +1,101 @@
+{
+  "sdlc-harness": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Bash\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Bash|WebFetch\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Write\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Read|NotebookRead\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Write|Edit|MultiEdit\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PreToolUse\" \"Agent|Task\" --runtime \"agy\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PostToolUse\" \"Write|Edit|MultiEdit\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PostToolUse\" \"Bash\" --runtime \"agy\""
+          }
+        ]
+      },
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"PostToolUse\" \"Read|NotebookRead|Grep|Glob\" --runtime \"agy\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"SessionStart\" --runtime \"agy\""
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "E:\\UNet-Vinmec-KhoaLuan\\.venv\\Scripts\\python.exe \"E:\\UNet-Vinmec-KhoaLuan/harness/hooks/hook_dispatch.py\" \"Stop\" --runtime \"agy\""
+      }
+    ]
+  }
+}

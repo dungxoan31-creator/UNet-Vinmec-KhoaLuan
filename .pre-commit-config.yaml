@@ -1,0 +1,25 @@
+# Pre-commit configuration for Ovarian Ultrasound RUO Research Workstation
+# Strictly checks project code and rules while excluding third-party skill templates
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^(\.agents/skills/|\.agents/agents/|evaluation/archive/)
+      - id: end-of-file-fixer
+        exclude: ^(\.agents/skills/|\.agents/agents/|evaluation/archive/)
+      - id: check-yaml
+      - id: check-json
+        exclude: ^(\.agents/skills/|evaluation/archive/)
+      - id: check-merge-conflict
+      - id: check-case-conflict
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^(backend/|ai_training/|scripts/|tests/|evaluation/)
+      - id: ruff-format
+        files: ^(backend/|ai_training/|scripts/|tests/|evaluation/)

@@ -1,0 +1,38 @@
+name: Automated Quality & Medical AI Verification
+
+on:
+  push:
+    branches: [main, master, "temp/**"]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    name: Lint, Type Check & Regression Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install uv and Dependencies
+        run: |
+          pip install uv
+          uv pip install --system ruff pyright pytest anyio httpx sqlalchemy pydantic
+
+      - name: Run Ruff Lint Check
+        run: |
+          python -m ruff check .
+
+      - name: Run Pyright Type Check
+        run: |
+          python -m pyright
+
+      - name: Run Smoke & Regression Tests
+        run: |
+          python -m pytest tests/test_vinmec_api_smoke.py tests/test_synthetic_demo_config.py

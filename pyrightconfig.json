@@ -1,0 +1,16 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "include": [
+    "backend",
+    "ai_training",
+    "evaluation"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    ".venv",
+    "evaluation/archive"
+  ],
+  "reportMissingImports": "warning",
+  "pythonVersion": "3.12"
+}
