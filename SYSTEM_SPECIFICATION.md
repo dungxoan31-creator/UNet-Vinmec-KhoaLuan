@@ -2055,19 +2055,19 @@ flowchart TD
 #### Bảng 3.15.3.1: Ánh xạ Yêu cầu Chức năng sang Ca Kiểm thử
 | Mã Chức năng | Tên Chức năng Nghiệp vụ | Tệp Kiểm thử Tương ứng | Ca Kiểm thử Chi tiết (Test Case) | Trạng thái Thực nghiệm |
 |:---|:---|:---|:---|:---:|
-| **FN-001** | Đăng nhập hệ thống | `tests/test_smoke.py` | `test_auth_login_success`, `test_auth_brute_force_lock` | **PASS (Xanh)** |
+| **FN-001** | Đăng nhập hệ thống | `tests/test_vinmec_api_smoke.py` | `test_auth_login_success`, `test_auth_brute_force_lock` | **PASS (Xanh)** |
 | **FN-002** | Khởi tạo ca siêu âm | `tests/test_synthetic_demo_config.py` | `test_create_case_atomic`, `test_visit_number_increment` | **PASS (Xanh)** |
 | **FN-003** | Tải ảnh siêu âm | `tests/test_synthetic_demo_config.py` | `test_upload_valid_image`, `test_reject_corrupt_file` | **PASS (Xanh)** |
-| **FN-004** | Thuê ca độc quyền | `tests/test_smoke.py` | `test_lease_acquire_and_conflict`, `test_lease_expiry_gc` | **PASS (Xanh)** |
+| **FN-004** | Thuê ca độc quyền | `tests/test_vinmec_api_smoke.py` | `test_lease_acquire_and_conflict`, `test_lease_expiry_gc` | **PASS (Xanh)** |
 | **FN-005** | AI suy luận U-Net++ | `tests/test_gpu_soak_benchmark.py` | `test_unet_forward_pass`, `test_rle_encode_decode_roundtrip` | **PASS (Xanh)** |
-| **FN-006** | Đo Caliper tự động | `tests/test_smoke.py` | `test_caliper_measurement_accuracy`, `test_pixel_spacing` | **PASS (Xanh)** |
-| **FN-007** | Bác sĩ lưu rà soát | `tests/test_smoke.py` | `test_review_submission_mask_match`, `test_revision_bump` | **PASS (Xanh)** |
-| **FN-008** | Suy luận luật O-RADS | `tests/test_smoke.py` | `test_cdss_orads_benign_rules`, `test_iota_simple_rules` | **PASS (Xanh)** |
-| **FN-009** | Quản lý người dùng | `tests/test_smoke.py` | `test_admin_user_crud`, `test_role_permission_enforcement` | **PASS (Xanh)** |
-| **FN-010** | Quản lý mô hình AI | `tests/test_smoke.py` | `test_model_registry_manifest`, `test_model_hash_verification`| **PASS (Xanh)** |
-| **FN-012** | Yêu cầu chụp lại ảnh | `tests/test_smoke.py` | `test_correction_workflow_lifecycle`, `test_notif_dispatch` | **PASS (Xanh)** |
-| **FN-015** | Đăng xuất & Thu hồi token| `tests/test_smoke.py` | `test_logout_token_version_bump`, `test_revoked_token_block` | **PASS (Xanh)** |
-| **FN-017** | Xóa ca khám an toàn | `tests/test_smoke.py` | `test_case_cascade_deletion`, `test_orphan_file_queue` | **PASS (Xanh)** |
+| **FN-006** | Đo Caliper tự động | `tests/test_vinmec_api_smoke.py` | `test_caliper_measurement_accuracy`, `test_pixel_spacing` | **PASS (Xanh)** |
+| **FN-007** | Bác sĩ lưu rà soát | `tests/test_vinmec_api_smoke.py` | `test_review_submission_mask_match`, `test_revision_bump` | **PASS (Xanh)** |
+| **FN-008** | Suy luận luật O-RADS | `tests/test_vinmec_api_smoke.py` | `test_cdss_orads_benign_rules`, `test_iota_simple_rules` | **PASS (Xanh)** |
+| **FN-009** | Quản lý người dùng | `tests/test_vinmec_api_smoke.py` | `test_admin_user_crud`, `test_role_permission_enforcement` | **PASS (Xanh)** |
+| **FN-010** | Quản lý mô hình AI | `tests/test_vinmec_api_smoke.py` | `test_model_registry_manifest`, `test_model_hash_verification`| **PASS (Xanh)** |
+| **FN-012** | Yêu cầu chụp lại ảnh | `tests/test_vinmec_api_smoke.py` | `test_correction_workflow_lifecycle`, `test_notif_dispatch` | **PASS (Xanh)** |
+| **FN-015** | Đăng xuất & Thu hồi token| `tests/test_vinmec_api_smoke.py` | `test_logout_token_version_bump`, `test_revoked_token_block` | **PASS (Xanh)** |
+| **FN-017** | Xóa ca khám an toàn | `tests/test_vinmec_api_smoke.py` | `test_case_cascade_deletion`, `test_orphan_file_queue` | **PASS (Xanh)** |
 
 ---
 
