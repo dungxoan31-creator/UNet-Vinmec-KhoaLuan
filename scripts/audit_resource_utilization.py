@@ -11,11 +11,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/resource_audit"
-SOURCE_ROOTS = {"backend", "frontend", "ai_training", "evaluation", "scripts", "deploy"}
+SOURCE_ROOTS = {"backend", "frontend", "ai_training", "evaluation", "scripts"}
 EXCLUDED = {"archive", "archive_milestone_1", "__pycache__", "node_modules", ".venv"}
-EXTENSIONS = {".py", ".js", ".mjs", ".cjs", ".html", ".css", ".sql", ".ps1", ".yml", ".yaml", ".toml", ".conf", ".service"}
-ROOT_CONFIG = {"Dockerfile", ".dockerignore", "docker-compose.yml", "docker-compose.postgres.yml", "nginx.conf",
-               "requirements.txt", "requirements-lock.txt", "pyproject.toml", "package.json"}
+EXTENSIONS = {".py", ".js", ".mjs", ".cjs", ".html", ".css", ".sql", ".ps1", ".yml", ".yaml", ".toml"}
+ROOT_CONFIG = {"requirements.txt", "requirements-lock.txt", "pyproject.toml", "package.json"}
 
 
 def main():

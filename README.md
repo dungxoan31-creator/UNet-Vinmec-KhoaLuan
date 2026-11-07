@@ -3,7 +3,7 @@ title: Ovarian Ultrasound RUO Research Workstation
 emoji: 🩺
 colorFrom: blue
 colorTo: indigo
-sdk: docker
+sdk: static
 app_port: 8000
 pinned: false
 ---
@@ -102,7 +102,7 @@ Hệ thống được thiết kế theo kiến trúc phân tầng dạng Client 
 | **Cơ sở dữ liệu** | SQLite, SQLAlchemy, Pydantic v2 | 2.1+ | Lưu trữ thông tin ca bệnh, lịch sử đánh giá và kiểm thực dữ liệu vào/ra |
 | **Giao diện Người dùng**| HTML5, CSS3, JavaScript (Canvas API) | Native ES6 | Workstation mượt mà, không phụ thuộc nặng framework client |
 | **Kiểm thử & Chất lượng**| Pytest, Playwright, Ruff | 9.1+ | Kiểm thử tự động (Unit / Integration / E2E Browser) và linting |
-| **Artifact container**| Dockerfile, Docker Compose, Nginx | - | Có cấu hình trong repository; build image, runtime và triển khai chưa được xác minh |
+| **Môi trường Thực thi** | Python 3.12, Uvicorn, SQLite | Standalone | Chạy thuần Localhost, độc lập hoàn toàn, không cần Docker |
 
 ---
 
@@ -149,8 +149,6 @@ UNet-Vinmec-KhoaLuan/
 │   ├── seed_demo_workspace.py   # Tự động khởi tạo CSDL và tài khoản demo an toàn
 │   └── run_all_verifications.py # Kịch bản xác minh toàn diện hệ thống
 ├── tests/                   # Bộ kiểm thử tự động (Unit / Integration / E2E)
-├── Dockerfile               # File container hóa ứng dụng
-├── docker-compose.yml       # Cấu hình container đa dịch vụ
 ├── MODEL_CARD.md            # Báo cáo kỹ thuật mô hình (Model Card)
 ├── pyproject.toml           # Cấu hình Pytest và Ruff linter
 ├── requirements.txt         # Khai báo phụ thuộc Python
@@ -275,13 +273,13 @@ npm run test:e2e:roundtrip
 
 Harness tự khởi chạy backend cô lập trên loopback, SQLite runtime tạm, fixture tổng hợp đã allowlist và trình duyệt headless; test kiểm tra cờ RUO/synthetic-only và dọn runtime sau khi tiến trình dừng.
 
-### 8.4. Cấu hình Docker & Container hóa
+### 8.4. Chế độ Chạy Thuần Local (Local Standalone - Không dùng Docker)
 
-Repository cung cấp Dockerfile và docker-compose.yml phục vụ đóng gói và triển khai containerized:
-
-`ash
-docker compose up --build
-`
+Dự án được tối ưu 100% để chạy trực tiếp trên máy trạm cục bộ (Windows Localhost):
+- **Web Server**: FastAPI / Uvicorn phục vụ trực tiếp trên http://127.0.0.1:8000.
+- **Cơ sở dữ liệu**: SQLite cục bộ (data/demo_workspace/ovarian_ai.db).
+- **Giao diện**: Trình duyệt truy cập trực tiếp http://127.0.0.1:8000/.
+- Không phụ thuộc Docker daemon, không phụ thuộc PostgreSQL hay Nginx reverse proxy.
 
 ---
 
@@ -363,4 +361,4 @@ Khi tiếp tục mở rộng và phát triển dự án, các nhà phát triển
 - `SMTP_USERNAME` và `SMTP_PASSWORD`: thông tin xác thực tùy chọn; nếu dùng thì phải cấu hình cả hai.
 - `SMTP_FROM`: địa chỉ email gửi.
 
-Với Docker Compose, truyền các biến này vào môi trường chạy ứng dụng. Ứng dụng vẫn khởi động khi chưa có cấu hình SMTP, nhưng đăng ký sẽ báo lỗi cho đến khi gửi email được cấu hình. Tài khoản mới được kích hoạt và đăng nhập ngay sau khi xác minh OTP.
+Cấu hình các biến này trong môi trường hệ thống trước khi khởi động ứng dụng. Ứng dụng vẫn khởi động khi chưa có cấu hình SMTP, nhưng đăng ký sẽ báo lỗi cho đến khi gửi email được cấu hình. Tài khoản mới được kích hoạt và đăng nhập ngay sau khi xác minh OTP.

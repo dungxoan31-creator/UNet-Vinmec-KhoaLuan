@@ -31,7 +31,7 @@ def _locked_version(package_name: str) -> tuple[int, ...]:
     return versions[0]
 
 
-def test_requirements_and_docker_lock_use_monai_compatible_pytorch_pair():
+def test_requirements_and_lock_use_monai_compatible_pytorch_pair():
     assert _minimum_version("torch") >= (2, 8, 0)
     assert _minimum_version("torchvision") >= (0, 23, 0)
     assert _locked_version("torch") == (2, 8, 0)

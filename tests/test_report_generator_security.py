@@ -209,5 +209,3 @@ def test_linux_unicode_font_is_available_for_pdf_generation(monkeypatch):
     assert generator.font_regular == "DejaVuSans"
     assert generator.font_bold == "DejaVuSans-Bold"
     assert registered_fonts == ["DejaVuSans", "DejaVuSans-Bold"]
-    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
-    assert "fonts-dejavu-core" in dockerfile.read_text(encoding="utf-8")

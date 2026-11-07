@@ -8,8 +8,7 @@ import pytest
 
 BENCHMARK_PATH = (
     Path(__file__).resolve().parents[1]
-    / "artifacts"
-    / "audit_remediation_2026_10_28"
+    / "scripts"
     / "gpu_soak.py"
 )
 SPEC = importlib.util.spec_from_file_location("synthetic_gpu_soak", BENCHMARK_PATH)
