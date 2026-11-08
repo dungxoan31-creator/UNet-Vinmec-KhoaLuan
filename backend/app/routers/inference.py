@@ -1600,3 +1600,37 @@ def classify_lesion(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return result
+
+
+class OvarianVolumeRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    laterality: Literal["LEFT", "RIGHT", "UNKNOWN"] = "UNKNOWN"
+    d1_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    d2_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    d3_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    follicle_count_2_9mm: int | None = Field(default=None, ge=0)
+    pixel_spacing_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    guideline: Literal["monash_2018_2023", "rotterdam_2003"] = "monash_2018_2023"
+
+
+@router.post("/api/ovarian-volume/evaluate")
+def evaluate_ovarian_volume_and_pcom(
+    payload: OvarianVolumeRequest,
+    current_user: UserModel = Depends(require_clinical),
+):
+    """
+    Evaluates prolate ellipsoid ovarian volume (V = 0.5233 * D1 * D2 * D3) and PCOM morphological criteria.
+    Requires doctor authorization.
+    """
+    from backend.services.ovarian_volume_service import evaluate_ovary_morphology
+
+    return evaluate_ovary_morphology(
+        laterality=payload.laterality,
+        d1_mm=payload.d1_mm,
+        d2_mm=payload.d2_mm,
+        d3_mm=payload.d3_mm,
+        follicle_count_2_9mm=payload.follicle_count_2_9mm,
+        pixel_spacing_mm=payload.pixel_spacing_mm,
+        guideline=payload.guideline,
+    )
+

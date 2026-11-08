@@ -114,3 +114,32 @@ def test_evaluate_ovary_clinical_disclaimer_present():
     statement = res["pcom_morphology"]["clinical_statement"]
     assert "chẩn đoán xác định PCOS" not in statement
     assert "confirmed PCOS" not in statement
+
+
+def test_ovarian_volume_router_endpoint():
+    """Verify endpoint evaluate_ovarian_volume_and_pcom handles request properly."""
+    from unittest.mock import MagicMock
+
+    from backend.app.routers.inference import OvarianVolumeRequest, evaluate_ovarian_volume_and_pcom
+
+    mock_doctor = MagicMock()
+    mock_doctor.role = "DOCTOR"
+    mock_doctor.username = "test_doctor"
+
+    req = OvarianVolumeRequest(
+        laterality="RIGHT",
+        d1_mm=38.0,
+        d2_mm=28.0,
+        d3_mm=22.0,
+        follicle_count_2_9mm=14,
+        pixel_spacing_mm=0.1,
+        guideline="rotterdam_2003",
+    )
+    result = evaluate_ovarian_volume_and_pcom(payload=req, current_user=mock_doctor)
+    assert result["laterality"] == "RIGHT"
+    assert result["calibrated"] is True
+    assert result["volume_ml"] is not None
+    # 3.8 * 2.8 * 2.2 * 0.5233 ≈ 12.25 mL (> 10 mL Rotterdam)
+    assert result["volume_ml"] > 10.0
+    assert result["pcom_morphology"]["status"] == "PCOM_CRITERIA_MET"
+
