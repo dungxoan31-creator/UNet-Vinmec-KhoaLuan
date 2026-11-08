@@ -84,6 +84,7 @@ class BaseModelAdapter(ABC):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         pass
 
@@ -194,9 +195,16 @@ class AttentionUNetAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        use_gradient_watershed: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         result = self.engine.run_inference(
-            tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+            tensor_512,
+            padded_gray,
+            pixel_spacing_mm=pixel_spacing_mm,
+            scale=scale,
+            generate_overlay=generate_overlay,
+            use_gradient_watershed=use_gradient_watershed,
         )
         self.device = self.engine.device
         return result
@@ -239,10 +247,11 @@ class S4MAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -285,10 +294,11 @@ class UltraSAMAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -334,10 +344,11 @@ class DS2NetAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -382,10 +393,11 @@ class SovaSegAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -431,10 +443,11 @@ class TinyUSFMAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -478,10 +491,11 @@ class CSASegNetAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -525,10 +539,11 @@ class MedSAMAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -573,10 +588,11 @@ class MedNeXtAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -734,6 +750,8 @@ class ModelRegistry:
         model_key: str | None = None,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        use_gradient_watershed: bool = False,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         if model_key is None:
             adapter = self.get_primary_adapter()
@@ -746,7 +764,13 @@ class ModelRegistry:
 
         with self._admission.slot():
             return adapter.predict(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                use_gradient_watershed=use_gradient_watershed,
+                **kwargs,
             )
 
     def get_admin_overview(self) -> dict[str, Any]:

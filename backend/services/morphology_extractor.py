@@ -31,32 +31,46 @@ def separate_and_count_follicles(
             "count_in_range": 0 if normalize_pixel_spacing(pixel_spacing_mm) is not None else None,
             "diameters_px": [],
             "diameters_mm": None,
+            "items": [],
             "analysis_status": "SUCCEEDED",
             "region_semantics": "UNCONFIRMED",
             "diameter_method": "equivalent_area_diameter",
         }
 
     # Distance Transform
-    distance = ndi.distance_transform_edt(fm)
-    coords = peak_local_max(
+    distance: np.ndarray = np.asarray(ndi.distance_transform_edt(fm), dtype=np.float32)
+    raw_coords = peak_local_max(
         distance,
         min_distance=min_distance_px,
         labels=fm,
         exclude_border=False,
     )
+    coords: np.ndarray = np.asarray(raw_coords, dtype=int)
 
-    component_count, component_labels, component_stats, _ = cv2.connectedComponentsWithStats(fm, 8)
+    component_count, component_labels, component_stats, _ = cv2.connectedComponentsWithStats(fm, connectivity=8)
     eligible_components = {
         label
         for label in range(1, component_count)
         if int(component_stats[label, cv2.CC_STAT_AREA]) >= min_area_px
     }
 
+    raw_items: list[dict] = []
     if len(coords) == 0:
         diameters_px = []
         for k in sorted(eligible_components):
             area = int(component_stats[k, cv2.CC_STAT_AREA])
-            diameters_px.append(float(np.sqrt(4.0 * area / np.pi)))
+            d_px = float(np.sqrt(4.0 * area / np.pi))
+            diameters_px.append(d_px)
+            x = int(component_stats[k, cv2.CC_STAT_LEFT])
+            y = int(component_stats[k, cv2.CC_STAT_TOP])
+            w = int(component_stats[k, cv2.CC_STAT_WIDTH])
+            h = int(component_stats[k, cv2.CC_STAT_HEIGHT])
+            raw_items.append({
+                "center": [float(x + w / 2.0), float(y + h / 2.0)],
+                "bbox": [x, y, w, h],
+                "area_px": area,
+                "diameter_px": round(d_px, 2),
+            })
     else:
         # A component can have no retained peak when min_distance removes a
         # narrow or small component. Add its distance maximum explicitly.
@@ -64,29 +78,73 @@ def separate_and_count_follicles(
         fallback_coords = []
         for label in sorted(eligible_components - peak_components):
             component = component_labels == label
-            y, x = np.unravel_index(int(np.argmax(np.where(component, distance, -1))), distance.shape)
+            dist_comp: np.ndarray = np.where(component, distance, -1.0)
+            y, x = np.unravel_index(int(np.argmax(dist_comp)), distance.shape)
             fallback_coords.append((y, x))
         if fallback_coords:
             coords = np.concatenate((coords, np.asarray(fallback_coords, dtype=int)), axis=0)
 
         mask_peaks = np.zeros(distance.shape, dtype=bool)
-        mask_peaks[tuple(coords.T)] = True
-        markers, _ = ndi.label(mask_peaks)
+        for coord in coords:
+            mask_peaks[int(coord[0]), int(coord[1])] = True
+        res_label = ndi.label(mask_peaks)
+        markers_arr: np.ndarray = np.asarray(res_label[0] if isinstance(res_label, tuple) else res_label)
 
         # Watershed segmentation
-        labels = watershed(-distance, markers, mask=fm)
+        labels = watershed(-distance, markers_arr, mask=fm)
 
         # One pass over the label image rather than a full image scan per region.
         areas = np.bincount(labels.ravel())
-        diameters_px = [
-            float(np.sqrt(4.0 * int(area) / np.pi))
-            for area in areas[1:]
-            if area >= min_area_px
-        ]
+        diameters_px = []
+        for label_id in range(1, len(areas)):
+            area = int(areas[label_id])
+            if area >= min_area_px:
+                d_px = float(np.sqrt(4.0 * area / np.pi))
+                diameters_px.append(d_px)
+                ys, xs = np.nonzero(labels == label_id)
+                if len(xs) > 0 and len(ys) > 0:
+                    x_min, x_max = int(np.min(xs)), int(np.max(xs))
+                    y_min, y_max = int(np.min(ys)), int(np.max(ys))
+                    cx = float(np.mean(xs))
+                    cy = float(np.mean(ys))
+                    raw_items.append({
+                        "center": [round(cx, 1), round(cy, 1)],
+                        "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
+                        "area_px": area,
+                        "diameter_px": round(d_px, 2),
+                    })
+
+    # Sort items spatially in top-to-bottom, left-to-right order for readable 1..N labeling
+    raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
+
+    spacing = normalize_pixel_spacing(pixel_spacing_mm)
+    items: list[dict] = []
+    for idx, raw in enumerate(raw_items):
+        item_id = idx + 1
+        d_px = raw["diameter_px"]
+        if spacing is not None and spacing > 0:
+            d_mm = round(float(d_px * spacing), 2)
+            in_pcos = bool(pcos_range_mm[0] <= d_mm <= pcos_range_mm[1])
+        else:
+            d_mm = None
+            in_pcos = None
+
+        items.append({
+            "id": item_id,
+            "center": raw["center"],
+            "bbox": raw["bbox"],
+            "area_px": raw["area_px"],
+            "diameter_px": d_px,
+            "diameter_mm": d_mm,
+            "in_pcos_range": in_pcos,
+            "viewer_center": raw["center"],
+            "viewer_radius": round(d_px / 2.0, 1),
+        })
 
     out = {
         "count": len(diameters_px),
         "diameters_px": diameters_px,
+        "items": items,
         "analysis_status": "SUCCEEDED",
         "region_semantics": "UNCONFIRMED",
         "diameter_method": "equivalent_area_diameter",
@@ -104,12 +162,211 @@ def separate_and_count_follicles(
     return out
 
 
+def separate_and_count_follicles_gradient(
+    follicle_mask: np.ndarray,
+    img_gray: np.ndarray | None = None,
+    ovary_mask: np.ndarray | None = None,
+    pixel_spacing_mm: float | None = None,
+    min_distance_px: int = 4,
+    min_area_px: int = 12,
+    pcos_range_mm: tuple[float, float] = (2.0, 9.0),
+    sobel_ksize: int = 3,
+    gradient_weight: float = 0.6,
+    distance_weight: float = 0.4,
+    enable_clahe: bool = False,
+    clahe_clip_limit: float = 2.0,
+    clahe_grid_size: tuple[int, int] = (8, 8),
+) -> dict:
+    """
+    Opt-in gradient-guided follicle and thin-septa separation using grayscale intensity gradients
+    and distance-transform peak detection inside the lesion mask.
+    Falls back to standard separate_and_count_follicles when img_gray is absent.
+    """
+    if img_gray is None or not isinstance(img_gray, np.ndarray) or img_gray.shape[:2] != follicle_mask.shape[:2]:
+        res = separate_and_count_follicles(
+            follicle_mask=follicle_mask,
+            ovary_mask=ovary_mask,
+            pixel_spacing_mm=pixel_spacing_mm,
+            min_distance_px=min_distance_px,
+            min_area_px=min_area_px,
+            pcos_range_mm=pcos_range_mm,
+        )
+        res["gradient_guided"] = False
+        res["method"] = "baseline_distance_transform"
+        return res
+
+    fm = (follicle_mask > 0).astype(np.uint8)
+    if ovary_mask is not None:
+        fm = fm & (ovary_mask > 0).astype(np.uint8)
+
+    if fm.sum() == 0:
+        return {
+            "count": 0,
+            "count_in_range": 0 if normalize_pixel_spacing(pixel_spacing_mm) is not None else None,
+            "diameters_px": [],
+            "diameters_mm": None,
+            "items": [],
+            "analysis_status": "SUCCEEDED",
+            "region_semantics": "UNCONFIRMED",
+            "diameter_method": "equivalent_area_diameter",
+            "gradient_guided": True,
+            "method": "gradient_watershed",
+        }
+
+    # Grayscale preprocessing
+    gray = img_gray if img_gray.ndim == 2 else cv2.cvtColor(img_gray, cv2.COLOR_BGR2GRAY)
+    if enable_clahe:
+        clahe = cv2.createCLAHE(clipLimit=clahe_clip_limit, tileGridSize=clahe_grid_size)
+        proc_gray = clahe.apply(gray)
+    else:
+        proc_gray = gray
+
+    # Compute intensity gradient magnitude (septa are hyperechoic ridges, cyst interiors are anechoic troughs)
+    gx = cv2.Sobel(proc_gray, cv2.CV_32F, 1, 0, ksize=sobel_ksize)
+    gy = cv2.Sobel(proc_gray, cv2.CV_32F, 0, 1, ksize=sobel_ksize)
+    grad_mag = cv2.magnitude(gx, gy)
+
+    # Normalize gradient inside mask
+    mask_pixels = grad_mag[fm > 0]
+    g_min = float(mask_pixels.min()) if mask_pixels.size > 0 else 0.0
+    g_max = float(mask_pixels.max()) if mask_pixels.size > 0 else 1.0
+    grad_norm = np.zeros_like(grad_mag, dtype=np.float32)
+    if g_max > g_min:
+        grad_norm[fm > 0] = (grad_mag[fm > 0] - g_min) / (g_max - g_min)
+
+    # Distance Transform
+    distance: np.ndarray = np.asarray(ndi.distance_transform_edt(fm), dtype=np.float32)
+    d_max = float(distance.max()) if distance.max() > 0 else 1.0
+    dist_norm = distance / d_max
+
+    # Marker score balances distance from outer boundary with low gradient (avoiding placement on septa)
+    marker_score = dist_norm * (1.0 - 0.5 * grad_norm)
+    raw_coords = peak_local_max(
+        marker_score,
+        min_distance=min_distance_px,
+        labels=fm,
+        exclude_border=False,
+    )
+    coords: np.ndarray = np.asarray(raw_coords, dtype=int)
+
+    component_count, component_labels, component_stats, _ = cv2.connectedComponentsWithStats(fm, connectivity=8)
+    eligible_components = {
+        label
+        for label in range(1, component_count)
+        if int(component_stats[label, cv2.CC_STAT_AREA]) >= min_area_px
+    }
+
+    raw_items: list[dict] = []
+    if len(coords) == 0:
+        diameters_px = []
+        for k in sorted(eligible_components):
+            area = int(component_stats[k, cv2.CC_STAT_AREA])
+            d_px = float(np.sqrt(4.0 * area / np.pi))
+            diameters_px.append(d_px)
+            x = int(component_stats[k, cv2.CC_STAT_LEFT])
+            y = int(component_stats[k, cv2.CC_STAT_TOP])
+            w = int(component_stats[k, cv2.CC_STAT_WIDTH])
+            h = int(component_stats[k, cv2.CC_STAT_HEIGHT])
+            raw_items.append({
+                "center": [float(x + w / 2.0), float(y + h / 2.0)],
+                "bbox": [x, y, w, h],
+                "area_px": area,
+                "diameter_px": round(d_px, 2),
+            })
+    else:
+        peak_components = {int(component_labels[tuple(coord)]) for coord in coords}
+        fallback_coords = []
+        for label in sorted(eligible_components - peak_components):
+            comp_mask = component_labels == label
+            dist_comp: np.ndarray = np.where(comp_mask, distance, -1.0)
+            y, x = np.unravel_index(int(np.argmax(dist_comp)), distance.shape)
+            fallback_coords.append((y, x))
+        if fallback_coords:
+            coords = np.concatenate((coords, np.asarray(fallback_coords, dtype=int)), axis=0)
+
+        mask_peaks = np.zeros(distance.shape, dtype=bool)
+        for coord in coords:
+            mask_peaks[int(coord[0]), int(coord[1])] = True
+        res_label = ndi.label(mask_peaks)
+        markers_arr: np.ndarray = np.asarray(res_label[0] if isinstance(res_label, tuple) else res_label)
+
+        # Watershed topography: ridges along gradients (septa), basins at distance peaks
+        topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)
+        labels = watershed(topo, markers_arr, mask=fm)
+
+        areas = np.bincount(labels.ravel())
+        diameters_px = []
+        for label_id in range(1, len(areas)):
+            area = int(areas[label_id])
+            if area >= min_area_px:
+                d_px = float(np.sqrt(4.0 * area / np.pi))
+                diameters_px.append(d_px)
+                ys, xs = np.nonzero(labels == label_id)
+                if len(xs) > 0 and len(ys) > 0:
+                    x_min, x_max = int(np.min(xs)), int(np.max(xs))
+                    y_min, y_max = int(np.min(ys)), int(np.max(ys))
+                    cx = float(np.mean(xs))
+                    cy = float(np.mean(ys))
+                    raw_items.append({
+                        "center": [round(cx, 1), round(cy, 1)],
+                        "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
+                        "area_px": area,
+                        "diameter_px": round(d_px, 2),
+                    })
+
+    raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
+    spacing = normalize_pixel_spacing(pixel_spacing_mm)
+    items: list[dict] = []
+    for idx, raw in enumerate(raw_items):
+        item_id = idx + 1
+        d_px = raw["diameter_px"]
+        if spacing is not None and spacing > 0:
+            d_mm = round(float(d_px * spacing), 2)
+            in_pcos = bool(pcos_range_mm[0] <= d_mm <= pcos_range_mm[1])
+        else:
+            d_mm = None
+            in_pcos = None
+
+        items.append({
+            "id": item_id,
+            "center": raw["center"],
+            "bbox": raw["bbox"],
+            "area_px": raw["area_px"],
+            "diameter_px": d_px,
+            "diameter_mm": d_mm,
+            "in_pcos_range": in_pcos,
+            "viewer_center": raw["center"],
+            "viewer_radius": round(d_px / 2.0, 1),
+        })
+
+    out = {
+        "count": len(diameters_px),
+        "diameters_px": diameters_px,
+        "items": items,
+        "analysis_status": "SUCCEEDED",
+        "region_semantics": "UNCONFIRMED",
+        "diameter_method": "equivalent_area_diameter",
+        "gradient_guided": True,
+        "method": "gradient_watershed",
+    }
+
+    if spacing is not None and spacing > 0:
+        d_mm_list = [float(d * spacing) for d in diameters_px]
+        out["diameters_mm"] = d_mm_list
+        out["count_in_range"] = sum(pcos_range_mm[0] <= d <= pcos_range_mm[1] for d in d_mm_list)
+    else:
+        out["diameters_mm"] = None
+        out["count_in_range"] = None
+
+    return out
+
+
 class MorphologicalFeatureExtractor:
     @staticmethod
     def _normalize_spacing(value):
         return normalize_pixel_spacing(value)
 
-    def extract_features(self, img_gray: np.ndarray, binary_mask: np.ndarray, pixel_spacing_mm: float = None) -> dict:
+    def extract_features(self, img_gray: np.ndarray, binary_mask: np.ndarray, pixel_spacing_mm: float | None = None) -> dict:
         """
         Extracts comprehensive geometric, textural, and acoustic biomarkers from ultrasound image and lesion mask.
         """

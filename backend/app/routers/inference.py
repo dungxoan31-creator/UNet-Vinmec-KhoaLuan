@@ -1086,6 +1086,7 @@ def run_ai_prediction(
     enable_caliper_removal: bool = False,
     denoise_method: Literal["none", "lee", "srad", "median"] = "none",
     model_key: str | None = None,
+    use_gradient_watershed: bool = False,
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     idempotency_key: UUID | None = Header(None, alias="Idempotency-Key"),
@@ -1218,6 +1219,7 @@ def run_ai_prediction(
         model_key=model_key,
         scale=scale,
         generate_overlay=should_generate_overlay,
+        use_gradient_watershed=use_gradient_watershed,
     )
 
     if isinstance(inference_result.get("measurements"), dict):

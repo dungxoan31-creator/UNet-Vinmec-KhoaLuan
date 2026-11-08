@@ -1,0 +1,70 @@
+{
+  "description": "Ablation study on CLAHE clipLimit parameters for gradient watershed.",
+  "conclusion": "CLAHE tăng tương phản cục bộ nhưng có thể khuếch đại nhiễu đốm (speckle noise) ở clipLimit cao (>4.0). Mặc định enable_clahe=False để giữ trung thực gradient gốc.",
+  "results": {
+    "293.JPG": [
+      {
+        "clip_limit": null,
+        "label": "No CLAHE (raw gray)",
+        "follicle_count": 22,
+        "count_2_9mm": 8
+      },
+      {
+        "clip_limit": 1.0,
+        "label": "CLAHE clip=1.0",
+        "follicle_count": 26,
+        "count_2_9mm": 14
+      },
+      {
+        "clip_limit": 2.0,
+        "label": "CLAHE clip=2.0",
+        "follicle_count": 29,
+        "count_2_9mm": 13
+      },
+      {
+        "clip_limit": 4.0,
+        "label": "CLAHE clip=4.0",
+        "follicle_count": 28,
+        "count_2_9mm": 10
+      },
+      {
+        "clip_limit": 8.0,
+        "label": "CLAHE clip=8.0",
+        "follicle_count": 32,
+        "count_2_9mm": 16
+      }
+    ],
+    "34.JPG": [
+      {
+        "clip_limit": null,
+        "label": "No CLAHE (raw gray)",
+        "follicle_count": 33,
+        "count_2_9mm": 15
+      },
+      {
+        "clip_limit": 1.0,
+        "label": "CLAHE clip=1.0",
+        "follicle_count": 39,
+        "count_2_9mm": 13
+      },
+      {
+        "clip_limit": 2.0,
+        "label": "CLAHE clip=2.0",
+        "follicle_count": 53,
+        "count_2_9mm": 21
+      },
+      {
+        "clip_limit": 4.0,
+        "label": "CLAHE clip=4.0",
+        "follicle_count": 70,
+        "count_2_9mm": 33
+      },
+      {
+        "clip_limit": 8.0,
+        "label": "CLAHE clip=8.0",
+        "follicle_count": 129,
+        "count_2_9mm": 44
+      }
+    ]
+  }
+}

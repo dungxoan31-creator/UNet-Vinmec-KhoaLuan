@@ -565,7 +565,13 @@ class InferenceEngine:
     def _normalize_pixel_spacing(pixel_spacing_mm: float | None) -> float | None:
         return normalize_pixel_spacing(pixel_spacing_mm)
 
-    def extract_calipers_and_measurements(self, binary_mask: np.ndarray, pixel_spacing_mm: float = None) -> dict:
+    def extract_calipers_and_measurements(
+        self,
+        binary_mask: np.ndarray,
+        pixel_spacing_mm: float = None,
+        img_gray: np.ndarray | None = None,
+        use_gradient_watershed: bool = False,
+    ) -> dict:
         """
         Extracts clinical calipers (Dmax, Dorth, Area, Perimeter, Center) and measurement endpoints.
         """
@@ -734,17 +740,26 @@ class InferenceEngine:
             "count_in_range": 0 if calibrated else None,
             "diameters_px": [],
             "diameters_mm": None,
+            "items": [],
             "analysis_status": "SUCCEEDED",
             "region_semantics": "UNCONFIRMED",
             "diameter_method": "equivalent_area_diameter",
         }
         if binary_mask.sum() > 0:
             try:
-                from backend.services.morphology_extractor import separate_and_count_follicles
-                follicles_data = separate_and_count_follicles(
-                    binary_mask,
-                    pixel_spacing_mm=pixel_spacing_mm if calibrated else None,
-                )
+                if use_gradient_watershed and img_gray is not None:
+                    from backend.services.morphology_extractor import separate_and_count_follicles_gradient
+                    follicles_data = separate_and_count_follicles_gradient(
+                        binary_mask,
+                        img_gray=img_gray,
+                        pixel_spacing_mm=pixel_spacing_mm if calibrated else None,
+                    )
+                else:
+                    from backend.services.morphology_extractor import separate_and_count_follicles
+                    follicles_data = separate_and_count_follicles(
+                        binary_mask,
+                        pixel_spacing_mm=pixel_spacing_mm if calibrated else None,
+                    )
             except Exception:
                 import logging
                 logging.getLogger(__name__).exception("Mask region separation failed")
@@ -753,6 +768,7 @@ class InferenceEngine:
                     "count_in_range": None,
                     "diameters_px": None,
                     "diameters_mm": None,
+                    "items": [],
                     "analysis_status": "FAILED",
                     "error_code": "REGION_SEPARATION_FAILED",
                     "region_semantics": "UNCONFIRMED",
@@ -833,6 +849,7 @@ class InferenceEngine:
         pixel_spacing_mm: float | None = None,
         scale: float = 1.0,
         generate_overlay: bool = False,
+        use_gradient_watershed: bool = False,
     ) -> dict:
         """
         Executes full medical inference pipeline:
@@ -882,7 +899,12 @@ class InferenceEngine:
             if calibrated_spacing is not None and scale and scale > 0
             else calibrated_spacing
         )
-        measurements = self.extract_calipers_and_measurements(clean_mask, pixel_spacing_mm=effective_spacing)
+        measurements = self.extract_calipers_and_measurements(
+            clean_mask,
+            pixel_spacing_mm=effective_spacing,
+            img_gray=padded_gray,
+            use_gradient_watershed=use_gradient_watershed,
+        )
         if not is_quality_valid:
             measurements["quality_alert"] = quality_gate["alert"]
         calibrated = calibrated_spacing is not None
