@@ -22,6 +22,7 @@ import torch  # noqa: E402
 from ai_training.dataset_loader import OvarianUltrasoundDataset  # noqa: E402
 from ai_training.metrics_clinical import compute_sample_clinical_metrics  # noqa: E402
 from backend.services.inference_engine import InferenceEngine  # noqa: E402
+from backend.services.morphology_extractor import separate_and_count_follicles  # noqa: E402
 
 SPLITS = ("train", "val", "test")
 METRIC_NAMES = ("dice", "iou", "recall", "precision", "specificity")
@@ -112,15 +113,15 @@ def _calibration_result(
 ) -> dict[str, Any]:
     bins = []
     for index, count in enumerate(bin_count):
-        bins.append({
-            "lower_bound": index / CALIBRATION_BINS,
-            "upper_bound": (index + 1) / CALIBRATION_BINS,
-            "count": int(count),
-            "mean_predicted_probability": (
-                float(bin_probability_sum[index] / count) if count else None
-            ),
-            "observed_positive_fraction": float(bin_positive_sum[index] / count) if count else None,
-        })
+        bins.append(
+            {
+                "lower_bound": index / CALIBRATION_BINS,
+                "upper_bound": (index + 1) / CALIBRATION_BINS,
+                "count": int(count),
+                "mean_predicted_probability": (float(bin_probability_sum[index] / count) if count else None),
+                "observed_positive_fraction": float(bin_positive_sum[index] / count) if count else None,
+            }
+        )
     return {
         "scope": "segmentation pixel probabilities; not disease probability",
         "interpretation": "descriptive only; no independent clinical calibration validation",
@@ -144,12 +145,8 @@ def _add_calibration(
         CALIBRATION_BINS - 1,
     )
     bin_count += np.bincount(bin_indices, minlength=CALIBRATION_BINS)
-    bin_probability_sum += np.bincount(
-        bin_indices, weights=flattened_probability, minlength=CALIBRATION_BINS
-    )
-    bin_positive_sum += np.bincount(
-        bin_indices, weights=flattened_truth, minlength=CALIBRATION_BINS
-    )
+    bin_probability_sum += np.bincount(bin_indices, weights=flattened_probability, minlength=CALIBRATION_BINS)
+    bin_positive_sum += np.bincount(bin_indices, weights=flattened_truth, minlength=CALIBRATION_BINS)
     return float(np.square(flattened_probability - flattened_truth).sum())
 
 
@@ -256,13 +253,11 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
     expected_hash = selected.get("checkpoint_sha256")
     expected_split_hashes = training_evidence.get("split_sha256")
     split_hashes_match = isinstance(expected_split_hashes, dict) and all(
-        expected_split_hashes.get(split) == _sha256(split_dir / f"{split}.csv")
-        for split in SPLITS
+        expected_split_hashes.get(split) == _sha256(split_dir / f"{split}.csv") for split in SPLITS
     )
     manifest_hash_matches = training_evidence.get("split_manifest_sha256") == _sha256(split_manifest_path)
     checkpoint_hash_matches = (
-        expected_hash == checkpoint_hash
-        and training_evidence.get("checkpoint_best_sha256") == checkpoint_hash
+        expected_hash == checkpoint_hash and training_evidence.get("checkpoint_best_sha256") == checkpoint_hash
     )
     if (
         training_evidence.get("test_split_image_data_used") is not False
@@ -302,6 +297,8 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
             raise ValueError("test split is empty")
 
         sample_metrics = []
+        follicle_maes: list[float] = []
+        follicle_f1s: list[float] = []
         bin_count = np.zeros(CALIBRATION_BINS, dtype=np.int64)
         bin_probability_sum = np.zeros(CALIBRATION_BINS, dtype=np.float64)
         bin_positive_sum = np.zeros(CALIBRATION_BINS, dtype=np.float64)
@@ -317,33 +314,53 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
                     raise ValueError("invalid model probability map")
                 prediction = (probabilities >= threshold).astype(np.uint8)
                 sample_metrics.append(compute_sample_clinical_metrics(prediction, truth))
-                brier_sum += _add_calibration(
-                    probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum
-                )
+                brier_sum += _add_calibration(probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum)
                 pixel_count += int(probabilities.size)
-        report.update({
-            "status": "TECHNICAL_BENCHMARK_ONLY",
-            "benchmark_performed": True,
-            "test_split_not_used_claimed_by_training_config": True,
-            "model": {
-                "architecture": selected["architecture"],
-                "model_version": selected.get("model_version"),
-                "checkpoint_sha256": checkpoint_hash,
-                "candidate_only": True,
-                "threshold": threshold,
-                "horizontal_flip_tta": horizontal_flip_tta,
-                "registry_updated": False,
-            },
-            "test_sample_count": len(sample_metrics),
-            "metric_level": "image-level pixel segmentation; not patient-level or diagnostic performance",
-            "segmentation_metrics": {
-                name: float(statistics.fmean(sample[name] for sample in sample_metrics))
-                for name in METRIC_NAMES
-            },
-            "pixel_probability_calibration": _calibration_result(
-                bin_count, bin_probability_sum, bin_positive_sum, brier_sum, pixel_count
-            ),
-        })
+
+                # Follicle count & detection evaluation
+                ai_follicles = float(separate_and_count_follicles(prediction).get("count", 0))
+                gt_follicles = float(separate_and_count_follicles(truth).get("count", 0))
+                ref_count = gt_follicles
+                if hasattr(dataset, "df") and "physician_follicle_count" in dataset.df.columns:
+                    val = dataset.df.iloc[index].get("physician_follicle_count")
+                    if val is not None and str(val).strip() != "" and not (isinstance(val, float) and np.isnan(val)):
+                        ref_count = float(val)
+
+                follicle_maes.append(abs(ai_follicles - ref_count))
+                tp_foll = min(ai_follicles, ref_count)
+                prec = (tp_foll / ai_follicles) if ai_follicles > 0 else (1.0 if ref_count == 0 else 0.0)
+                rec = (tp_foll / ref_count) if ref_count > 0 else (1.0 if ai_follicles == 0 else 0.0)
+                f1_foll = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+                follicle_f1s.append(f1_foll)
+        report.update(
+            {
+                "status": "TECHNICAL_BENCHMARK_ONLY",
+                "benchmark_performed": True,
+                "test_split_not_used_claimed_by_training_config": True,
+                "model": {
+                    "architecture": selected["architecture"],
+                    "model_version": selected.get("model_version"),
+                    "checkpoint_sha256": checkpoint_hash,
+                    "candidate_only": True,
+                    "threshold": threshold,
+                    "horizontal_flip_tta": horizontal_flip_tta,
+                    "registry_updated": False,
+                },
+                "test_sample_count": len(sample_metrics),
+                "metric_level": "image-level pixel segmentation; not patient-level or diagnostic performance",
+                "segmentation_metrics": {
+                    name: float(statistics.fmean(sample[name] for sample in sample_metrics)) for name in METRIC_NAMES
+                },
+                "pixel_probability_calibration": _calibration_result(
+                    bin_count, bin_probability_sum, bin_positive_sum, brier_sum, pixel_count
+                ),
+                "follicle_metrics": {
+                    "follicle_count_mae": float(statistics.fmean(follicle_maes)) if follicle_maes else 0.0,
+                    "follicle_detection_f1": float(statistics.fmean(follicle_f1s)) if follicle_f1s else 0.0,
+                    "follicle_evaluation_basis": "physician_follicle_count if present else ground_truth_watershed_count",
+                },
+            }
+        )
         return report
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
         report["status"] = "BLOCKED_INFERENCE"
@@ -356,7 +373,9 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--split-dir", type=Path, default=Path("ai_training/splits/unified_vinmec_clean_2026-10-06"))
     parser.add_argument("--model-manifest", type=Path, default=Path("evaluation/selected_model.json"))
-    parser.add_argument("--output", required=True, type=Path, help="New JSON path inside root; existing files are refused")
+    parser.add_argument(
+        "--output", required=True, type=Path, help="New JSON path inside root; existing files are refused"
+    )
     args = parser.parse_args()
     root = args.root.resolve()
     split_dir = args.split_dir if args.split_dir.is_absolute() else root / args.split_dir
