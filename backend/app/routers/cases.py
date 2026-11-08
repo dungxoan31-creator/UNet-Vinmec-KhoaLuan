@@ -83,7 +83,7 @@ from backend.services.measurement_safety import (
 from backend.services.measurement_safety import (
     strip_unverified_physical_measurements as _strip_unverified_physical_measurements,
 )
-from backend.services.patient_identity import get_or_create_patient
+from backend.services.patient_identity import get_or_create_patient, patient_display_id
 from backend.services.review_service import (
     prepare_legacy_active_learning_cleanup,
     remove_legacy_active_learning_samples,
@@ -91,6 +91,8 @@ from backend.services.review_service import (
 
 router = APIRouter(tags=["Clinical Cases"])
 logger = logging.getLogger(__name__)
+
+
 def _verified_review_calibration_source(review):
     feedback = review.hitl_feedback if isinstance(review.hitl_feedback, dict) else {}
     context = feedback.get("measurement_context")
@@ -102,6 +104,7 @@ def _verified_review_calibration_source(review):
     ):
         return context["calibration_source"]
     return None
+
 
 def _safe_review_feedback(review, verified_source):
     feedback = review.hitl_feedback if isinstance(review.hitl_feedback, dict) else {}
@@ -121,12 +124,11 @@ def _safe_review_feedback(review, verified_source):
             and _finite_physical_value(measurement.get("diameter_mm"))
         )
         safe_manual[label] = (
-            dict(measurement)
-            if source_matches
-            else _strip_unverified_physical_measurements(measurement)
+            dict(measurement) if source_matches else _strip_unverified_physical_measurements(measurement)
         )
     safe_feedback["manual_measurements"] = safe_manual
     return safe_feedback
+
 
 def _verify_case_delete_commit(bind, study_id: str, actor_id: str, deletion_ids: list[str]) -> bool | None:
     """Return True/False for a confirmed delete outcome, or None when uncertain."""
@@ -193,7 +195,7 @@ def post_case_lease(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in {"DOCTOR", "SENIOR", "TK"}:
+    if current_user.role != "DOCTOR":
         raise HTTPException(status_code=403, detail="Không có quyền thao tác phiên chỉnh sửa ca.")
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
     if not study:
@@ -216,7 +218,7 @@ def delete_case_lease(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in {"DOCTOR", "SENIOR", "TK"}:
+    if current_user.role != "DOCTOR":
         raise HTTPException(status_code=403, detail="Không có quyền đóng phiên chỉnh sửa ca.")
     return release_case_lease(
         db,
@@ -246,7 +248,7 @@ def assign_case(
     target_user = db.query(UserModel).filter(UserModel.id == payload.assignee_id).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng được phân công.")
-    if not target_user.is_active or target_user.role not in {"DOCTOR", "BS"}:
+    if not target_user.is_active or target_user.role != "DOCTOR":
         raise HTTPException(status_code=422, detail="Chỉ có thể phân công cho bác sĩ đang hoạt động.")
     if not study.facility_id or target_user.facility_id != study.facility_id:
         raise HTTPException(
@@ -359,7 +361,8 @@ def _case_create_response(study: StudyModel, *, replayed: bool = False) -> dict:
         "study_id": study.id,
         "study_code": study.study_code or study.id,
         "visit_no": study.visit_no,
-        "patient_id": study.patient.anonymized_pid if study.patient else None,
+        "patient_id": patient_display_id(study.patient, facility_id=study.facility_id)
+        or (study.patient.anonymized_pid if study.patient else None),
         "patient_directory_id": study.patient_directory_id,
         "patient_name": study.directory_patient.display_name if study.directory_patient else None,
         "patient_age": study.patient_age or (study.patient.age_bucket if study.patient else None),
@@ -368,9 +371,7 @@ def _case_create_response(study: StudyModel, *, replayed: bool = False) -> dict:
         "ovary_side": study.ovary_side,
         "contralateral_status": study.contralateral_status,
         "message": (
-            "Ca đã được khởi tạo trước đó; tiếp tục dùng ca này."
-            if replayed
-            else "Khởi tạo ca khám mới thành công."
+            "Ca đã được khởi tạo trước đó; tiếp tục dùng ca này." if replayed else "Khởi tạo ca khám mới thành công."
         ),
     }
 
@@ -403,12 +404,16 @@ def complete_intake_sides(
     if (study.ovary_side, study.contralateral_status) != (req.active_ovary_side, req.contralateral_status):
         study.ovary_side = req.active_ovary_side
         study.contralateral_status = req.contralateral_status
-        db.add(AuditLogModel(
-            entity_name="study", entity_id=study.id, action_type="INTAKE_SIDES_UPDATED",
-            actor_id=current_user.username,
-            details={"laterality": study.ovary_side, "contralateral_status": study.contralateral_status},
-            timestamp=datetime.now(UTC),
-        ))
+        db.add(
+            AuditLogModel(
+                entity_name="study",
+                entity_id=study.id,
+                action_type="INTAKE_SIDES_UPDATED",
+                actor_id=current_user.username,
+                details={"laterality": study.ovary_side, "contralateral_status": study.contralateral_status},
+                timestamp=datetime.now(UTC),
+            )
+        )
     db.commit()
     return _case_create_response(study)
 
@@ -423,7 +428,9 @@ def create_new_case(
     """
     Create a new clinical study case.
     """
-    clean_pid = req.patient_id.strip() if req.patient_id else None
+    clean_pid = req.patient_id.strip() if req.patient_id is not None else None
+    if req.patient_id is not None and not clean_pid:
+        raise HTTPException(status_code=422, detail="Mã bệnh nhân không được để trống.")
     if clean_pid and SYNTHETIC_DEMO_MODE:
         is_synthetic_prefix = clean_pid.upper().startswith("DEMO-SYNTHETIC-")
         is_synthetic_range = clean_pid.isdigit() and 900000001 <= int(clean_pid) <= 900000300
@@ -472,11 +479,15 @@ def create_new_case(
     try:
         directory_patient = None
         if req.patient_directory_id:
-            directory_patient = db.query(PatientDirectoryModel).filter(
-                PatientDirectoryModel.id == req.patient_directory_id,
-                PatientDirectoryModel.facility_id == assigned_facility_id,
-                PatientDirectoryModel.is_active.is_(True),
-            ).first()
+            directory_patient = (
+                db.query(PatientDirectoryModel)
+                .filter(
+                    PatientDirectoryModel.id == req.patient_directory_id,
+                    PatientDirectoryModel.facility_id == assigned_facility_id,
+                    PatientDirectoryModel.is_active.is_(True),
+                )
+                .first()
+            )
             if directory_patient is None:
                 raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ trong cơ sở hiện tại.")
         patient = get_or_create_patient(
@@ -484,7 +495,7 @@ def create_new_case(
             clean_pid,
             req.patient_age,
             facility_id=assigned_facility_id,
-        ) if clean_pid else None
+        )
 
         study_id = str(uuid.uuid4())
         study_code = (
@@ -512,6 +523,9 @@ def create_new_case(
         )
         db.add(study)
         db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
     except VisitNumberCapacityExceeded as exc:
         db.rollback()
         raise HTTPException(
@@ -547,9 +561,7 @@ def list_cases(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
-    return _query_cases(
-        search, status, date, limit, offset, db, allow_source_pid=False, current_user=current_user
-    )
+    return _query_cases(search, status, date, limit, offset, db, allow_source_pid=False, current_user=current_user)
 
 
 @router.post("/api/cases/search", response_model=list[CaseItem])
@@ -586,11 +598,16 @@ def _filtered_cases_query(
     statuses=None,
     current_user=None,
 ):
-    query = db.query(StudyModel).outerjoin(PatientModel).outerjoin(
-        PatientDirectoryModel,
-        StudyModel.patient_directory_id == PatientDirectoryModel.id,
+    query = (
+        db.query(StudyModel)
+        .outerjoin(PatientModel)
+        .outerjoin(
+            PatientDirectoryModel,
+            StudyModel.patient_directory_id == PatientDirectoryModel.id,
+        )
     )
     from fastapi.params import Depends
+
     if current_user is not None and not isinstance(current_user, Depends):
         if getattr(current_user, "role", None) == "ADMIN" and not getattr(current_user, "facility_id", None):
             pass
@@ -611,11 +628,12 @@ def _filtered_cases_query(
         if search_value:
             search_fmt = f"%{search_value}%"
             search_conditions = [
-                PatientModel.anonymized_pid.ilike(search_fmt),
                 PatientDirectoryModel.display_name.ilike(search_fmt),
                 StudyModel.study_code.ilike(search_fmt),
                 StudyModel.clinical_indication.ilike(search_fmt),
             ]
+            if allow_source_pid:
+                search_conditions.append(PatientModel.anonymized_pid.ilike(search_fmt))
             if allow_source_pid and len(search_value) <= 64 and current_user is not None:
                 if getattr(current_user, "facility_id", None):
                     facility_ids = [current_user.facility_id]
@@ -696,11 +714,7 @@ def _query_cases(
         pred = first_img.predictions[-1] if (first_img and first_img.predictions) else None
         verified_review_source = _verified_review_calibration_source(last_review) if last_review else None
         prediction_measurements = pred.measurements if pred and isinstance(pred.measurements, dict) else {}
-        image_calibration = (
-            get_image_calibration(first_img)
-            if first_img and pred and not last_review
-            else None
-        )
+        image_calibration = get_image_calibration(first_img) if first_img and pred and not last_review else None
         verified_prediction = prediction_measurements_match_calibration(
             prediction_measurements,
             image_calibration,
@@ -722,7 +736,8 @@ def _query_cases(
                 "study_id": s.id,
                 "study_code": s.study_code or s.id[:8],
                 "visit_no": s.visit_no,
-                "patient_id": s.patient.anonymized_pid if s.patient else None,
+                "patient_id": patient_display_id(s.patient, facility_id=s.facility_id)
+                or (s.patient.anonymized_pid if s.patient else None),
                 "patient_directory_id": s.patient_directory_id,
                 "patient_name": s.directory_patient.display_name if s.directory_patient else None,
                 "patient_age": s.patient_age or (s.patient.age_bucket if s.patient else None),
@@ -743,9 +758,15 @@ def _query_cases(
                 "lesion_type": last_review.lesion_type
                 if last_review
                 else (
-                    (pred.measurements.get("lesions", [{}])[0].get("lesion_type", "Chưa phân tích")
-                     if (pred.measurements.get("lesions") and len(pred.measurements.get("lesions")) > 0 and isinstance(pred.measurements.get("lesions")[0], dict))
-                     else "Chưa phân tích")
+                    (
+                        pred.measurements.get("lesions", [{}])[0].get("lesion_type", "Chưa phân tích")
+                        if (
+                            pred.measurements.get("lesions")
+                            and len(pred.measurements.get("lesions")) > 0
+                            and isinstance(pred.measurements.get("lesions")[0], dict)
+                        )
+                        else "Chưa phân tích"
+                    )
                     if (pred and isinstance(pred.measurements, dict))
                     else "Chưa phân tích"
                 ),
@@ -817,9 +838,7 @@ def get_workspace_dashboard_summary(
         "REVIEWED",
     )
     reviewer_queue_statuses = ("SIGNED_PRELIM",)
-    queue_statuses = (
-        reviewer_queue_statuses if queue == "reviewer" else doctor_queue_statuses
-    )
+    queue_statuses = reviewer_queue_statuses if queue == "reviewer" else doctor_queue_statuses
     pending_statuses = doctor_queue_statuses
 
     def count_statuses(statuses):
@@ -892,9 +911,6 @@ def get_case_detail(
     """
     Retrieve full case details for viewing/reopening.
     """
-    if current_user.role not in {"DOCTOR", "SENIOR", "TK"}:
-        raise HTTPException(status_code=403, detail="Không có quyền truy cập hồ sơ ca bệnh.")
-
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
@@ -909,7 +925,9 @@ def get_case_detail(
     report_header = (
         configured_report_header.strip()
         if isinstance(configured_report_header, str) and configured_report_header.strip()
-        else facility.name if facility else None
+        else facility.name
+        if facility
+        else None
     )
 
     db.add(
@@ -957,7 +975,9 @@ def get_case_detail(
             last_r = max(img.reviews, key=lambda review: (review.created_at, review.id))
         pred_data = None
         if img.predictions:
-            last_p = next((prediction for prediction in img.predictions if last_r and prediction.id == last_r.prediction_id), None)
+            last_p = next(
+                (prediction for prediction in img.predictions if last_r and prediction.id == last_r.prediction_id), None
+            )
             last_p = last_p or max(img.predictions, key=lambda prediction: (prediction.created_at, prediction.id))
             prediction_measurements = last_p.measurements if isinstance(last_p.measurements, dict) else {}
             prov = (
@@ -974,9 +994,7 @@ def get_case_detail(
                 else _strip_unverified_physical_measurements(prediction_measurements)
             )
             safe_prediction_provenance = (
-                prov
-                if prediction_measurements_trusted
-                else _strip_unverified_physical_measurements(prov)
+                prov if prediction_measurements_trusted else _strip_unverified_physical_measurements(prov)
             )
             pred_data = {
                 "prediction_id": last_p.id,
@@ -1024,9 +1042,7 @@ def get_case_detail(
                     else None
                 ),
                 "total_area_cm2": (
-                    last_r.total_area_cm2
-                    if verified_source and _finite_physical_value(last_r.total_area_cm2)
-                    else None
+                    last_r.total_area_cm2 if verified_source and _finite_physical_value(last_r.total_area_cm2) else None
                 ),
                 "verified_mask_rle": last_r.verified_mask_rle,
                 "created_at": last_r.created_at.strftime("%d/%m/%Y %H:%M"),
@@ -1049,7 +1065,8 @@ def get_case_detail(
         "study_id": study.id,
         "study_code": study.study_code,
         "visit_no": study.visit_no,
-        "patient_id": study.patient.anonymized_pid if study.patient else None,
+        "patient_id": patient_display_id(study.patient, facility_id=study.facility_id)
+        or (study.patient.anonymized_pid if study.patient else None),
         "patient_directory_id": study.patient_directory_id,
         "patient_name": study.directory_patient.display_name if study.directory_patient else None,
         "report_header": report_header,
@@ -1058,11 +1075,15 @@ def get_case_detail(
         "status": study.status,
         "review_revision": getattr(study, "review_revision", 0),
         "correction_id": active_correction.id if active_correction else None,
-        "correction_by": active_correction.technician_id if active_correction and active_correction.status == "PENDING" else None,
+        "correction_by": active_correction.technician_id
+        if active_correction and active_correction.status == "PENDING"
+        else None,
         "correction_status": active_correction.status if active_correction else None,
         "correction_reason": active_correction.reason if active_correction else None,
         "correction_revision": active_correction.review_revision if active_correction else None,
-        "correction_draft": active_correction.draft_payload if active_correction and active_correction.status == "SUBMITTED" else None,
+        "correction_draft": active_correction.draft_payload
+        if active_correction and active_correction.status == "SUBMITTED"
+        else None,
         "latest_review_request_id": latest_batch.request_id if latest_batch else None,
         "ovary_side": study.ovary_side,
         "contralateral_status": study.contralateral_status,
@@ -1119,26 +1140,20 @@ def delete_case(
         # SessionLocal disables autoflush, so remove HITL sessions that hold
         # review_batch_id foreign keys before issuing the bulk batch delete.
         db.flush()
-        db.query(ReviewBatchModel).filter(ReviewBatchModel.study_id == study_id).delete(
-            synchronize_session=False
-        )
+        db.query(ReviewBatchModel).filter(ReviewBatchModel.study_id == study_id).delete(synchronize_session=False)
 
         # UI telemetry is retained only while its case exists. Remove it before
         # deleting the study so buffered interaction events cannot block cleanup
         # or leave event payloads linked to a deleted clinical record.
-        db.query(UIEventModel).filter(UIEventModel.case_id == study_id).delete(
-            synchronize_session=False
-        )
+        db.query(UIEventModel).filter(UIEventModel.case_id == study_id).delete(synchronize_session=False)
 
         # Reviews reference predictions through a composite foreign key. Delete
         # those references before the study/image cascade removes predictions.
         if image_ids:
-            db.query(ActiveLearningQueueModel).filter(
-                ActiveLearningQueueModel.image_id.in_(image_ids)
-            ).delete(synchronize_session=False)
-            db.query(ReviewModel).filter(ReviewModel.image_id.in_(image_ids)).delete(
+            db.query(ActiveLearningQueueModel).filter(ActiveLearningQueueModel.image_id.in_(image_ids)).delete(
                 synchronize_session=False
             )
+            db.query(ReviewModel).filter(ReviewModel.image_id.in_(image_ids)).delete(synchronize_session=False)
             db.flush()
 
         db.delete(study)
@@ -1194,9 +1209,7 @@ def delete_case(
                 },
             )
 
-        delete_committed = _verify_case_delete_commit(
-            bind, study_id, actor_username, pending_deletion_ids
-        )
+        delete_committed = _verify_case_delete_commit(bind, study_id, actor_username, pending_deletion_ids)
         if active_learning_transaction is not None:
             if delete_committed is True:
                 active_learning_cleanup_pending = not active_learning_transaction.finalize()
@@ -1257,11 +1270,7 @@ def get_case_image(
         raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
     require_case_read_access(db, current_user, study)
 
-    image_record = (
-        db.query(ImageModel)
-        .filter(ImageModel.id == image_id, ImageModel.study_id == study_id)
-        .first()
-    )
+    image_record = db.query(ImageModel).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).first()
     if not image_record or not image_record.raw_path or not os.path.isfile(image_record.raw_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh.")
     return FileResponse(image_record.raw_path, media_type="image/png")

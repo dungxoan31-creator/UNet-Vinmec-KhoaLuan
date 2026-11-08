@@ -2,7 +2,6 @@ import { acquireLease } from "./leases.js";
 import { organizeAssessment } from "./assessment-layout.js";
 import { classificationText, classificationNote } from "./image-classification.js";
 import { logout } from "./auth.js";
-import { saveCorrection } from "./corrections.js";
 import { state, role, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
 import { openCase } from "./cases.js";
 import { patientRecordLabel } from "./patient-labels.js";
@@ -59,13 +58,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     if (state.unattributedMaskDraft) {
       toast("Phát hiện bản nháp mask cũ không ghi nhận người tạo; hệ thống không khôi phục để tránh dùng nhầm. Dữ liệu cũ vẫn được giữ trên thiết bị.", true);
     }
-    const correction = role() === "TK" && c.correction_status === "PENDING" && c.correction_by === state.user.id;
-    const recordUiEvent = (...args) => { if (!correction) trackUIEvent(...args); };
+    const recordUiEvent = (...args) => { trackUIEvent(...args); };
     readonly =
       readonly ||
-      (!correction && role() !== "BS") ||
-      ["LOCKED", "SIGNED_PRELIM", "APPROVED"].includes(c.status) ||
-      (c.correction_by && !correction);
+      role() !== "BS" ||
+      ["LOCKED", "SIGNED_PRELIM", "APPROVED"].includes(c.status);
     readonly = readonly || state.draftConflict?.caseId === c.study_id;
     let lease = null;
     if (!readonly) {
@@ -87,7 +84,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       leaseToken: lease?.leaseToken?.() ?? null,
       pageInstanceId: lease?.pageInstanceId ?? null,
     };
-    if (lease?.editable && !correction) {
+    if (lease?.editable) {
       const telemetryLeaseHeaders = {
         "X-Case-Lease-Token": lease.leaseToken(),
         "X-Case-Page-Instance-Id": lease.pageInstanceId,
@@ -182,7 +179,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <div class="viewer-more-menu">
             ${ button("Tải kết quả tham khảo", "export-research", "small")}
             ${ button(signLabel, "sign", "small")}
-            ${ correction ? button("Lưu phiên bản sửa", "save-correction", "small") : ""}
             ${ button("Đăng xuất", "logout", "small")}
           </div>
         </details>
@@ -216,6 +212,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 <div><small>d₁</small><strong id="d1">—</strong></div>
                 <div><small>d₂</small><strong id="d2">—</strong></div>
                 <div><small>Diện tích</small><strong id="area">—</strong></div>
+                <div title="Số nang noãn phát hiện trên lát cắt (FNPS proxy)"><small>Nang (FNPS)</small><strong id="follicleCount" style="color:#ffd166;">—</strong></div>
+                <div title="Số nang trong khoảng 2.0 - 9.0 mm (tiêu chuẩn PCOM/PCOS khi có hiệu chuẩn mm)"><small>2–9 mm</small><strong id="follicleInRange" style="color:#00f0ff;">—</strong></div>
               </div>
               <div class="calibration-controls">
                 <span class="badge" id="calibrationBadge" style="display:none"></span>
@@ -228,6 +226,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <div class="layer-controls" role="group" aria-label="Chế độ xem ảnh">
             ${ ["Gốc", "Mask", "Lớp phủ"].map((label, index) => button(label, "layer-" + index, "small")).join("")}
             <button type="button" class="btn small" data-action="overlay-visibility" aria-label="Hiện/ẩn lớp phủ AI" aria-pressed="false" title="Hiện hoặc ẩn lớp phủ AI">Lớp phủ AI</button>
+            <button type="button" class="btn small primary" data-action="follicle-visibility" id="btnToggleFollicles" aria-pressed="true" title="Hiện hoặc ẩn đánh số từng nang noãn trên ảnh">Nang noãn (FNPS)</button>
             <button type="button" class="btn small" data-action="rerun-ai-model" id="btnRerunAI" title="Chạy suy luận lại bằng mô hình và thiết lập tiền xử lý đã chọn">Chạy lại AI</button>
           </div>
           <details class="view-more">
@@ -332,8 +331,38 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <summary class="small">Nguồn mô hình</summary>
               <p id="modelHash" class="mono"></p>
           </details>
-            <details open>
-              <summary>Kết quả phân tích AI</summary>
+          <details id="folliclePanel" open>
+            <summary>Phân tích nang noãn (FNPS Proxy)</summary>
+            <div class="follicle-panel-content" style="padding:6px 0;font-size:12px;">
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span>Tổng số nang (lát cắt):</span>
+                <strong id="folliclePanelTotal">—</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span>Nang 2–9 mm (tiêu chuẩn PCOM):</span>
+                <strong id="folliclePanelRange">—</strong>
+              </div>
+              <div id="follicleListWrap" style="max-height:130px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;margin-top:6px;background:rgba(0,0,0,0.15);">
+                <table style="width:100%;font-size:11px;border-collapse:collapse;text-align:left;">
+                  <thead>
+                    <tr style="color:#888;border-bottom:1px solid rgba(255,255,255,0.1);">
+                      <th style="padding:2px 4px;">#</th>
+                      <th style="padding:2px 4px;">Đường kính</th>
+                      <th style="padding:2px 4px;">2–9 mm</th>
+                    </tr>
+                  </thead>
+                  <tbody id="follicleTableBody">
+                    <tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">Chưa có dữ liệu nang</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="muted small" style="margin-top:6px;font-size:11px;line-height:1.35;">
+                <em>Lưu ý lâm sàng:</em> Số đo dựa trên lát cắt 2D (FNPS proxy). Tiêu chuẩn PCOM (≥20 nang) dựa trên toàn bộ thể tích buồng trứng (FNPO).
+              </p>
+            </div>
+          </details>
+          <details open>
+            <summary>Kết quả phân tích AI</summary>
               <p id="imageClassification" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
               <button id="btnApplyAiDiagnosis" class="btn small outline" type="button" style="margin-top:8px" hidden>Thêm gợi ý AI vào ghi chú</button>
             </details>
@@ -406,6 +435,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       layer = 2,
       layerBeforeOverlay = 0,
       contour = true,
+      showFollicles = true,
       peek = false,
       comparison = false,
       compareKind = "original",
@@ -447,7 +477,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     uncertaintyLabel.hidden = true;
     uncertaintyLabel.innerHTML =
       '<span><input id="uncertaintyToggle" type="checkbox" disabled> Xem độ bất định của AI</span><small id="uncertaintyInfo" hidden>Độ bất định của mô hình không phải xác suất ác tính.</small>';
-    $("#viewerInternalData").append(uncertaintyLabel);
+    ($("#aiAnalysis") || $("#clinicalPanel") || root).append(uncertaintyLabel);
     const abort = new AbortController(),
       events = { signal: abort.signal };
     const popovers = $$(
@@ -523,24 +553,23 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (filterToggle) filterToggle.disabled = state.busy || selecting || !image || disposed;
       const rerun = $("#btnRerunAI");
       if (rerun) {
-        rerun.disabled = blocked || correction || state.dirty || Boolean(image?.review);
+        rerun.disabled = blocked || state.dirty || Boolean(image?.review);
         rerun.title = state.dirty || image?.review
           ? "Giữ nguyên mask đã rà soát hoặc bản nháp đang chỉnh sửa."
           : "Phân tích lại bằng checkpoint đã xác minh, với tiền xử lý mặc định.";
       }
       const applyAi = $("#btnApplyAiDiagnosis");
-      if (applyAi) applyAi.disabled = blocked || correction;
+      if (applyAi) applyAi.disabled = blocked;
       for (const id of ["notes", "morphology", "iotaMorphology", "oradsScore", "reviewContentAck"])
-        if ($("#" + id)) $("#" + id).disabled = blocked || (correction && ["iotaMorphology", "oradsScore", "reviewContentAck"].includes(id));
-      $("[data-action=quick-print]").disabled = blocked || correction;
+        if ($("#" + id)) $("#" + id).disabled = blocked;
+      $("[data-action=quick-print]").disabled = blocked;
       $("[data-action=save-review]").disabled = blocked || !c.images.every(i => i.seen);
       $("[data-action=save-review]").title = !canReviewFullCase()
         ? (c.ovary_side === 'BOTH' ? 'Vui lòng hoàn tất đánh giá hai bên trước khi tiếp tục.' : 'Vui lòng xem đủ ảnh trước khi lưu.') : '';
       $("#dictationRecord").disabled = blocked;
       $("#dictationInsert").disabled = blocked || $("#dictationPreview").hidden;
-      $("[data-action=calibrate]").disabled = blocked || correction || !state.editing?.leaseToken;
+      $("[data-action=calibrate]").disabled = blocked || !state.editing?.leaseToken;
       $("[data-action=sign]").disabled = blocked || !workflowEnabled || !canReviewFullCase();
-      if ($("[data-action=save-correction]")) $("[data-action=save-correction]").disabled = blocked;
       $("[data-action=manual]").hidden = !editable;
       $("[data-action=no-lesion]").hidden = !editable;
       $("[data-action=manual]").disabled = blocked;
@@ -561,7 +590,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const apply = $("#btnApplyAiDiagnosis");
       apply.hidden = classificationNote(result) === null;
       apply.onclick = () => {
-        if (!canEditCanvas() || state.busy || selecting || correction) return;
+        if (!canEditCanvas() || state.busy || selecting) return;
         const notes = $("#notes");
         const next = classificationNote(image?.prediction?.ai_diagnosis, notes.value);
         if (next === null || next === notes.value) return;
@@ -776,6 +805,49 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             context.strokeText(label, midX + 4 / view.scale, midY - 4 / view.scale);
             context.fillStyle = "#ffd166";
             context.fillText(label, midX + 4 / view.scale, midY - 4 / view.scale);
+          }
+          context.restore();
+        }
+        const follicles = image?.measurements?.follicles;
+        const follicleItems = Array.isArray(follicles?.items) ? follicles.items : [];
+        if (!peek && !isSecond && layer === 2 && showFollicles && follicleItems.length > 0) {
+          context.save();
+          context.lineCap = "round";
+          context.lineJoin = "round";
+          for (const item of follicleItems) {
+            const center = item.viewer_center || item.center;
+            const radius = item.viewer_radius || (item.diameter_px ? item.diameter_px / 2 : 10);
+            if (!Array.isArray(center) || center.length < 2 || !Number.isFinite(center[0]) || !Number.isFinite(center[1])) continue;
+            const cx = center[0];
+            const cy = center[1];
+            const r = Math.max(radius, 4 / view.scale);
+
+            // Follicle boundary circle
+            context.beginPath();
+            context.arc(cx, cy, r, 0, Math.PI * 2);
+            context.strokeStyle = "#101820";
+            context.lineWidth = 3.5 / view.scale;
+            context.stroke();
+            context.strokeStyle = item.in_pcos_range ? "#00f0ff" : "#ffd166";
+            context.lineWidth = 1.8 / view.scale;
+            context.stroke();
+
+            // Number badge circle at center
+            const badgeRadius = Math.max(8 / view.scale, 7);
+            context.beginPath();
+            context.arc(cx, cy, badgeRadius, 0, Math.PI * 2);
+            context.fillStyle = "rgba(16, 24, 32, 0.85)";
+            context.fill();
+            context.strokeStyle = item.in_pcos_range ? "#00f0ff" : "#ffd166";
+            context.lineWidth = 1.2 / view.scale;
+            context.stroke();
+
+            // Number text
+            context.font = `bold ${Math.max(10 / view.scale, 9)}px system-ui, sans-serif`;
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.fillStyle = "#ffffff";
+            context.fillText(String(item.id), cx, cy + 0.5 / view.scale);
           }
           context.restore();
         }
@@ -1040,6 +1112,36 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         format(physical ? m.total_area_cm2 : m.total_area_px) +
         (physical ? " cm²" : " px²");
       $("#measureValues").classList.toggle("pixel", !physical);
+      const fol = m.follicles;
+      const fTotal = fol && Number.isFinite(fol.count) ? fol.count : 0;
+      const fRange = fol && Number.isFinite(fol.count_in_range) ? fol.count_in_range : null;
+      const fCountEl = $("#follicleCount");
+      const fRangeEl = $("#follicleInRange");
+      if (fCountEl) fCountEl.textContent = String(fTotal);
+      if (fRangeEl) fRangeEl.textContent = fRange != null ? String(fRange) : (physical ? "0" : "—");
+
+      const fPanelTotal = $("#folliclePanelTotal");
+      const fPanelRange = $("#folliclePanelRange");
+      if (fPanelTotal) fPanelTotal.textContent = `${fTotal} nang`;
+      if (fPanelRange) fPanelRange.textContent = fRange != null ? `${fRange} nang` : (physical ? "0 nang" : "Chưa hiệu chuẩn mm");
+
+      const fTbody = $("#follicleTableBody");
+      if (fTbody) {
+        const items = Array.isArray(fol?.items) ? fol.items : [];
+        if (items.length === 0) {
+          fTbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">Không có nang trên lát cắt</td></tr>';
+        } else {
+          fTbody.innerHTML = items.map((item) => {
+            const diam = item.diameter_mm != null ? `${item.diameter_mm.toFixed(1)} mm` : `${item.diameter_px.toFixed(0)} px`;
+            const badge = item.in_pcos_range ? '<span style="color:#00f0ff;font-weight:bold;">Đạt</span>' : '<span style="color:#888;">—</span>';
+            return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+              <td style="padding:2px 4px;font-weight:bold;color:#ffd166;">Nang ${item.id}</td>
+              <td style="padding:2px 4px;">${diam}</td>
+              <td style="padding:2px 4px;">${badge}</td>
+            </tr>`;
+          }).join("");
+        }
+      }
       const calBadge = $("#calibrationBadge");
       if (calBadge) {
         calBadge.textContent = manual.length
@@ -1170,6 +1272,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           calibrated: Boolean(image.measurements?.calibrated),
           calibration_source: image.measurements?.calibration_source,
           pixel_spacing_mm: image.measurements?.pixel_spacing_mm ?? image.pixel_spacing_mm,
+          follicles: { count: 0, count_in_range: image.measurements?.calibrated ? 0 : null, items: [] },
         };
         image.measurements = emptyMeas;
         displayMeasurements(emptyMeas);
@@ -1188,6 +1291,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           calibrated: wasCalibrated,
           calibration_source: calSource,
           pixel_spacing_mm: image.measurements?.pixel_spacing_mm ?? image.pixel_spacing_mm,
+          follicles: { count: 0, count_in_range: image.measurements?.calibrated ? 0 : null, items: [] },
           _pending: true,
         };
         image.measurements = interimMeas;
@@ -1249,6 +1353,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           calibrated: Boolean(image.measurements?.calibrated),
           calibration_source: image.measurements?.calibration_source,
           pixel_spacing_mm: image.measurements?.pixel_spacing_mm ?? image.pixel_spacing_mm,
+          follicles: { count: 0, count_in_range: image.measurements?.calibrated ? 0 : null, items: [] },
         };
         image.measurements = emptyMeas;
         displayMeasurements(emptyMeas);
@@ -1288,7 +1393,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       image.history.push(encode(image.mask));
       if (image.history.length > 50) image.history.shift();
       image.redo = [];
-      if (!correction) tracker.startStroke(image.image_id);
+      tracker.startStroke(image.image_id);
     };
     const changed = ({
       refreshMeasurements = true,
@@ -1298,7 +1403,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       candidateParameters = null,
       candidateProvenance = null,
     } = {}) => {
-      if (!correction) tracker.commitEdit(image.image_id, {
+      tracker.commitEdit(image.image_id, {
         tool: toolName,
         changed_pixels: changedPixels,
         candidate_parameters: candidateParameters,
@@ -1540,7 +1645,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         else
           sourceCtx.drawImage(bitmap, box.left, box.top, box.width, box.height);
         image.seen = true;
-        if (!correction) tracker.track(image.image_id, "PREDICTION_VIEWED");
+        tracker.track(image.image_id, "PREDICTION_VIEWED");
       } catch (error) {
         if (version === selectionSerial && !disposed) {
           selecting = false;
@@ -1884,14 +1989,14 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         if (previous) {
           image.redo.push(encode(image.mask));
           image.mask = decode(previous);
-          if (!correction) tracker.track(image.image_id, "UNDO");
+          tracker.track(image.image_id, "UNDO");
         }
       } else if (action === "redo") {
         const next = image.redo.pop();
         if (next) {
           image.history.push(encode(image.mask));
           image.mask = decode(next);
-          if (!correction) tracker.track(image.image_id, "REDO");
+          tracker.track(image.image_id, "REDO");
         }
       } else if (["clear", "reset"].includes(action)) {
         if (
@@ -1905,7 +2010,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         beforeEdit();
         image.mask =
           action === "clear" ? new Uint8Array(262144) : image.aiMask.slice();
-        if (!correction) tracker.track(
+        tracker.track(
           image.image_id,
           action === "clear" ? "CLEAR_MASK" : "RESET_AI",
         );
@@ -1944,6 +2049,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       (b) => (b.onclick = () => setLayer(Number(b.dataset.action.slice(-1)))),
     );
     overlayVisibilityButton.onclick = toggleOverlayVisibility;
+    const follicleVisibilityButton = $(`[data-action="follicle-visibility"]`);
+    if (follicleVisibilityButton) {
+      follicleVisibilityButton.onclick = () => {
+        showFollicles = !showFollicles;
+        follicleVisibilityButton.setAttribute("aria-pressed", String(showFollicles));
+        follicleVisibilityButton.classList.toggle("primary", showFollicles);
+        schedule();
+      };
+    }
     $("[data-action=contour]").onclick = () => {
       contour = !contour;
       schedule();
@@ -2133,7 +2247,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       btnRerunAI.onclick = async () => {
         if (!image?.image_id) return toast("Chưa chọn ảnh để chạy dự đoán.", true);
         if (state.busy) return toast("Hệ thống đang xử lý tác vụ khác, vui lòng chờ giây lát.", true);
-        if (!canEditCanvas() || selecting || correction || state.dirty || image.review) return;
+        if (!canEditCanvas() || selecting || state.dirty || image.review) return;
         const targetImage = image;
         setBusy(true);
         const query = "?generate_overlay=true";
@@ -2146,6 +2260,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           }
           const pred = await request(`/api/predict/${encodeURIComponent(image.image_id)}${query}`, {
             method: "POST",
+            timeoutMs: 120_000,
             headers,
           });
           if (pred && !disposed && image === targetImage && canEditCanvas()) {
@@ -2291,7 +2406,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const wrap = $("#customChipsWrap");
       if (!wrap) return;
       const customChips = image?.customChips || [];
-      wrap.innerHTML = customChips.map((tag) => 
+      wrap.innerHTML = customChips.map((tag) =>
         `<span class="chip-custom-wrap"><button type="button" class="chip custom" data-chip="${esc(tag)}">${esc(tag)}</button><button type="button" class="chip-remove" data-remove-chip="${esc(tag)}" title="Xóa đặc điểm" aria-label="Xóa ${esc(tag)}">×</button></span>`
       ).join("");
       wrap.querySelectorAll("[data-chip]").forEach((b) => {
@@ -2360,13 +2475,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("[data-action=no-lesion]").onclick = async () => {
       await act("clear");
     };
-    const correctionSave = $("[data-action=save-correction]");
-    if (correctionSave) {
-      correctionSave.disabled = readonly;
-      correctionSave.onclick = () => {
-        if (!readonly) saveCorrection();
-      };
-    }
     $("[data-action=sign]").onclick = () => openSignoff();
     $("[data-action=save-review]").disabled = true;
     $("[data-action=save-review]").onclick = async () => {
@@ -2686,7 +2794,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           "sign",
           "quick-print",
           "save-review",
-          "save-correction",
           "calibrate",
           "manual",
           "no-lesion",
@@ -2708,10 +2815,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     });
     const onVisibilityChange = () => {
       if (!image) return;
-      if (!correction) {
-        if (document.hidden) tracker.recordPause(image.image_id);
-        else tracker.recordResume(image.image_id);
-      }
+      if (document.hidden) tracker.recordPause(image.image_id);
+      else tracker.recordResume(image.image_id);
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     active = {

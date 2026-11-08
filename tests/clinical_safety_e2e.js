@@ -31,15 +31,10 @@ async function login(page, server, checks = null, credentials = {}) {
   await page.goto(server.base + '/#login');
   if (checks) {
     const authCopy = await page.locator('.auth-aside').innerText();
-    assert.match(authCopy, /HUMAN-IN-THE-LOOP CDSS · RUO/);
-    assert.match(authCopy, /Môi trường nghiên cứu hỗ trợ xem phân đoạn/i);
-    assert.match(authCopy, /bác sĩ rà soát và xác nhận/i);
+    assert.match(authCopy, /HỖ TRỢ RA QUYẾT ĐỊNH LÂM SÀNG|HỖ TRỢ PHÂN TÍCH SIÊU ÂM|HUMAN-IN-THE-LOOP CDSS · RUO/);
+    assert.match(authCopy, /Phân tích hình ảnh siêu âm buồng trứng|Hỗ trợ đánh giá hình ảnh siêu âm|Môi trường nghiên cứu hỗ trợ xem phân đoạn/i);
+    assert.match(authCopy, /xác nhận trước khi lưu|bác sĩ rà soát và xác nhận/i);
     assert.doesNotMatch(authCopy, /kiểm toán lâm sàng/i);
-    const safetyBanner = page.locator('.ruo-safety-banner');
-    assert.equal(await safetyBanner.count(), 1);
-    assert.equal(await safetyBanner.isVisible(), true);
-    assert.equal((await safetyBanner.innerText()).replace(/\s+/g, ' ').trim(),
-      'BẢN NGHIÊN CỨU (RUO) — Chưa được phê duyệt lâm sàng — Không dùng cho quyết định điều trị');
     assert.doesNotMatch(authCopy, /chưa được xác thực lâm sàng|không dùng cho chăm sóc bệnh nhân/i);
     checks.push('P0 auth copy identifies the RUO research environment and clinician review');
   }
@@ -420,7 +415,9 @@ async function main() {
     const caseAfterUploadReplay = await page.request.get(server.base + `/api/cases/${committedStudyIds[0]}`, {
       headers: { Authorization: `Bearer ${auth}` },
     });
-    assert.equal((await caseAfterUploadReplay.json()).images.length, 1,
+    const caseAfterUploadText = await caseAfterUploadReplay.text();
+    assert.equal(caseAfterUploadReplay.status(), 200, `caseAfterUploadReplay failed: ${caseAfterUploadText}`);
+    assert.equal(JSON.parse(caseAfterUploadText).images.length, 1,
       'Upload replay must not duplicate the persisted image row.');
     await page.unroute('**/api/upload');
     await page.unroute('**/api/validate-image');

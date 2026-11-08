@@ -6,6 +6,9 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from argon2.low_level import Type as Argon2Type
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -13,23 +16,42 @@ from backend.db.database import UserModel, get_db
 
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
+_ARGON2ID_HASHER = PasswordHasher(
+    time_cost=2,
+    memory_cost=19 * 1024,
+    parallelism=1,
+    hash_len=32,
+    salt_len=16,
+    type=Argon2Type.ID,
+)
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
-    return f"{salt}:{key.hex()}"
+    return _ARGON2ID_HASHER.hash(password)
+
+
+def password_hash_needs_rehash(hashed: str) -> bool:
+    if not hashed.startswith("$argon2id$"):
+        return True
+    try:
+        return _ARGON2ID_HASHER.check_needs_rehash(hashed)
+    except (InvalidHashError, VerificationError, TypeError, ValueError):
+        return True
 
 
 def verify_password(password: str, hashed: str) -> bool:
     try:
-        if not hashed or ":" not in hashed:
+        if not hashed:
+            return False
+        if hashed.startswith("$argon2id$"):
+            return _ARGON2ID_HASHER.verify(hashed, password)
+        if ":" not in hashed:
             return False
         salt, key_hex = hashed.split(":", 1)
         expected_key = bytes.fromhex(key_hex)
         key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
         return secrets.compare_digest(key, expected_key)
-    except Exception:
+    except (InvalidHashError, VerificationError, TypeError, ValueError):
         return False
 
 
@@ -38,6 +60,7 @@ def _signing_key() -> str:
     if len(key) < 32:
         try:
             from backend.app.config import DATA_DIR
+
             secret_file = os.path.join(DATA_DIR, ".app_jwt_secret")
             if os.path.isfile(secret_file):
                 with open(secret_file, encoding="ascii") as sf:
