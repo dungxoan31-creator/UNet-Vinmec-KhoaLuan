@@ -141,7 +141,8 @@ a:hover {
 }
 
 .sidebar a,
-.sidebar .nav-bottom > a {
+.sidebar .nav-bottom > a,
+.sidebar .sidebar-action {
   min-height: 42px;
   padding: 9px 12px;
   gap: 11px;
@@ -150,21 +151,32 @@ a:hover {
   color: #D5E0E8;
   font-size: 14px;
   font-weight: 500;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
 }
 
-.sidebar a svg {
+.sidebar a svg,
+.sidebar .sidebar-action svg {
   width: 18px;
   height: 18px;
   color: #B9CAD8;
+  flex-shrink: 0;
 }
 
-.sidebar a:hover {
+.sidebar a:hover,
+.sidebar .sidebar-action:hover {
   color: #FFFFFF;
   background: var(--sidebar-hover);
 }
 
 .sidebar a:hover svg,
-.sidebar a.active svg {
+.sidebar a.active svg,
+.sidebar .sidebar-action:hover svg {
   color: #FFD783;
 }
 
@@ -555,108 +567,336 @@ tbody tr:hover {
   color: var(--success-text);
 }
 
+/* =========================================================================
+   AUTH WORKSTATION LAYOUT & REFINED CLINICAL AESTHETICS (PRODUCTION)
+   ========================================================================= */
+
 .auth-layout {
-  min-height: calc(100dvh - var(--notice-stack-height) - var(--statusbar-height));
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
   background: var(--surface);
+  overflow-x: hidden;
 }
 
 .auth-aside {
-  padding: 48px clamp(32px, 4vw, 64px);
-  background: var(--sidebar);
-  border: 0;
+  position: relative;
+  padding: clamp(36px, 5vh, 56px) clamp(32px, 4.5vw, 64px);
+  background: var(--sidebar); /* #102A43 Navy */
+  color: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-sizing: border-box;
 }
 
 .auth-aside::before {
-  display: none;
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 10% 20%, rgba(24, 125, 187, 0.12) 0%, transparent 60%);
+  pointer-events: none;
+}
+
+.brand-mark {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .brand-mark .vinmec-logo-card {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .brand-mark .vinmec-logo {
-  width: 144px;
+  width: 112px;
   height: auto;
-  max-height: none;
+  aspect-ratio: 1616 / 973;
   object-fit: contain;
+  display: block;
 }
 
 .brand-subtext {
-  gap: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .brand-subtext .brand-name {
   color: #FFFFFF;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.015em;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  line-height: 1.25;
 }
 
 .brand-subtext .brand-dept {
-  color: #D5E0E8;
+  color: #CBD5E1;
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
 }
 
 .auth-aside-content {
-  max-width: 560px;
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+  margin: clamp(32px, 6vh, 64px) 0 auto 0;
+}
+
+.eyebrow-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: rgba(24, 125, 187, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: #BAE6FD;
+  margin-bottom: 18px;
+  text-transform: uppercase;
+}
+
+.eyebrow-badge .pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-gold);
+  box-shadow: 0 0 6px rgba(217, 154, 43, 0.6);
 }
 
 .auth-aside h1 {
   color: #FFFFFF;
-  font-size: clamp(30px, 3.2vw, 40px);
-  font-weight: 650;
-  line-height: 1.16;
-  letter-spacing: -0.03em;
+  font-size: clamp(28px, 2.5vw, 36px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  margin: 0 0 16px 0;
+  max-width: 480px;
 }
 
 .auth-aside p {
   color: #D5E0E8;
+  font-size: 14.5px;
+  line-height: 1.65;
+  max-width: 460px;
+  margin: 0;
 }
 
-.eyebrow-badge {
-  color: #DCEFFC;
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.18);
-  letter-spacing: 0;
+.auth-aside-footer {
+  position: relative;
+  z-index: 1;
+  padding-top: clamp(24px, 4vh, 40px);
 }
 
-.eyebrow-badge .pulse-dot {
-  background: var(--brand-gold);
+.auth-compliance-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #94A3B8;
+  font-size: 11.5px;
+  letter-spacing: 0.015em;
 }
 
-.auth-badge {
-  color: #E5EDF3;
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.18);
+.auth-compliance-note .compliance-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10B981;
 }
 
-.auth-badge .badge-dot {
-  background: #3AB486;
-}
-
+/* Right Column: Login Card */
 .auth-card {
-  max-width: 480px;
-  padding: 40px clamp(24px, 4vw, 48px);
+  align-self: center;
+  max-width: 440px;
+  width: 100%;
+  padding: clamp(32px, 5vh, 48px) clamp(24px, 4vw, 44px);
+  margin: auto;
+  box-sizing: border-box;
+  background: #FFFFFF;
 }
 
 .auth-card h2 {
   color: var(--text-primary);
-  font-size: 25px;
-  font-weight: 650;
+  font-size: 26px;
+  font-weight: 700;
   letter-spacing: -0.025em;
+  margin: 0 0 8px 0;
 }
 
-.auth-card .muted {
+.auth-card > p.muted {
   color: var(--text-secondary);
   font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 24px 0;
+}
+
+.auth-card .field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.auth-card input {
+  height: 44px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  font-size: 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: var(--radius);
+  background: #FFFFFF;
+  color: var(--text-primary);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.auth-card input:hover {
+  border-color: #94A3B8;
+}
+
+.auth-card input:focus {
+  outline: none;
+  border-color: var(--primary-action);
+  box-shadow: 0 0 0 3px rgba(0, 89, 184, 0.15);
+}
+
+/* Password field with strict vertical alignment */
+.password-field {
+  display: grid;
+  position: relative;
+}
+
+.password-field .field,
+.password-field .icon-btn {
+  grid-area: 1 / 1;
+}
+
+.password-field input {
+  padding-right: 46px;
+}
+
+.password-field .icon-btn {
+  align-self: end;
+  justify-self: end;
+  margin: 0 4px 22px 0;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+
+.password-field .icon-btn:hover {
+  color: var(--primary-action);
+  background: var(--surface-soft);
+}
+
+.password-field .icon-btn:focus-visible {
+  outline: 2px solid var(--primary-action);
+  outline-offset: 1px;
+}
+
+.auth-card .btn.primary {
+  height: 44px;
+  font-size: 14.5px;
+  font-weight: 600;
+  border-radius: var(--radius);
+  background: var(--primary-action);
+  border: 1px solid var(--primary-action);
+  color: #FFFFFF;
+  margin-top: 8px;
+  box-shadow: 0 1px 2px rgba(0, 89, 184, 0.15);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+
+.auth-card .btn.primary:hover {
+  background: var(--primary-action-hover);
+  border-color: var(--primary-action-hover);
+  box-shadow: 0 2px 6px rgba(0, 89, 184, 0.25);
+}
+
+.auth-card .btn.primary:focus-visible {
+  outline: 3px solid rgba(0, 89, 184, 0.35);
+  outline-offset: 2px;
+}
+
+.auth-card .btn.primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.auth-card-links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
 }
 
 .auth-card .text-link {
-  color: var(--accent-text);
-  font-size: 14px;
+  color: var(--primary-action);
+  font-size: 13.5px;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  display: inline-block;
+  transition: color var(--dur-fast);
+}
+
+.auth-card .text-link:hover {
+  color: var(--primary-action-hover);
+  text-decoration: underline;
+}
+
+.auth-card .text-link:focus-visible {
+  outline: 2px solid var(--primary-action);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.auth-card .form-error {
+  color: var(--error-text);
+  font-size: 13px;
+  font-weight: 500;
+  margin: 10px 0 0 0;
+  min-height: 18px;
+}
+
+.auth-card .form-error:empty {
+  display: none;
 }
 
 .brand-mark .vinmec-logo,
@@ -819,13 +1059,18 @@ body.viewer-mode .viewer-grid {
   .auth-layout {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .auth-aside {
     display: flex;
+    flex-direction: column;
     min-height: 0;
-    padding: 18px 20px 20px;
-    gap: 18px;
+    padding: 24px 24px 20px;
+    gap: 16px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
   .brand-mark {
@@ -833,41 +1078,52 @@ body.viewer-mode .viewer-grid {
   }
 
   .brand-mark .vinmec-logo-card {
-    padding: 6px 8px;
+    padding: 6px 10px;
   }
 
   .brand-mark .vinmec-logo {
-    width: 112px;
+    width: 100px;
   }
 
   .brand-subtext .brand-name {
-    font-size: 11px;
+    font-size: 12.5px;
+  }
+
+  .brand-subtext .brand-dept {
+    font-size: 11.5px;
   }
 
   .auth-aside-content {
     margin: 0;
+    max-width: 580px;
   }
 
   .auth-aside-content .eyebrow-badge {
-    margin-bottom: 10px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    padding: 4px 10px;
   }
 
   .auth-aside h1 {
-    margin-bottom: 0;
-    font-size: 24px;
-    line-height: 1.18;
+    margin-bottom: 8px;
+    font-size: 22px;
+    line-height: 1.25;
   }
 
-  .auth-aside-content > p,
+  .auth-aside p {
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
   .auth-aside-footer {
     display: none;
   }
 
   .auth-card {
     align-self: start;
-    width: min(100%, 480px);
+    width: min(100%, 460px);
     margin: 0 auto;
-    padding: 28px 22px;
+    padding: 28px 20px;
   }
 
   .statusbar {
@@ -941,24 +1197,37 @@ body.viewer-mode .viewer-grid {
   }
 
   .auth-aside {
-    padding: 16px;
-    gap: 14px;
+    padding: 16px 14px;
+    gap: 10px;
   }
 
   .brand-mark .vinmec-logo {
-    width: 96px;
+    width: 88px;
+  }
+
+  .brand-subtext .brand-name {
+    font-size: 11.5px;
   }
 
   .brand-subtext .brand-dept {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .auth-aside h1 {
-    font-size: 22px;
+    font-size: 19px;
+  }
+
+  .auth-aside p {
+    display: none;
   }
 
   .auth-card {
-    padding: 24px 18px;
+    padding: 20px 14px;
+    width: 100%;
+  }
+
+  .auth-card h2 {
+    font-size: 22px;
   }
 
   .statusbar {
@@ -1570,6 +1839,8 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
   padding: 16px 20px;
   gap: 12px 24px;
   min-width: 0;
+  scroll-margin-bottom: 36px;
+  scroll-margin-top: 85px;
 }
 
 .assessment-group {
@@ -1597,7 +1868,7 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
 #clinicalPanel [data-action="save-review"] { width: 100%; min-height: 44px; margin-top: 8px; }
 
 .intake-workspace {
-  padding-bottom: 52px;
+  padding-bottom: calc(var(--statusbar-height, 36px) + 40px);
 }
 
 @media (min-width: 1200px) and (max-height: 820px) {
@@ -1643,6 +1914,8 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
   .intake-action-bar {
     padding: 12px 16px;
     align-items: stretch;
+    scroll-margin-bottom: 36px;
+    scroll-margin-top: 85px;
   }
   .intake-action-bar #intakeHint {
     flex-basis: 100%;

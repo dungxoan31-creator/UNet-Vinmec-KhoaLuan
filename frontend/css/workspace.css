@@ -305,6 +305,28 @@ small {
 .sidebar .nav-bottom {
   margin-top: auto;
 }
+.sidebar .sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: var(--radius);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background var(--dur) ease, color var(--dur) ease;
+}
+.sidebar .sidebar-action:hover {
+  background: var(--hover);
+  text-decoration: none;
+  color: var(--text);
+}
 .main {
   margin: 64px 0 34px 220px;
   padding: 30px 36px;
@@ -741,7 +763,8 @@ textarea[aria-invalid="true"] {
   margin-top: 4px;
 }
 .auth-layout {
-  min-height: calc(100vh - 34px);
+  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 1.1fr 1fr;
   background: var(--surface);
@@ -2733,6 +2756,43 @@ body.viewer-mode > .statusbar .model-status {
 .intake-workspace .page-heading { margin: 12px 0; }
 .intake-workspace .page-heading h1 { font-size: 24px; }
 .intake-identity { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.intake-identity-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  margin-bottom: 12px;
+}
+.intake-patient-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.intake-patient-name {
+  font-size: 15px;
+  color: var(--text-main);
+}
+.intake-visit-tag {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+.intake-visit-tag strong {
+  color: var(--accent);
+}
+.intake-identity-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .intake-metadata .panel-body { padding: 16px; gap: 12px 20px; }
 .intake-metadata .field { margin: 0; min-width: 0; }
 .intake-date { display: flex; gap: 8px; }

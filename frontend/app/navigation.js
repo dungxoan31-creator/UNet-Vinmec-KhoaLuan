@@ -2,7 +2,7 @@ import { state, role, can, preferences } from "./state.js";
 import { BRAND_NAME, BRAND_CLASS, BRAND_LOGO_SRC, BRAND_ALT } from "./branding.js";
 import { t } from "./i18n.js";
 import { $, $$, esc, icon, button, modal, toast } from "./ui.js";
-import { renderAuth, bindAuth, logout } from "./auth.js";
+import { renderAuth, bindAuth, logout } from "./auth.js?v=20261108-v5-remediated";
 import {
   renderDashboard,
   renderCases,
@@ -20,6 +20,7 @@ import { renderPersonal } from "./personal.js";
 import { nextCase } from "./workflow.js";
 import { showOnboardingPrompt } from "./onboarding.js";
 import { patientRecordLabel } from "./patient-labels.js";
+import { showCapabilitiesModal } from "./capabilities-modal.js";
 const routes = {
   dashboard: "grid",
   intake: "upload",
@@ -122,6 +123,7 @@ function shell(route) {
       <p class="nav-label">Công việc</p>
       ${navLinks}
       <div class="nav-bottom">
+        <button type="button" class="sidebar-action" id="capabilitiesTrigger" title="Năng lực AI & Trích dẫn khoa học" aria-label="Năng lực AI & Trích dẫn khoa học">${icon("chart")}<span>Năng lực AI & Trích dẫn khoa học</span></button>
         <a href="#preferences" aria-label="${esc(t("preferences", language))}" title="${esc(t("preferences", language))}">${icon("settings")}<span>${esc(t("preferences", language))}</span></a>
         <p class="nav-label">${roleLabel}</p>
       </div>
@@ -200,6 +202,9 @@ function shell(route) {
     applyTheme(route);
   };
   $("#quickSearch").onclick = quickSearch;
+  $("#capabilitiesTrigger")?.addEventListener("click", () => {
+    showCapabilitiesModal();
+  });
   $(".next-label")?.addEventListener("click", (e) => {
     e.preventDefault();
     nextCase();
@@ -287,6 +292,12 @@ export async function navigate() {
   if (!location.hash && typeof location !== "undefined" && location.pathname.endsWith("/admin")) {
     route = "admin";
   }
+  let triggerCapabilities = false;
+  if (route === "capabilities") {
+    route = "dashboard";
+    triggerCapabilities = true;
+    history.replaceState(null, "", "#dashboard");
+  }
   route = route || "dashboard";
   if (route === "evaluation" && role() === "BS") {
     location.hash = "#dashboard";
@@ -344,6 +355,9 @@ export async function navigate() {
       cleanup = await renderNotifications(root);
     else cleanup = renderPersonal(root, route);
     if (gen === generation && route === "dashboard") showOnboardingPrompt();
+    if (gen === generation && triggerCapabilities) {
+      setTimeout(() => showCapabilitiesModal(), 50);
+    }
     if (gen === generation)
       state.cleanup = typeof cleanup === "function" ? cleanup : () => {};
     else cleanup?.();
@@ -392,9 +406,12 @@ export function bindGlobal() {
   for (const type of ["online", "offline"])
     window.addEventListener(type, () => {
       state.online = navigator.onLine;
-      $("#connectionText").textContent = state.online
-        ? "Đã kết nối"
-        : "Mất mạng · bản nháp cục bộ";
+      const conn = $("#connectionText");
+      if (conn) {
+        conn.textContent = state.online
+          ? "Đã kết nối"
+          : "Mất mạng · bản nháp cục bộ";
+      }
     });
   window.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
