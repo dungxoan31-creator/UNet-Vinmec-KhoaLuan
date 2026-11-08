@@ -851,7 +851,8 @@ def get_workspace_dashboard_summary(
             return 0
         return q.count()
 
-    today_q = db.query(StudyModel).filter(StudyModel.study_date == date)
+    # Study timestamps are stored as either YYYY-MM-DD or YYYY-MM-DD HH:MM.
+    today_q = db.query(StudyModel).filter(StudyModel.study_date.startswith(date))
     if getattr(current_user, "role", None) == "ADMIN" and not getattr(current_user, "facility_id", None):
         pass
     elif getattr(current_user, "facility_id", None):
@@ -905,7 +906,7 @@ def get_workspace_cases(
 @router.get("/api/cases/{study_id}", response_model=CaseDetailResponse)
 def get_case_detail(
     study_id: str,
-    current_user: UserModel = Depends(get_current_user),
+    current_user: UserModel = Depends(require_case_reader),
     db: Session = Depends(get_db),
 ):
     """
