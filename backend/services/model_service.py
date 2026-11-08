@@ -2,11 +2,14 @@
 Model abstraction and registry for the RUO ovarian ultrasound segmentation prototype.
 The primary checkpoint and architecture are selected by the hash-verified model manifest.
 """
+
+import hashlib
 import json
 import math
 import os
 import tempfile
 import threading
+import time
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -26,11 +29,16 @@ class InferenceAdmission:
     """Bound active and waiting inference requests within one server process."""
 
     def __init__(self, max_running=1, max_waiting=2, timeout_seconds=10.0):
-        if (type(max_running) is not int or not 1 <= max_running <= 64
-                or type(max_waiting) is not int or not 0 <= max_waiting <= 256
-                or isinstance(timeout_seconds, bool)
-                or not isinstance(timeout_seconds, (int, float))
-                or not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 120):
+        if (
+            type(max_running) is not int
+            or not 1 <= max_running <= 64
+            or type(max_waiting) is not int
+            or not 0 <= max_waiting <= 256
+            or isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds)
+            or not 0 < timeout_seconds <= 120
+        ):
             raise ValueError("Invalid inference admission limits")
         self._capacity = threading.BoundedSemaphore(max_running + max_waiting)
         self._running = threading.BoundedSemaphore(max_running)
@@ -89,7 +97,9 @@ class BaseModelAdapter(ABC):
         pass
 
     def get_info(self) -> dict[str, Any]:
-        engine = getattr(self, "engine", None) if getattr(self, "engine", None) else getattr(self, "fallback_engine", None)
+        engine = (
+            getattr(self, "engine", None) if getattr(self, "engine", None) else getattr(self, "fallback_engine", None)
+        )
         checksum = getattr(self, "checksum", None)
         if checksum is None and self.is_loaded and engine is not None:
             checksum = getattr(engine, "model_checksum", None)
@@ -251,7 +261,12 @@ class S4MAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -298,7 +313,12 @@ class UltraSAMAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -348,7 +368,12 @@ class DS2NetAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -397,7 +422,12 @@ class SovaSegAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -447,7 +477,12 @@ class TinyUSFMAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -495,7 +530,12 @@ class CSASegNetAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -543,7 +583,12 @@ class MedSAMAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
@@ -592,13 +637,195 @@ class MedNeXtAdapter(BaseModelAdapter):
     ) -> dict[str, Any]:
         if self.fallback_engine:
             res = self.fallback_engine.run_inference(
-                tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=scale, generate_overlay=generate_overlay, **kwargs
+                tensor_512,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing_mm,
+                scale=scale,
+                generate_overlay=generate_overlay,
+                **kwargs,
             )
             return self._record_primary_fallback(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native MedNeXt inference is not implemented."
         )
+
+
+class NNUNetAdapter(BaseModelAdapter):
+    """
+    Opt-in adapter for nnU-Net 2D PlainConvUNet (trained on MMOTU).
+    Reference: MIC-DKFZ/nnUNet (Apache-2.0) + dynamic_network_architectures.
+    Default status: NOT loaded. Opt-in via load_weights() or explicit registry activation.
+    """
+
+    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+
+    DEFAULT_CHECKPOINT = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "nnUNet_results",
+        "Dataset101_MMOTU",
+        "nnUNetTrainer__nnUNetPlans__2d",
+        "fold_0",
+        "checkpoint_best.safetensors",
+    )
+
+    def __init__(
+        self,
+        fallback_engine: InferenceEngine | None = None,
+        weights_path: str | None = None,
+        device: str | None = None,
+        threshold: float = 0.5,
+    ):
+        super().__init__(
+            name="nnU-Net 2D PlainConvUNet",
+            version="2.0.0",
+            architecture="PlainConvUNet 2D (nnU-Net Plans)",
+        )
+        self.fallback_engine = fallback_engine
+        self.default_weights_path = weights_path or self.DEFAULT_CHECKPOINT
+        self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
+        self.threshold = float(threshold)
+        self.is_loaded = False
+        self.model = None
+        self.checkpoint = None
+        self.checksum = None
+
+    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+        path = weights_path or self.default_weights_path
+        if not path or not os.path.isfile(path):
+            self.is_loaded = False
+            self.ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+            return False
+
+        if device:
+            self.device = device
+
+        try:
+            from dynamic_network_architectures.architectures.unet import PlainConvUNet
+            from safetensors.torch import load_file
+
+            model = PlainConvUNet(
+                input_channels=1,
+                n_stages=8,
+                features_per_stage=[32, 64, 128, 256, 512, 512, 512, 512],
+                conv_op=torch.nn.Conv2d,
+                kernel_sizes=[[3, 3]] * 8,
+                strides=[[1, 1]] + [[2, 2]] * 7,
+                n_conv_per_stage=[2] * 8,
+                num_classes=2,
+                n_conv_per_stage_decoder=[2] * 7,
+                conv_bias=True,
+                norm_op=torch.nn.InstanceNorm2d,
+                norm_op_kwargs={"eps": 1e-05, "affine": True},
+                dropout_op=None,
+                nonlin=torch.nn.LeakyReLU,
+                nonlin_kwargs={"inplace": True},
+                deep_supervision=True,
+            )
+
+            state = load_file(path)
+            net_state = {
+                k: v for k, v in state.items() if not k.startswith("optimizer_state") and not k.startswith("__")
+            }
+            model.load_state_dict(net_state, strict=False)
+            model.to(self.device)
+            model.eval()
+
+            self.model = model
+            self.checkpoint = path
+            with open(path, "rb") as f:
+                self.checksum = hashlib.sha256(f.read()).hexdigest()
+            self.is_loaded = True
+            self.ADAPTER_MODE = "NATIVE"
+            return True
+        except Exception:
+            self.is_loaded = False
+            self.ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+            return False
+
+    def get_info(self) -> dict[str, Any]:
+        info = super().get_info()
+        info["adapter_mode"] = getattr(self, "ADAPTER_MODE", "FALLBACK_TO_PRIMARY_MODEL")
+        if not self.is_loaded:
+            info["checkpoint_status"] = self._fallback_status()
+        else:
+            info["checkpoint_status"] = f"LOADED — native checkpoint: {self.checkpoint}"
+            info["checksum"] = self.checksum
+            info["threshold"] = self.threshold
+        return info
+
+    def predict(
+        self,
+        tensor_512: torch.Tensor,
+        padded_gray: np.ndarray,
+        pixel_spacing_mm: float = 0.1,
+        scale: float = 1.0,
+        generate_overlay: bool = False,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        if not self.is_loaded or self.model is None:
+            if self.fallback_engine:
+                res = self.fallback_engine.run_inference(
+                    tensor_512,
+                    padded_gray,
+                    pixel_spacing_mm=pixel_spacing_mm,
+                    scale=scale,
+                    generate_overlay=generate_overlay,
+                    **kwargs,
+                )
+                return self._record_primary_fallback(res)
+            raise RuntimeError(f"{self.name}: Checkpoint is not loaded and no fallback engine is available.")
+
+        t0 = time.perf_counter()
+        x = tensor_512.to(self.device)
+        with torch.no_grad():
+            out = self.model(x)
+
+        logits = out[0] if isinstance(out, (list, tuple)) else out
+        probs = torch.softmax(logits, dim=1)
+        fg_prob = probs[:, 1, :, :].squeeze(0).cpu().numpy()
+        binary_mask = (fg_prob >= self.threshold).astype(np.uint8)
+
+        if binary_mask.sum() > 0:
+            confidence = float(np.mean(fg_prob[binary_mask > 0]))
+        else:
+            confidence = float(1.0 - np.mean(fg_prob))
+
+        forward_ms = (time.perf_counter() - t0) * 1000.0
+        processing_time_ms = int(round(forward_ms))
+
+        measurements = {}
+        if self.fallback_engine is not None:
+            measurements = self.fallback_engine.extract_calipers_and_measurements(
+                binary_mask,
+                pixel_spacing_mm=pixel_spacing_mm,
+                img_gray=padded_gray,
+            )
+            rle = self.fallback_engine.mask_to_rle(binary_mask)
+        else:
+            rle = InferenceEngine.mask_to_rle(binary_mask)
+
+        return {
+            "mask": binary_mask,
+            "binary_mask_np": binary_mask,
+            "rle_mask": rle,
+            "confidence": round(confidence, 3),
+            "confidence_score": round(confidence, 3),
+            "processing_time_ms": processing_time_ms,
+            "model_name": "nnunet_2d",
+            "provenance": {
+                "model_name": "nnunet_2d",
+                "model_version": self.version,
+                "model_checksum": self.checksum,
+                "device": str(self.device),
+                "threshold": self.threshold,
+                "architecture": self.architecture,
+            },
+            "measurements": measurements,
+            "timings": {
+                "model_forward_ms": round(forward_ms, 2),
+            },
+        }
 
 
 class CandidateModelAdapter(BaseModelAdapter):
@@ -629,12 +856,12 @@ def _get_candidate_models_file() -> str:
     env_dir = os.environ.get("APP_DATA_DIR")
     project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if env_dir:
-        data_dir = os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(project_root, env_dir))
+        data_dir = (
+            os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(project_root, env_dir))
+        )
     else:
         data_dir = os.path.join(project_root, "data")
     return os.path.join(data_dir, "candidate_models.json")
-
-
 
 
 class ModelRegistry:
@@ -671,6 +898,7 @@ class ModelRegistry:
         self.register_adapter("csasegnet", CSASegNetAdapter(fallback_engine=primary_engine))
         self.register_adapter("medsam", MedSAMAdapter(fallback_engine=primary_engine))
         self.register_adapter("mednext", MedNeXtAdapter(fallback_engine=primary_engine))
+        self.register_adapter("nnunet", NNUNetAdapter(fallback_engine=primary_engine))
 
         # File presence and a claimed hash do not mean native weights were loaded.
         # Only each adapter's loader may establish its readiness and provenance.
@@ -701,13 +929,15 @@ class ModelRegistry:
         candidates = []
         for k, v in self.adapters.items():
             if isinstance(v, CandidateModelAdapter):
-                candidates.append({
-                    "key": k,
-                    "name": v.name,
-                    "version": v.version,
-                    "architecture": v.architecture,
-                    "checkpoint": getattr(v, "checkpoint", None),
-                })
+                candidates.append(
+                    {
+                        "key": k,
+                        "name": v.name,
+                        "version": v.version,
+                        "architecture": v.architecture,
+                        "checkpoint": getattr(v, "checkpoint", None),
+                    }
+                )
         directory = os.path.dirname(filepath)
         os.makedirs(directory, exist_ok=True)
         temporary_path = None
@@ -760,7 +990,9 @@ class ModelRegistry:
             if adapter is None:
                 raise ValueError(f"Unknown model key '{model_key}'.")
             if getattr(adapter, "ADAPTER_MODE", None) == "FALLBACK_TO_PRIMARY_MODEL":
-                raise ValueError(f"Model '{model_key}' has no native loaded implementation; use the selected primary model.")
+                raise ValueError(
+                    f"Model '{model_key}' has no native loaded implementation; use the selected primary model."
+                )
 
         with self._admission.slot():
             return adapter.predict(
