@@ -116,9 +116,7 @@ def _preflight_raster_dimensions(contents: bytes) -> None:
 
 
 def _preflight_dicom_dimensions(dicom_dataset) -> None:
-    _reject_oversized_decoded_dimensions(
-        dicom_dataset.get("Columns"), dicom_dataset.get("Rows")
-    )
+    _reject_oversized_decoded_dimensions(dicom_dataset.get("Columns"), dicom_dataset.get("Rows"))
 
 
 def _verify_upload_commit(bind, image_id: str, file_path: str, uploaded_hash: str) -> bool | None:
@@ -180,9 +178,7 @@ def _validated_prediction_letterbox_scale(transform, image_record) -> float | No
     except (OverflowError, TypeError, ValueError):
         return None
     expected_scale = min(512 / width, 512 / height)
-    if not math.isfinite(scale) or scale <= 0 or not math.isclose(
-        scale, expected_scale, rel_tol=1e-12, abs_tol=1e-12
-    ):
+    if not math.isfinite(scale) or scale <= 0 or not math.isclose(scale, expected_scale, rel_tol=1e-12, abs_tol=1e-12):
         return None
 
     expected_new_w = int(width * expected_scale)
@@ -276,14 +272,10 @@ def _stored_prediction_replay_response(
         stored_provenance,
     )
     safe_measurements = (
-        stored_measurements
-        if trusted_measurements
-        else strip_unverified_physical_measurements(stored_measurements)
+        stored_measurements if trusted_measurements else strip_unverified_physical_measurements(stored_measurements)
     )
     safe_provenance = (
-        stored_provenance
-        if trusted_measurements
-        else strip_unverified_physical_measurements(stored_provenance)
+        stored_provenance if trusted_measurements else strip_unverified_physical_measurements(stored_provenance)
     )
     try:
         _, padded_gray, _, iqa_report = preprocessor.preprocess_for_inference(img_np)
@@ -385,7 +377,9 @@ async def upload_image(
             "RIGHT": {"R"},
         }.get(study.ovary_side)
         if allowed_lateralities is not None and laterality not in allowed_lateralities:
-            raise HTTPException(status_code=422, detail="Bên ảnh không khớp với phạm vi bên đã khai báo cho ca khảo sát.")
+            raise HTTPException(
+                status_code=422, detail="Bên ảnh không khớp với phạm vi bên đã khai báo cho ca khảo sát."
+            )
     ext = os.path.splitext(file.filename or "uploaded_image.png")[1].lower()
     if ext not in [".png", ".jpg", ".jpeg", ".dcm"]:
         raise HTTPException(
@@ -479,9 +473,7 @@ async def upload_image(
 
     if upload_key_digest is not None:
         previous_upload = (
-            db.query(ImageModel)
-            .filter(ImageModel.upload_idempotency_key_digest == upload_key_digest)
-            .first()
+            db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
         )
         if previous_upload is not None:
             if previous_upload.upload_idempotency_request_digest != upload_request_digest:
@@ -535,7 +527,10 @@ async def upload_image(
 
         quality = await run_in_threadpool(preprocessor.validate_ultrasound_suitability, img_np)
         if not quality.get("is_acceptable", quality.get("is_suitable", False)):
-            raise HTTPException(status_code=422, detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.")
+            raise HTTPException(
+                status_code=422,
+                detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.",
+            )
 
         h, w = img_np.shape[:2]
         if h * w > MAX_DECODED_IMAGE_PIXELS:
@@ -622,7 +617,9 @@ async def upload_image(
             width=w,
             height=h,
             pixel_spacing_mm=pixel_spacing_mm if pixel_spacing_mm is not None else calibrated_spacing,
-            calibration_source=("MANUAL" if pixel_spacing_mm is not None else "DICOM" if calibrated_spacing is not None else None),
+            calibration_source=(
+                "MANUAL" if pixel_spacing_mm is not None else "DICOM" if calibrated_spacing is not None else None
+            ),
         )
         db.add(image_record)
 
@@ -665,9 +662,7 @@ async def upload_image(
             db.rollback()
             if upload_key_digest is not None:
                 committed_upload = (
-                    db.query(ImageModel)
-                    .filter(ImageModel.upload_idempotency_key_digest == upload_key_digest)
-                    .first()
+                    db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
                 )
                 if committed_upload is not None:
                     if committed_upload.upload_idempotency_request_digest != upload_request_digest:
@@ -686,9 +681,12 @@ async def upload_image(
                         raw_filename=file.filename,
                     )
             orig_str = str(getattr(exc, "orig", exc))
-            if ("uq_study_file_hash" in orig_str or "images.study_id, images.file_hash" in orig_str
-                    or "uq_study_source_content_sha256" in orig_str
-                    or "images.study_id, images.source_content_sha256" in orig_str):
+            if (
+                "uq_study_file_hash" in orig_str
+                or "images.study_id, images.file_hash" in orig_str
+                or "uq_study_source_content_sha256" in orig_str
+                or "images.study_id, images.source_content_sha256" in orig_str
+            ):
                 raise HTTPException(status_code=409, detail="Ảnh này đã tồn tại trong ca khảo sát.") from exc
             if "FOREIGN KEY" in orig_str.upper() or "foreign key" in orig_str.lower():
                 raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.") from exc
@@ -810,15 +808,15 @@ async def extract_intake_metadata(file: UploadFile = File(...), validate_quality
     filename = file.filename or "unknown.png"
     ext = os.path.splitext(filename)[1].lower()
     if ext not in [".png", ".jpg", ".jpeg", ".dcm"]:
-        raise HTTPException(status_code=400, detail="Định dạng file không hợp lệ. Vui lòng chọn PNG, JPG, JPEG hoặc DICOM (.dcm).")
+        raise HTTPException(
+            status_code=400, detail="Định dạng file không hợp lệ. Vui lòng chọn PNG, JPG, JPEG hoặc DICOM (.dcm)."
+        )
 
     if ext == ".dcm":
         try:
             import pydicom
 
-            dicom_header = await run_in_threadpool(
-                pydicom.dcmread, BytesIO(contents), stop_before_pixels=True
-            )
+            dicom_header = await run_in_threadpool(pydicom.dcmread, BytesIO(contents), stop_before_pixels=True)
         except Exception:
             dicom_header = None
         if dicom_header is not None:
@@ -838,7 +836,10 @@ async def extract_intake_metadata(file: UploadFile = File(...), validate_quality
         if validate_quality:
             quality = await run_in_threadpool(preprocessor.validate_ultrasound_suitability, decoded)
             if not quality.get("is_acceptable", quality.get("is_suitable", False)):
-                raise HTTPException(status_code=422, detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.")
+                raise HTTPException(
+                    status_code=422,
+                    detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.",
+                )
         calib = await run_in_threadpool(get_automatic_calibration, tmp_path, decoded)
         return {
             "filename": filename,
@@ -865,20 +866,22 @@ def get_viewer_source(
     image_record = db.query(ImageModel).filter(ImageModel.id == image_id).first()
     if not image_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của ca khảo sát.")
-    study = db.query(StudyModel).filter(StudyModel.id == image_record.study_id).first() if image_record.study_id else None
+    study = (
+        db.query(StudyModel).filter(StudyModel.id == image_record.study_id).first() if image_record.study_id else None
+    )
     if hasattr(current_user, "dependency"):
         facility_id = getattr(study, "facility_id", None) or "FAC-DEFAULT-TEST"
         current_user = db.query(UserModel).filter_by(role="DOCTOR").first() or UserModel(
             id="test-doctor", username="doctor", role="DOCTOR", facility_id=facility_id
         )
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
     if not os.path.isfile(image_record.raw_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh gốc trên máy chủ.")
     decoded = decode_ultrasound_image(image_record.raw_path, grayscale=True)
     if decoded is None:
         raise HTTPException(status_code=422, detail="Không thể giải mã ảnh của ca khảo sát.")
     try:
-        _, padded_gray, _, _ = preprocessor.preprocess_for_inference(
+        _, padded_gray, transform_params, iqa_report = preprocessor.preprocess_for_inference(
             decoded,
             enable_caliper_removal=enable_caliper_removal,
             denoise_method=denoise_method,
@@ -893,6 +896,8 @@ def get_viewer_source(
         "original_image_base64": f"data:image/png;base64,{base64.b64encode(buffer).decode('ascii')}",
         "caliper_removed": bool(enable_caliper_removal),
         "denoise_method": str(denoise_method),
+        "denoise_enl": transform_params.get("denoise_enl") or iqa_report.get("denoise_enl"),
+        "denoise_epi": transform_params.get("denoise_epi") or iqa_report.get("denoise_epi"),
     }
 
 
@@ -915,8 +920,10 @@ def export_source_mask(
     if not image_record or not os.path.isfile(image_record.raw_path):
         raise HTTPException(status_code=404, detail="Source image unavailable.")
 
-    study = db.query(StudyModel).filter(StudyModel.id == image_record.study_id).first() if image_record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    study = (
+        db.query(StudyModel).filter(StudyModel.id == image_record.study_id).first() if image_record.study_id else None
+    )
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
 
     if kind == "reviewed":
         if review_id is not None:
@@ -924,9 +931,12 @@ def export_source_mask(
             if not result or result.image_id != image_id:
                 raise HTTPException(status_code=404, detail="Requested review mask unavailable.")
         else:
-            result = db.query(ReviewModel).filter(ReviewModel.image_id == image_id).order_by(
-                ReviewModel.created_at.desc(), ReviewModel.id.desc()
-            ).first()
+            result = (
+                db.query(ReviewModel)
+                .filter(ReviewModel.image_id == image_id)
+                .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc())
+                .first()
+            )
         rle = result.verified_mask_rle if result else None
     else:
         if prediction_id is not None:
@@ -934,9 +944,12 @@ def export_source_mask(
             if not result or result.image_id != image_id:
                 raise HTTPException(status_code=404, detail="Requested prediction mask unavailable.")
         else:
-            result = db.query(PredictionModel).filter(PredictionModel.image_id == image_id).order_by(
-                PredictionModel.created_at.desc(), PredictionModel.id.desc()
-            ).first()
+            result = (
+                db.query(PredictionModel)
+                .filter(PredictionModel.image_id == image_id)
+                .order_by(PredictionModel.created_at.desc(), PredictionModel.id.desc())
+                .first()
+            )
         rle = result.raw_mask_rle if result else None
     if rle is None:
         raise HTTPException(status_code=404, detail="Requested mask unavailable.")
@@ -955,7 +968,10 @@ def export_source_mask(
     return Response(
         content=buffer.tobytes(),
         media_type="image/png",
-        headers={"Content-Disposition": f"attachment; filename={kind}_mask.png", "X-Mask-Coordinate-Space": "decoded-source-image"},
+        headers={
+            "Content-Disposition": f"attachment; filename={kind}_mask.png",
+            "X-Mask-Coordinate-Space": "decoded-source-image",
+        },
     )
 
 
@@ -982,15 +998,20 @@ def export_decoded_source(
     if not record:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nguồn.")
     study = db.query(StudyModel).filter(StudyModel.id == record.study_id).first() if record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
     decoded = load_decoded_source(record)
     encoded, buffer = cv2.imencode(".png", decoded)
     if not encoded:
         raise HTTPException(status_code=500, detail="Source export failed.")
-    return Response(content=buffer.tobytes(), media_type="image/png", headers={
-        "X-Image-Coordinate-Space": "decoded-source-image",
-        "X-Source-Width": str(decoded.shape[1]), "X-Source-Height": str(decoded.shape[0]),
-    })
+    return Response(
+        content=buffer.tobytes(),
+        media_type="image/png",
+        headers={
+            "X-Image-Coordinate-Space": "decoded-source-image",
+            "X-Source-Width": str(decoded.shape[1]),
+            "X-Source-Height": str(decoded.shape[0]),
+        },
+    )
 
 
 @router.post("/api/images/{image_id}/measurements")
@@ -1005,10 +1026,13 @@ def source_mask_measurements(
     if not record:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh.")
     study = db.query(StudyModel).filter(StudyModel.id == record.study_id).first() if record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
     decoded = load_decoded_source(record)
     return measure_source_mask(
-        decoded, req.rle_mask, preprocessor, model_registry.get_primary_adapter().engine,
+        decoded,
+        req.rle_mask,
+        preprocessor,
+        model_registry.get_primary_adapter().engine,
         get_image_calibration(record),
     )
 
@@ -1031,7 +1055,7 @@ def validate_image_quality(
     if not img_record.study_id:
         raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first()
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
     require_active_case_lease(
         db,
         img_record.study_id,
@@ -1103,7 +1127,7 @@ def run_ai_prediction(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
     file_path = img_record.raw_path
     filename = img_record.filename
     study_id = img_record.study_id
@@ -1130,15 +1154,8 @@ def run_ai_prediction(
 
     validate_pixel_spacing(pixel_spacing_mm)
     stored_calibration = get_image_calibration(img_record)
-    pixel_spacing = (
-        pixel_spacing_mm
-        if pixel_spacing_mm is not None
-        else stored_calibration["pixel_spacing_mm"]
-    )
-    calibration_source = (
-        "MANUAL" if pixel_spacing_mm is not None
-        else stored_calibration["calibration_source"]
-    )
+    pixel_spacing = pixel_spacing_mm if pixel_spacing_mm is not None else stored_calibration["pixel_spacing_mm"]
+    calibration_source = "MANUAL" if pixel_spacing_mm is not None else stored_calibration["calibration_source"]
     prediction_key_digest = None
     prediction_request_digest = None
     if isinstance(idempotency_key, UUID):
@@ -1153,9 +1170,7 @@ def run_ai_prediction(
             },
         )
         previous_prediction = (
-            db.query(PredictionModel)
-            .filter(PredictionModel.idempotency_key_digest == prediction_key_digest)
-            .first()
+            db.query(PredictionModel).filter(PredictionModel.idempotency_key_digest == prediction_key_digest).first()
         )
         if previous_prediction is not None:
             if previous_prediction.idempotency_request_digest != prediction_request_digest:
@@ -1177,9 +1192,13 @@ def run_ai_prediction(
         selected_adapter = model_registry.get_adapter(model_key)
         if selected_adapter is None:
             raise HTTPException(status_code=422, detail="Mã mô hình không tồn tại.")
-        if (not selected_adapter.is_loaded
-                or getattr(selected_adapter, "ADAPTER_MODE", None) == "FALLBACK_TO_PRIMARY_MODEL"):
-            raise HTTPException(status_code=503, detail="Mô hình được chọn chưa có triển khai và checkpoint độc lập đã xác minh.")
+        if (
+            not selected_adapter.is_loaded
+            or getattr(selected_adapter, "ADAPTER_MODE", None) == "FALLBACK_TO_PRIMARY_MODEL"
+        ):
+            raise HTTPException(
+                status_code=503, detail="Mô hình được chọn chưa có triển khai và checkpoint độc lập đã xác minh."
+            )
 
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File ảnh không tồn tại trên ổ đĩa.")
@@ -1246,6 +1265,7 @@ def run_ai_prediction(
 
     import json
     from datetime import UTC
+
     model_sel = getattr(model_registry, "model_selection", {}) or {}
     serving_config_bytes = json.dumps(model_sel, sort_keys=True).encode("utf-8")
     serving_config_sha256 = hashlib.sha256(serving_config_bytes).hexdigest()
@@ -1253,8 +1273,12 @@ def run_ai_prediction(
     primary_ad = model_registry.get_primary_adapter()
     engine_obj = getattr(primary_ad, "engine", None)
 
-    chk_sum = inference_result.get("provenance", {}).get("model_checksum") or getattr(engine_obj, "model_checksum", None)
-    arch_name = inference_result.get("provenance", {}).get("architecture") or getattr(primary_ad, "architecture", "Standard U-Net")
+    chk_sum = inference_result.get("provenance", {}).get("model_checksum") or getattr(
+        engine_obj, "model_checksum", None
+    )
+    arch_name = inference_result.get("provenance", {}).get("architecture") or getattr(
+        primary_ad, "architecture", "Standard U-Net"
+    )
     provenance_payload = {
         "checkpoint_sha256": chk_sum,
         "model_checksum": chk_sum,
@@ -1379,8 +1403,7 @@ def run_ai_prediction(
         "overlay_base64": inference_result.get("overlay_base64") if should_generate_overlay else None,
         "original_image_base64": orig_b64,
         "uncertainty_map_base64": (
-            "data:image/png;base64,"
-            + base64.b64encode(inference_result["uncertainty_map_png"]).decode("ascii")
+            "data:image/png;base64," + base64.b64encode(inference_result["uncertainty_map_png"]).decode("ascii")
             if inference_result.get("uncertainty_map_png")
             else None
         ),
@@ -1394,7 +1417,6 @@ def run_ai_prediction(
         "unified_findings": None,
         "idempotent_replay": False,
     }
-
 
 
 @router.post("/api/images/{image_id}/calibrate")
@@ -1425,7 +1447,7 @@ def calibrate_image_spacing(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
 
     source_tag = calibration_source or "manual_caliper"
     spacing = None
@@ -1433,6 +1455,7 @@ def calibrate_image_spacing(
         eff_dist_mm = known_distance_mm if known_distance_mm is not None else distance_mm
         if eff_dist_mm is not None and eff_dist_mm > 0:
             from backend.core.calibration import derive_pixel_spacing_from_caliper
+
             spacing = derive_pixel_spacing_from_caliper((point1_x, point1_y), (point2_x, point2_y), eff_dist_mm)
             source_tag = "manual_caliper"
     if spacing is None and pixel_spacing_mm is not None:
@@ -1495,15 +1518,18 @@ def calibrate_image_spacing(
 
         # AI-09: Synchronize provenance_json and preserve original inference provenance separately
         from datetime import UTC
+
         calib_history = list(prov.get("calibration_history") or [])
         old_spacing = prov.get("pixel_spacing_mm")
-        calib_history.append({
-            "calibrated_at": datetime.now(UTC).isoformat(),
-            "actor": current_user.username,
-            "previous_pixel_spacing_mm": old_spacing,
-            "new_pixel_spacing_mm": spacing,
-            "calibration_source": source_tag,
-        })
+        calib_history.append(
+            {
+                "calibrated_at": datetime.now(UTC).isoformat(),
+                "actor": current_user.username,
+                "previous_pixel_spacing_mm": old_spacing,
+                "new_pixel_spacing_mm": spacing,
+                "calibration_source": source_tag,
+            }
+        )
         if "original_inference_pixel_spacing_mm" not in prov:
             prov["original_inference_pixel_spacing_mm"] = old_spacing
         prov["pixel_spacing_mm"] = spacing
@@ -1538,7 +1564,6 @@ def calibrate_image_spacing(
     }
 
 
-
 @router.post("/api/v1/inference/interactive-prompt", include_in_schema=False)
 def run_interactive_prompt_segmentation(_req: InteractivePromptRequest):
     """Fail closed until a validated, reviewed interactive-segmentation workflow exists."""
@@ -1571,7 +1596,7 @@ def classify_lesion(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
+    check_facility_access(current_user, getattr(study, "facility_id", None) if study else None)
 
     image_np = load_decoded_source(img_record)
 
@@ -1582,6 +1607,7 @@ def classify_lesion(
         if payload.mask_rle is not None:
             try:
                 from backend.services.inference_engine import InferenceEngine
+
                 if payload.mask_rle.get("shape") != [512, 512]:
                     raise ValueError("Expected viewer mask in 512×512 coordinates.")
                 mask_np = InferenceEngine.rle_to_mask(payload.mask_rle)
@@ -1594,6 +1620,7 @@ def classify_lesion(
         pixel_spacing = get_image_calibration(img_record)["pixel_spacing_mm"]
 
     from backend.services.disease_classifier import DiseaseClassifierService
+
     classifier = DiseaseClassifierService()
     try:
         result = classifier.predict_disease(image_np, mask=mask_np, pixel_spacing_mm=pixel_spacing)
@@ -1633,4 +1660,3 @@ def evaluate_ovarian_volume_and_pcom(
         pixel_spacing_mm=payload.pixel_spacing_mm,
         guideline=payload.guideline,
     )
-

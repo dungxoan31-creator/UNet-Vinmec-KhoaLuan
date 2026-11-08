@@ -6,11 +6,13 @@ Ultrasound Image Preprocessing & Quality Assessment Service:
 - Image Quality Assessment (IQA)
 """
 
+import math
+
 import cv2
 import numpy as np
 import torch
 
-from backend.services.ultrasound_enhancement import SpeckleFilter
+from backend.services.ultrasound_enhancement import SpeckleFilter, UltrasoundMetrics
 
 
 class UltrasoundPreprocessor:
@@ -392,10 +394,14 @@ class UltrasoundPreprocessor:
         method_denoise = self.denoise_method if denoise_method is None else denoise_method
 
         if do_caliper:
-            raise ValueError("Tự động xóa caliper chưa được xác thực; dùng ảnh gốc hoặc chỉ định mặt nạ caliper do bác sĩ xác nhận.")
+            raise ValueError(
+                "Tự động xóa caliper chưa được xác thực; dùng ảnh gốc hoặc chỉ định mặt nạ caliper do bác sĩ xác nhận."
+            )
 
         if method_denoise and method_denoise not in ("none", "lee", "srad", "median"):
-            raise ValueError(f"Denoise method không được hỗ trợ: {method_denoise}. Chỉ chấp nhận: none, lee, srad, median.")
+            raise ValueError(
+                f"Denoise method không được hỗ trợ: {method_denoise}. Chỉ chấp nhận: none, lee, srad, median."
+            )
 
         working_img = image_np.copy()
 
@@ -404,6 +410,10 @@ class UltrasoundPreprocessor:
         else:
             gray = working_img.copy()
 
+        denoise_enl: float | None = None
+        denoise_epi: float | None = None
+        orig_gray = gray.copy()
+
         if method_denoise == "lee" and SpeckleFilter is not None:
             gray = SpeckleFilter.lee_filter(gray)
         elif method_denoise == "srad" and SpeckleFilter is not None:
@@ -411,11 +421,30 @@ class UltrasoundPreprocessor:
         elif method_denoise == "median":
             gray = cv2.medianBlur(gray, 3)
 
+        if method_denoise in ("lee", "srad") and UltrasoundMetrics is not None:
+            try:
+                enl_val = UltrasoundMetrics.compute_equivalent_number_of_looks(gray)
+                if isinstance(enl_val, (int, float)) and math.isfinite(enl_val):
+                    denoise_enl = round(float(enl_val), 2)
+            except Exception:
+                denoise_enl = None
+
+            try:
+                epi_val = UltrasoundMetrics.compute_edge_preservation_index(orig_gray, gray)
+                if isinstance(epi_val, (int, float)) and math.isfinite(epi_val):
+                    denoise_epi = round(float(epi_val), 2)
+            except Exception:
+                denoise_epi = None
+
         # 1. Assess image quality
         iqa_report = self.assess_image_quality(gray)
+        iqa_report["denoise_enl"] = denoise_enl
+        iqa_report["denoise_epi"] = denoise_epi
 
         # 2. Letterbox resize to 512x512
         padded_gray, transform_params = self.letterbox_resize(gray, self.target_size)
+        transform_params["denoise_enl"] = denoise_enl
+        transform_params["denoise_epi"] = denoise_epi
 
         # 3. Match the training loader: CLAHE without an additional median filter.
         enhanced = self.clahe.apply(padded_gray)
@@ -427,4 +456,3 @@ class UltrasoundPreprocessor:
         return tensor, padded_gray, transform_params, iqa_report
 
     preprocess = preprocess_for_inference
-
