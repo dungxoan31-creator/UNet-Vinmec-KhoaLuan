@@ -11,8 +11,32 @@ from typing import Any
 import cv2
 import numpy as np
 
-from backend.core.calibration import normalize_pixel_spacing
+from backend.core.calibration import derive_pixel_spacing_from_caliper, normalize_pixel_spacing
 from backend.services.image_service import extract_dicom_calibration_spacing
+
+
+def calibrate_by_two_point_caliper(
+    point1: tuple[float, float] | list[float],
+    point2: tuple[float, float] | list[float],
+    known_distance_mm: float,
+) -> dict[str, Any]:
+    """Derive calibration from two manual caliper points and known real distance."""
+    spacing = derive_pixel_spacing_from_caliper(point1, point2, known_distance_mm)
+    if spacing is not None:
+        return {
+            "pixel_spacing_mm": spacing,
+            "calibrated": True,
+            "source": "manual_caliper",
+            "confidence": 1.0,
+            "caliper_points": [list(point1), list(point2)],
+            "known_distance_mm": float(known_distance_mm),
+        }
+    return {
+        "pixel_spacing_mm": None,
+        "calibrated": False,
+        "source": "default_uncalibrated",
+        "confidence": 0.0,
+    }
 
 
 def detect_ruler_spacing_from_raster(image_np: np.ndarray) -> tuple[float | None, float]:

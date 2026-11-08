@@ -581,12 +581,15 @@ async def upload_image(
                 raise HTTPException(status_code=403, detail="Chọn một cơ sở trước khi tạo ca khám.")
 
             clean_pid = anonymized_pid.strip() if anonymized_pid else None
-            patient = get_or_create_patient(
-                db,
-                clean_pid,
-                patient_age,
-                facility_id=assigned_facility_id,
-            ) if clean_pid else None
+            try:
+                patient = get_or_create_patient(
+                    db,
+                    clean_pid,
+                    patient_age,
+                    facility_id=assigned_facility_id,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
             if patient:
                 db.flush()
 
@@ -1398,6 +1401,12 @@ def calibrate_image_spacing(
     pixel_spacing_mm: float | None = None,
     distance_mm: float | None = None,
     distance_pixels: float | None = None,
+    point1_x: float | None = None,
+    point1_y: float | None = None,
+    point2_x: float | None = None,
+    point2_y: float | None = None,
+    known_distance_mm: float | None = None,
+    calibration_source: str | None = None,
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     db: Session = Depends(get_db),
@@ -1405,7 +1414,9 @@ def calibrate_image_spacing(
 ):
     """
     Calibrate physical scale (mm/pixel) for an ultrasound image.
-    Supports direct pixel_spacing_mm or depth scale calibration (distance_mm / distance_pixels).
+    Supports:
+    1. Two-point caliper on canvas: (point1_x, point1_y) -> (point2_x, point2_y) with known_distance_mm.
+    2. Direct pixel_spacing_mm or depth scale calibration (distance_mm / distance_pixels).
     Updates ImageModel and recomputes prediction measurements if available.
     """
     img_record = db.query(ImageModel).filter(ImageModel.id == image_id).first()
@@ -1414,10 +1425,17 @@ def calibrate_image_spacing(
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
     check_facility_access(current_user, getattr(study, 'facility_id', None) if study else None)
 
+    source_tag = calibration_source or "manual_caliper"
     spacing = None
-    if pixel_spacing_mm is not None:
+    if point1_x is not None and point1_y is not None and point2_x is not None and point2_y is not None:
+        eff_dist_mm = known_distance_mm if known_distance_mm is not None else distance_mm
+        if eff_dist_mm is not None and eff_dist_mm > 0:
+            from backend.core.calibration import derive_pixel_spacing_from_caliper
+            spacing = derive_pixel_spacing_from_caliper((point1_x, point1_y), (point2_x, point2_y), eff_dist_mm)
+            source_tag = "manual_caliper"
+    if spacing is None and pixel_spacing_mm is not None:
         spacing = validate_pixel_spacing(pixel_spacing_mm)
-    elif distance_mm is not None and distance_pixels is not None and distance_pixels > 0:
+    elif spacing is None and distance_mm is not None and distance_pixels is not None and distance_pixels > 0:
         spacing = float(distance_mm) / float(distance_pixels)
 
     if spacing is None:
@@ -1471,7 +1489,7 @@ def calibrate_image_spacing(
             )
         updated_measurements["calibrated"] = True
         updated_measurements["pixel_spacing_mm"] = spacing
-        updated_measurements["calibration_source"] = "MANUAL"
+        updated_measurements["calibration_source"] = source_tag
 
         # AI-09: Synchronize provenance_json and preserve original inference provenance separately
         from datetime import UTC
@@ -1482,19 +1500,19 @@ def calibrate_image_spacing(
             "actor": current_user.username,
             "previous_pixel_spacing_mm": old_spacing,
             "new_pixel_spacing_mm": spacing,
-            "calibration_source": "MANUAL",
+            "calibration_source": source_tag,
         })
         if "original_inference_pixel_spacing_mm" not in prov:
             prov["original_inference_pixel_spacing_mm"] = old_spacing
         prov["pixel_spacing_mm"] = spacing
-        prov["calibration_source"] = "MANUAL"
+        prov["calibration_source"] = source_tag
         prov["calibration_history"] = calib_history
         prov["last_calibrated_at"] = datetime.now(UTC).isoformat()
         prov["calibrated_by"] = current_user.username
         updated_provenance = prov
 
     img_record.pixel_spacing_mm = spacing
-    img_record.calibration_source = "MANUAL"
+    img_record.calibration_source = source_tag
     if updated_measurements is not None:
         prediction.measurements = updated_measurements
         prediction.provenance_json = updated_provenance

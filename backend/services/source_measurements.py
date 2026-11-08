@@ -16,10 +16,15 @@ def calibration_metadata(stored_spacing, dicom_spacing=None, source=None):
         normalized_dicom_spacing is not None
         and math.isclose(spacing, normalized_dicom_spacing, rel_tol=.001, abs_tol=.00005)
     )
-    if source == "MANUAL":
+    if source in ("MANUAL", "manual_caliper"):
         return {
             "pixel_spacing_mm": float(spacing), "calibrated": True,
-            "calibration_source": "MANUAL",
+            "calibration_source": "manual_caliper" if source == "manual_caliper" else "MANUAL",
+        }
+    if source in ("auto_scalebar", "ruler_detection"):
+        return {
+            "pixel_spacing_mm": float(spacing), "calibrated": True,
+            "calibration_source": "auto_scalebar",
         }
     if source == "DICOM" and verified_dicom:
         return {
@@ -65,14 +70,33 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
             lesion["area_cm2"] = round(lesion["area_px"] * spacing**2 / 100, 3)
             lesion["perimeter_mm"] = round(lesion["perimeter_mm"] * spacing, 2)
     if "follicles" in measurements and measurements["follicles"]:
-        if spacing is None or measurements["follicles"].get("analysis_status") == "FAILED":
-            measurements["follicles"]["diameters_mm"] = None
-            measurements["follicles"]["count_in_range"] = None
+        follicles = measurements["follicles"]
+        items = follicles.get("items", [])
+        if spacing is None or follicles.get("analysis_status") == "FAILED":
+            follicles["diameters_mm"] = None
+            follicles["count_in_range"] = None
+            for item in items:
+                item["diameter_mm"] = None
+                item["in_pcos_range"] = None
         else:
-            diameters_px = measurements["follicles"].get("diameters_px", [])
+            diameters_px = follicles.get("diameters_px", [])
             d_mm = [float(d * spacing) for d in diameters_px]
-            measurements["follicles"]["diameters_mm"] = [round(d, 2) for d in d_mm]
-            measurements["follicles"]["count_in_range"] = sum(2.0 <= d <= 9.0 for d in d_mm)
+            follicles["diameters_mm"] = [round(d, 2) for d in d_mm]
+            follicles["count_in_range"] = sum(2.0 <= d <= 9.0 for d in d_mm)
+            for item in items:
+                d_val = float(item["diameter_px"] * spacing)
+                item["diameter_mm"] = round(d_val, 2)
+                item["in_pcos_range"] = bool(2.0 <= d_val <= 9.0)
+
+        for item in items:
+            if "center" in item:
+                cx, cy = item["center"]
+                item["viewer_center"] = [
+                    round(cx * scale_x + transform["pad_x"], 1),
+                    round(cy * scale_y + transform["pad_y"], 1),
+                ]
+            if "diameter_px" in item:
+                item["viewer_radius"] = round((item["diameter_px"] / 2.0) * scale_x, 1)
     dominant = (
         measurements["lesions"][0]
         if measurements.get("lesions")

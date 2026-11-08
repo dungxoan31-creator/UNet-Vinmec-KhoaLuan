@@ -24,3 +24,27 @@ def normalize_pixel_spacing(value) -> float | None:
     if not math.isfinite(spacing) or not 0 < spacing <= MAX_PIXEL_SPACING_MM:
         return None
     return spacing
+
+
+def derive_pixel_spacing_from_caliper(
+    point1: tuple[float, float] | list[float],
+    point2: tuple[float, float] | list[float],
+    known_distance_mm: float,
+) -> float | None:
+    """Derive millimeter-per-pixel spacing from two caliper points and known distance."""
+    if not isinstance(known_distance_mm, (int, float)) or isinstance(known_distance_mm, bool):
+        return None
+    if not math.isfinite(known_distance_mm) or known_distance_mm <= 0:
+        return None
+    try:
+        x1, y1 = float(point1[0]), float(point1[1])
+        x2, y2 = float(point2[0]), float(point2[1])
+    except (IndexError, TypeError, ValueError):
+        return None
+
+    pixel_distance = math.hypot(x2 - x1, y2 - y1)
+    if not math.isfinite(pixel_distance) or pixel_distance <= 0:
+        return None
+
+    spacing = float(known_distance_mm) / pixel_distance
+    return normalize_pixel_spacing(spacing)
