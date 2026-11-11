@@ -34,7 +34,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import declarative_base, relationship, sessionmaker
+from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from backend.core.hitl_event_types import HITL_EVENT_TYPES
@@ -68,12 +68,18 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
     if isinstance(dbapi_connection, sqlite3.Connection):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=10000")
         cursor.close()
 
 
 _env_db_path = os.environ.get("APP_DB_PATH")
 if _env_db_path:
-    DB_PATH = os.path.abspath(_env_db_path) if os.path.isabs(_env_db_path) else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", _env_db_path))
+    DB_PATH = (
+        os.path.abspath(_env_db_path)
+        if os.path.isabs(_env_db_path)
+        else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", _env_db_path))
+    )
 else:
     DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ovarian_ai.db"))
 
@@ -81,9 +87,9 @@ _env_database_url = os.environ.get("DATABASE_URL")
 if _env_database_url:
     if _env_database_url.startswith(("postgresql://", "postgres://", "postgresql+psycopg://")):
         if _env_database_url.startswith("postgres://"):
-            DATABASE_URL = "postgresql+psycopg://" + _env_database_url[len("postgres://"):]
+            DATABASE_URL = "postgresql+psycopg://" + _env_database_url[len("postgres://") :]
         elif _env_database_url.startswith("postgresql://"):
-            DATABASE_URL = "postgresql+psycopg://" + _env_database_url[len("postgresql://"):]
+            DATABASE_URL = "postgresql+psycopg://" + _env_database_url[len("postgresql://") :]
         else:
             DATABASE_URL = _env_database_url
         engine = create_engine(
@@ -109,8 +115,11 @@ Base = declarative_base()
 
 def connect_sqlite(path: str, **kwargs) -> sqlite3.Connection:
     """Open a raw SQLite connection with the same foreign-key policy as ORM connections."""
+    kwargs.setdefault("timeout", 10.0)
     connection = sqlite3.connect(path, **kwargs)
     connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=10000")
     return connection
 
 
@@ -119,6 +128,13 @@ def generate_visit_code() -> str:
     date_part = datetime.now(UTC).strftime("%Y%m%d")
     random_part = secrets.token_hex(4).upper()
     return f"VIS-{date_part}-{random_part}"
+
+
+def generate_patient_code() -> str:
+    """Generate unique patient directory code: PID-YYMM-XXXX."""
+    date_part = datetime.now(UTC).strftime("%y%m")
+    random_part = secrets.token_hex(2).upper()
+    return f"PID-{date_part}-{random_part}"
 
 
 class FacilityModel(Base):
@@ -180,6 +196,7 @@ class PatientDirectoryModel(Base):
 
     id = Column(String(36), primary_key=True)
     facility_id = Column(String(36), ForeignKey("facilities.id"), nullable=False, index=True)
+    patient_code = Column(String(32), unique=True, nullable=True, index=True)
     display_name = Column(String(120), nullable=False)
     birth_year = Column(Integer, nullable=True)
     version = Column(Integer, default=1, server_default="1", nullable=False)
@@ -308,9 +325,14 @@ class ImageModel(Base):
             "laterality IS NULL OR laterality IN ('R', 'L')",
             name="ck_images_laterality_lr",
         ),
+        CheckConstraint(
+            "quality_status IN ('PENDING_REVIEW', 'ACCEPTED', 'NEEDS_REUPLOAD', 'REJECTED')",
+            name="ck_images_quality_status",
+        ),
         UniqueConstraint("study_id", "file_hash", name="uq_study_file_hash"),
         UniqueConstraint("study_id", "source_content_sha256", name="uq_study_source_content_sha256"),
         Index("uq_images_upload_idempotency_key_digest", "upload_idempotency_key_digest", unique=True),
+        Index("ix_images_replaces_image_id", "replaces_image_id"),
     )
 
     id = Column(String(36), primary_key=True)
@@ -322,6 +344,14 @@ class ImageModel(Base):
     source_content_sha256 = Column(String(64), nullable=True)
     upload_idempotency_key_digest = Column(String(64), nullable=True)
     upload_idempotency_request_digest = Column(String(64), nullable=True)
+    quality_status = Column(
+        String(24),
+        nullable=False,
+        default="PENDING_REVIEW",
+        server_default=text("'PENDING_REVIEW'"),
+    )
+    quality_reason = Column(String(240), nullable=True)
+    replaces_image_id = Column(String(36), ForeignKey("images.id"), nullable=True)
     width = Column(Integer, default=512)
     height = Column(Integer, default=512)
     pixel_spacing_mm = Column(Float, nullable=True)
@@ -437,9 +467,16 @@ class UserModel(Base):
     __table_args__ = (
         Index(
             "uq_users_email_lower",
-            func.lower("email"),
+            func.lower(text("email")),
             unique=True,
             sqlite_where=text("email IS NOT NULL"),
+        ),
+        Index(
+            "uq_users_google_subject",
+            "google_subject",
+            unique=True,
+            sqlite_where=text("google_subject IS NOT NULL"),
+            postgresql_where=text("google_subject IS NOT NULL"),
         ),
     )
 
@@ -447,6 +484,7 @@ class UserModel(Base):
     username = Column(String(50), unique=True, nullable=False)
     email = Column(String(254), nullable=True)
     email_verified = Column(Boolean, default=False, server_default="0", nullable=False)
+    google_subject = Column(String(255), nullable=True)
     password_hash = Column(String(255), nullable=True)
     full_name = Column(String(100), nullable=False)
     role = Column(String(20), default="DOCTOR")  # DOCTOR, ADMIN
@@ -463,6 +501,80 @@ class UserModel(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(UTC))
 
     facility = relationship("FacilityModel", back_populates="users")
+    role_grants = relationship("UserRoleGrantModel", back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def roles(self) -> list[str]:
+        return sorted({grant.role for grant in self.role_grants})
+
+
+class UserRoleGrantModel(Base):
+    __tablename__ = "user_role_grants"
+    __table_args__ = (
+        UniqueConstraint("user_id", "role", name="uq_user_role_grants_user_role"),
+        CheckConstraint("role IN ('ADMIN', 'DOCTOR')", name="ck_user_role_grants_canonical_role"),
+        Index(
+            "uq_user_role_grants_admin",
+            "role",
+            unique=True,
+            sqlite_where=text("role = 'ADMIN'"),
+            postgresql_where=text("role = 'ADMIN'"),
+        ),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+
+    user = relationship("UserModel", back_populates="role_grants")
+
+
+class PendingGoogleIdentityLinkModel(Base):
+    __tablename__ = "pending_google_identity_links"
+    __table_args__ = (UniqueConstraint("google_subject", name="uq_pending_google_identity_subject"),)
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    google_subject = Column(String(255), nullable=False)
+    email = Column(String(254), nullable=False)
+    status = Column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by_user_id = Column(String(36), ForeignKey("users.id"), nullable=True)
+
+    user = relationship("UserModel", foreign_keys=[user_id])
+    reviewed_by = relationship("UserModel", foreign_keys=[reviewed_by_user_id])
+
+
+@event.listens_for(Session, "before_flush")
+def _enrich_audit_actor_context(session, flush_context, instances) -> None:
+    """Write trusted role and facility context into every new audit event."""
+    for audit in (item for item in session.new if isinstance(item, AuditLogModel)):
+        actor = session.get(UserModel, audit.actor_id)
+        if actor is None:
+            actor = session.query(UserModel).filter(UserModel.username == audit.actor_id).first()
+        if actor is None:
+            continue
+
+        actor_roles = sorted(
+            {
+                role
+                for (role,) in session.query(UserRoleGrantModel.role)
+                .filter(UserRoleGrantModel.user_id == actor.id)
+                .all()
+            }
+        )
+        is_global = "ADMIN" in actor_roles and actor.is_global_admin is True and not actor.facility_id
+        details = dict(audit.details or {})
+        details.update(
+            {
+                "actor_role_grants": actor_roles,
+                "actor_is_global_admin": is_global,
+                "actor_facility_context": "ALL" if is_global else actor.facility_id,
+            }
+        )
+        audit.details = details
 
 
 class EmailVerificationChallengeModel(Base):
@@ -479,14 +591,6 @@ class EmailVerificationChallengeModel(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
 
 
-class ConsumedPasswordResetTokenModel(Base):
-    __tablename__ = "consumed_password_reset_tokens"
-
-    token_id = Column(String(64), primary_key=True)
-    username = Column(String(50), nullable=False)
-    consumed_at = Column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
-
-
 class AuthRateLimitModel(Base):
     __tablename__ = "auth_rate_limits"
     __table_args__ = (Index("ix_auth_rate_limits_window", "window_started_at"),)
@@ -498,6 +602,7 @@ class AuthRateLimitModel(Base):
 
 class RegionAssignmentBatchModel(Base):
     """Immutable clinician-confirmed geometric identities for one review."""
+
     __tablename__ = "region_assignment_batches"
 
     request_id = Column(String(36), primary_key=True)
@@ -523,18 +628,28 @@ class RegionCaliperEventModel(Base):
             name="ck_region_caliper_calibration_source",
         ),
         UniqueConstraint(
-            "assignment_request_id", "region_id", "label", "measurement_revision",
+            "assignment_request_id",
+            "region_id",
+            "label",
+            "measurement_revision",
             name="uq_region_caliper_snapshot_revision",
         ),
         Index(
             "ix_region_caliper_latest",
-            "study_id", "image_id", "assignment_request_id", "region_id", "label", "measurement_revision",
+            "study_id",
+            "image_id",
+            "assignment_request_id",
+            "region_id",
+            "label",
+            "measurement_revision",
         ),
     )
 
     request_id = Column(String(36), primary_key=True)
     assignment_request_id = Column(
-        String(36), ForeignKey("region_assignment_batches.request_id", ondelete="CASCADE"), nullable=False,
+        String(36),
+        ForeignKey("region_assignment_batches.request_id", ondelete="CASCADE"),
+        nullable=False,
     )
     study_id = Column(String(36), ForeignKey("studies.id", ondelete="CASCADE"), nullable=False)
     image_id = Column(String(36), ForeignKey("images.id", ondelete="CASCADE"), nullable=False)
@@ -565,18 +680,25 @@ class RegionCDSSAssessmentModel(Base):
     __table_args__ = (
         CheckConstraint("assessment_revision >= 1", name="ck_region_cdss_revision"),
         UniqueConstraint(
-            "assignment_request_id", "region_id", "assessment_revision",
+            "assignment_request_id",
+            "region_id",
+            "assessment_revision",
             name="uq_region_cdss_snapshot_revision",
         ),
         Index(
             "ix_region_cdss_history",
-            "study_id", "image_id", "region_id", "assessment_revision",
+            "study_id",
+            "image_id",
+            "region_id",
+            "assessment_revision",
         ),
     )
 
     request_id = Column(String(36), primary_key=True)
     assignment_request_id = Column(
-        String(36), ForeignKey("region_assignment_batches.request_id", ondelete="CASCADE"), nullable=False,
+        String(36),
+        ForeignKey("region_assignment_batches.request_id", ondelete="CASCADE"),
+        nullable=False,
     )
     study_id = Column(String(36), ForeignKey("studies.id", ondelete="CASCADE"), nullable=False)
     image_id = Column(String(36), ForeignKey("images.id", ondelete="CASCADE"), nullable=False)
@@ -588,7 +710,9 @@ class RegionCDSSAssessmentModel(Base):
     vision_findings_json = Column(JSON, nullable=False)
     patient_context_json = Column(JSON, nullable=False)
     source_caliper_event_id = Column(
-        String(36), ForeignKey("region_caliper_events.request_id", ondelete="SET NULL"), nullable=True,
+        String(36),
+        ForeignKey("region_caliper_events.request_id", ondelete="SET NULL"),
+        nullable=True,
     )
     source_caliper_revision = Column(Integer, nullable=True)
     result_json = Column(JSON, nullable=False)
@@ -714,7 +838,6 @@ class CorrectionRequestModel(Base):
     id = Column(String(36), primary_key=True)
     study_id = Column(String(36), ForeignKey("studies.id"), nullable=False, index=True)
     doctor_id = Column(String(36), ForeignKey("users.id"), nullable=False)
-    technician_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     status = Column(String(32), default="PENDING", nullable=False, index=True)
     review_revision = Column(Integer, default=0, nullable=False)
     reason = Column(Text, nullable=True)
@@ -753,6 +876,40 @@ def _ensure_audit_immutability_postgres(engine_or_conn) -> None:
         tx_conn.execute(text(do_block_sql))
 
 
+def _migrate_cleanup_schema_on_connection(cursor: sqlite3.Cursor) -> None:
+    """Drop legacy consumed_password_reset_tokens and technician_id from correction_requests."""
+    cursor.execute("DROP TABLE IF EXISTS consumed_password_reset_tokens;")
+    cursor.execute("PRAGMA table_info(correction_requests);")
+    cols = {r[1] for r in cursor.fetchall()}
+    if "technician_id" in cols:
+        cursor.execute("PRAGMA foreign_keys=OFF;")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS correction_requests_new (
+                id VARCHAR(36) NOT NULL PRIMARY KEY,
+                study_id VARCHAR(36) NOT NULL,
+                doctor_id VARCHAR(36) NOT NULL,
+                status VARCHAR(32) NOT NULL,
+                review_revision INTEGER NOT NULL,
+                reason TEXT,
+                draft_payload JSON,
+                created_at DATETIME,
+                updated_at DATETIME,
+                FOREIGN KEY(study_id) REFERENCES studies (id),
+                FOREIGN KEY(doctor_id) REFERENCES users (id)
+            );
+        """)
+        cursor.execute("""
+            INSERT INTO correction_requests_new (id, study_id, doctor_id, status, review_revision, reason, draft_payload, created_at, updated_at)
+            SELECT id, study_id, doctor_id, status, review_revision, reason, draft_payload, created_at, updated_at
+            FROM correction_requests;
+        """)
+        cursor.execute("DROP TABLE correction_requests;")
+        cursor.execute("ALTER TABLE correction_requests_new RENAME TO correction_requests;")
+        cursor.execute("CREATE INDEX IF NOT EXISTS ix_correction_requests_status ON correction_requests (status);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS ix_correction_requests_study_id ON correction_requests (study_id);")
+        cursor.execute("PRAGMA foreign_keys=ON;")
+
+
 def _ensure_audit_immutability(connection: sqlite3.Connection) -> None:
     """Enforce append-only immutability for audit_logs (F06: FDA 21 CFR Part 11 / ISO 27799)."""
     triggers = (
@@ -788,9 +945,19 @@ def _run_sqlite_schema_migrations(conn) -> None:
         if "assignee_id" not in columns:
             cursor.execute("ALTER TABLE studies ADD COLUMN assignee_id VARCHAR(36) REFERENCES users(id);")
         if "patient_directory_id" not in columns:
-            cursor.execute("ALTER TABLE studies ADD COLUMN patient_directory_id VARCHAR(36) REFERENCES patient_directory(id);")
+            cursor.execute(
+                "ALTER TABLE studies ADD COLUMN patient_directory_id VARCHAR(36) REFERENCES patient_directory(id);"
+            )
         if "patient_age" not in columns:
             cursor.execute("ALTER TABLE studies ADD COLUMN patient_age VARCHAR(20);")
+        cursor.execute("PRAGMA table_info(patient_directory);")
+        pd_cols = [col[1] for col in cursor.fetchall()]
+        if "patient_code" not in pd_cols:
+            cursor.execute("ALTER TABLE patient_directory ADD COLUMN patient_code VARCHAR(32);")
+        cursor.execute("SELECT id FROM patient_directory WHERE patient_code IS NULL OR patient_code = '';")
+        unlabeled_rows = cursor.fetchall()
+        for idx, (p_id,) in enumerate(unlabeled_rows, start=1):
+            cursor.execute("UPDATE patient_directory SET patient_code = ? WHERE id = ?;", (f"PID-{idx:06d}", p_id))
         _migrate_case_idempotency_on_connection(cursor)
         _migrate_visit_numbers_on_connection(cursor)
         _migrate_visits_on_connection(cursor)
@@ -804,10 +971,13 @@ def _run_sqlite_schema_migrations(conn) -> None:
         if "source_content_sha256" not in image_columns:
             cursor.execute("ALTER TABLE images ADD COLUMN source_content_sha256 VARCHAR(64);")
         _migrate_image_upload_idempotency_on_connection(cursor)
+        _migrate_image_quality_lifecycle_on_connection(cursor)
         if "calibration_source" not in image_columns:
             cursor.execute("ALTER TABLE images ADD COLUMN calibration_source VARCHAR(16);")
         _ensure_image_laterality_domain(raw_conn)
-        cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_study_source_content_sha256 ON images(study_id, source_content_sha256)")
+        cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_study_source_content_sha256 ON images(study_id, source_content_sha256)"
+        )
         _scrub_client_upload_filenames(cursor)
         indexes = cursor.execute("PRAGMA index_list(images)").fetchall()
         has_hash_constraint = False
@@ -863,8 +1033,11 @@ def _run_sqlite_schema_migrations(conn) -> None:
         _ensure_review_action_domain(raw_conn)
         _ensure_hitl_event_type_domain(raw_conn)
         _ensure_hitl_session_domains(raw_conn)
+        _migrate_cleanup_schema_on_connection(cursor)
         _ensure_audit_immutability(raw_conn)
-        cursor.execute("CREATE INDEX IF NOT EXISTS ix_studies_facility_status_created ON studies(facility_id, status, created_at);")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_studies_facility_status_created ON studies(facility_id, status, created_at);"
+        )
         conn.commit()
         _migrate_study_contralateral_constraint(raw_conn)
     except Exception as exc:
@@ -885,16 +1058,23 @@ def init_db():
             conn.exec_driver_sql("BEGIN IMMEDIATE")
             Base.metadata.create_all(bind=conn, checkfirst=True)
             _run_sqlite_schema_migrations(conn)
+            conn.commit()
+            conn.close()
+            conn = None
         else:
             Base.metadata.create_all(bind=engine, checkfirst=True)
             with engine.begin() as connection:
-                connection.execute(text(
-                    "ALTER TABLE studies ADD COLUMN IF NOT EXISTS "
-                    "patient_directory_id VARCHAR(36) REFERENCES patient_directory(id)"
-                ))
-                connection.execute(text(
-                    "ALTER TABLE studies ADD COLUMN IF NOT EXISTS patient_age VARCHAR(20)"
-                ))
+                _migrate_auth_email_schema_postgres(connection)
+                connection.execute(
+                    text(
+                        "ALTER TABLE studies ADD COLUMN IF NOT EXISTS "
+                        "patient_directory_id VARCHAR(36) REFERENCES patient_directory(id)"
+                    )
+                )
+                connection.execute(text("ALTER TABLE studies ADD COLUMN IF NOT EXISTS patient_age VARCHAR(20)"))
+                connection.execute(
+                    text("ALTER TABLE patient_directory ADD COLUMN IF NOT EXISTS patient_code VARCHAR(32)")
+                )
             _ensure_postgres_patient_identity_columns(engine)
             _ensure_audit_immutability_postgres(engine)
     except Exception as exc:
@@ -904,14 +1084,16 @@ def init_db():
             except Exception:
                 pass
             conn.close()
-        if "SQLite schema migration failed" in str(exc):
+        if "SQLite schema migration failed" in str(exc) or "PostgreSQL auth email migration failed" in str(exc):
             raise
         raise RuntimeError("Database schema creation failed") from exc
 
     _migrate_patient_facility_scope(engine)
 
-    # Bootstrap only accounts whose credentials have been configured by the operator.
-    from backend.app.security import hash_password
+    admin_email = os.environ.get("APP_ADMIN_EMAIL", "").strip().lower()
+    if not admin_email:
+        raise RuntimeError("APP_ADMIN_EMAIL is required; configure the one authorized administrator before startup.")
+
     with SessionLocal() as db:
         default_facility = db.query(FacilityModel).first()
         if not default_facility:
@@ -924,29 +1106,17 @@ def init_db():
             db.add(default_facility)
             db.commit()
             db.refresh(default_facility)
+        db.commit()
 
-        for username, role, password_key, name_key, label in [
-            ("doctor", "DOCTOR", "APP_DOCTOR_PASSWORD", "APP_DOCTOR_FULL_NAME", "Bác sĩ"),
-            ("bacsi", "DOCTOR", "APP_DOCTOR_PASSWORD", "APP_DOCTOR_FULL_NAME", "Bác sĩ"),
-            ("admin", "ADMIN", "APP_ADMIN_PASSWORD", "APP_ADMIN_FULL_NAME", "Quản trị viên"),
-        ]:
-            user = db.query(UserModel).filter(UserModel.username == username).first()
-            if user:
-                if user.full_name in ("BS.CKI Nguyễn Văn A", "BS.CKII Trần Quản Trị"):
-                    user.full_name = os.environ.get(name_key) or label
-                    user.title = ""
-                if role == "ADMIN" and user.facility_id is None:
-                    user.is_global_admin = True
-                # DO NOT automatically guess or backfill facility_id for existing legacy accounts
-            elif not user and os.environ.get(password_key):
-                db.add(UserModel(
-                    id=str(uuid.uuid4()), username=username, role=role,
-                    full_name=os.environ.get(name_key) or label, title="",
-                    facility_id=os.environ.get("APP_DOCTOR_FACILITY_ID") if role == "DOCTOR" else None,
-                    is_global_admin=True if role == "ADMIN" and not os.environ.get("APP_DOCTOR_FACILITY_ID") else False,
-                    password_hash=hash_password(os.environ[password_key]),
-                    is_active=True,
-                ))
+    from backend.services.user_roles import bootstrap_configured_admin, migrate_auth_roles
+
+    migrate_auth_roles(engine)
+    with SessionLocal() as db:
+        bootstrap_configured_admin(
+            db,
+            admin_email,
+            full_name=os.environ.get("APP_ADMIN_FULL_NAME", "Quản trị viên"),
+        )
         db.commit()
 
     try:
@@ -954,6 +1124,7 @@ def init_db():
         print(f"[Database] {dialect_name} DB initialized and verified.")
     except Exception:
         pass
+
 
 def migrate_auth_email_schema(db_path: str) -> None:
     """Add registration email fields to existing SQLite databases without losing users."""
@@ -964,9 +1135,71 @@ def migrate_auth_email_schema(db_path: str) -> None:
         conn.commit()
     except Exception as exc:
         conn.rollback()
-        raise RuntimeError("SQLite auth email migration failed") from exc
+        raise RuntimeError(f"SQLite auth email migration failed: {exc}") from exc
     finally:
         conn.close()
+
+
+def _migrate_auth_email_schema_postgres(connection) -> None:
+    """Add and repair auth-email schema on existing PostgreSQL databases."""
+    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)"))
+    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE"))
+    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_subject VARCHAR(255)"))
+
+    duplicate = connection.execute(
+        text("SELECT lower(email) FROM users WHERE email IS NOT NULL GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1")
+    ).first()
+    if duplicate:
+        raise RuntimeError(
+            "PostgreSQL auth email migration failed: Duplicate case-insensitive user emails prevent migration."
+        )
+
+    duplicate_subject = connection.execute(
+        text(
+            "SELECT google_subject FROM users WHERE google_subject IS NOT NULL "
+            "GROUP BY google_subject HAVING COUNT(*) > 1 LIMIT 1"
+        )
+    ).first()
+    if duplicate_subject:
+        raise RuntimeError("PostgreSQL auth migration failed: duplicate Google subject.")
+
+    connection.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_subject "
+            "ON users (google_subject) WHERE google_subject IS NOT NULL"
+        )
+    )
+
+    index_sql = connection.execute(
+        text("SELECT pg_get_indexdef(to_regclass(:index_name))"),
+        {"index_name": "uq_users_email_lower"},
+    ).scalar_one_or_none()
+    has_email_expression = bool(
+        index_sql
+        and re.search(
+            r"lower\s*\(\s*\(*\s*email\s*\)*\s*(?:::\s*(?:text|character\s+varying))?\s*\)",
+            index_sql,
+            re.IGNORECASE,
+        )
+    )
+    has_email_predicate = bool(
+        index_sql
+        and re.search(
+            r"\bwhere\s+\(*\s*email\s+is\s+not\s+null\s*\)*",
+            index_sql,
+            re.IGNORECASE,
+        )
+    )
+    is_unique_index = bool(index_sql and re.search(r"\bCREATE\s+UNIQUE\s+INDEX\b", index_sql, re.IGNORECASE))
+    if index_sql and not (has_email_expression and has_email_predicate and is_unique_index):
+        connection.execute(text("DROP INDEX IF EXISTS uq_users_email_lower"))
+        index_sql = None
+    if not index_sql:
+        connection.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON users (lower(email)) WHERE email IS NOT NULL"
+            )
+        )
 
 
 def _migrate_auth_email_schema_on_connection(conn: sqlite3.Connection) -> None:
@@ -978,19 +1211,43 @@ def _migrate_auth_email_schema_on_connection(conn: sqlite3.Connection) -> None:
             cursor.execute("ALTER TABLE users ADD COLUMN email VARCHAR(254);")
         if "email_verified" not in columns:
             cursor.execute("ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0;")
+        if "google_subject" not in columns:
+            cursor.execute("ALTER TABLE users ADD COLUMN google_subject VARCHAR(255);")
+
+        duplicates = cursor.execute(
+            "SELECT 1 FROM users WHERE email IS NOT NULL GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1;"
+        ).fetchone()
+        if duplicates:
+            raise RuntimeError("Duplicate case-insensitive user emails prevent auth email index migration.")
+
+        duplicate_subject = cursor.execute(
+            "SELECT 1 FROM users WHERE google_subject IS NOT NULL GROUP BY google_subject HAVING COUNT(*) > 1 LIMIT 1;"
+        ).fetchone()
+        if duplicate_subject:
+            raise RuntimeError("Duplicate Google subjects prevent auth identity index migration.")
+
+        existing_index = cursor.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?;",
+            ("uq_users_email_lower",),
+        ).fetchone()
+        index_sql = existing_index[0] if existing_index else None
+        normalized_sql = re.sub(r'[\s"`\[\]]+', "", (index_sql or "").lower())
+        expected_sql = "createuniqueindexuq_users_email_loweronusers(lower(email))whereemailisnotnull"
+        if index_sql and normalized_sql != expected_sql:
+            cursor.execute("DROP INDEX uq_users_email_lower;")
+            index_sql = None
+        if not index_sql:
+            cursor.execute("CREATE UNIQUE INDEX uq_users_email_lower ON users(lower(email)) WHERE email IS NOT NULL;")
         cursor.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower "
-            "ON users(lower(email)) WHERE email IS NOT NULL;"
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_subject "
+            "ON users(google_subject) WHERE google_subject IS NOT NULL;"
         )
 
 
 def _migrate_patient_identity_on_connection(cursor: sqlite3.Cursor) -> None:
-    """Pseudonymize legacy patient IDs and bind their lookup digests to one key."""
+    """Add identity columns and validate HMAC metadata without rewriting legacy IDs."""
     from backend.core.patient_identity import (
         is_synthetic_patient_id,
-        new_synthetic_patient_id,
-        normalize_source_patient_id,
-        patient_id_digest,
         patient_pid_key_id,
         patient_pid_secret,
     )
@@ -1034,20 +1291,17 @@ def _migrate_patient_identity_on_connection(cursor: sqlite3.Cursor) -> None:
     ).fetchall()
     for patient_id, stored_pid, stored_digest, stored_key_id, legacy_digest in rows:
         if stored_digest is not None:
-            if stored_key_id != key_id or not is_synthetic_patient_id(stored_pid):
+            if stored_key_id != key_id or not (is_synthetic_patient_id(stored_pid) or stored_pid == stored_digest):
                 raise RuntimeError("Stored patient pseudonyms do not match the configured HMAC key.")
             continue
         if legacy_digest is not None:
-            if stored_key_id != key_id or not is_synthetic_patient_id(stored_pid):
+            if stored_key_id != key_id or not (is_synthetic_patient_id(stored_pid) or stored_pid == legacy_digest):
                 raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
             continue
         if stored_key_id is not None:
             raise RuntimeError("Patient identity mapping is incomplete; refusing to continue.")
-        source_id = normalize_source_patient_id(stored_pid)
-        cursor.execute(
-            "UPDATE patients SET anonymized_pid = ?, source_pid_hmac = ?, pid_hmac_key_id = ? WHERE id = ?",
-            (new_synthetic_patient_id(), patient_id_digest(source_id, secret), key_id, patient_id),
-        )
+        # Existing identifiers are deliberately left untouched. A future
+        # legacy-data migration needs separate approval and a recovery plan.
 
 
 def _ensure_postgres_patient_identity_columns(engine) -> None:
@@ -1059,27 +1313,30 @@ def _ensure_postgres_patient_identity_columns(engine) -> None:
             text("ALTER TABLE patients ADD COLUMN IF NOT EXISTS pid_hmac_scope_version INTEGER NOT NULL DEFAULT 0")
         )
         connection.execute(
-            text("CREATE UNIQUE INDEX IF NOT EXISTS uq_patient_facility_source_pid_hmac ON patients(facility_id, source_pid_hmac)")
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_patient_facility_source_pid_hmac ON patients(facility_id, source_pid_hmac)"
+            )
         )
         connection.execute(
-            text("CREATE UNIQUE INDEX IF NOT EXISTS uq_patient_facility_legacy_source_pid_hmac ON patients(facility_id, legacy_source_pid_hmac)")
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_patient_facility_legacy_source_pid_hmac ON patients(facility_id, legacy_source_pid_hmac)"
+            )
         )
-        connection.execute(text(
-            "DO $$ BEGIN "
-            "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_patients_facility_id_facilities') THEN "
-            "ALTER TABLE patients ADD CONSTRAINT fk_patients_facility_id_facilities "
-            "FOREIGN KEY (facility_id) REFERENCES facilities(id); "
-            "END IF; END $$;"
-        ))
+        connection.execute(
+            text(
+                "DO $$ BEGIN "
+                "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_patients_facility_id_facilities') THEN "
+                "ALTER TABLE patients ADD CONSTRAINT fk_patients_facility_id_facilities "
+                "FOREIGN KEY (facility_id) REFERENCES facilities(id); "
+                "END IF; END $$;"
+            )
+        )
 
 
 def _migrate_patient_facility_scope(engine) -> None:
-    """Backfill single-facility legacy identities; stop on ambiguous cross-facility links."""
+    """Validate patient HMAC/facility metadata without rewriting legacy identities."""
     from backend.core.patient_identity import (
         is_synthetic_patient_id,
-        new_synthetic_patient_id,
-        normalize_source_patient_id,
-        patient_id_digest,
         patient_pid_key_id,
         patient_pid_secret,
     )
@@ -1113,31 +1370,40 @@ def _migrate_patient_facility_scope(engine) -> None:
                     raise RuntimeError(
                         "A legacy patient identity is linked to multiple facilities; reviewed reconciliation is required."
                     )
-                if linked_facilities:
-                    patient.facility_id = next(iter(linked_facilities))
 
                 if patient.pid_hmac_scope_version == 0:
                     if patient.source_pid_hmac:
-                        if patient.pid_hmac_key_id != key_id or not is_synthetic_patient_id(patient.anonymized_pid):
+                        if patient.pid_hmac_key_id != key_id or not (
+                            is_synthetic_patient_id(patient.anonymized_pid)
+                            or patient.anonymized_pid == patient.source_pid_hmac
+                        ):
                             raise RuntimeError("Stored legacy patient pseudonyms do not match the configured HMAC key.")
-                        if patient.legacy_source_pid_hmac not in (None, patient.source_pid_hmac):
-                            raise RuntimeError("Legacy patient identity mapping is inconsistent.")
-                        patient.legacy_source_pid_hmac = patient.source_pid_hmac
-                        patient.source_pid_hmac = None
-                    elif patient.legacy_source_pid_hmac is None and not is_synthetic_patient_id(patient.anonymized_pid):
-                        source_id = normalize_source_patient_id(patient.anonymized_pid)
-                        patient.anonymized_pid = new_synthetic_patient_id()
-                        patient.legacy_source_pid_hmac = patient_id_digest(source_id, secret)
-                        patient.pid_hmac_key_id = key_id
-                    if patient.legacy_source_pid_hmac and patient.pid_hmac_key_id != key_id:
+                    if patient.legacy_source_pid_hmac and (
+                        patient.pid_hmac_key_id != key_id
+                        or not (
+                            is_synthetic_patient_id(patient.anonymized_pid)
+                            or patient.anonymized_pid == patient.legacy_source_pid_hmac
+                        )
+                    ):
                         raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
+                    if (
+                        patient.pid_hmac_key_id is not None
+                        and patient.source_pid_hmac is None
+                        and patient.legacy_source_pid_hmac is None
+                    ):
+                        raise RuntimeError("Patient identity mapping is incomplete; refusing to continue.")
                 elif patient.pid_hmac_scope_version == 1:
                     if patient.source_pid_hmac and (
                         patient.pid_hmac_key_id != key_id
-                        or not is_synthetic_patient_id(patient.anonymized_pid)
+                        or not (
+                            is_synthetic_patient_id(patient.anonymized_pid)
+                            or patient.anonymized_pid == patient.source_pid_hmac
+                        )
                         or not patient.facility_id
                     ):
-                        raise RuntimeError("Stored facility-scoped patient pseudonyms are incomplete or use a different key.")
+                        raise RuntimeError(
+                            "Stored facility-scoped patient pseudonyms are incomplete or use a different key."
+                        )
                     if patient.legacy_source_pid_hmac and patient.pid_hmac_key_id != key_id:
                         raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
                 else:
@@ -1176,9 +1442,7 @@ def _migrate_visit_numbers_on_connection(cursor: sqlite3.Cursor) -> None:
             raise RuntimeError("Duplicate Visit No exists; refusing to migrate silently.")
         used.add(visit_no)
 
-    counter = cursor.execute(
-        "SELECT next_value FROM visit_number_sequences WHERE id = 1"
-    ).fetchone()
+    counter = cursor.execute("SELECT next_value FROM visit_number_sequences WHERE id = 1").fetchone()
     largest_used = max((int(value) for value in used), default=0)
     next_value = max(int(counter[0]) if counter else 1, largest_used + 1)
     for study_id in missing:
@@ -1201,9 +1465,7 @@ def _migrate_visit_numbers_on_connection(cursor: sqlite3.Cursor) -> None:
             "INSERT INTO visit_number_sequences (id, next_value) VALUES (1, ?)",
             (next_value,),
         )
-    cursor.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_studies_visit_no ON studies(visit_no)"
-    )
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_studies_visit_no ON studies(visit_no)")
 
 
 def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
@@ -1214,7 +1476,9 @@ def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
     if "facility_id" not in columns:
         cursor.execute("ALTER TABLE studies ADD COLUMN facility_id VARCHAR(36);")
 
-    studies = cursor.execute("SELECT id, patient_id, study_date, created_at, visit_id, facility_id FROM studies").fetchall()
+    studies = cursor.execute(
+        "SELECT id, patient_id, study_date, created_at, visit_id, facility_id FROM studies"
+    ).fetchall()
     for study_id, patient_id, study_date, created_at, visit_id, facility_id in studies:
         if not visit_id:
             date_clean = (str(study_date) if study_date else "").replace("-", "")[:8]
@@ -1234,7 +1498,6 @@ def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
             cursor.execute("UPDATE studies SET visit_id = ? WHERE id = ?", (actual_visit_id, study_id))
 
 
-
 def _migrate_case_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
     """Add durable, unique intake retry identifiers to existing SQLite databases."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(studies)").fetchall()}
@@ -1243,8 +1506,7 @@ def _migrate_case_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
     if "idempotency_request_digest" not in columns:
         cursor.execute("ALTER TABLE studies ADD COLUMN idempotency_request_digest VARCHAR(64);")
     cursor.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_studies_idempotency_key_digest "
-        "ON studies(idempotency_key_digest)"
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_studies_idempotency_key_digest ON studies(idempotency_key_digest)"
     )
 
 
@@ -1261,6 +1523,18 @@ def _migrate_image_upload_idempotency_on_connection(cursor: sqlite3.Cursor) -> N
     )
 
 
+def _migrate_image_quality_lifecycle_on_connection(cursor: sqlite3.Cursor) -> None:
+    """Add default-safe quality and replacement metadata to existing image tables."""
+    columns = {row[1] for row in cursor.execute("PRAGMA table_info(images)").fetchall()}
+    if "quality_status" not in columns:
+        cursor.execute("ALTER TABLE images ADD COLUMN quality_status VARCHAR(24) NOT NULL DEFAULT 'PENDING_REVIEW'")
+    if "quality_reason" not in columns:
+        cursor.execute("ALTER TABLE images ADD COLUMN quality_reason VARCHAR(240)")
+    if "replaces_image_id" not in columns:
+        cursor.execute("ALTER TABLE images ADD COLUMN replaces_image_id VARCHAR(36) REFERENCES images(id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS ix_images_replaces_image_id ON images(replaces_image_id)")
+
+
 def _migrate_prediction_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
     """Add durable, unique prediction retry identifiers to existing SQLite databases."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(predictions)").fetchall()}
@@ -1271,8 +1545,7 @@ def _migrate_prediction_idempotency_on_connection(cursor: sqlite3.Cursor) -> Non
     if "response_extras_json" not in columns:
         cursor.execute("ALTER TABLE predictions ADD COLUMN response_extras_json JSON;")
     cursor.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_predictions_idempotency_key_digest "
-        "ON predictions(idempotency_key_digest)"
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_predictions_idempotency_key_digest ON predictions(idempotency_key_digest)"
     )
 
 
@@ -1321,14 +1594,10 @@ def _scrub_client_upload_filenames(cursor: sqlite3.Cursor) -> None:
 def _ensure_image_laterality_domain(connection: sqlite3.Connection) -> None:
     """Guard legacy SQLite tables where a CHECK constraint cannot be added in place."""
     invalid_row = connection.execute(
-        "SELECT id FROM images "
-        "WHERE laterality IS NOT NULL AND laterality NOT IN ('R', 'L') "
-        "ORDER BY id LIMIT 1"
+        "SELECT id FROM images WHERE laterality IS NOT NULL AND laterality NOT IN ('R', 'L') ORDER BY id LIMIT 1"
     ).fetchone()
     if invalid_row:
-        raise RuntimeError(
-            "Image rows contain a laterality other than R, L, or NULL; refusing to migrate."
-        )
+        raise RuntimeError("Image rows contain a laterality other than R, L, or NULL; refusing to migrate.")
 
     triggers = (
         "CREATE TRIGGER IF NOT EXISTS trg_images_laterality_insert "
@@ -1356,8 +1625,7 @@ def _ensure_study_domains(connection: sqlite3.Connection) -> None:
     ).fetchone()
     if invalid_row:
         raise RuntimeError(
-            "Study rows contain unsupported study status, side, or contralateral status; "
-            "refusing to migrate."
+            "Study rows contain unsupported study status, side, or contralateral status; refusing to migrate."
         )
 
     connection.execute("DROP TRIGGER IF EXISTS trg_studies_domain_insert")
@@ -1384,9 +1652,7 @@ def _ensure_study_domains(connection: sqlite3.Connection) -> None:
 
 def _migrate_study_contralateral_constraint(connection: sqlite3.Connection) -> bool:
     """Rebuild an older SQLite studies table whose CHECK omits surgical absence."""
-    row = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'studies'"
-    ).fetchone()
+    row = connection.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'studies'").fetchone()
     table_sql = row[0] if row else None
     if not table_sql or "SURGICALLY_ABSENT" in table_sql.upper():
         return False
@@ -1414,8 +1680,7 @@ def _migrate_study_contralateral_constraint(connection: sqlite3.Connection) -> b
 
     foreign_keys_enabled = bool(connection.execute("PRAGMA foreign_keys").fetchone()[0])
     indexes = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'studies' "
-        "AND sql IS NOT NULL ORDER BY name"
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'studies' AND sql IS NOT NULL ORDER BY name"
     ).fetchall()
     triggers = connection.execute(
         "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'studies' "
@@ -1428,13 +1693,9 @@ def _migrate_study_contralateral_constraint(connection: sqlite3.Connection) -> b
         connection.execute("PRAGMA foreign_keys = OFF")
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(migrated_sql)
-        connection.execute(
-            'INSERT INTO "studies__contralateral_migration" SELECT * FROM "studies"'
-        )
+        connection.execute('INSERT INTO "studies__contralateral_migration" SELECT * FROM "studies"')
         connection.execute("DROP TABLE studies")
-        connection.execute(
-            'ALTER TABLE "studies__contralateral_migration" RENAME TO studies'
-        )
+        connection.execute('ALTER TABLE "studies__contralateral_migration" RENAME TO studies')
         for (index_sql,) in indexes:
             connection.execute(index_sql)
         for trigger_name, trigger_sql in triggers:
@@ -1464,9 +1725,7 @@ def _ensure_review_action_domain(connection: sqlite3.Connection) -> None:
         "ORDER BY id LIMIT 1"
     ).fetchone()
     if invalid_row:
-        raise RuntimeError(
-            "Review rows contain a missing or unsupported doctor action; refusing to migrate."
-        )
+        raise RuntimeError("Review rows contain a missing or unsupported doctor action; refusing to migrate.")
 
     triggers = (
         "CREATE TRIGGER IF NOT EXISTS trg_reviews_doctor_action_insert "
@@ -1492,9 +1751,7 @@ def _ensure_hitl_event_type_domain(connection: sqlite3.Connection) -> None:
         "ORDER BY id LIMIT 1"
     ).fetchone()
     if invalid_row:
-        raise RuntimeError(
-            "HITL event rows contain a missing or unsupported event type; refusing to migrate."
-        )
+        raise RuntimeError("HITL event rows contain a missing or unsupported event type; refusing to migrate.")
 
     triggers = (
         "CREATE TRIGGER IF NOT EXISTS trg_hitl_events_event_type_insert "
@@ -1555,9 +1812,7 @@ def _migrate_reference_integrity_on_connection(connection) -> None:
         raise RuntimeError("Could not add the prediction-to-image foreign key")
 
     _ensure_prediction_reference_key(connection)
-    prediction_violations = connection.exec_driver_sql(
-        "PRAGMA foreign_key_check(predictions)"
-    ).all()
+    prediction_violations = connection.exec_driver_sql("PRAGMA foreign_key_check(predictions)").all()
     if prediction_violations:
         raise RuntimeError("Prediction rows contain invalid image references")
 
@@ -1587,10 +1842,7 @@ def _migrate_reference_integrity_on_connection(connection) -> None:
         ]
         if missing:
             _rebuild_sqlite_table(connection, table.name, table)
-        if any(
-            not _has_foreign_key(connection, table.name, *foreign_key)
-            for foreign_key in expected_foreign_keys
-        ):
+        if any(not _has_foreign_key(connection, table.name, *foreign_key) for foreign_key in expected_foreign_keys):
             raise RuntimeError(f"Could not add required foreign keys to {table.name}")
         violations = connection.exec_driver_sql(
             f"PRAGMA foreign_key_check({_quote_sqlite_identifier(table.name)})"
@@ -1644,9 +1896,7 @@ def _ensure_hitl_event_study_guards(connection) -> None:
 def _add_missing_nullable_columns(connection, model_table) -> None:
     table_name = model_table.name
     quoted_table = _quote_sqlite_identifier(table_name)
-    existing_columns = {
-        row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")
-    }
+    existing_columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")}
     expected_columns = set(model_table.columns.keys())
     unexpected_columns = existing_columns - expected_columns
     if unexpected_columns:
@@ -1657,14 +1907,10 @@ def _add_missing_nullable_columns(connection, model_table) -> None:
         if column.name in existing_columns:
             continue
         if column.primary_key or not column.nullable:
-            raise RuntimeError(
-                f"Cannot safely migrate {table_name}: required column {column.name} is missing"
-            )
+            raise RuntimeError(f"Cannot safely migrate {table_name}: required column {column.name} is missing")
         quoted_column = _quote_sqlite_identifier(column.name)
         type_name = column.type.compile(dialect=connection.dialect)
-        connection.exec_driver_sql(
-            f"ALTER TABLE {quoted_table} ADD COLUMN {quoted_column} {type_name}"
-        )
+        connection.exec_driver_sql(f"ALTER TABLE {quoted_table} ADD COLUMN {quoted_column} {type_name}")
 
 
 def _ensure_prediction_reference_key(connection) -> None:
@@ -1672,26 +1918,19 @@ def _ensure_prediction_reference_key(connection) -> None:
     index_rows = connection.exec_driver_sql("PRAGMA index_list(predictions)").all()
     for row in index_rows:
         indexed_columns = [
-            column[2]
-            for column in connection.exec_driver_sql(
-                f"PRAGMA index_info({_quote_sqlite_identifier(row[1])})"
-            )
+            column[2] for column in connection.exec_driver_sql(f"PRAGMA index_info({_quote_sqlite_identifier(row[1])})")
         ]
         if row[2] and not row[4] and indexed_columns == ["id", "image_id"]:
             return
         if row[1] == index_name:
             raise RuntimeError(f"Index {index_name} conflicts with the required prediction key")
 
-    connection.exec_driver_sql(
-        "CREATE UNIQUE INDEX uq_prediction_id_image ON predictions(id, image_id)"
-    )
+    connection.exec_driver_sql("CREATE UNIQUE INDEX uq_prediction_id_image ON predictions(id, image_id)")
 
 
 def _has_foreign_key(connection, table_name, source_columns, target_table, target_columns) -> bool:
     groups = {}
-    for row in connection.exec_driver_sql(
-        f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"
-    ):
+    for row in connection.exec_driver_sql(f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"):
         groups.setdefault(row[0], []).append(row)
 
     expected = tuple(zip(source_columns, target_columns, strict=True))
@@ -1705,9 +1944,7 @@ def _has_foreign_key(connection, table_name, source_columns, target_table, targe
 
 def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
     quoted_table = _quote_sqlite_identifier(table_name)
-    existing_columns = {
-        row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")
-    }
+    existing_columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")}
     expected_columns = set(model_table.columns.keys())
     if existing_columns != expected_columns:
         raise RuntimeError(f"Cannot safely rebuild {table_name}: legacy columns do not match the model")
@@ -1740,9 +1977,7 @@ def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
         f"INSERT INTO {quoted_temporary} ({column_list}) SELECT {column_list} FROM {quoted_table}"
     )
     connection.exec_driver_sql(f"DROP TABLE {quoted_table}")
-    connection.exec_driver_sql(
-        f"ALTER TABLE {quoted_temporary} RENAME TO {_quote_sqlite_identifier(table_name)}"
-    )
+    connection.exec_driver_sql(f"ALTER TABLE {quoted_temporary} RENAME TO {_quote_sqlite_identifier(table_name)}")
 
     migration_table.name = table_name
     expected_indexes = {index.name for index in migration_table.indexes}
@@ -1753,9 +1988,7 @@ def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
             continue
         connection.exec_driver_sql(object_sql)
 
-    violations = connection.exec_driver_sql(
-        f"PRAGMA foreign_key_check({quoted_table})"
-    ).all()
+    violations = connection.exec_driver_sql(f"PRAGMA foreign_key_check({quoted_table})").all()
     if violations:
         raise RuntimeError(f"Foreign-key violations remain after rebuilding {table_name}")
 
@@ -1768,19 +2001,14 @@ def _ensure_no_inbound_foreign_keys(connection, target_table) -> None:
         if table_name == target_table:
             continue
         groups = {}
-        for row in connection.exec_driver_sql(
-            f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"
-        ):
+        for row in connection.exec_driver_sql(f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"):
             if row[2] == target_table:
                 groups.setdefault(row[0], []).append(row)
         for rows in groups.values():
             source_columns = [row[3] for row in sorted(rows, key=lambda row: row[1])]
-            referenced = " AND ".join(
-                f"{_quote_sqlite_identifier(column)} IS NOT NULL" for column in source_columns
-            )
+            referenced = " AND ".join(f"{_quote_sqlite_identifier(column)} IS NOT NULL" for column in source_columns)
             if connection.exec_driver_sql(
-                f"SELECT 1 FROM {_quote_sqlite_identifier(table_name)} "
-                f"WHERE {referenced} LIMIT 1"
+                f"SELECT 1 FROM {_quote_sqlite_identifier(table_name)} WHERE {referenced} LIMIT 1"
             ).first():
                 raise RuntimeError(f"Cannot rebuild {target_table}: another table has references")
 
