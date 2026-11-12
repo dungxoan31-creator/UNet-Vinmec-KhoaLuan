@@ -121,10 +121,12 @@
 2. **Trường phẳng trong schema `CaseItem`:**
    - *Hiện trạng:* Đã đánh dấu `deprecated=True`. Dữ liệu vẫn được trả về song song với mảng `images: list[CaseImageSummary]` để bảo đảm không làm gãy các client cũ.
    - *Khuyến nghị:* Giữ `deprecated` cho đến kỳ bảo vệ khóa luận; sau khóa luận có thể xóa hoàn toàn khi các script tích hợp ngoài đã chuyển sang đọc qua `images[0]`.
-3. **Cột `technician_id` trong cơ sở dữ liệu mẫu (`data/demo_workspace/ovarian_ai.db`):**
-   - *Hiện trạng:* CSDL chính `ovarian_ai.db` đã được migrate sạch 100%. Tuy nhiên, trong CSDL mẫu `data/demo_workspace/ovarian_ai.db` có 16 dòng mang giá trị `technician_id` khác NULL (do dữ liệu seed cũ `seed_demo_workspace.py` tạo ra).
-   - *Quy tắc:* Theo đúng chỉ thị prompt ("Cột technician_id có dòng nào khác NULL không? Nếu có → DỪNG, báo cáo, không drop"), agent không tự ý drop cột trên DB demo này.
-   - *Khuyến nghị:* Cần người phụ trách quyết định: hoặc chạy script re-seed demo mới theo chuẩn Strict 2-Actor (`python scripts/seed_demo_workspace.py`), hoặc chấp nhận drop cột bằng migration script `scripts/migrate_cleanup_schema.py`.
+3. **Cột `technician_id` trong cơ sở dữ liệu mẫu (`data/demo_workspace/ovarian_ai.db`) — xác minh lại 2026-11-12:**
+   - Backup trước migration `backups/demo_before_migration_20261112_062142.db` có 16/16 dòng `correction_requests.technician_id` khác NULL và còn bảng `consumed_password_reset_tokens`.
+   - DB hiện tại không còn cột `technician_id` hoặc bảng reset-token; số dòng được giữ nguyên: `correction_requests=16`, `studies=82`, `images=162`, `predictions=2`, `reviews=2`, `users=49`, `audit_logs=107`. Không re-seed.
+   - `PRAGMA foreign_key_check` trả rỗng và `PRAGMA integrity_check` trả `ok`. So sánh tên bảng/cột cho thấy 27/27 bảng và 0 chênh lệch.
+   - So sánh thêm kiểu và NOT NULL với `Base.metadata` còn 3 sai khác ở các bảng không thuộc phần migration này: `notifications.event_type` (`VARCHAR(50)` trong DB, `VARCHAR(64)` trong metadata), `notifications.created_at` (DB NOT NULL, metadata nullable), `users.is_global_admin` (DB nullable, metadata NOT NULL). Cả 3 sai khác cũng có trong backup trước migration, nên không do migration `correction_requests` gây ra.
+   - **Cần người quyết định:** có cần một migration riêng cho 3 sai khác schema tồn tại từ trước hay không. DB hiện tại được giữ nguyên; lần xác minh này không chạy migration và không restore backup.
 4. **120 ca kiểm thử thất bại có sẵn từ baseline (Baseline Failures):**
    - *Hiện trạng:* Toàn bộ 120 test fail này nằm trên nhánh `feat/calibration-volume-split`, xuất phát từ việc các test fixture cũ chưa được cập nhật trường `facility_id` phù hợp với chính sách Multi-Facility Isolation mới thêm của hệ thống.
    - *Khuyến nghị:* Khoanh vùng xử lý trong một nhánh riêng biệt chuyên về đồng bộ test fixture đa cơ sở y tế; không can thiệp sâu trong phạm vi dọn dẹp CSDL.
