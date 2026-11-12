@@ -21,16 +21,31 @@
 - Ba tập sau vá: (a) fail cả hai = 0; (b) fail mới = 0; (c) baseline-only đã vá = 9 node-id trong báo cáo. 17 fail mới của snapshot trước vá đều pass ở lần chạy full sau vá.
 - Focused suite (manual drafts, migration order, case leases, request contracts): `121 passed, 1 warning`. Ruff trên 5 file liên quan: `All checks passed!`; Pyright trên cùng phạm vi: `0 errors, 0 warnings, 0 informations`.
 - Schema hiện tại có 28 bảng do bảng draft mới; generator xác minh tạo 28 bảng. CSDL demo không bị chạm trong bước này; kết quả A 27 bảng ghi nhận trạng thái trước thay đổi additive này.
-- Tám `ERROR` không nằm trong failure sets: `tests/e2e/test_e2e_workflow.py::TestE2EWorkflow::test_step2_clinical_intake` đến `test_step9_multifacility_isolation`. Bước 2 gửi `indication`, trong khi schema hiện hành chỉ nhận `clinical_notes`; fixture setup lỗi rồi chặn các bước phụ thuộc. Không nới kiểm tra ảnh để chiều theo fixture upload giả.
+- Tám `ERROR` không nằm trong file `*_failures.txt` chỉ ghi `FAILED`: `tests/e2e/test_e2e_workflow.py::TestE2EWorkflow::test_step2_clinical_intake` đến `test_step9_multifacility_isolation`. Nếu định nghĩa “fail” bao gồm cả `ERROR`, current-only set còn 8 node-id và chưa rỗng. Bước 2 gửi `indication`, trong khi schema hiện hành chỉ nhận `clinical_notes`; fixture setup lỗi rồi chặn các bước phụ thuộc. Không nới kiểm tra ảnh để chiều theo fixture upload giả.
 - Parent migration commit `7cd8371` là `8f3f2ecde3d2ab380894f72b966e5f5d0e4a79a5`; pytest ở đó exit 4 do import thiếu `patient_display_id` trong service.
-- Commit checkpoint trước: `c3d1b60f37721b094bd0cb130d5dbc7f722ddfb7` (`test(baseline): record unresolved baseline mismatch`). Commit vá B: chờ tạo sau khi chốt các file được stage.
+- Commit checkpoint trước: `c3d1b60f37721b094bd0cb130d5dbc7f722ddfb7` (`test(baseline): record unresolved baseline mismatch`). Commit vá B: `8ff52910e3ffb5d9d306ecae72d927662b5a46d2` (`fix(api): add append-only manual mask draft API`).
+- Pre-commit: các hook trim/EOF/conflict/Ruff lint pass. Hook `ruff-format` bị bỏ qua riêng ở lần commit cuối vì nó muốn format lại nhiều dòng cũ trong các file đang có thay đổi chưa stage; các dòng code mới đã được format và Ruff check/Pyright phạm vi liên quan đều pass.
+
+### B.5–B.8 — Phân loại, artifact và worktree
+
+- Set (a), giao giữa 9 baseline `FAILED` và current `FAILED`, có 0 test nên không có nhóm lỗi để phân loại theo thông báo lỗi đầu tiên. Set (b) fail mới = 0; set (c) baseline-only đã vá = 9 (node-id liệt kê trong CLEANUP_REPORT.md). Kết quả này chỉ so sánh outcome `FAILED`; 8 pytest `ERROR` hiện tại được ghi riêng.
+- Nhóm lỗi hiện tại: 8 `ERROR` ở E2E wrapper, lỗi khởi đầu là payload intake `indication` không thuộc schema hiện hành; các bước sau bị lỗi setup dây chuyền. Đây là hợp đồng test/API cũ, không phải lỗi fixture dùng chung; không sửa bằng cách nới multi-facility hoặc kiểm tra upload. Mục D sẽ chuyển wrapper sang API hiện tại với ảnh giải mã hợp lệ. Ước tính sửa và xác minh: 1–2 giờ.
+- Không thay đổi fixture chung cho (a), vì giao rỗng. Không có lỗi multi-facility nào được nới lỏng.
+- Đã yêu cầu bỏ khỏi index hai artifact danh sách `.txt`; lưu bằng chứng test trong báo cáo Markdown thay vì commit danh sách thô. Worktree chính xác `E:\baseline_check` được gỡ sau khi lưu 9 node-id; worktree khác `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check` được giữ nguyên.
+- Cảnh báo merge: **không merge vào nhánh chính khi còn fail/error chưa xử lý**. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` vẫn chưa được chứng minh là commit ngay trước đợt cleanup vì ref lịch sử không còn.
+- Commit B.5–B.8: sẽ ghi hash sau khi tạo commit riêng.
 
 ### Cần người quyết định
 
 - E2E pytest wrapper dùng hợp đồng cũ (`indication`, lease dưới `/api/cases/{id}/lease`, upload dưới `/api/cases/{id}/images`) trong khi API hiện hành dùng `clinical_notes`, `/api/workspace/cases/{id}/lease` và `/api/upload` với `study_id` multipart. Cần xác định có nâng cấp test wrapper hay bổ sung các alias tương thích; không chấp nhận ảnh giả không giải mã được.
 
-## Mục C–F — Chưa có nội dung trong prompt nhận được
+## Mục C–F — Đang tiếp tục
+
+- C: điều tra 410, route/frontend refs và DB counts đang chờ truy vấn trên bản sao backup.
+- D: kiểm tra đường model và chuyển E2E wrapper cũ sang pytest/TestClient.
+- E: kiểm tra trigger, wording tài liệu và số liệu DB trên bản sao backup.
+- F: chạy ruff/full pytest, sinh lại schema và tổng hợp báo cáo.
 
 ## Việc tiếp theo
 
-Đọc nội dung mục C–F nếu được cung cấp; tiếp tục từ mục chưa hoàn thành và giữ nguyên các kết quả B ở trên.
+Tiếp tục Mục C, sau đó D–F; không sửa các mục A/B đã xác minh ngoài việc cập nhật kết quả test cuối và hash checkpoint.

@@ -301,3 +301,19 @@ Nếu cần khôi phục lại trạng thái trước khi dọn dẹp:
 - Backend lưu draft trong `manual_mask_drafts` với revision CAS, request idempotency, lease bắt buộc khi ghi, kiểm tra facility/role và trigger append-only. Dữ liệu draft không cập nhật trạng thái ca hoặc chuỗi đánh giá/HITL. Bảng này là bổ sung sau lần xác minh DB demo 27 bảng; DB demo không bị thay đổi trong bước này. Schema generator hiện xác minh 28 bảng.
 - Lệnh toàn bộ suite sau vá: `1776 passed, 2 skipped, 4 warnings, 8 errors` trong `322.81s`, exit 1; pytest không có node-id `FAILED`. `current_failures.txt` rỗng. Tám `ERROR` thuộc wrapper `tests/e2e/test_e2e_workflow.py` (steps 2–9), bắt đầu từ payload `indication` bị strict intake schema từ chối; wrapper tiếp tục dùng lease/upload routes khác với API hiện hành. Đây là mục cần quyết định riêng, không được tính là pass.
 - Ruff trên 5 file Python liên quan: `All checks passed!`; Pyright cùng phạm vi: `0 errors, 0 warnings, 0 informations`.
+
+## B.5–B.8 — Phân nhóm kết quả baseline/current và dọn artifact
+
+Kết quả đối chiếu sau thay đổi API draft:
+
+| Nhóm | Số test | Nguyên nhân | Vá được bằng sửa fixture dùng chung không? |
+|---|---:|---|---|
+| (a) `FAILED` ở cả baseline và current | 0 | Tập giao rỗng; không có thông báo lỗi đầu tiên để phân nhóm | Không áp dụng |
+| (b) `FAILED` mới ở current | 0 | Không có node-id mới trong tập `FAILED` | Không áp dụng |
+| (c) `FAILED` chỉ ở baseline, đã pass ở current | 9 | Các node-id được liệt kê trong phần B.4 ở trên; current pass sau sửa đổi đã ghi nhận | Không cần sửa fixture |
+
+So sánh này dùng node-id có trạng thái pytest `FAILED`. Lần chạy current đã ghi nhận riêng **8 `ERROR`**, không xuất hiện trong `current_failures.txt`: các bước 2–9 của `tests/e2e/test_e2e_workflow.py`. Lỗi đầu tiên do wrapper gửi `indication` trong khi intake API nhận `clinical_notes`; các bước sau lỗi setup dây chuyền vì wrapper còn dùng upload/lease contract cũ. Đây không phải lỗi có thể chữa bằng fixture dùng chung; Mục D sẽ cập nhật wrapper với API hiện hành và ảnh giải mã hợp lệ. Không nới lỏng cách ly multi-facility hay kiểm tra upload. Ước lượng sửa và xác minh nhóm này: 1–2 giờ.
+
+Không được merge vào nhánh chính khi còn failure hoặc error chưa xử lý. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` được chọn từ bằng chứng cục bộ, nhưng chưa xác minh được là commit ngay trước nhánh cleanup vì ref `chore/cleanup-schema-mismatch` không còn. Vì vậy phép so sánh ghi nhận hành vi hai snapshot, không chứng minh chắc chắn các lỗi tồn tại trước cleanup.
+
+Đã gỡ worktree đúng đường dẫn `E:\baseline_check` sau khi lưu 9 node-id vào báo cáo này; giữ nguyên `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check`. Hai artifact gốc `baseline_failures.txt` và `current_failures.txt` không được giữ trong index theo yêu cầu; kết quả cần thiết được lưu bằng Markdown.
