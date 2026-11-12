@@ -1,0 +1,163 @@
+"""Role membership and safe migration helpers for local application users."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.db.database import UserModel, UserRoleGrantModel
+
+CANONICAL_ROLES = frozenset({"ADMIN", "DOCTOR"})
+
+
+@dataclass(frozen=True)
+class RoleMigrationReport:
+    unmapped_users: tuple[str, ...]
+
+
+def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "Quản trị viên") -> UserModel:
+    """Create or reconcile the one explicitly configured global ADMIN+DOCTOR user."""
+    email = (admin_email or "").strip().casefold()
+    if email.count("@") != 1 or not all(email.split("@", 1)):
+        raise RuntimeError("APP_ADMIN_EMAIL must contain the email address of the single configured administrator.")
+
+    dialect_name = db.get_bind().dialect.name
+    if dialect_name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    elif dialect_name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(731904261)"))
+
+    matches = db.query(UserModel).filter(func.lower(UserModel.email) == email).all()
+    if len(matches) > 1:
+        raise RuntimeError("Duplicate account emails prevent APP_ADMIN_EMAIL bootstrap; resolve them manually.")
+    user = matches[0] if matches else None
+
+    admins = (
+        db.query(UserModel)
+        .join(UserRoleGrantModel, UserRoleGrantModel.user_id == UserModel.id)
+        .filter(UserRoleGrantModel.role == "ADMIN")
+        .all()
+    )
+    conflicting = [candidate for candidate in admins if user is None or candidate.id != user.id]
+    if conflicting:
+        raise RuntimeError(
+            "An existing ADMIN account does not match APP_ADMIN_EMAIL; resolve or explicitly migrate the "
+            "existing administrator before startup. No account was demoted."
+        )
+
+    if user is None:
+        user = UserModel(
+            id=str(uuid.uuid4()),
+            username=f"admin-{uuid.uuid4().hex[:12]}",
+            email=email,
+            email_verified=False,
+            full_name=(full_name or "Quản trị viên").strip() or "Quản trị viên",
+            role="ADMIN",
+            facility_id=None,
+            is_global_admin=True,
+            is_active=True,
+            password_hash=None,
+        )
+        db.add(user)
+        db.flush()
+    else:
+        if not user.is_active:
+            raise RuntimeError(
+                "The APP_ADMIN_EMAIL account is inactive; reactivate it through an audited operator action."
+            )
+        if user.role not in CANONICAL_ROLES:
+            raise RuntimeError(
+                "The APP_ADMIN_EMAIL account has a noncanonical legacy role; resolve it manually before startup."
+            )
+        user.email = email
+        user.role = "ADMIN"
+        user.is_global_admin = True
+        user.facility_id = None
+        if not user.full_name.strip():
+            user.full_name = (full_name or "Quản trị viên").strip() or "Quản trị viên"
+
+    existing_roles = set(roles_for(user))
+    for role in ("ADMIN", "DOCTOR"):
+        if role not in existing_roles:
+            db.add(UserRoleGrantModel(user_id=user.id, role=role))
+    db.flush()
+    return user
+
+
+def roles_for(user: UserModel) -> tuple[str, ...]:
+    """Return the user's persisted canonical grants in a stable order."""
+    grants = getattr(user, "role_grants", None)
+    if grants:
+        return tuple(sorted({grant.role for grant in grants if grant.role in CANONICAL_ROLES}))
+    legacy_role = getattr(user, "role", None)
+    if legacy_role in CANONICAL_ROLES:
+        return (legacy_role,)
+    return ()
+
+
+def has_role(user: UserModel, role: str) -> bool:
+    """Check a role grant without treating a display alias as authority."""
+    return role in CANONICAL_ROLES and role in roles_for(user)
+
+
+def migrate_auth_roles(bind) -> RoleMigrationReport:
+    """Backfill canonical legacy roles atomically and leave all other roles untouched."""
+    with Session(bind=bind) as db:
+        dialect_name = db.get_bind().dialect.name
+        if dialect_name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        elif dialect_name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(731904262)"))
+
+        duplicate_subject = (
+            db.query(UserModel.google_subject)
+            .filter(UserModel.google_subject.isnot(None))
+            .group_by(UserModel.google_subject)
+            .having(func.count(UserModel.id) > 1)
+            .first()
+        )
+        if duplicate_subject:
+            raise RuntimeError("Auth role migration found a duplicate Google subject; resolve it manually.")
+
+        legacy_admin_ids = {user_id for (user_id,) in db.query(UserModel.id).filter(UserModel.role == "ADMIN").all()}
+        grant_admin_ids = {
+            user_id
+            for (user_id,) in db.query(UserRoleGrantModel.user_id).filter(UserRoleGrantModel.role == "ADMIN").all()
+        }
+        if not grant_admin_ids and len(legacy_admin_ids) > 1:
+            raise RuntimeError("Auth role migration found multiple legacy ADMIN users; resolve them manually.")
+
+        unmapped_user_ids: list[str] = []
+        users = db.query(UserModel).order_by(UserModel.id).all()
+        for user in users:
+            if user.role not in CANONICAL_ROLES:
+                if user.role:
+                    unmapped_user_ids.append(user.id)
+                continue
+
+            existing = (
+                db.query(UserRoleGrantModel.id)
+                .filter(
+                    UserRoleGrantModel.user_id == user.id,
+                    UserRoleGrantModel.role == user.role,
+                )
+                .first()
+            )
+            if existing is None:
+                if user.role == "ADMIN" and grant_admin_ids:
+                    continue
+                db.add(UserRoleGrantModel(user_id=user.id, role=user.role))
+                if user.role == "ADMIN":
+                    grant_admin_ids.add(user.id)
+
+        try:
+            db.flush()
+        except IntegrityError:
+            pass
+        db.commit()
+
+    return RoleMigrationReport(unmapped_users=tuple(unmapped_user_ids))

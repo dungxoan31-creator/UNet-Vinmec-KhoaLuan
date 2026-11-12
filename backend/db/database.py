@@ -1065,6 +1065,7 @@ def init_db():
             Base.metadata.create_all(bind=engine, checkfirst=True)
             with engine.begin() as connection:
                 _migrate_auth_email_schema_postgres(connection)
+                _migrate_google_auth_schema_postgres(connection)
                 connection.execute(
                     text(
                         "ALTER TABLE studies ADD COLUMN IF NOT EXISTS "
@@ -1110,7 +1111,6 @@ def init_db():
 
     from backend.services.user_roles import bootstrap_configured_admin, migrate_auth_roles
 
-    migrate_auth_roles(engine)
     with SessionLocal() as db:
         bootstrap_configured_admin(
             db,
@@ -1118,6 +1118,7 @@ def init_db():
             full_name=os.environ.get("APP_ADMIN_FULL_NAME", "Quản trị viên"),
         )
         db.commit()
+    migrate_auth_roles(engine)
 
     try:
         dialect_name = "PostgreSQL" if engine.dialect.name == "postgresql" else "SQLite"
@@ -1140,20 +1141,9 @@ def migrate_auth_email_schema(db_path: str) -> None:
         conn.close()
 
 
-def _migrate_auth_email_schema_postgres(connection) -> None:
-    """Add and repair auth-email schema on existing PostgreSQL databases."""
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE"))
+def _migrate_google_auth_schema_postgres(connection) -> None:
+    """Add and repair google auth schema on existing PostgreSQL databases."""
     connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_subject VARCHAR(255)"))
-
-    duplicate = connection.execute(
-        text("SELECT lower(email) FROM users WHERE email IS NOT NULL GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1")
-    ).first()
-    if duplicate:
-        raise RuntimeError(
-            "PostgreSQL auth email migration failed: Duplicate case-insensitive user emails prevent migration."
-        )
-
     duplicate_subject = connection.execute(
         text(
             "SELECT google_subject FROM users WHERE google_subject IS NOT NULL "
@@ -1169,6 +1159,20 @@ def _migrate_auth_email_schema_postgres(connection) -> None:
             "ON users (google_subject) WHERE google_subject IS NOT NULL"
         )
     )
+
+
+def _migrate_auth_email_schema_postgres(connection) -> None:
+    """Add and repair auth-email schema on existing PostgreSQL databases."""
+    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254)"))
+    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE"))
+
+    duplicate = connection.execute(
+        text("SELECT lower(email) FROM users WHERE email IS NOT NULL GROUP BY lower(email) HAVING COUNT(*) > 1 LIMIT 1")
+    ).first()
+    if duplicate:
+        raise RuntimeError(
+            "PostgreSQL auth email migration failed: Duplicate case-insensitive user emails prevent migration."
+        )
 
     index_sql = connection.execute(
         text("SELECT pg_get_indexdef(to_regclass(:index_name))"),

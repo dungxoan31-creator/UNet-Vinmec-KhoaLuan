@@ -7,24 +7,57 @@ from pathlib import Path
 
 # Test fixtures must never be written into the application's default database.
 _runtime = tempfile.TemporaryDirectory(prefix="ova-pytest-")
-os.environ.setdefault("APP_DB_PATH", str(Path(_runtime.name) / "tests.sqlite3"))
-os.environ.setdefault("APP_DATA_DIR", str(Path(_runtime.name) / "data"))
+_runtime_root = Path(_runtime.name).resolve()
+_test_db_path = _runtime_root / "tests.sqlite3"
+
+# These values must override the caller's shell. DATABASE_URL takes precedence
+# over APP_DB_PATH in backend.db.database, so setting only the latter does not
+# isolate a run when the developer environment contains a persistent URL.
+os.environ["APP_DB_PATH"] = str(_test_db_path)
+os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_path.as_posix()}"
+os.environ["APP_DATA_DIR"] = str(_runtime_root / "data")
+os.environ["APP_BACKUP_DIR"] = str(_runtime_root / "backups")
 os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "test-only-patient-id-hmac-key-2026-10-21")
-os.environ.setdefault("APP_DOCTOR_PASSWORD", "doctor-local-test-2026")
-os.environ.setdefault("APP_ADMIN_PASSWORD", "admin-local-test-2026")
+os.environ["APP_ADMIN_EMAIL"] = "test-admin@example.test"
+
+from sqlalchemy.engine import make_url
+
+_test_url = make_url(os.environ["DATABASE_URL"])
+_test_url_path = Path(_test_url.database or "").resolve()
+_test_paths = (
+    Path(os.environ["APP_DB_PATH"]).resolve(),
+    _test_url_path,
+    Path(os.environ["APP_DATA_DIR"]).resolve(),
+    Path(os.environ["APP_DATA_DIR"]).resolve() / "uploads",
+    Path(os.environ["APP_BACKUP_DIR"]).resolve(),
+)
+if _test_url.get_backend_name() != "sqlite" or _test_url_path != _test_db_path:
+    raise RuntimeError("pytest requires an isolated SQLite database inside its disposable runtime")
+if any(not path.is_relative_to(_runtime_root) for path in _test_paths):
+    raise RuntimeError("pytest database and storage targets must remain inside its disposable runtime")
 
 import pytest
 from sqlalchemy import event, text
 
+from backend.db import database
+
+_effective_test_url = make_url(database.DATABASE_URL)
+if (
+    database.engine.dialect.name != "sqlite"
+    or Path(database.DB_PATH).resolve() != _test_db_path
+    or Path(_effective_test_url.database or "").resolve() != _test_db_path
+):
+    raise RuntimeError("effective pytest database configuration escaped its disposable runtime")
+
 from backend.app.main import app
 from backend.app.routers.auth import get_current_user
-from backend.db import database
-from backend.db.database import FacilityModel, SessionLocal, StudyModel, UserModel
+from backend.db.database import FacilityModel, SessionLocal, StudyModel, UserModel, UserRoleGrantModel
 
 _test_engine = database.engine
 
 
 from sqlalchemy.engine import Engine
+
 
 @event.listens_for(Engine, "before_cursor_execute", retval=True)
 def intercept_facilities_insert(conn, cursor, statement, parameters, context, executemany):
@@ -32,6 +65,7 @@ def intercept_facilities_insert(conn, cursor, statement, parameters, context, ex
         if conn.dialect.name == "sqlite":
             statement = statement.replace("INSERT INTO facilities ", "INSERT OR REPLACE INTO facilities ", 1)
     return statement, parameters
+
 
 @event.listens_for(FacilityModel.__table__, "after_create")
 def auto_seed_default_test_facility(target, connection, **kw):
@@ -95,17 +129,66 @@ def ensure_default_test_tenants():
             db.commit()
 
         doctor = db.query(UserModel).filter_by(username="doctor").first()
-        if doctor and doctor.facility_id != "FAC-DEFAULT-TEST":
+        if not doctor:
+            doctor = UserModel(
+                id="test-doctor",
+                username="doctor",
+                full_name="Bác sĩ Mặc định",
+                role="DOCTOR",
+                facility_id="FAC-DEFAULT-TEST",
+                is_active=True,
+                must_change_password=False,
+                token_version=1,
+            )
+            db.add(doctor)
+            db.flush()
+            if not db.query(UserRoleGrantModel).filter_by(user_id=doctor.id, role="DOCTOR").first():
+                db.add(UserRoleGrantModel(user_id=doctor.id, role="DOCTOR"))
+            db.commit()
+        elif doctor.facility_id != "FAC-DEFAULT-TEST":
             doctor.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
         bacsi = db.query(UserModel).filter_by(username="bacsi").first()
-        if bacsi and bacsi.facility_id != "FAC-DEFAULT-TEST":
+        if not bacsi:
+            bacsi = UserModel(
+                id="test-bacsi",
+                username="bacsi",
+                full_name="Bác sĩ Phụ",
+                role="DOCTOR",
+                facility_id="FAC-DEFAULT-TEST",
+                is_active=True,
+                must_change_password=False,
+                token_version=1,
+            )
+            db.add(bacsi)
+            db.flush()
+            if not db.query(UserRoleGrantModel).filter_by(user_id=bacsi.id, role="DOCTOR").first():
+                db.add(UserRoleGrantModel(user_id=bacsi.id, role="DOCTOR"))
+            db.commit()
+        elif bacsi.facility_id != "FAC-DEFAULT-TEST":
             bacsi.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
         admin = db.query(UserModel).filter_by(username="admin").first()
-        if admin and not admin.is_global_admin:
+        if not admin:
+            admin = UserModel(
+                id="test-admin",
+                username="admin",
+                full_name="Quản trị viên",
+                role="ADMIN",
+                facility_id=None,
+                is_global_admin=True,
+                is_active=True,
+                must_change_password=False,
+                token_version=1,
+            )
+            db.add(admin)
+            db.flush()
+            if not db.query(UserRoleGrantModel).filter_by(role="ADMIN").first():
+                db.add(UserRoleGrantModel(user_id=admin.id, role="ADMIN"))
+            db.commit()
+        elif not admin.is_global_admin:
             admin.is_global_admin = True
             db.commit()
     yield
@@ -116,7 +199,11 @@ def doctor_access():
     """Exercise route logic under a doctor identity; auth itself has separate JWT tests."""
     with SessionLocal() as db:
         if not db.query(FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first():
-            db.add(FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEF-TEST", name="Default Test Facility", is_active=True))
+            db.add(
+                FacilityModel(
+                    id="FAC-DEFAULT-TEST", facility_code="FAC-DEF-TEST", name="Default Test Facility", is_active=True
+                )
+            )
             db.commit()
         db.execute(
             text(
@@ -125,10 +212,17 @@ def doctor_access():
                 "ON CONFLICT(username) DO UPDATE SET id='test-doctor', facility_id='FAC-DEFAULT-TEST'"
             )
         )
+        if not db.query(UserRoleGrantModel).filter_by(user_id="test-doctor", role="DOCTOR").first():
+            db.add(UserRoleGrantModel(user_id="test-doctor", role="DOCTOR"))
         db.commit()
 
     app.dependency_overrides[get_current_user] = lambda: UserModel(
-        id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST"
+        id="test-doctor",
+        username="doctor",
+        full_name="Test Doctor",
+        role="DOCTOR",
+        role_grants=[UserRoleGrantModel(role="DOCTOR")],
+        facility_id="FAC-DEFAULT-TEST",
     )
     try:
         yield
@@ -137,14 +231,15 @@ def doctor_access():
 
 
 @pytest.fixture
-def evaluation_reviewer_access():
-    """Use the SENIOR role required by the current evaluation router contract."""
+def evaluation_admin_access():
+    """Use the administrator role required by the evaluation routes."""
     original = app.dependency_overrides.get(get_current_user)
     app.dependency_overrides[get_current_user] = lambda: UserModel(
-        id="test-evaluation-reviewer",
-        username="evaluation_reviewer",
-        full_name="Synthetic Evaluation Reviewer",
-        role="SENIOR",
+        id="test-evaluation-admin",
+        username="evaluation_admin",
+        full_name="Synthetic Evaluation Admin",
+        role="ADMIN",
+        role_grants=[UserRoleGrantModel(role="ADMIN")],
         facility_id="FAC-DEFAULT-TEST",
     )
     try:

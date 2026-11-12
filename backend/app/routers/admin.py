@@ -2,75 +2,108 @@
 Admin Governance, Model Registry Overview, Audit Logs, and Dataset Export endpoints.
 """
 
+import csv
+import io
 import json
 import os
-import secrets
 import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, desc, false, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, desc, false, func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import model_registry
-from backend.app.security import hash_password, require_admin
+from backend.app.security import require_admin
 from backend.db.database import (
     AuditLogModel,
     FacilityModel,
     ImageModel,
     PatientModel,
+    PendingGoogleIdentityLinkModel,
     PredictionModel,
     RegionCaliperEventModel,
     ReviewModel,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
     VisitModel,
     get_db,
 )
 from backend.schemas.schemas import (
     AdminAnalyticsSummary,
+    AdminApproveGoogleLinkRequest,
     AdminCreateUserRequest,
     AdminCreateUserResponse,
     AdminDepartmentCreateRequest,
     AdminDepartmentUpdateRequest,
     AdminDrilldownCaseItem,
     AdminModelRegistrationRequest,
-    AdminResetPasswordRequest,
     AdminSettingsRequest,
     AdminUpdateUserRequest,
     AuditLogItem,
     DoctorProductivityItem,
 )
+from backend.services.facility_service import is_global_admin
 from backend.services.model_service import CandidateModelAdapter
+from backend.services.user_roles import has_role
 
 router = APIRouter(tags=["Admin Governance"], dependencies=[Depends(require_admin)])
+
+
+def _facility_scoped_study_query(db: Session, current_user: UserModel):
+    query = db.query(StudyModel)
+    facility_id = getattr(current_user, "facility_id", None)
+    if is_global_admin(current_user):
+        return query
+    if not facility_id:
+        return query.filter(false())
+    return query.filter(StudyModel.facility_id == facility_id)
+
+
+def _facility_scoped_review_query(db: Session, current_user: UserModel):
+    query = db.query(ReviewModel)
+    facility_id = getattr(current_user, "facility_id", None)
+    if is_global_admin(current_user):
+        return query
+    if not facility_id:
+        return query.filter(false())
+    return (
+        query.join(ImageModel, ReviewModel.image_id == ImageModel.id)
+        .join(StudyModel, ImageModel.study_id == StudyModel.id)
+        .filter(StudyModel.facility_id == facility_id)
+    )
 
 
 def _facility_scoped_audit_query(db: Session, current_user: UserModel):
     """Filter audit rows to resolvable records in the admin's facility."""
     query = db.query(AuditLogModel)
-    if current_user.role == "ADMIN" and not current_user.facility_id:
+    facility_id = getattr(current_user, "facility_id", None)
+    if is_global_admin(current_user):
         return query
-    if not current_user.facility_id:
+    if not facility_id:
         return query.filter(false())
 
-    facility_id = current_user.facility_id
     study_subq = db.query(StudyModel.id).filter(StudyModel.facility_id == facility_id)
     image_subq = db.query(ImageModel.id).filter(ImageModel.study_id.in_(study_subq))
     review_subq = db.query(ReviewModel.id).filter(ReviewModel.image_id.in_(image_subq))
     visit_subq = db.query(VisitModel.id).filter(VisitModel.facility_id == facility_id)
-    region_subq = db.query(RegionCaliperEventModel.region_id).filter(
-        RegionCaliperEventModel.image_id.in_(image_subq)
-    )
+    region_subq = db.query(RegionCaliperEventModel.region_id).filter(RegionCaliperEventModel.image_id.in_(image_subq))
     return query.filter(
         or_(
             and_(AuditLogModel.entity_name == "study", AuditLogModel.entity_id.in_(study_subq)),
-            and_(AuditLogModel.entity_name.in_(["image", "region_assignment"]), AuditLogModel.entity_id.in_(image_subq)),
+            and_(
+                AuditLogModel.entity_name.in_(["image", "region_assignment"]), AuditLogModel.entity_id.in_(image_subq)
+            ),
             and_(AuditLogModel.entity_name == "doctor_reviews", AuditLogModel.entity_id.in_(review_subq)),
             and_(AuditLogModel.entity_name == "visit", AuditLogModel.entity_id.in_(visit_subq)),
-            and_(AuditLogModel.entity_name.in_(["region_caliper", "region_cdss_assessment"]), AuditLogModel.entity_id.in_(region_subq)),
+            and_(
+                AuditLogModel.entity_name.in_(["region_caliper", "region_cdss_assessment"]),
+                AuditLogModel.entity_id.in_(region_subq),
+            ),
             AuditLogModel.entity_id.in_(study_subq),
             AuditLogModel.entity_id.in_(image_subq),
             AuditLogModel.entity_id.in_(visit_subq),
@@ -84,9 +117,11 @@ def get_admin_model_info(db: Session = Depends(get_db)):
     Returns Admin-only model configurations and telemetry.
     """
     overview = model_registry.get_admin_overview()
-    latency, count = db.query(
-        func.avg(PredictionModel.inference_time_ms), func.count(PredictionModel.id)
-    ).filter(PredictionModel.inference_time_ms > 0).one()
+    latency, count = (
+        db.query(func.avg(PredictionModel.inference_time_ms), func.count(PredictionModel.id))
+        .filter(PredictionModel.inference_time_ms > 0)
+        .one()
+    )
     overview["mean_inference_latency_ms"] = float(latency) if count else None
     overview["latency_sample_count"] = count
     # Stored model_version is a shared engine version, not a checkpoint identity.
@@ -134,18 +169,26 @@ def get_doctor_productivity_stats(
 ):
     """Returns aggregated productivity and AI consensus metrics per clinician."""
     facility_id = getattr(current_user, "facility_id", None)
-    users_query = db.query(UserModel).filter(UserModel.role.in_(["DOCTOR", "BS"]))
-    if facility_id:
-        users_query = users_query.filter(
-            or_(UserModel.facility_id == facility_id, UserModel.facility_id.is_(None))
-        )
+    users_query = (
+        db.query(UserModel)
+        .join(UserRoleGrantModel, UserRoleGrantModel.user_id == UserModel.id)
+        .filter(UserRoleGrantModel.role == "DOCTOR")
+        .distinct()
+    )
+    if is_global_admin(current_user):
+        pass
+    elif facility_id:
+        users_query = users_query.filter(UserModel.facility_id == facility_id)
+    else:
+        users_query = users_query.filter(false())
     doctors = users_query.all()
 
     doctor_map = {d.username: d for d in doctors}
     for d in doctors:
         doctor_map[d.id] = d
 
-    reviewed_ids = [row[0] for row in db.query(ReviewModel.doctor_id).distinct().all() if row[0]]
+    review_query = _facility_scoped_review_query(db, current_user)
+    reviewed_ids = [row[0] for row in review_query.with_entities(ReviewModel.doctor_id).distinct().all() if row[0]]
 
     results: list[DoctorProductivityItem] = []
     processed_keys = set()
@@ -156,9 +199,7 @@ def get_doctor_productivity_stats(
         processed_keys.add(doc.username)
         processed_keys.add(doc.id)
 
-        revs = db.query(ReviewModel).filter(
-            or_(ReviewModel.doctor_id == doc.username, ReviewModel.doctor_id == doc.id)
-        ).all()
+        revs = review_query.filter(or_(ReviewModel.doctor_id == doc.username, ReviewModel.doctor_id == doc.id)).all()
 
         signed_count = len(revs)
         raw_accepted = sum(1 for r in revs if r.doctor_action == "ACCEPTED_RAW")
@@ -166,11 +207,17 @@ def get_doctor_productivity_stats(
         rejected = sum(1 for r in revs if r.doctor_action == "REJECTED_ALL")
         consensus = round((raw_accepted / signed_count) * 100.0, 1) if signed_count > 0 else None
 
-        durations = [r.time_spent_seconds for r in revs if r.time_spent_seconds is not None and r.time_spent_seconds >= 0]
+        durations = [
+            r.time_spent_seconds for r in revs if r.time_spent_seconds is not None and r.time_spent_seconds >= 0
+        ]
         avg_sec = round(sum(durations) / len(durations), 1) if durations else None
 
         latest_rev = max(revs, key=lambda r: r.created_at) if revs else None
-        last_act = latest_rev.created_at.strftime("%d/%m/%Y %H:%M") if latest_rev and latest_rev.created_at else "Chưa hoạt động"
+        last_act = (
+            latest_rev.created_at.strftime("%d/%m/%Y %H:%M")
+            if latest_rev and latest_rev.created_at
+            else "Chưa hoạt động"
+        )
 
         results.append(
             DoctorProductivityItem(
@@ -192,16 +239,22 @@ def get_doctor_productivity_stats(
         if rev_id in processed_keys or not rev_id:
             continue
         processed_keys.add(rev_id)
-        revs = db.query(ReviewModel).filter(ReviewModel.doctor_id == rev_id).all()
+        revs = review_query.filter(ReviewModel.doctor_id == rev_id).all()
         signed_count = len(revs)
         raw_accepted = sum(1 for r in revs if r.doctor_action == "ACCEPTED_RAW")
         modified = sum(1 for r in revs if r.doctor_action == "MODIFIED")
         rejected = sum(1 for r in revs if r.doctor_action == "REJECTED_ALL")
         consensus = round((raw_accepted / signed_count) * 100.0, 1) if signed_count > 0 else None
-        durations = [r.time_spent_seconds for r in revs if r.time_spent_seconds is not None and r.time_spent_seconds >= 0]
+        durations = [
+            r.time_spent_seconds for r in revs if r.time_spent_seconds is not None and r.time_spent_seconds >= 0
+        ]
         avg_sec = round(sum(durations) / len(durations), 1) if durations else None
         latest_rev = max(revs, key=lambda r: r.created_at) if revs else None
-        last_act = latest_rev.created_at.strftime("%d/%m/%Y %H:%M") if latest_rev and latest_rev.created_at else "Chưa hoạt động"
+        last_act = (
+            latest_rev.created_at.strftime("%d/%m/%Y %H:%M")
+            if latest_rev and latest_rev.created_at
+            else "Chưa hoạt động"
+        )
 
         results.append(
             DoctorProductivityItem(
@@ -248,6 +301,32 @@ def _classify_lesion_category(lesion_text: str | None) -> str:
     return "Khác / Chưa ghi nhận"
 
 
+def _latest_review_for_study(study: StudyModel) -> ReviewModel | None:
+    reviews = [review for image in study.images for review in image.reviews]
+    return max(reviews, key=lambda review: (review.created_at, review.id), default=None)
+
+
+def _doctor_filter_keys(db: Session, doctor_id: str) -> tuple[set[str], str]:
+    """Resolve the UI's user ID to persisted review and assignment identifiers."""
+    doctor = db.query(UserModel).filter(UserModel.id == doctor_id).first()
+    if doctor is None:
+        doctor = db.query(UserModel).filter(UserModel.username == doctor_id).first()
+    if doctor is None:
+        return {doctor_id}, doctor_id
+    return {doctor.id, doctor.username}, doctor.id
+
+
+def _study_matches_doctor(
+    study: StudyModel,
+    latest_review: ReviewModel | None,
+    review_doctor_ids: set[str],
+    assignee_id: str,
+) -> bool:
+    if latest_review:
+        return latest_review.doctor_id in review_doctor_ids
+    return (study.assignee_id or "Chưa phân công") == assignee_id
+
+
 @router.get("/api/admin/analytics/summary", response_model=AdminAnalyticsSummary)
 def get_admin_analytics_summary(
     days: int | None = Query(None, ge=1, le=365),
@@ -257,10 +336,7 @@ def get_admin_analytics_summary(
     current_user: UserModel = Depends(require_admin),
 ):
     """Returns executive-level MIS metrics across operational, clinical, and AI performance."""
-    facility_id = getattr(current_user, "facility_id", None)
-    study_query = db.query(StudyModel)
-    if facility_id:
-        study_query = study_query.filter(StudyModel.facility_id == facility_id)
+    study_query = _facility_scoped_study_query(db, current_user)
 
     # Filter by days
     if days:
@@ -273,27 +349,29 @@ def get_admin_analytics_summary(
         if st in ("COMPLETED", "REVIEWED"):
             study_query = study_query.filter(StudyModel.status.in_(["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]))
         elif st in ("PENDING", "ACTIVE"):
-            study_query = study_query.filter(StudyModel.status.notin_(["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]))
+            study_query = study_query.filter(
+                StudyModel.status.notin_(["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"])
+            )
         else:
             study_query = study_query.filter(StudyModel.status == status)
 
-    # Filter by doctor_id
+    study_list = study_query.options(selectinload(StudyModel.images).selectinload(ImageModel.reviews)).all()
+    latest_reviews_by_study = {study.id: _latest_review_for_study(study) for study in study_list}
     if doctor_id:
-        matching_img_study_ids = (
-            db.query(ImageModel.study_id)
-            .join(ReviewModel, ReviewModel.image_id == ImageModel.id)
-            .filter(ReviewModel.doctor_id == doctor_id)
-            .subquery()
-        )
-        study_query = study_query.filter(
-            or_(StudyModel.assignee_id == doctor_id, StudyModel.id.in_(select(matching_img_study_ids.c.study_id)))
-        )
+        review_doctor_ids, assignee_id = _doctor_filter_keys(db, doctor_id)
+        study_list = [
+            study
+            for study in study_list
+            if _study_matches_doctor(
+                study,
+                latest_reviews_by_study[study.id],
+                review_doctor_ids,
+                assignee_id,
+            )
+        ]
 
-    study_list = study_query.all()
     total_cases = len(study_list)
-    completed_cases = sum(
-        1 for s in study_list if s.status in ["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]
-    )
+    completed_cases = sum(1 for s in study_list if s.status in ["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"])
     pending_cases = total_cases - completed_cases
 
     matched_study_ids = [s.id for s in study_list]
@@ -346,7 +424,9 @@ def get_admin_analytics_summary(
         "REJECTED_ALL": rejected,
     }
 
-    recorded_durations = rev_query.filter(ReviewModel.time_spent_seconds.isnot(None), ReviewModel.time_spent_seconds >= 0)
+    recorded_durations = rev_query.filter(
+        ReviewModel.time_spent_seconds.isnot(None), ReviewModel.time_spent_seconds >= 0
+    )
     review_duration_count = recorded_durations.count()
     avg_dur = recorded_durations.with_entities(func.avg(ReviewModel.time_spent_seconds)).scalar()
     avg_review_seconds = round(float(avg_dur), 1) if avg_dur is not None else None
@@ -354,6 +434,7 @@ def get_admin_analytics_summary(
     active_docs = rev_query.with_entities(ReviewModel.doctor_id).distinct().count()
 
     orads_distribution = {
+        "O-RADS 0": 0,
         "O-RADS 1": 0,
         "O-RADS 2": 0,
         "O-RADS 3": 0,
@@ -361,11 +442,20 @@ def get_admin_analytics_summary(
         "O-RADS 5": 0,
         "Chưa ghi nhận": 0,
     }
-    for (fb,) in rev_query.with_entities(ReviewModel.hitl_feedback).all():
+    for study in study_list:
+        latest_review = latest_reviews_by_study[study.id]
+        fb = latest_review.hitl_feedback if latest_review else None
         if isinstance(fb, dict):
             val = str(fb.get("orads") or fb.get("orads_score") or "").upper().strip()
             matched = False
-            for k in ("O-RADS 1", "O-RADS 2", "O-RADS 3", "O-RADS 4", "O-RADS 5"):
+            for k in (
+                "O-RADS 0",
+                "O-RADS 1",
+                "O-RADS 2",
+                "O-RADS 3",
+                "O-RADS 4",
+                "O-RADS 5",
+            ):
                 if k in val or k.replace("-", " ") in val or k.replace("-", "") in val:
                     orads_distribution[k] += 1
                     matched = True
@@ -386,8 +476,10 @@ def get_admin_analytics_summary(
         "Buồng trứng bình thường": 0,
         "Khác / Chưa ghi nhận": 0,
     }
-    for (lt, fb) in rev_query.with_entities(ReviewModel.lesion_type, ReviewModel.hitl_feedback).all():
-        raw_val = lt
+    for study in study_list:
+        latest_review = latest_reviews_by_study[study.id]
+        fb = latest_review.hitl_feedback if latest_review and isinstance(latest_review.hitl_feedback, dict) else {}
+        raw_val = latest_review.lesion_type if latest_review else None
         if (not raw_val or raw_val == "UNSPECIFIED") and isinstance(fb, dict):
             raw_val = fb.get("lesion_type") or fb.get("morphology_description")
         category = _classify_lesion_category(raw_val)
@@ -463,7 +555,8 @@ def get_admin_drilldown_cases(
     doctor_id: str | None = None,
     days: int | None = Query(None, ge=1, le=365),
     status: str | None = None,
-    limit: int = Query(100, ge=1, le=500),
+    limit: int | None = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(require_admin),
 ):
@@ -471,10 +564,7 @@ def get_admin_drilldown_cases(
     Returns drill-down case metadata matching selected clinical chart filters.
     Only aggregated operational metadata is returned; patient pixel images and PII are omitted.
     """
-    facility_id = getattr(current_user, "facility_id", None)
-    query = db.query(StudyModel)
-    if facility_id:
-        query = query.filter(StudyModel.facility_id == facility_id)
+    query = _facility_scoped_study_query(db, current_user)
 
     if days:
         cutoff = datetime.now(UTC) - timedelta(days=days)
@@ -489,18 +579,21 @@ def get_admin_drilldown_cases(
         else:
             query = query.filter(StudyModel.status == status)
 
-    studies = query.order_by(desc(StudyModel.created_at)).limit(limit * 3).all()
+    studies = (
+        query.options(selectinload(StudyModel.images).selectinload(ImageModel.reviews))
+        .order_by(desc(StudyModel.created_at), desc(StudyModel.id))
+        .yield_per(500)
+    )
 
     doctor_names = {u.id: u.full_name for u in db.query(UserModel).all()}
     for u in db.query(UserModel).all():
         doctor_names[u.username] = u.full_name
 
     items: list[AdminDrilldownCaseItem] = []
+    matched_before_offset = 0
+    doctor_filter_keys = _doctor_filter_keys(db, doctor_id) if doctor_id else None
     for s in studies:
-        image_ids = [img.id for img in s.images] if s.images else []
-        revs = db.query(ReviewModel).filter(ReviewModel.image_id.in_(image_ids)).all() if image_ids else []
-
-        latest_rev = max(revs, key=lambda r: r.created_at) if revs else None
+        latest_rev = _latest_review_for_study(s)
 
         fb = latest_rev.hitl_feedback if (latest_rev and isinstance(latest_rev.hitl_feedback, dict)) else {}
         extracted_orads = "Chưa ghi nhận"
@@ -531,8 +624,13 @@ def get_admin_drilldown_cases(
                 continue
 
         if doctor_id:
-            if doctor_id != doc_key:
+            review_doctor_ids, assignee_id = doctor_filter_keys
+            if not _study_matches_doctor(s, latest_rev, review_doctor_ids, assignee_id):
                 continue
+
+        if matched_before_offset < offset:
+            matched_before_offset += 1
+            continue
 
         d1 = latest_rev.max_diameter_mm if latest_rev else None
         d2 = latest_rev.ortho_diameter_mm if latest_rev else None
@@ -557,7 +655,7 @@ def get_admin_drilldown_cases(
                 measurements_summary=meas_text,
             )
         )
-        if len(items) >= limit:
+        if limit is not None and len(items) >= limit:
             break
 
     return items
@@ -580,18 +678,39 @@ def export_admin_drilldown_cases_csv(
         doctor_id=doctor_id,
         days=days,
         status=status,
-        limit=500,
+        limit=None,
+        offset=0,
         db=db,
         current_user=current_user,
     )
-    csv_lines = [
-        "Mã ca,Đợt khám,Ngày khám,Trạng thái,Bác sĩ phụ trách,Phân tầng O-RADS,Mặt bệnh / Loại tổn thương,Kích thước"
-    ]
+    csv_buffer = io.StringIO(newline="")
+    writer = csv.writer(csv_buffer)
+    writer.writerow(
+        [
+            "Mã ca",
+            "Đợt khám",
+            "Ngày khám",
+            "Trạng thái",
+            "Bác sĩ phụ trách",
+            "Phân tầng O-RADS",
+            "Mặt bệnh / Loại tổn thương",
+            "Kích thước",
+        ]
+    )
     for c in cases:
-        csv_lines.append(
-            f'"{c.study_code}","{c.visit_no or ""}","{c.study_date}","{c.status}","{c.doctor_name}","{c.orads}","{c.lesion_type}","{c.measurements_summary}"'
+        writer.writerow(
+            [
+                c.study_code,
+                c.visit_no or "",
+                c.study_date,
+                c.status,
+                c.doctor_name,
+                c.orads,
+                c.lesion_type,
+                c.measurements_summary,
+            ]
         )
-    csv_content = "\ufeff" + "\n".join(csv_lines)
+    csv_content = "\ufeff" + csv_buffer.getvalue()
     return Response(
         content=csv_content.encode("utf-8"),
         media_type="text/csv",
@@ -606,12 +725,38 @@ def export_doctor_productivity_csv(
 ):
     """Export doctor productivity report as a UTF-8 with BOM CSV file for Excel."""
     stats = get_doctor_productivity_stats(db=db, current_user=current_user)
-    csv_lines = ["Mã BS,Họ và tên,Khoa phòng,Số ca ký duyệt,Chấp thuận AI,Chỉnh sửa,Từ chối,Tỷ lệ đồng thuận (%),Thời gian TB (giây),Hoạt động cuối"]
+    csv_buffer = io.StringIO(newline="")
+    writer = csv.writer(csv_buffer)
+    writer.writerow(
+        [
+            "Mã BS",
+            "Họ và tên",
+            "Khoa phòng",
+            "Số ca ký duyệt",
+            "Chấp thuận AI",
+            "Chỉnh sửa",
+            "Từ chối",
+            "Tỷ lệ đồng thuận (%)",
+            "Thời gian TB (giây)",
+            "Hoạt động cuối",
+        ]
+    )
     for s in stats:
-        csv_lines.append(
-            f'"{s.doctor_id}","{s.doctor_name}","{s.department}",{s.signed_count},{s.raw_accepted_count},{s.modified_count},{s.rejected_count},{s.consensus_rate_pct},{s.avg_review_seconds},"{s.last_active}"'
+        writer.writerow(
+            [
+                s.doctor_id,
+                s.doctor_name,
+                s.department,
+                s.signed_count,
+                s.raw_accepted_count,
+                s.modified_count,
+                s.rejected_count,
+                "None" if s.consensus_rate_pct is None else s.consensus_rate_pct,
+                "None" if s.avg_review_seconds is None else s.avg_review_seconds,
+                s.last_active,
+            ]
         )
-    csv_content = "\ufeff" + "\n".join(csv_lines)
+    csv_content = "\ufeff" + csv_buffer.getvalue()
     return Response(
         content=csv_content.encode("utf-8"),
         media_type="text/csv",
@@ -620,15 +765,18 @@ def export_doctor_productivity_csv(
 
 
 @router.get("/api/admin/export-dataset")
-def export_ground_truth_dataset(db: Session = Depends(get_db)):
+def export_ground_truth_dataset(
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(require_admin),
+):
     """Export observed review counts without inferring historical clinical approval."""
+    studies = _facility_scoped_study_query(db, current_user)
+    reviews = _facility_scoped_review_query(db, current_user)
     data_export = {
         "export_date": datetime.now(UTC).isoformat(),
         "dataset_name": "observed_reviews",
-        "total_cases_cataloged": db.query(StudyModel).count(),
-        "total_verified_ground_truth": db.query(ReviewModel).filter(
-            ReviewModel.is_official_ground_truth.is_(True)
-        ).count(),
+        "total_cases_cataloged": studies.count(),
+        "total_verified_ground_truth": reviews.filter(ReviewModel.is_official_ground_truth.is_(True)).count(),
         "historical_m1_claims_status": "unverified_source_patient_ids_and_clinical_mask_approval",
     }
     return JSONResponse(
@@ -662,14 +810,16 @@ def trigger_backup(
 
     backup_service = BackupService()
     result = backup_service.create_backup(include_images=False)
-    db.add(AuditLogModel(
-        entity_name="backup",
-        entity_id=str(result.get("backup_filename", "")),
-        action_type="BACKUP_CREATED",
-        actor_id=current_user.id,
-        details={"included_images": False},
-        timestamp=datetime.now(UTC),
-    ))
+    db.add(
+        AuditLogModel(
+            entity_name="backup",
+            entity_id=str(result.get("backup_filename", "")),
+            action_type="BACKUP_CREATED",
+            actor_id=current_user.id,
+            details={"included_images": False},
+            timestamp=datetime.now(UTC),
+        )
+    )
     try:
         db.commit()
     except Exception as exc:
@@ -704,10 +854,7 @@ def list_backups(current_user: UserModel = Depends(require_admin)):
 
     backup_service = BackupService()
     backups = backup_service.list_backups()
-    return [
-        {key: backup[key] for key in ("filename", "size_mb", "created_at") if key in backup}
-        for backup in backups
-    ]
+    return [{key: backup[key] for key in ("filename", "size_mb", "created_at") if key in backup} for backup in backups]
 
 
 _DEFAULT_ADMIN_SETTINGS = {
@@ -718,16 +865,12 @@ _DEFAULT_ADMIN_SETTINGS = {
 
 
 def _require_global_admin(current_user: UserModel) -> None:
-    if not (
-        current_user.role == "ADMIN"
-        and bool(getattr(current_user, "is_global_admin", False))
-        and not current_user.facility_id
-    ):
+    if not is_global_admin(current_user):
         raise HTTPException(status_code=403, detail="Thao tác này chỉ dành cho quản trị viên toàn hệ thống.")
 
 
 def _settings_facility(db: Session, current_user: UserModel, requested_id: str | None) -> FacilityModel:
-    is_global = bool(getattr(current_user, "is_global_admin", False)) and not current_user.facility_id
+    is_global = is_global_admin(current_user)
     if is_global:
         if not requested_id:
             raise HTTPException(status_code=422, detail="Quản trị viên toàn hệ thống cần chọn cơ sở.")
@@ -752,6 +895,7 @@ def _facility_settings(facility: FacilityModel) -> dict:
         settings.update({key: value for key, value in saved.items() if key in _DEFAULT_ADMIN_SETTINGS})
     return {**settings, "facility_id": facility.id, "facility_name": facility.name}
 
+
 _DEFAULT_DEPARTMENTS = [
     {"id": "dep-cdha", "name": "Trung tâm Chẩn đoán hình ảnh", "code": "CDHA", "members": 0},
     {"id": "dep-ps", "name": "Khoa Phụ sản", "code": "PS", "members": 0},
@@ -763,7 +907,9 @@ def _get_admin_departments_file() -> str:
     if env_dir:
         from backend.app.config import PROJECT_ROOT
 
-        data_dir = os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(PROJECT_ROOT, env_dir))
+        data_dir = (
+            os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(PROJECT_ROOT, env_dir))
+        )
     else:
         from backend.app.config import DATA_DIR
 
@@ -884,12 +1030,7 @@ def get_audit_events(
         effective_limit = page_size
         effective_offset = (page - 1) * page_size
 
-    logs = (
-        query.order_by(desc(AuditLogModel.timestamp))
-        .offset(effective_offset)
-        .limit(effective_limit)
-        .all()
-    )
+    logs = query.order_by(desc(AuditLogModel.timestamp)).offset(effective_offset).limit(effective_limit).all()
     items = [
         {
             "id": log_item.id,
@@ -974,9 +1115,9 @@ def get_admin_departments(db: Session = Depends(get_db)):
         d_name = item.get("name", "")
         d_code = item.get("code", "")
         try:
-            count = db.query(UserModel).filter(
-                (UserModel.department == d_name) | (UserModel.department == d_code)
-            ).count()
+            count = (
+                db.query(UserModel).filter((UserModel.department == d_name) | (UserModel.department == d_code)).count()
+            )
             item["members"] = count
         except Exception:
             item["members"] = item.get("members", 0)
@@ -992,8 +1133,7 @@ def create_admin_department(dept: AdminDepartmentCreateRequest):
     name = dept.name
     new_dept = {"id": dept_id, "name": name, "code": dept.code or dept_id.upper(), "members": 0}
     if any(
-        d.get("id", "").casefold() == dept_id.casefold()
-        or d.get("code", "").casefold() == new_dept["code"].casefold()
+        d.get("id", "").casefold() == dept_id.casefold() or d.get("code", "").casefold() == new_dept["code"].casefold()
         for d in _DEPARTMENTS
     ):
         raise HTTPException(status_code=409, detail="Mã hoặc code khoa đã tồn tại.")
@@ -1063,9 +1203,7 @@ def get_admin_cases(
 ):
     """Return a minimal operational summary without patient or image metadata."""
     search_query = q or search
-    query = db.query(StudyModel)
-    if current_user.facility_id:
-        query = query.filter(StudyModel.facility_id == current_user.facility_id)
+    query = _facility_scoped_study_query(db, current_user)
     if search_query:
         query = query.filter(StudyModel.study_code.ilike(f"%{search_query.strip()}%"))
     if status and status.upper() != "ALL":
@@ -1081,12 +1219,7 @@ def get_admin_cases(
         effective_limit = page_size
         effective_offset = (page - 1) * page_size
 
-    studies = (
-        query.order_by(desc(StudyModel.created_at))
-        .offset(effective_offset)
-        .limit(effective_limit)
-        .all()
-    )
+    studies = query.order_by(desc(StudyModel.created_at)).offset(effective_offset).limit(effective_limit).all()
     return {
         "items": [
             {
@@ -1103,13 +1236,9 @@ def get_admin_cases(
     }
 
 
-ROLE_ALIAS_MAP = {
-    "BS": "DOCTOR",
+CANONICAL_ROLE_MAP = {
     "DOCTOR": "DOCTOR",
-    "QT": "ADMIN",
     "ADMIN": "ADMIN",
-    "TK": "SECRETARY",
-    "SECRETARY": "SECRETARY",
 }
 
 
@@ -1117,7 +1246,10 @@ def canonicalize_user_role(role_val: str | None) -> str:
     if not role_val:
         return "DOCTOR"
     raw_str = str(role_val).strip().upper()
-    return ROLE_ALIAS_MAP.get(raw_str, raw_str)
+    canonical_role = CANONICAL_ROLE_MAP.get(raw_str)
+    if canonical_role is None:
+        raise HTTPException(status_code=422, detail="Vai trò phải là DOCTOR hoặc ADMIN.")
+    return canonical_role
 
 
 @router.post("/api/admin/users", response_model=AdminCreateUserResponse)
@@ -1126,53 +1258,145 @@ def create_admin_user(
     current_user: UserModel = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
+    is_global = is_global_admin(current_user)
     if not is_global and not current_user.facility_id:
         raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
     user_fac_id = getattr(user_data, "facility_id", None)
     if not is_global and user_fac_id and user_fac_id != current_user.facility_id:
         raise HTTPException(status_code=403, detail="Không có quyền tạo tài khoản cho cơ sở khác.")
     assigned_facility_id = user_fac_id if is_global else current_user.facility_id
-    """Create a new user account administratively."""
-    raw_username = (user_data.username or "").strip()
-    if not raw_username:
-        raise HTTPException(status_code=422, detail="Tên đăng nhập không được để trống")
-    if len(raw_username) > 50:
-        raise HTTPException(status_code=422, detail="Tên đăng nhập không được vượt quá 50 ký tự")
-    username = raw_username.lower()
-    existing = db.query(UserModel).filter(UserModel.username == username).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="Tài khoản đã tồn tại")
-    password = user_data.password
-    must_change = False
-    temp_password = None
-    if not password:
-        temp_password = secrets.token_urlsafe(12)
-        password = temp_password
-        must_change = True
+    if not assigned_facility_id:
+        raise HTTPException(status_code=422, detail="Cần chỉ định cơ sở y tế cho tài khoản mới.")
+    """Provision an email-bound doctor; credentials are created only at Google sign-in."""
+    email = user_data.email.casefold()
+    if db.query(UserModel.id).filter(func.lower(UserModel.email) == email).first():
+        raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.")
 
-    role = canonicalize_user_role(user_data.role)
+    facility = db.get(FacilityModel, assigned_facility_id)
+    if facility is None or not facility.is_active:
+        raise HTTPException(status_code=422, detail="Cơ sở y tế không tồn tại hoặc đã ngừng hoạt động.")
+
+    username = f"doctor-{uuid.uuid4().hex[:16]}"
+    while db.query(UserModel.id).filter_by(username=username).first():
+        username = f"doctor-{uuid.uuid4().hex[:16]}"
 
     user = UserModel(
         id=str(uuid.uuid4()),
         username=username,
-        full_name=user_data.full_name or raw_username,
-        role=role,
+        email=email,
+        email_verified=False,
+        full_name=user_data.full_name,
+        role="DOCTOR",
         department=user_data.department or "Khoa Chẩn đoán Hình ảnh",
         facility_id=assigned_facility_id,
         is_global_admin=False,
-        password_hash=hash_password(password),
-        must_change_password=must_change,
+        password_hash=None,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.flush()
+        db.add(UserRoleGrantModel(user_id=user.id, role="DOCTOR"))
+        db.add(
+            AuditLogModel(
+                entity_name="user",
+                entity_id=user.id,
+                action_type="ADMIN_USER_CREATE",
+                actor_id=current_user.username,
+                details={"email": email, "role_grants": ["DOCTOR"], "facility_id": assigned_facility_id},
+                timestamp=datetime.now(UTC),
+            )
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.") from exc
     return {
         "status": "SUCCESS",
         "user_id": user.id,
         "username": user.username,
-        "must_change_password": must_change,
-        "temp_password": temp_password,
+        "email": user.email,
+        "roles": ["DOCTOR"],
     }
+
+
+@router.get("/api/admin/google/links")
+def list_pending_google_links(
+    current_user: UserModel = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    query = (
+        db.query(PendingGoogleIdentityLinkModel, UserModel)
+        .join(UserModel, PendingGoogleIdentityLinkModel.user_id == UserModel.id)
+        .filter(PendingGoogleIdentityLinkModel.status == "PENDING")
+        .order_by(PendingGoogleIdentityLinkModel.created_at.asc())
+    )
+    if not is_global_admin(current_user):
+        query = query.filter(UserModel.facility_id == current_user.facility_id)
+    return [
+        {
+            "id": pending.id,
+            "user_id": user.id,
+            "full_name": user.full_name,
+            "email": pending.email,
+            "created_at": pending.created_at,
+        }
+        for pending, user in query.all()
+    ]
+
+
+@router.post("/api/admin/google/links/{link_id}/approve")
+def approve_google_identity_link(
+    link_id: str,
+    payload: AdminApproveGoogleLinkRequest,
+    current_user: UserModel = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    pending = db.get(PendingGoogleIdentityLinkModel, link_id)
+    if pending is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu liên kết.")
+    if pending.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Yêu cầu liên kết đã được xử lý.")
+    if pending.user_id != payload.user_id:
+        raise HTTPException(status_code=409, detail="Yêu cầu chỉ được liên kết với tài khoản đã xác định.")
+
+    user = db.get(UserModel, pending.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=409, detail="Tài khoản được yêu cầu không còn hoạt động.")
+    if not is_global_admin(current_user) and user.facility_id != current_user.facility_id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu liên kết.")
+    if (user.email or "").casefold() != pending.email.casefold():
+        raise HTTPException(status_code=409, detail="Email yêu cầu không khớp tài khoản đã cấp.")
+    if user.google_subject and user.google_subject != pending.google_subject:
+        raise HTTPException(status_code=409, detail="Tài khoản đã liên kết với một Google identity khác.")
+    subject_owner = (
+        db.query(UserModel.id)
+        .filter(UserModel.google_subject == pending.google_subject, UserModel.id != user.id)
+        .first()
+    )
+    if subject_owner:
+        raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.")
+
+    user.google_subject = pending.google_subject
+    user.email_verified = True
+    pending.status = "APPROVED"
+    pending.reviewed_at = datetime.now(UTC)
+    pending.reviewed_by_user_id = current_user.id
+    db.add(
+        AuditLogModel(
+            entity_name="google_identity_link",
+            entity_id=pending.id,
+            action_type="GOOGLE_IDENTITY_LINK_APPROVE",
+            actor_id=current_user.username,
+            details={"target_user_id": user.id, "provider": "google"},
+            timestamp=datetime.now(UTC),
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.") from exc
+    return {"status": "SUCCESS", "link_id": pending.id, "user_id": user.id}
 
 
 @router.patch("/api/admin/users/{user_id}")
@@ -1183,7 +1407,7 @@ def update_admin_user(
     db: Session = Depends(get_db),
 ):
     """Update user account attributes."""
-    is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
+    is_global = is_global_admin(current_user)
     user = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
@@ -1198,17 +1422,32 @@ def update_admin_user(
         updated_fields["full_name"] = payload_data["full_name"]
     if "role" in payload_data:
         new_role = canonicalize_user_role(payload_data["role"])
-        if user.id == current_user.id and new_role != "ADMIN":
-            raise HTTPException(status_code=400, detail="Không thể tự tước quyền quản trị của chính mình.")
-        if getattr(user, "is_global_admin", False) and new_role != "ADMIN":
-            remaining = db.query(UserModel).filter(
-                UserModel.is_global_admin.is_(True),
-                UserModel.id != user.id,
-                UserModel.role == "ADMIN",
-                UserModel.is_active.is_(True),
-            ).count()
+        if user.id == current_user.id and has_role(user, "ADMIN") and new_role != "ADMIN":
+            raise HTTPException(status_code=400, detail="Không thể tự hạ cấp tài khoản của chính mình.")
+        if has_role(user, "ADMIN") and new_role != "ADMIN":
+            remaining = (
+                db.query(UserRoleGrantModel)
+                .filter(
+                    UserRoleGrantModel.role == "ADMIN",
+                    UserRoleGrantModel.user_id != user.id,
+                )
+                .count()
+            )
             if remaining == 0:
                 raise HTTPException(status_code=400, detail="Không thể hạ cấp quản trị viên hệ thống duy nhất.")
+        if (
+            new_role == "ADMIN"
+            and db.query(UserRoleGrantModel)
+            .filter(
+                UserRoleGrantModel.role == "ADMIN",
+                UserRoleGrantModel.user_id != user.id,
+            )
+            .count()
+        ):
+            raise HTTPException(status_code=409, detail="Quản trị viên duy nhất đã được cấu hình.")
+        if not user.is_global_admin:
+            db.query(UserRoleGrantModel).filter(UserRoleGrantModel.user_id == user.id).delete()
+            db.add(UserRoleGrantModel(user_id=user.id, role=new_role))
         user.role = new_role
         updated_fields["role"] = user.role
     if "department" in payload_data:
@@ -1240,12 +1479,21 @@ def update_admin_user(
 
         if user.id == current_user.id and not new_active:
             raise HTTPException(status_code=400, detail="Không thể tự khóa tài khoản của chính mình.")
+        if new_active and (user.email or "").strip() and not user.email_verified:
+            raise HTTPException(
+                status_code=409,
+                detail="Không thể kích hoạt tài khoản trước khi email được xác thực.",
+            )
         if getattr(user, "is_global_admin", False) and not new_active:
-            remaining = db.query(UserModel).filter(
-                UserModel.is_global_admin.is_(True),
-                UserModel.id != user.id,
-                UserModel.is_active.is_(True),
-            ).count()
+            remaining = (
+                db.query(UserModel)
+                .filter(
+                    UserModel.is_global_admin.is_(True),
+                    UserModel.id != user.id,
+                    UserModel.is_active.is_(True),
+                )
+                .count()
+            )
             if remaining == 0:
                 raise HTTPException(status_code=400, detail="Không thể khóa quản trị viên hệ thống duy nhất.")
         if user.is_active and not new_active:
@@ -1268,41 +1516,6 @@ def update_admin_user(
     return {"status": "SUCCESS", "user_id": user.id, "username": user.username}
 
 
-@router.post("/api/admin/users/{user_id}/reset-password")
-def admin_reset_user_password(
-    user_id: str,
-    payload: AdminResetPasswordRequest,
-    current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    """Admin resets user password."""
-    is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
-    user = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    if not is_global and user.facility_id != current_user.facility_id:
-        raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    raw_password = payload.new_password
-    must_change = False
-    temp_password = None
-    if not raw_password:
-        temp_password = secrets.token_urlsafe(12)
-        raw_password = temp_password
-        must_change = True
-
-    user.password_hash = hash_password(raw_password)
-    user.must_change_password = must_change
-    user.tokens_revoked_at = datetime.now(UTC)
-    user.token_version = (user.token_version or 1) + 1
-    db.commit()
-    return {
-        "status": "SUCCESS",
-        "message": "Đã đặt lại mật khẩu người dùng.",
-        "must_change_password": must_change,
-        "temp_password": temp_password,
-    }
-
-
 @router.delete("/api/admin/users/{user_id}")
 def delete_admin_user(
     user_id: str,
@@ -1310,7 +1523,7 @@ def delete_admin_user(
     db: Session = Depends(get_db),
 ):
     """Delete a user account administratively."""
-    is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
+    is_global = is_global_admin(current_user)
     user = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
     if not user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
@@ -1443,14 +1656,16 @@ def update_admin_settings(
     facility_settings.update(values)
     config["admin_settings"] = facility_settings
     facility.config = config
-    db.add(AuditLogModel(
-        entity_name="facility_settings",
-        entity_id=facility.id,
-        action_type="SETTINGS_UPDATED",
-        actor_id=current_user.id,
-        details={"fields": sorted(values)},
-        timestamp=datetime.now(UTC),
-    ))
+    db.add(
+        AuditLogModel(
+            entity_name="facility_settings",
+            entity_id=facility.id,
+            action_type="SETTINGS_UPDATED",
+            actor_id=current_user.id,
+            details={"fields": sorted(values)},
+            timestamp=datetime.now(UTC),
+        )
+    )
     try:
         db.commit()
     except Exception as exc:
@@ -1482,4 +1697,3 @@ def get_admin_metadata(
         "total_reviews": db.query(ReviewModel).filter(ReviewModel.image_id.in_(image_ids)).count(),
         "total_users": db.query(UserModel).filter(UserModel.facility_id == facility.id).count(),
     }
-

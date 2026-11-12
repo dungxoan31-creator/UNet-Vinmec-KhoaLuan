@@ -1,23 +1,25 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from datetime import datetime, UTC
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     AuditLogModel,
     CorrectionRequestModel,
     FacilityModel,
-    ImageModel,
     NotificationModel,
     SessionLocal,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
 )
+from tests.helpers.fixture_factory import create_test_image
 
 
 @pytest.fixture
@@ -40,13 +42,14 @@ def correction_env():
     test_db.add_all([fac_a, fac_b])
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
 
     doc_a = UserModel(
         id=f"doc-a-{prefix}",
         username=f"doctor_a_{prefix}",
         full_name="Dr. Alpha",
         role="DOCTOR",
+        role_grants=[UserRoleGrantModel(role="DOCTOR")],
         facility_id=fac_a.id,
         password_hash=pwd_hash,
         is_active=True,
@@ -78,13 +81,25 @@ def correction_env():
         password_hash=pwd_hash,
         is_active=True,
     )
-    test_db.add_all([doc_a, tech_a, tech_b, other_tech_a])
+    tech_tk_a = UserModel(
+        id=f"tech-tk-a-{prefix}",
+        username=f"tech_tk_a_{prefix}",
+        full_name="Legacy Technician Alpha",
+        role="TK",
+        facility_id=fac_a.id,
+        password_hash=pwd_hash,
+        is_active=True,
+    )
+    test_db.add_all([doc_a, tech_a, tech_b, other_tech_a, tech_tk_a])
     test_db.commit()
 
     token_doc_a = create_access_token({"sub": doc_a.username, "role": "DOCTOR", "facility_id": fac_a.id})
     token_tech_a = create_access_token({"sub": tech_a.username, "role": "TECHNICIAN", "facility_id": fac_a.id})
     token_tech_b = create_access_token({"sub": tech_b.username, "role": "TECHNICIAN", "facility_id": fac_b.id})
-    token_other_tech_a = create_access_token({"sub": other_tech_a.username, "role": "TECHNICIAN", "facility_id": fac_a.id})
+    token_other_tech_a = create_access_token(
+        {"sub": other_tech_a.username, "role": "TECHNICIAN", "facility_id": fac_a.id}
+    )
+    token_tk_a = create_access_token({"sub": tech_tk_a.username, "role": "TK", "facility_id": fac_a.id})
 
     client = TestClient(app)
     try:
@@ -96,10 +111,12 @@ def correction_env():
             "tech_a": tech_a,
             "tech_b": tech_b,
             "other_tech_a": other_tech_a,
+            "tech_tk_a": tech_tk_a,
             "token_doc_a": token_doc_a,
             "token_tech_a": token_tech_a,
             "token_tech_b": token_tech_b,
             "token_other_tech_a": token_other_tech_a,
+            "token_tk_a": token_tk_a,
             "db": test_db,
             "prefix": prefix,
         }
@@ -107,274 +124,227 @@ def correction_env():
         test_db.close()
 
 
-def test_doctor_creates_correction_request_same_facility(correction_env):
-    """Doctor creates correction request for technician in same facility -> 200 OK & notification created."""
+def test_legacy_correction_routes_fail_closed_without_side_effects(correction_env):
     client = correction_env["client"]
     db = correction_env["db"]
-    token_doc_a = correction_env["token_doc_a"]
-    doc_a = correction_env["doc_a"]
-    tech_a = correction_env["tech_a"]
-    fac_a = correction_env["fac_a"]
+    doctor = correction_env["doc_a"]
+    facility = correction_env["fac_a"]
     prefix = correction_env["prefix"]
-
     study = StudyModel(
-        id=f"study-cr-1-{prefix}",
-        study_code=f"ST-CR-1-{prefix}",
+        id=f"study-retired-correction-{prefix}",
+        study_code=f"ST-RETIRED-{prefix}",
         study_date="2026-11-01",
-        facility_id=fac_a.id,
+        facility_id=facility.id,
         status="PENDING",
-        assignee_id=doc_a.id,
+        assignee_id=doctor.id,
     )
     db.add(study)
     db.commit()
-
-    resp = client.post(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_doc_a}"},
-        json={"technician_id": tech_a.id, "reason": "Cần vẽ lại viền buồng trứng phải do chồng lấn mô mỡ"},
-    )
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data["status"] == "SUCCESS"
-    assert data["technician_id"] == tech_a.id
-
-    # Verify CorrectionRequestModel record
-    corr = db.query(CorrectionRequestModel).filter(CorrectionRequestModel.study_id == study.id).first()
-    assert corr is not None
-    assert corr.technician_id == tech_a.id
-    assert corr.status == "PENDING"
-
-    # Verify NotificationModel created
-    notif = db.query(NotificationModel).filter(
-        NotificationModel.recipient_id == tech_a.id,
-        NotificationModel.study_id == study.id,
-        NotificationModel.event_type == "CORRECTION_REQUESTED",
-    ).first()
-    assert notif is not None
-    assert notif.facility_id == fac_a.id
-    assert "Cần vẽ lại" in notif.message
-
-    audit = db.query(AuditLogModel).filter(
-        AuditLogModel.entity_name == "correction_request",
-        AuditLogModel.entity_id == corr.id,
-        AuditLogModel.action_type == "CORRECTION_REQUESTED",
-    ).first()
-    assert audit is not None
-    assert audit.actor_id == doc_a.id
-    assert audit.details["technician_id"] == tech_a.id
-
-    repeated = client.post(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_doc_a}"},
-        json={"technician_id": tech_a.id, "reason": "Lặp yêu cầu"},
-    )
-    assert repeated.status_code == 409, repeated.text
-    assert db.query(NotificationModel).filter(
-        NotificationModel.recipient_id == tech_a.id,
-        NotificationModel.study_id == study.id,
-        NotificationModel.event_type == "CORRECTION_REQUESTED",
-    ).count() == 1
-
-
-def test_doctor_creates_correction_different_facility_forbidden(correction_env):
-    """Doctor cannot assign correction to a technician from another facility."""
-    client = correction_env["client"]
-    db = correction_env["db"]
-    token_doc_a = correction_env["token_doc_a"]
-    doc_a = correction_env["doc_a"]
-    tech_b = correction_env["tech_b"]
-    fac_a = correction_env["fac_a"]
-    prefix = correction_env["prefix"]
-
-    study = StudyModel(
-        id=f"study-cr-2-{prefix}",
-        study_code=f"ST-CR-2-{prefix}",
-        study_date="2026-11-01",
-        facility_id=fac_a.id,
-        status="PENDING",
-        assignee_id=doc_a.id,
-    )
-    db.add(study)
-    db.commit()
-
-    resp = client.post(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_doc_a}"},
-        json={"technician_id": tech_b.id, "reason": "Cross-facility assignment"},
-    )
-    assert resp.status_code == 403, resp.text
-
-
-def test_technician_saves_draft_correction(correction_env):
-    """Assigned technician saves draft correction -> 200 OK, draft saved, status SUBMITTED."""
-    client = correction_env["client"]
-    db = correction_env["db"]
-    token_tech_a = correction_env["token_tech_a"]
-    token_other_tech_a = correction_env["token_other_tech_a"]
-    doc_a = correction_env["doc_a"]
-    tech_a = correction_env["tech_a"]
-    fac_a = correction_env["fac_a"]
-    prefix = correction_env["prefix"]
-
-    study = StudyModel(
-        id=f"study-cr-3-{prefix}",
-        study_code=f"ST-CR-3-{prefix}",
-        study_date="2026-11-01",
-        facility_id=fac_a.id,
-        status="PENDING",
-        review_revision=0,
-    )
-    images = [
-        ImageModel(
-            id=f"image-cr-{index}-{prefix}",
-            study_id=study.id,
-            filename=f"case-{index}.png",
-            raw_path=f"/tmp/case-{index}.png",
-            laterality=side,
-        )
-        for index, side in enumerate(("L", "R"), start=1)
-    ]
-    db.add(study)
-    db.commit()
-    corr = CorrectionRequestModel(
-        id=f"corr-3-{prefix}",
+    image = create_test_image(db, study_id=study.id)
+    existing_correction = CorrectionRequestModel(
+        id=f"correction-preserved-{prefix}",
         study_id=study.id,
-        review_revision=0,
-        reason="Chỉnh sửa viền",
-        doctor_id=doc_a.id,
-        technician_id=tech_a.id,
+        doctor_id=doctor.id,
         status="PENDING",
-        created_at=datetime.now(UTC),
+        review_revision=0,
+        reason="Existing synthetic correction record",
     )
-    db.add_all([corr, *images])
+    existing_notification = NotificationModel(
+        id=f"notification-preserved-{prefix}",
+        recipient_id=correction_env["tech_a"].id,
+        facility_id=facility.id,
+        study_id=study.id,
+        event_type="CORRECTION_REQUESTED",
+        title="Existing synthetic notification",
+        message="Preserve this record while the legacy route is retired.",
+        dedup_key=f"PRESERVE-CORRECTION:{prefix}",
+    )
+    existing_audit = AuditLogModel(
+        entity_name="correction_request",
+        entity_id=existing_correction.id,
+        action_type="CORRECTION_REQUESTED",
+        actor_id=doctor.id,
+        details={"study_id": study.id, "preserve": True},
+    )
+    db.add_all([existing_correction, existing_notification, existing_audit])
     db.commit()
 
-    # 1. Other technician tries to save -> 403 Forbidden
-    rle = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
-    draft_images = [
-        {"image_id": image.id, "verified_mask_rle": rle, "notes": "Unauthorized edit", "morphology": ""}
-        for image in images
+    headers = {"Authorization": f"Bearer {correction_env['token_doc_a']}"}
+    post_body = {"technician_id": correction_env["tech_a"].id, "reason": "Legacy route"}
+    put_body = {
+        "correction_id": "legacy-correction-id",
+        "base_revision": 0,
+        "lease_token": "x" * 40,
+        "page_instance_id": "legacy-correction-page-001",
+        "draft_payload": {
+            "images": [
+                {
+                    "image_id": "legacy-image-id",
+                    "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]},
+                    "notes": "",
+                    "morphology": "",
+                }
+            ]
+        },
+    }
+    study_snapshot = (study.status, study.review_revision, study.assignee_id)
+    image_snapshot = (
+        image.id,
+        image.study_id,
+        image.filename,
+        image.raw_path,
+        image.file_hash,
+        image.source_content_sha256,
+        image.laterality,
+        image.quality_status,
+    )
+    correction_snapshot = (
+        existing_correction.id,
+        existing_correction.study_id,
+        existing_correction.doctor_id,
+        existing_correction.status,
+        existing_correction.review_revision,
+        existing_correction.reason,
+        existing_correction.draft_payload,
+    )
+    notification_snapshot = (
+        existing_notification.id,
+        existing_notification.recipient_id,
+        existing_notification.facility_id,
+        existing_notification.study_id,
+        existing_notification.event_type,
+        existing_notification.title,
+        existing_notification.message,
+        existing_notification.is_read,
+        existing_notification.dedup_key,
+    )
+    existing_audit_snapshot = (
+        existing_audit.entity_name,
+        existing_audit.entity_id,
+        existing_audit.action_type,
+        existing_audit.actor_id,
+        existing_audit.details,
+    )
+    correction_audit_count = db.query(AuditLogModel).filter(AuditLogModel.entity_name == "correction_request").count()
+    audit_count = db.query(AuditLogModel).count()
+
+    unauthenticated_responses = [
+        client.get(f"/api/workspace/cases/{study.id}/correction-technicians"),
+        client.post(f"/api/cases/{study.id}/corrections", json=post_body),
+        client.post(f"/api/workspace/cases/{study.id}/corrections", json=post_body),
+        client.put(f"/api/cases/{study.id}/corrections", json=put_body),
+        client.put(f"/api/workspace/cases/{study.id}/corrections", json=put_body),
     ]
-    resp_other = client.put(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_other_tech_a}"},
-        json={
-            "correction_id": corr.id,
-            "base_revision": 0,
-            "lease_token": "x" * 40,
-            "page_instance_id": "correction-page-0001",
-            "draft_payload": {"images": draft_images},
-        },
-    )
-    assert resp_other.status_code == 403, resp_other.text
+    assert [response.status_code for response in unauthenticated_responses] == [401] * 5
 
-    lease_response = client.post(
-        f"/api/workspace/cases/{study.id}/lease",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-        json={"tab_id": "correction-tab-0001", "page_instance_id": "correction-page-0001"},
-    )
-    assert lease_response.status_code == 200, lease_response.text
-    lease = lease_response.json()
-    assert lease["granted"] is True
-
-    detail = client.get(
-        f"/api/cases/{study.id}",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-    )
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["correction_by"] == tech_a.id
-
-    denied_detail = client.get(
-        f"/api/cases/{study.id}",
-        headers={"Authorization": f"Bearer {token_other_tech_a}"},
-    )
-    assert denied_detail.status_code == 403, denied_detail.text
-
-    draft_images = [
-        {"image_id": image.id, "verified_mask_rle": rle, "notes": "Updated note", "morphology": ""}
-        for image in images
+    responses = [
+        client.get(
+            f"/api/workspace/cases/{study.id}/correction-technicians",
+            headers=headers,
+        ),
+        client.post(f"/api/cases/{study.id}/corrections", headers=headers, json=post_body),
+        client.post(f"/api/workspace/cases/{study.id}/corrections", headers=headers, json=post_body),
+        client.put(f"/api/cases/{study.id}/corrections", headers=headers, json=put_body),
+        client.put(f"/api/workspace/cases/{study.id}/corrections", headers=headers, json=put_body),
     ]
 
-    invalid_lease = client.put(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-        json={
-            "correction_id": corr.id,
-            "base_revision": 0,
-            "lease_token": "z" * 40,
-            "page_instance_id": "correction-page-0001",
-            "draft_payload": {"images": draft_images},
-        },
+    assert [response.status_code for response in responses] == [410] * 5
+    expected_detail = (
+        "Luồng phân công hiệu chỉnh cho kỹ thuật viên đã ngừng hỗ trợ. "
+        "Với ca còn cho phép chỉnh sửa, bác sĩ hãy mở ca trong Workstation "
+        "để hiệu chỉnh mask và lưu rà soát."
     )
-    assert invalid_lease.status_code == 423, invalid_lease.text
-
-    stale_revision = client.put(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-        json={
-            "correction_id": corr.id,
-            "base_revision": 1,
-            "lease_token": lease["lease_token"],
-            "page_instance_id": "correction-page-0001",
-            "draft_payload": {"images": draft_images},
-        },
+    assert [response.json()["detail"] for response in responses] == [expected_detail] * 5
+    assert db.query(CorrectionRequestModel).filter(CorrectionRequestModel.study_id == study.id).count() == 1
+    assert db.query(NotificationModel).filter(NotificationModel.study_id == study.id).count() == 1
+    assert (
+        db.query(AuditLogModel).filter(AuditLogModel.entity_name == "correction_request").count()
+        == correction_audit_count
     )
-    assert stale_revision.status_code == 409, stale_revision.text
-
-    # 2. Assigned technician saves draft -> 200 OK
-    resp = client.put(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-        json={
-            "correction_id": corr.id,
-            "base_revision": 0,
-            "lease_token": lease["lease_token"],
-            "page_instance_id": "correction-page-0001",
-            "draft_payload": {"images": draft_images},
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data["status"] == "SUBMITTED"
-
-    db.refresh(corr)
-    assert corr.status == "SUBMITTED"
-    assert corr.draft_payload["images"][0]["image_id"] in {image.id for image in images}
-
+    assert db.query(AuditLogModel).count() == audit_count
     db.refresh(study)
-    assert study.review_revision == 1, "Review revision must be incremented"
-    assert study.status == "PENDING", "Technician correction submission must not finalize physician review"
-    assert study.status not in {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}
+    db.refresh(image)
+    db.refresh(existing_correction)
+    db.refresh(existing_notification)
+    db.refresh(existing_audit)
+    assert (study.status, study.review_revision, study.assignee_id) == study_snapshot
+    assert (
+        image.id,
+        image.study_id,
+        image.filename,
+        image.raw_path,
+        image.file_hash,
+        image.source_content_sha256,
+        image.laterality,
+        image.quality_status,
+    ) == image_snapshot
+    assert (
+        existing_correction.id,
+        existing_correction.study_id,
+        existing_correction.doctor_id,
+        existing_correction.status,
+        existing_correction.review_revision,
+        existing_correction.reason,
+        existing_correction.draft_payload,
+    ) == correction_snapshot
+    assert (
+        existing_notification.id,
+        existing_notification.recipient_id,
+        existing_notification.facility_id,
+        existing_notification.study_id,
+        existing_notification.event_type,
+        existing_notification.title,
+        existing_notification.message,
+        existing_notification.is_read,
+        existing_notification.dedup_key,
+    ) == notification_snapshot
+    assert (
+        existing_audit.entity_name,
+        existing_audit.entity_id,
+        existing_audit.action_type,
+        existing_audit.actor_id,
+        existing_audit.details,
+    ) == existing_audit_snapshot
 
-    audit_sub = db.query(AuditLogModel).filter(
-        AuditLogModel.entity_name == "correction_request",
-        AuditLogModel.entity_id == corr.id,
-        AuditLogModel.action_type == "CORRECTION_SUBMITTED",
-    ).first()
-    assert audit_sub is not None
-    assert audit_sub.actor_id == tech_a.id
-    assert audit_sub.details["study_id"] == study.id
 
-    submitted_detail = client.get(
-        f"/api/cases/{study.id}",
-        headers={"Authorization": f"Bearer {correction_env['token_doc_a']}"},
+@pytest.mark.parametrize("token_key", ["token_tech_a", "token_tk_a"])
+def test_retired_noncanonical_role_cannot_open_or_lease_case_or_access_queue(correction_env, token_key):
+    client = correction_env["client"]
+    doctor = correction_env["doc_a"]
+    facility = correction_env["fac_a"]
+    prefix = correction_env["prefix"]
+    db = correction_env["db"]
+    study = StudyModel(
+        id=f"study-reviewer-denied-{prefix}",
+        study_code=f"ST-REVIEWER-DENIED-{prefix}",
+        study_date="2026-11-01",
+        facility_id=facility.id,
+        status="SIGNED_PRELIM",
+        assignee_id=doctor.id,
     )
-    assert submitted_detail.status_code == 200, submitted_detail.text
-    assert submitted_detail.json()["correction_status"] == "SUBMITTED"
-    assert len(submitted_detail.json()["correction_draft"]["images"]) == 2
+    db.add(study)
+    db.commit()
 
-    technician_after_submit = client.get(
-        f"/api/cases/{study.id}",
-        headers={"Authorization": f"Bearer {token_tech_a}"},
-    )
-    assert technician_after_submit.status_code == 403
+    headers = {"Authorization": f"Bearer {correction_env[token_key]}"}
+    responses = [
+        client.get(f"/api/cases/{study.id}", headers=headers),
+        client.post(
+            f"/api/workspace/cases/{study.id}/lease",
+            headers=headers,
+            json={"tab_id": "legacy-reviewer-tab-0001", "page_instance_id": "legacy-reviewer-page-0001"},
+        ),
+        client.post(
+            "/api/workspace/cases/search",
+            headers=headers,
+            json={"limit": 20, "offset": 0},
+        ),
+        client.get(
+            "/api/workspace/dashboard/summary?date=2026-11-01&queue=reviewer",
+            headers=headers,
+        ),
+    ]
 
-    duplicate_open_request = client.post(
-        f"/api/workspace/cases/{study.id}/corrections",
-        headers={"Authorization": f"Bearer {correction_env['token_doc_a']}"},
-        json={"technician_id": tech_a.id, "reason": "Chưa bác sĩ rà soát yêu cầu trước"},
-    )
-    assert duplicate_open_request.status_code == 409
+    assert [response.status_code for response in responses] == [403, 403, 403, 403]
 
 
 def test_technician_blocked_from_clinical_actions(correction_env):
