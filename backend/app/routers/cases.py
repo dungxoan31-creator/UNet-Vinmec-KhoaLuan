@@ -14,7 +14,7 @@ from uuid import UUID
 import cv2
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
-from sqlalchemy import and_, asc, desc, or_
+from sqlalchemy import and_, asc, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -34,6 +34,7 @@ from backend.db.database import (
     HITLEventModel,
     HITLSessionModel,
     ImageModel,
+    ManualMaskDraftModel,
     NotificationModel,
     PatientDirectoryModel,
     PatientModel,
@@ -57,6 +58,7 @@ from backend.schemas.schemas import (
     CaseLeaseRequest,
     CaseSearchRequest,
     CreateCaseRequest,
+    ManualMaskDraftCreateRequest,
     WorkspaceCaseSearchResponse,
 )
 from backend.services.case_lease_service import acquire_case_lease, release_case_lease, require_active_case_lease
@@ -186,6 +188,134 @@ def _retry_case_file_deletions(bind, upload_root: Path, deletion_ids: list[str])
             },
         )
         return True
+
+
+def _manual_mask_draft_response(draft: ManualMaskDraftModel) -> dict[str, object]:
+    return {
+        "request_id": draft.request_id,
+        "revision": draft.revision,
+        "provenance": draft.provenance,
+        "mask_rle": draft.mask_rle,
+        "draft_only": True,
+    }
+
+
+def _begin_manual_mask_draft_write(db: Session) -> None:
+    """Serialize SQLite compare-and-swap writes before reading the current revision."""
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _same_manual_mask_draft_request(
+    draft: ManualMaskDraftModel,
+    study_id: str,
+    image_id: str,
+    user_id: str,
+    request: ManualMaskDraftCreateRequest,
+) -> bool:
+    return (
+        draft.study_id == study_id
+        and draft.image_id == image_id
+        and draft.actor_user_id == user_id
+        and draft.expected_revision == request.expected_revision
+        and draft.provenance == request.provenance
+        and draft.mask_rle == request.mask_rle.model_dump()
+    )
+
+
+@router.get("/api/cases/{study_id}/images/{image_id}/manual-mask-drafts")
+def get_manual_mask_draft(
+    study_id: str,
+    image_id: str,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    require_case_read_access(db, current_user, study)
+    image = db.query(ImageModel.id).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).first()
+    if not image:
+        raise HTTPException(status_code=404, detail="Image not found for this case.")
+
+    latest = (
+        db.query(ManualMaskDraftModel)
+        .filter(ManualMaskDraftModel.study_id == study_id, ManualMaskDraftModel.image_id == image_id)
+        .order_by(ManualMaskDraftModel.revision.desc())
+        .first()
+    )
+    return {
+        "latest": _manual_mask_draft_response(latest) if latest else None,
+        "revision": latest.revision if latest else 0,
+    }
+
+
+@router.post("/api/cases/{study_id}/images/{image_id}/manual-mask-drafts")
+def save_manual_mask_draft(
+    study_id: str,
+    image_id: str,
+    request: ManualMaskDraftCreateRequest,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _begin_manual_mask_draft_write(db)
+    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    if not study:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Case not found.")
+    require_case_edit_access(db, current_user, study)
+    image = db.query(ImageModel.id).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).first()
+    if not image:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Image not found for this case.")
+
+    require_active_case_lease(
+        db,
+        study_id,
+        current_user,
+        request.lease_token,
+        request.page_instance_id,
+    )
+    existing = db.query(ManualMaskDraftModel).filter_by(request_id=request.request_id).first()
+    if existing:
+        if _same_manual_mask_draft_request(existing, study_id, image_id, str(current_user.id), request):
+            db.commit()
+            return _manual_mask_draft_response(existing)
+        db.rollback()
+        raise HTTPException(status_code=409, detail="The draft request ID was already used with different content.")
+
+    latest_revision = (
+        db.query(func.max(ManualMaskDraftModel.revision))
+        .filter(ManualMaskDraftModel.study_id == study_id, ManualMaskDraftModel.image_id == image_id)
+        .scalar()
+    ) or 0
+    if request.expected_revision != latest_revision:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="The mask draft changed; refresh it before applying this update.")
+
+    draft = ManualMaskDraftModel(
+        id=str(uuid.uuid4()),
+        request_id=request.request_id,
+        study_id=study_id,
+        image_id=image_id,
+        revision=latest_revision + 1,
+        expected_revision=request.expected_revision,
+        actor_user_id=str(current_user.id),
+        provenance=request.provenance,
+        mask_rle=request.mask_rle.model_dump(),
+    )
+    db.add(draft)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        existing = db.query(ManualMaskDraftModel).filter_by(request_id=request.request_id).first()
+        if existing and _same_manual_mask_draft_request(existing, study_id, image_id, str(current_user.id), request):
+            return _manual_mask_draft_response(existing)
+        raise HTTPException(
+            status_code=409, detail="The mask draft changed; refresh it before applying this update."
+        ) from exc
+    return _manual_mask_draft_response(draft)
 
 
 @router.post("/api/workspace/cases/{study_id}/lease")

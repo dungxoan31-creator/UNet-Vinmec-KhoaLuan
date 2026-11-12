@@ -281,3 +281,23 @@ Nếu cần khôi phục lại trạng thái trước khi dọn dẹp:
     ```
 - **Bảng Checklist kiểm thử thủ công:**
   - Đã biên soạn tài liệu chi tiết tại `docs/E2E_CHECKLIST.md` với bảng 10 kịch bản kiểm thử trực quan trên giao diện, có hướng dẫn chạy local và chốt chặn an toàn RUO.
+
+---
+
+## Bổ sung ngày 2026-11-12 — Mục B.4 và API draft mặt nạ thủ công
+
+- Baseline candidate `7282a5c0e4035b96cbd275327857b05dc6855548` có 9 node-id `FAILED`; current sau vá có 0 node-id `FAILED`. So sánh ba tập: (a) fail ở cả hai: 0; (b) fail mới: 0; (c) baseline-only đã vá: 9 node-id.
+- Chín node-id đã pass ở current:
+  - `tests/test_assign_synthetic_pids.py::test_selected_run_config_does_not_require_deleted_split_archives`
+  - `tests/test_model_selection.py::test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalidated`
+  - `tests/test_nnunet_dataset_preparation.py::test_sample_dataset_conversion_and_nnunet_integrity`
+  - `tests/test_nnunet_dataset_preparation.py::test_val_as_test_mode`
+  - `tests/test_release_evidence.py::test_handoff_does_not_claim_current_supervised_pilot_or_zip_export_readiness`
+  - `tests/test_runtime_configuration.py::test_launch_uses_configured_runtime`
+  - `tests/test_runtime_configuration.py::test_launcher_distinguishes_synthetic_mode_requested_from_runtime_validation`
+  - `tests/test_runtime_configuration.py::test_launcher_preflight_rejects_manifest_checkpoint_hash_mismatch`
+  - `tests/test_runtime_configuration.py::test_launcher_preflight_verifies_selected_manifest_checkpoint`
+- Mười bảy test draft từng thất bại vì API trả 404 đã pass; nhóm focused gồm draft API, SQLite/PostgreSQL table order, case lease và request contract đạt `121 passed, 1 warning`.
+- Backend lưu draft trong `manual_mask_drafts` với revision CAS, request idempotency, lease bắt buộc khi ghi, kiểm tra facility/role và trigger append-only. Dữ liệu draft không cập nhật trạng thái ca hoặc chuỗi đánh giá/HITL. Bảng này là bổ sung sau lần xác minh DB demo 27 bảng; DB demo không bị thay đổi trong bước này. Schema generator hiện xác minh 28 bảng.
+- Lệnh toàn bộ suite sau vá: `1776 passed, 2 skipped, 4 warnings, 8 errors` trong `322.81s`, exit 1; pytest không có node-id `FAILED`. `current_failures.txt` rỗng. Tám `ERROR` thuộc wrapper `tests/e2e/test_e2e_workflow.py` (steps 2–9), bắt đầu từ payload `indication` bị strict intake schema từ chối; wrapper tiếp tục dùng lease/upload routes khác với API hiện hành. Đây là mục cần quyết định riêng, không được tính là pass.
+- Ruff trên 5 file Python liên quan: `All checks passed!`; Pyright cùng phạm vi: `0 errors, 0 warnings, 0 informations`.

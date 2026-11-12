@@ -24,7 +24,7 @@ from typing import Any
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("migration.sqlite2pg")
 
-# Strict topological insertion order respecting foreign key constraints across 26 models
+# Strict topological insertion order respecting foreign key constraints
 TABLE_ORDER = [
     # Level 0: Root independent entities
     "facilities",
@@ -35,15 +35,17 @@ TABLE_ORDER = [
     "pending_file_deletions",
     "audit_logs",
     "email_verification_challenges",
-    "consumed_password_reset_tokens",
     "auth_rate_limits",
+    "pending_google_identity_links",
     # Level 2: Users (facility_id) and Visits (facility_id, patient_id)
     "users",
+    "user_role_grants",
     "visits",
     # Level 3: Studies (patient_id, patient_directory_id, visit_id, facility_id, assignee_id)
     "studies",
     # Level 4: Images & case lifecycle dependent on studies / users
     "images",
+    "manual_mask_drafts",
     "case_leases",
     "review_batches",
     "ui_events",

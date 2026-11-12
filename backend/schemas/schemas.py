@@ -203,6 +203,35 @@ class CaseLeaseReleaseRequest(BaseModel):
     page_instance_id: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class ManualMaskDraftRLE(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shape: list[StrictInt] = Field(min_length=2, max_length=2)
+    counts: list[StrictInt] = Field(min_length=1, max_length=262145)
+    first_val: StrictInt
+
+    @model_validator(mode="after")
+    def validate_binary_mask(self):
+        if self.shape != [512, 512]:
+            raise ValueError("Manual mask drafts must use a 512x512 mask.")
+        if self.first_val not in (0, 1):
+            raise ValueError("first_val must be 0 or 1.")
+        if any(count < 0 for count in self.counts) or sum(self.counts) != 512 * 512:
+            raise ValueError("RLE counts must be nonnegative and cover all 512x512 pixels.")
+        return self
+
+
+class ManualMaskDraftCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: StrictStr = Field(min_length=1, max_length=36)
+    expected_revision: StrictInt = Field(ge=0)
+    provenance: Literal["MANUAL_NO_AI"]
+    mask_rle: ManualMaskDraftRLE
+    lease_token: StrictStr | None = Field(default=None, min_length=32, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+    page_instance_id: StrictStr | None = Field(default=None, min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class CaliperPoint(BaseModel):
     x: float
     y: float

@@ -365,6 +365,68 @@ class ImageModel(Base):
     reviews = relationship("ReviewModel", back_populates="image", cascade="all, delete-orphan")
 
 
+class ManualMaskDraftModel(Base):
+    """Append-only, non-clinical storage for manually drawn mask drafts."""
+
+    __tablename__ = "manual_mask_drafts"
+    __table_args__ = (
+        UniqueConstraint(
+            "study_id",
+            "image_id",
+            "revision",
+            name="uq_manual_mask_drafts_study_image_revision",
+        ),
+        UniqueConstraint("request_id", name="uq_manual_mask_drafts_request_id"),
+        CheckConstraint("revision >= 1", name="ck_manual_mask_drafts_revision_positive"),
+        CheckConstraint("expected_revision >= 0", name="ck_manual_mask_drafts_expected_revision_nonnegative"),
+        CheckConstraint("provenance = 'MANUAL_NO_AI'", name="ck_manual_mask_drafts_manual_only"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    request_id = Column(String(36), nullable=False)
+    study_id = Column(String(36), ForeignKey("studies.id"), nullable=False)
+    image_id = Column(String(36), ForeignKey("images.id"), nullable=False)
+    revision = Column(Integer, nullable=False)
+    expected_revision = Column(Integer, nullable=False)
+    actor_user_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    provenance = Column(String(32), nullable=False)
+    mask_rle = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
+
+
+@event.listens_for(ManualMaskDraftModel.__table__, "after_create")
+def _create_manual_mask_draft_immutability(_target, connection, **_kw) -> None:
+    """Keep draft revisions append-only, including writes made outside the ORM."""
+    if connection.dialect.name == "sqlite":
+        statements = (
+            "CREATE TRIGGER IF NOT EXISTS trg_manual_mask_drafts_no_update "
+            "BEFORE UPDATE ON manual_mask_drafts "
+            "BEGIN SELECT RAISE(ABORT, 'manual mask drafts are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_manual_mask_drafts_no_delete "
+            "BEFORE DELETE ON manual_mask_drafts "
+            "BEGIN SELECT RAISE(ABORT, 'manual mask drafts are append-only'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_manual_mask_drafts_no_replace "
+            "BEFORE INSERT ON manual_mask_drafts "
+            "WHEN EXISTS (SELECT 1 FROM manual_mask_drafts "
+            "WHERE id = NEW.id OR request_id = NEW.request_id "
+            "OR (study_id = NEW.study_id AND image_id = NEW.image_id AND revision = NEW.revision)) "
+            "BEGIN SELECT RAISE(ABORT, 'manual mask drafts are append-only'); END",
+        )
+        for statement in statements:
+            connection.exec_driver_sql(statement)
+    elif connection.dialect.name == "postgresql":
+        connection.exec_driver_sql(
+            "CREATE OR REPLACE FUNCTION reject_manual_mask_draft_mutation() "
+            "RETURNS TRIGGER AS $$ BEGIN "
+            "RAISE EXCEPTION 'manual mask drafts are append-only'; END; $$ LANGUAGE plpgsql"
+        )
+        connection.exec_driver_sql(
+            "CREATE TRIGGER trg_manual_mask_drafts_no_update_delete "
+            "BEFORE UPDATE OR DELETE ON manual_mask_drafts FOR EACH ROW "
+            "EXECUTE FUNCTION reject_manual_mask_draft_mutation()"
+        )
+
+
 class PendingFileDeletionModel(Base):
     """Durable retry record for uploaded files whose case was deleted."""
 
