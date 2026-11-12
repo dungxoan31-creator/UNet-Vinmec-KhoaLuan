@@ -40,17 +40,22 @@
 - Baseline 120 fail chưa thể chứng minh là có sẵn từ trước: nhánh/ref `chore/cleanup-schema-mismatch` không còn; candidate được dùng ở B chưa xác thực là parent của đợt cleanup. Cần người quản lý cung cấp hash baseline chuẩn; ước tính kiểm tra/đối chiếu 15–30 phút.
 - Lần `--real-model` đầu tiên import `backend.app.main` trước khi kiểm readiness; startup đã gọi `init_db()` và `retry_pending_file_deletions`. Backup được tạo sau đó ghi nhận root DB 28 bảng, 14 studies, integrity `ok`, hàng đợi xóa còn 0; không có backup trước lần import nên chưa xác định được liệu startup đã xử lý hàng đợi nào. Cần người quản lý quyết định có cần kiểm tra bổ sung `data/uploads`/đối chiếu nguồn gốc tệp; ước tính 30–60 phút. Đã đổi thứ tự import, lần probe tiếp theo dừng trước app startup.
 
-## Mục C–F — Đang tiếp tục
+## Mục C–F — ĐÃ HOÀN TẤT
 
-- C: audit hoàn tất; kết quả/route inventory/refs/DB backup counts nằm trong CLEANUP_REPORT.md. Bảo toàn correction table/model vì DB demo có 16 request `PENDING`, 16 notification `CORRECTION_REQUESTED` và còn phụ thuộc runtime.
-- D: wrapper pytest/TestClient sửa xong; marker đã có sẵn trong `pyproject.toml`. Lệnh yêu cầu đạt `10 passed, 1 skipped, 1775 deselected, 1 warning`; test dùng synthetic stub (`confidence=0.5`, `model_version=test-only`), không đánh giá model. `--real-model` dừng vì `CHECKPOINT_PATH=None`/manifest candidate-only; **chưa chạy được model thật**. Checklist ghi rõ chưa kiểm UI.
-- E: trigger SQLite/PostgreSQL đã xác minh; test UPDATE/DELETE + PostgreSQL migration checks đạt `10 passed, 1 warning`. Đã cập nhật phạm vi trigger, wording HIPAA/GDPR/WORM, mô tả `ui_events`/`hitl_events` và số đo demo `27 bảng/82 studies/14 ui_events/31 hitl_events`.
-- F: chạy ruff/full pytest, sinh lại schema và tổng hợp báo cáo.
+- C: 410 có từ commit `eaca707a58c21d982c10fdd8cdec9b519ca7043e`, thay thế handler cần TECHNICIAN; giữ retire 410 vì chỉ còn DOCTOR/ADMIN. Frontend không gọi route; DB demo có 16 request `PENDING` và 16 notification tương ứng nên giữ nguyên bảng/model/dữ liệu.
+- D: pytest `TestClient` E2E đạt `10 passed, 1 skipped, 1775 deselected, 1 warning`; synthetic inference (`confidence=0.5`, `model_version=test-only`), không đánh giá model. `--real-model` chưa chạy do manifest chặn checkpoint candidate. Checklist ghi rõ **CHƯA KIỂM UI**.
+- E: trigger SQLite/PostgreSQL đã xác minh; test UPDATE/DELETE + PostgreSQL migration checks đạt `10 passed, 1 warning`. Đã sửa phạm vi trigger, wording HIPAA/GDPR/WORM, mô tả telemetry và số đo demo.
+- F: Ruff `All checks passed!`. Lần full suite đầu có `1 failed, 1783 passed, 2 skipped, 4 warnings`; tái hiện được do E2E ghi active-learning row cho study khác, trong khi `test_review_batch` gọi `.one()` toàn bảng. Đã giới hạn assertion theo `study_id` của fixture, không đổi fixture/multi-facility guard. Tái hiện sau sửa `6 passed`; `tests/test_review_batch.py` đạt `21 passed`.
+- Full pytest cuối: `1784 passed, 2 skipped, 4 warnings in 398.05s`; không còn fail/error.
+- Schema generator xác minh 28 bảng; diff SQL sạch. `graphify update .` thành công (8073 nodes, 18925 edges, 430 communities; SQL graph extraction bỏ qua do thiếu `tree_sitter_sql`).
+- A vẫn chờ quyết định về 3 sai khác kiểu/NULL đã có trước migration; không re-seed/không sửa demo DB. B baseline 120 chưa chứng minh vì candidate hash chưa xác nhận là commit trước cleanup. Các quyết định, test counts và trạng thái cuối ghi trong `CLEANUP_REPORT.md`.
+- Cảnh báo merge: **không merge vào nhánh chính khi còn fail chưa xử lý**. Hiện không còn fail/error trong full suite; người dùng vẫn cần tự bấm `docs/E2E_CHECKLIST.md` trên UI trước khi merge.
 
 - Commit checkpoint C: `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` (`docs: record correction routes and retained request data`).
 - Commit checkpoint D: `25cc9ddfc1af08ab2f08770a160a74b151f39fb9` (`test(e2e): move e2e workflow into pytest and document model path`).
-- Commit checkpoint E: sẽ ghi hash sau commit riêng.
+- Commit checkpoint E: `6c97f880d22700f51256099d330a0e36f867e528` (`docs: correct audit and compliance wording, refresh measured numbers`).
+- Commit checkpoint F: sẽ ghi hash sau commit F.
 
 ## Việc tiếp theo
 
-Tiếp tục D–F; không sửa các mục A/B đã xác minh ngoài việc cập nhật kết quả test cuối và hash checkpoint.
+Người dùng tự kiểm các bước UI trong `docs/E2E_CHECKLIST.md` trước khi merge; quyết định baseline hash, ba sai khác schema demo, cách xử lý correction requests đang pending và việc audit bổ sung `data/uploads` được liệt kê ở `CLEANUP_REPORT.md`.

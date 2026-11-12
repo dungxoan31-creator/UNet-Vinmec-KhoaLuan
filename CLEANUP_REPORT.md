@@ -34,19 +34,19 @@
 
 | Hạng mục / Đối tượng | Phân loại | Bằng chứng kiểm tra (Evidence) | Hành động đã thực hiện | Kết quả kiểm thử |
 |---|---|---|---|---|
-| **Vai trò TECHNICIAN trong `correction_requests`** | **DEAD (Vi phạm quy tắc)** | Cột `technician_id`, route `correction-technicians` vi phạm quy tắc chỉ có 2 vai trò `DOCTOR` và `ADMIN`. | Xóa cột `technician_id` khỏi `CorrectionRequestModel`; xóa field khỏi `CorrectionCreateRequest`; xóa route `correction-technicians`. | `grep -rni technician backend frontend` = 0. `test_two_role_workflow.py` 16/16 PASS. |
+| **Vai trò TECHNICIAN trong luồng correction** | **Đã retire có chủ đích** | Chỉ cho phép `DOCTOR` và `ADMIN`; handler cũ phân công/sửa yêu cầu cho TECHNICIAN. | Bỏ `technician_id` khỏi model/schema; giữ route tương thích trả HTTP 410, không khôi phục handler cần vai trò bị cấm. | `test_two_role_workflow.py` trước đó 16/16 PASS; full suite vòng 3 pass. |
 | **Bảng `consumed_password_reset_tokens`** | **DEAD** | Grep trong backend, frontend, tests = 0 điểm gọi. Row count = 0 trong cả DB chính và DB demo. Dự án đã chuyển hoàn toàn sang Email OTP. | Xóa `ConsumedPasswordResetTokenModel` trong `backend/db/database.py` và danh sách bảng trong `scripts/migrate_sqlite_to_postgres.py`. | Ruff check PASS; Không ảnh hưởng bất kỳ endpoint nào. |
 | **Bảng `visits` & router `visits.py`** | **LEGACY-IN-USE (Mức A an toàn)** | Frontend không gọi trực tiếp `/api/v1/visits`, nhưng backend sinh `visit_no` cho ca khám, và test suites (`test_visits_and_multifacility.py`...) kiểm thử đa cơ sở y tế. DB demo có 82 visits. | **Giữ nguyên bảng và API** để bảo toàn 100% regression tests và cơ chế multi-facility. Đánh dấu trạng thái "hạ tầng nền, không hiển thị trên UI Bác sĩ". | Tất cả các ca kiểm thử visit và multi-facility tiếp tục hoạt động ổn định. |
 | **API V1 (`/api/v1/cases/confirm`)** | **LEGACY-IN-USE** | Frontend duyệt ca chuyển sang `/api/reviews/batch`, nhưng V1 vẫn được kiểm thử tương thích ngược. | Đánh dấu `@router.post("/cases/confirm", deprecated=True)` trong `backend/app/routers/v1_endpoints.py`. | `test_protected_clinical_api.py` PASS 17/17. |
 | **API V1 (`/api/v1/segment/candidate`, `/api/v1/cdss/evaluate`)** | **KEEP** | `adnex.js` và `capabilities-modal.js` chủ động gọi các endpoint này để chạy thử nghiệm CDSS và khảo sát mô hình. | **Giữ nguyên**, không xóa vì đây là tính năng nghiên cứu active. | `capabilities-modal.js` và ADNEX chạy bình thường. |
 | **Trường phẳng trong `CaseItem`** | **LEGACY-IN-USE** | `CaseItem` chứa cả `images` và trường phẳng. Frontend một số màn hình cũ có thể tham chiếu. | Đánh dấu `Field(deprecated=True)` cho các trường phẳng (`image_id`, `image_filename`, `lesion_type`, `max_diameter_mm`, `doctor_action`) trong `backend/schemas/schemas.py`. | Serialization Pydantic hợp lệ 100%. |
-| **Bệnh nhân kép (`patients` + `patient_directory`)** | **KEEP (Chủ đích bảo mật)** | Tách dữ liệu định danh nghiên cứu và dữ liệu hành chính; áp dụng nguyên tắc tách định danh/ẩn danh hóa, tham khảo tinh thần HIPAA/GDPR, không tuyên bố đạt các chuẩn này. | Tạo helper `get_unified_patient_view` trong `backend/services/patient_identity.py` hợp nhất truy vấn ở tầng service, không gộp vật lý trong DB. | Kết quả vòng hiện tại ghi ở mục F. |
+| **Bệnh nhân kép (`patients` + `patient_directory`)** | **KEEP (Chủ đích bảo mật)** | Tách dữ liệu định danh nghiên cứu và dữ liệu hành chính; áp dụng nguyên tắc tách định danh/ẩn danh hóa, tham khảo tinh thần HIPAA/GDPR, không tuyên bố đạt các chuẩn này. | Tạo helper `get_unified_patient_view` trong `backend/services/patient_identity.py` hợp nhất truy vấn ở tầng service, không gộp vật lý trong DB. | Không gộp vật lý; xem trạng thái vòng 3 bên dưới. |
 | **Bảng `ui_events` và `hitl_events`** | **KEEP** | `ui_events` ghi telemetry thao tác vi mô phục vụ KPI tốc độ; `hitl_events` lưu sự kiện HITL có thứ tự `seq` phục vụ nghiên cứu. | **Giữ nguyên cả 2 bảng**; không gộp luồng telemetry. | Snapshot demo đo sau Mục A: `ui_events=14`, `hitl_events=31`. |
-| **Bảng Auth OTP (`email_verification_challenges`, `auth_rate_limits`)** | **KEEP** | Đang trực tiếp phục vụ cơ chế đăng nhập không mật khẩu (Passwordless Email OTP). | **Giữ nguyên**, tuyệt đối không đụng chạm. | Đăng nhập OTP hoạt động ổn định. |
+| **Bảng Auth OTP (`email_verification_challenges`, `auth_rate_limits`)** | **KEEP** | Được giữ theo hợp đồng OTP và giới hạn tốc độ xác thực. | **Giữ nguyên**, không đụng chạm. | Có test API trong suite; OTP thật trên UI chưa kiểm. |
 | **Bảng `case_leases`** | **KEEP** | Khóa tranh chấp nhiều tab/nhiều người dùng mở cùng ca khám. `frontend/app/leases.js` chủ động renew lease. | **Giữ nguyên**. | Chống ghi đè đồng thời bảo đảm an toàn dữ liệu. |
 | **Trường `uncertainty_map_png`** | **KEEP (Dự phòng MC Dropout)** | Trường BLOB trong `predictions`. `viewer.js` đã có xử lý ẩn panel an toàn khi NULL. | **Giữ nguyên cột**. Ghi nhận rõ trong tài liệu kỹ thuật. | Viewer không bao giờ crash khi map là NULL. |
 | **Thứ bậc số đo trùng lặp** | **KEEP (Quy định phân cấp)** | Có mặt ở `reviews`, `predictions`, `region_caliper_events`. | Thiết lập quy định: `reviews` (Bác sĩ chốt) là Ground Truth tối cao > `predictions` (AI gợi ý) > `region_caliper_events` (Sự kiện thước đo). | Nhất quán trong toàn bộ báo cáo khóa luận. |
-| **File SQL đặc tả tiếng Việt** | **ĐÃ CHUẨN HÓA 100%** | File SQL cũ bị lệch thứ tự foreign key và thiếu đồng bộ với SQLAlchemy. | Sinh tự động `backend/db/schema_tieng_viet.sql` từ `Base.metadata.sorted_tables` (chuẩn Topological Sort) với 27 bảng, 100% khớp `database.py`. | `backend/db/schema_tieng_viet.sql` hợp lệ cú pháp SQLite/PostgreSQL. |
+| **File SQL đặc tả tiếng Việt** | **Được sinh từ metadata hiện hành** | `scripts/generate_schema_tieng_viet.py` xác minh 28 bảng trong metadata; snapshot DB demo có 27 bảng và 3 sai khác kiểu/nullability đã có trước migration. | Sinh `backend/db/schema_tieng_viet.sql` từ `Base.metadata.sorted_tables`; không đồng nhất số bảng schema ứng dụng với DB demo. | Vòng 3: generator xác minh 28 bảng, diff SQL sạch. |
 | **Tài liệu ERD Khóa luận** | **ĐÃ HOÀN THÀNH** | Khóa luận cần tài liệu ERD chuẩn 3 chương NEU. | Tạo `docs/ERD_logic_khoa_luan.md` với 9 bảng cốt lõi, bảng kỹ thuật và Mermaid ERD. | Đồng bộ 100% với `Bo_quy_chuan_khoa_luan_NEU_tham_khao`. |
 
 ---
@@ -376,3 +376,60 @@ Tìm kiếm trong `docs`, `Bo_quy_chuan_khoa_luan_NEU_tham_khao`, `README.md`, `
 ### Số đo CSDL demo sau Mục A
 
 Truy vấn chỉ đọc trên backup `backups/demo_before_readonly_queries_20261112_154844.db` xác nhận: **27 bảng, 82 studies, 82 visits, 14 dòng `ui_events`, 31 dòng `hitl_events`**. Các số này được ghi vào sổ tay khóa luận như số đo snapshot demo. Snapshot root sau app startup có 28 bảng/14 studies và không được trộn với số liệu demo. DB demo vẫn giữ nguyên; không chạy seed lại.
+
+## 8. VÒNG KIỂM CHỨNG LẦN 3
+
+### Kết quả A–E
+
+- **A — DB demo:** DB demo đã ở trạng thái sau migration trước phiên này; không chạy migration/re-seed thêm. Backup và so sánh trước/sau đã ghi nhận bảo toàn `correction_requests=16`, `studies=82`, `images=162`, `predictions=2`, `reviews=2`, `users=49`, `audit_logs=107`. DB hiện 27 bảng, tên bảng/cột khớp; `foreign_key_check` rỗng và `integrity_check=ok`. Còn 3 sai khác kiểu/NULL với metadata: `notifications.event_type`, `notifications.created_at`, `users.is_global_admin`; các sai khác đã có trước migration nên chờ quyết định, không tự sửa DB.
+- **B — baseline:** candidate `7282a5c0e4035b96cbd275327857b05dc6855548` cho 9 `FAILED`; giao tập `FAILED` với current là 0, fail mới là 0, baseline-only là 9. Không có nhóm (a) để phân loại theo lỗi đầu tiên và không có lý do sửa fixture chung. Candidate chưa được xác nhận là commit ngay trước cleanup, vì vậy không kết luận 120 lỗi có sẵn từ trước.
+- **C — corrections:** HTTP 410 được thêm tại `eaca707a58c21d982c10fdd8cdec9b519ca7043e`; handler trước đó cần TECHNICIAN để nhận/sửa yêu cầu, trái quy tắc chỉ hai vai trò. Frontend không gọi các route này. Giữ 410 như luồng cũ đã retire; không khôi phục handler TECHNICIAN và không xóa bảng/model. Trên backup: DB gốc có 0 `correction_requests`; DB demo có 16 `PENDING` và 16 notification `CORRECTION_REQUESTED`, nên dữ liệu cần được giữ cho đến khi có chính sách xử lý.
+- **D — E2E:** Test `TestClient` dùng synthetic inference (confidence cố định 0.5), chỉ kiểm tra hợp đồng API. `--real-model` chưa chạy được vì checkpoint hiện có bị manifest chặn serving; checklist đánh dấu các bước UI là **CHƯA KIỂM UI**.
+- **E — tài liệu/audit:** Trigger chặn UPDATE/DELETE đã được xác nhận cho SQLite và PostgreSQL; test UPDATE/DELETE SQLite cùng test migration/mock PostgreSQL đạt `10 passed, 1 warning`. Tài liệu đã làm rõ giới hạn kiểm tra PostgreSQL, wording HIPAA/GDPR, `ui_events`/`hitl_events` và các số đo demo.
+
+### Vòng F và kết quả kiểm chứng cuối
+
+Lần full suite đầu tiên sau khi chuyển E2E sang pytest cho kết quả **1 failed, 1783 passed, 2 skipped, 4 warnings**. Lỗi tại `tests/test_review_batch.py::test_atomic_success_and_idempotent_retry`: assertion gọi `.one()` trên toàn bảng active-learning queue, trong khi E2E trước đó đã tạo hàng cho study khác trong cùng DB test. Tái hiện theo đúng thứ tự E2E rồi review cho `MultipleResultsFound`. Assertion được giới hạn theo `study_id` của fixture, vẫn đòi đúng một hàng cho ca đang kiểm tra; không thay đổi facility isolation.
+
+Sau sửa, tái hiện tuần tự: `6 passed, 1 warning`; toàn bộ `tests/test_review_batch.py`: `21 passed, 1 warning`. Chạy lại các lệnh chốt:
+
+| Lệnh | Kết quả quan sát |
+|---|---|
+| `python -m ruff check .` | `All checks passed!` |
+| `python -m pytest -q --tb=no` | `1784 passed, 2 skipped, 4 warnings in 398.05s`; không còn fail/error |
+| `scripts/generate_schema_tieng_viet.py` | Sinh/xác minh 28 bảng; diff `backend/db/schema_tieng_viet.sql` sạch |
+| `graphify update .` | Thành công; 8073 nodes, 18925 edges, 430 communities. SQL extraction bị bỏ qua do thiếu `tree_sitter_sql`, không ảnh hưởng kiểm tra schema generator. |
+
+### Commit trong vòng dọn dẹp
+
+| Mục | Commit |
+|---|---|
+| A — migration/ghi nhận sai khác | `7cd8371` (migration); `1ae2fa8cd836000dc4c21b5d5f2b0ba48885bd82` (checkpoint) |
+| B | `117a3c413136cffba43ffebb7caca6f897c7069b` |
+| C | `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` |
+| D | `25cc9ddfc1af08ab2f08770a160a74b151f39fb9` |
+| E | `6c97f880d22700f51256099d330a0e36f867e528` |
+| F | Sẽ ghi hash sau commit checkpoint |
+
+### Trạng thái cuối
+
+| Hạng mục | Trạng thái | Bằng chứng |
+|---|---|---|
+| technician | Đã xong | Không còn cột `technician_id` trong model/schema; handler technician cũ trả 410; vai trò hợp lệ là `DOCTOR`, `ADMIN`. |
+| visits | Giữ có chủ đích | DB demo đo được 82 visits; vẫn phục vụ visit number và quan hệ ca khám. |
+| API V1 | Giữ có chủ đích | `/api/v1/cases/confirm` deprecated; endpoint candidate/CDSS còn được frontend nghiên cứu gọi. |
+| CaseItem phẳng | Giữ có chủ đích | Trường phẳng được đánh dấu deprecated; có `get_unified_patient_view`. |
+| bệnh nhân kép | Giữ có chủ đích | `patients` và `patient_directory` vẫn tách vật lý; chỉ hợp nhất ở service. |
+| ui_events / hitl_events | Giữ có chủ đích | Demo: 14 `ui_events`, 31 `hitl_events`; mục đích telemetry và thứ tự HITL được tách rõ. |
+| auth (OTP, lease, Google) | Giữ có chủ đích | Không xóa `email_verification_challenges`, `auth_rate_limits`, `case_leases`; Google identity flow vẫn có trong code. OTP thật trên UI chưa kiểm. |
+| correction_requests | Giữ có chủ đích | DB demo có 16 `PENDING`; còn notification và phụ thuộc runtime; không xóa bảng/model/schema. |
+| DB demo | Chờ quyết định | 27 bảng, 82 studies; integrity/FK đạt; còn 3 sai khác kiểu/NULL đã có trước migration. |
+| test fail còn lại | Đã xong | Full pytest cuối: 1784 passed, 2 skipped, 0 fail/error. Baseline 120 vẫn chưa chứng minh được vì thiếu ref chuẩn. |
+
+### Cần người quyết định
+
+- Cung cấp hash baseline ngay trước cleanup để xác nhận hoặc bác bỏ nhận định “120 test fail có sẵn”; ước tính 15–30 phút sau khi có ref đúng.
+- Quyết định xử lý 3 sai khác schema demo (`notifications.event_type`, `notifications.created_at`, `users.is_global_admin`); ước tính kiểm tra lịch sử schema và chuẩn bị phương án an toàn 30–60 phút. Không sửa trực tiếp trong vòng này.
+- Quyết định giữ, đóng hay lưu trữ 16 correction request `PENDING` cùng 16 notification tương ứng; ước tính rà soát nghiệp vụ 30–60 phút. Không xóa dữ liệu trước quyết định.
+- Quyết định có cần đối chiếu bổ sung `data/uploads` sau lần probe `--real-model` đầu tiên, khi import ứng dụng đã gọi startup hook trước backup; ước tính 30–60 phút. Không có snapshot trước probe để kết luận hook không xử lý hàng đợi.
+- **Không merge vào nhánh chính khi còn fail chưa xử lý.** Hiện full pytest không còn fail/error. Giao diện chưa được kiểm tra: người dùng cần tự bấm các bước trong `docs/E2E_CHECKLIST.md` trước khi merge.

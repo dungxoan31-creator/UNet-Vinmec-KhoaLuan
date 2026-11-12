@@ -389,7 +389,9 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
         assert len(revs) == 2
         for rev in revs:
             assert rev.is_official_ground_truth is False
-        queue = db.query(database.ActiveLearningQueueModel).one()
+        queue = db.query(database.ActiveLearningQueueModel).filter_by(
+            study_id=bilateral_case["study_id"]
+        ).one()
         assert queue.study_id == bilateral_case["study_id"]
         assert queue.image_id == bilateral_case["img_l_id"]
         assert queue.sample["clinician_overrides"] == {"lesion_type": "simple_cyst"}
@@ -981,4 +983,3 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
         ).count() == 0
     finally:
         db.close()
-
