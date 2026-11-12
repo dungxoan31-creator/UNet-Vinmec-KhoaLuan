@@ -54,7 +54,7 @@
 - Commit checkpoint C: `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` (`docs: record correction routes and retained request data`).
 - Commit checkpoint D: `25cc9ddfc1af08ab2f08770a160a74b151f39fb9` (`test(e2e): move e2e workflow into pytest and document model path`).
 - Commit checkpoint E: `6c97f880d22700f51256099d330a0e36f867e528` (`docs: correct audit and compliance wording, refresh measured numbers`).
-- Commit checkpoint F: sẽ ghi hash sau commit F.
+- Commit checkpoint F: `c8aa1271ef82953704d537cb5577e3383b594070` (`test: isolate active-learning queue and close cleanup round 3`).
 
 ## Việc tiếp theo
 

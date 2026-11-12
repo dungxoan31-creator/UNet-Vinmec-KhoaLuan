@@ -409,7 +409,7 @@ Sau sửa, tái hiện tuần tự: `6 passed, 1 warning`; toàn bộ `tests/tes
 | C | `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` |
 | D | `25cc9ddfc1af08ab2f08770a160a74b151f39fb9` |
 | E | `6c97f880d22700f51256099d330a0e36f867e528` |
-| F | Sẽ ghi hash sau commit checkpoint |
+| F | `c8aa1271ef82953704d537cb5577e3383b594070` (`test: isolate active-learning queue and close cleanup round 3`) |
 
 ### Trạng thái cuối
 
