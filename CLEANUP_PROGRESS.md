@@ -33,19 +33,21 @@
 - Không thay đổi fixture chung cho (a), vì giao rỗng. Không có lỗi multi-facility nào được nới lỏng.
 - Đã yêu cầu bỏ khỏi index hai artifact danh sách `.txt`; lưu bằng chứng test trong báo cáo Markdown thay vì commit danh sách thô. Worktree chính xác `E:\baseline_check` được gỡ sau khi lưu 9 node-id; worktree khác `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check` được giữ nguyên.
 - Cảnh báo merge: **không merge vào nhánh chính khi còn fail/error chưa xử lý**. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` vẫn chưa được chứng minh là commit ngay trước đợt cleanup vì ref lịch sử không còn.
-- Commit B.5–B.8: sẽ ghi hash sau khi tạo commit riêng.
+- Commit B.5–B.8: `117a3c4` (`test: triage baseline failures and fix shared fixtures`).
 
 ### Cần người quyết định
 
-- E2E pytest wrapper dùng hợp đồng cũ (`indication`, lease dưới `/api/cases/{id}/lease`, upload dưới `/api/cases/{id}/images`) trong khi API hiện hành dùng `clinical_notes`, `/api/workspace/cases/{id}/lease` và `/api/upload` với `study_id` multipart. Cần xác định có nâng cấp test wrapper hay bổ sung các alias tương thích; không chấp nhận ảnh giả không giải mã được.
+- Nhóm 8 E2E `ERROR` được xác định là wrapper dùng request contract cũ và sẽ xử lý tại Mục D; không bổ sung alias API hoặc nới kiểm tra ảnh. Sau lần chạy API E2E đạt, cập nhật trạng thái cuối tại F.
 
 ## Mục C–F — Đang tiếp tục
 
-- C: điều tra 410, route/frontend refs và DB counts đang chờ truy vấn trên bản sao backup.
+- C: audit hoàn tất; kết quả/route inventory/refs/DB backup counts nằm trong CLEANUP_REPORT.md. Bảo toàn correction table/model vì DB demo có 16 request `PENDING`, 16 notification `CORRECTION_REQUESTED` và còn phụ thuộc runtime.
 - D: kiểm tra đường model và chuyển E2E wrapper cũ sang pytest/TestClient.
-- E: kiểm tra trigger, wording tài liệu và số liệu DB trên bản sao backup.
+- E: trigger/coverage đã được đọc; còn cập nhật wording và số đo trên bản backup.
 - F: chạy ruff/full pytest, sinh lại schema và tổng hợp báo cáo.
+
+- Commit checkpoint C: sẽ ghi hash sau commit riêng.
 
 ## Việc tiếp theo
 
-Tiếp tục Mục C, sau đó D–F; không sửa các mục A/B đã xác minh ngoài việc cập nhật kết quả test cuối và hash checkpoint.
+Tiếp tục D–F; không sửa các mục A/B đã xác minh ngoài việc cập nhật kết quả test cuối và hash checkpoint.

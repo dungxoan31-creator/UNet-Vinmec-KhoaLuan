@@ -317,3 +317,42 @@ So sánh này dùng node-id có trạng thái pytest `FAILED`. Lần chạy curr
 Không được merge vào nhánh chính khi còn failure hoặc error chưa xử lý. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` được chọn từ bằng chứng cục bộ, nhưng chưa xác minh được là commit ngay trước nhánh cleanup vì ref `chore/cleanup-schema-mismatch` không còn. Vì vậy phép so sánh ghi nhận hành vi hai snapshot, không chứng minh chắc chắn các lỗi tồn tại trước cleanup.
 
 Đã gỡ worktree đúng đường dẫn `E:\baseline_check` sau khi lưu 9 node-id vào báo cáo này; giữ nguyên `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check`. Hai artifact gốc `baseline_failures.txt` và `current_failures.txt` không được giữ trong index theo yêu cầu; kết quả cần thiết được lưu bằng Markdown.
+
+## Mục C — Đánh giá correction workflow và trạng thái dữ liệu
+
+### Nguồn gốc HTTP 410 và route hiện tại
+
+`git log -p --follow -S "410" backend/app/routers/corrections.py` cho thấy HTTP 410 được đưa vào router tại commit `eaca707a58c21d982c10fdd8cdec9b519ca7043e`, do Nguyễn Hữu Dũng tạo ngày `2026-11-12 07:52:59 +07`, message `test(baseline): prove baseline failures, fix role fallback and auth concurrency`. Commit cha `7cd837154d26bb708f645c46bcdad56e87f36e5e` còn router correction hoạt động, không có handler 410. Vì vậy 410 là thay đổi trong chuỗi cleanup hiện tại, không phải hành vi có từ trước.
+
+| Phương thức và đường dẫn | Trạng thái | Ghi chú |
+|---|---|---|
+| `POST /api/workspace/cases/{study_id}/corrections` | HTTP 410 | Route legacy; yêu cầu xác thực clinical trước khi trả 410 |
+| `POST /api/cases/{study_id}/corrections` | HTTP 410 | Alias legacy |
+| `PUT /api/workspace/cases/{study_id}/corrections` | HTTP 410 | Route legacy; yêu cầu xác thực clinical trước khi trả 410 |
+| `PUT /api/cases/{study_id}/corrections` | HTTP 410 | Alias legacy |
+| `GET /api/workspace/cases/{study_id}/correction-technicians` | HTTP 410 | Luồng chọn technician đã retired |
+
+### Tham chiếu correction trong codebase
+
+| Nơi tham chiếu | Loại tham chiếu | Còn cần không? |
+|---|---|---|
+| `backend/app/routers/corrections.py`, `tests/test_correction_workflow.py`, `tests/e2e/test_e2e_workflow.py`, `scripts/test_e2e_workflow.py` | Router tương thích 410 và kiểm tra fail-closed | Có, cho đến khi API legacy được retire chính thức và client/test được chuyển đổi |
+| `backend/app/routers/cases.py:1080–1086,1209–1217`; `frontend/app/cases.js:92–113` | Tạo/serialize `correction_draft` cho ca | Có; frontend đọc trường từ DTO, dù không gọi các route 410 |
+| `backend/services/review_service.py:902–909` | Chuyển trạng thái correction đã gửi khi bác sĩ hoàn tất review | Có; đây là phụ thuộc runtime đang hoạt động |
+| `backend/schemas/schemas.py`, `backend/db/database.py`, `backend/db/schema.sql`, `backend/db/schema_tieng_viet.sql`, `scripts/generate_schema_tieng_viet.py`, `scripts/migrate_cleanup_schema.py`, `scripts/migrate_sqlite_to_postgres.py` | Hợp đồng dữ liệu, bảng và migration | Có, dữ liệu/bảng vẫn tồn tại; chưa có cơ sở để xóa schema |
+| `scripts/seed_demo_workspace.py`, `tests/test_persistent_notifications.py` | Tạo dữ liệu tổng hợp và fixture notification | Có cho fixture/test; không chạy seed lại trong đợt cleanup |
+| `frontend/app/hitl-tracker.js:388`, `backend/core/hitl_event_types.py:10`, `tests/test_hitl_analysis.py` | `CORRECTION_START` trong telemetry HITL, không phải gọi correction route | Có nếu tiếp tục phân tích chuỗi telemetry; tách biệt khỏi luồng API đã retire |
+| `docs/decisions.md`, `docs/GO_LIVE_*`, các tài liệu E2E | Quyết định/tiến độ/hướng dẫn correction | Cần cập nhật khi quyết định retirement; không phải caller runtime |
+
+Không có frontend caller trực tiếp đến năm route trả 410. Tuy nhiên điều kiện `DEAD` không đạt: `cases.py` và `review_service.py` còn dùng dữ liệu correction và DB demo có dữ liệu cần giữ.
+
+### Đếm dữ liệu sau backup
+
+Đã tạo SQLite online backup trước truy vấn tại `backups/root_before_readonly_queries_20261112_154844.db` và `backups/demo_before_readonly_queries_20261112_154844.db`; cả hai mở được, truy vấn `studies` lần lượt cho 14 và 82 dòng, `integrity_check=ok`. Các truy vấn tiếp theo chạy read-only trên backup:
+
+| CSDL snapshot | `correction_requests` theo trạng thái | Notification `event_type` có chữ correction |
+|---|---|---|
+| Root | 0 dòng | Không có |
+| Demo workspace | `PENDING: 16` (tổng 16) | `CORRECTION_REQUESTED: 16` |
+
+Do có 16 correction request chờ xử lý cùng 16 notification liên quan trong DB demo và phụ thuộc runtime nêu trên, **không phân loại correction_requests là DEAD**. Không đề xuất xóa bảng/model/schema/migration/test trong vòng này. `CORRECTION_START` trong `hitl_events` là telemetry riêng, không phải `notifications.event_type`.
