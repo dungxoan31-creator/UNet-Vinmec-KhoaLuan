@@ -33,7 +33,7 @@
 - Không thay đổi fixture chung cho (a), vì giao rỗng. Không có lỗi multi-facility nào được nới lỏng.
 - Đã yêu cầu bỏ khỏi index hai artifact danh sách `.txt`; lưu bằng chứng test trong báo cáo Markdown thay vì commit danh sách thô. Worktree chính xác `E:\baseline_check` được gỡ sau khi lưu 9 node-id; worktree khác `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check` được giữ nguyên.
 - Cảnh báo merge: **không merge vào nhánh chính khi còn fail/error chưa xử lý**. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` vẫn chưa được chứng minh là commit ngay trước đợt cleanup vì ref lịch sử không còn; cần commit/ref baseline chính xác từ người quản lý repo.
-- Commit B.5–B.8: `117a3c4` (`test: triage baseline failures and fix shared fixtures`).
+- Commit B.5–B.8: `117a3c413136cffba43ffebb7caca6f897c7069b` (`test: triage baseline failures and fix shared fixtures`).
 
 ### Cần người quyết định
 
@@ -44,11 +44,12 @@
 
 - C: audit hoàn tất; kết quả/route inventory/refs/DB backup counts nằm trong CLEANUP_REPORT.md. Bảo toàn correction table/model vì DB demo có 16 request `PENDING`, 16 notification `CORRECTION_REQUESTED` và còn phụ thuộc runtime.
 - D: wrapper pytest/TestClient sửa xong; marker đã có sẵn trong `pyproject.toml`. Lệnh yêu cầu đạt `10 passed, 1 skipped, 1775 deselected, 1 warning`; test dùng synthetic stub (`confidence=0.5`, `model_version=test-only`), không đánh giá model. `--real-model` dừng vì `CHECKPOINT_PATH=None`/manifest candidate-only; **chưa chạy được model thật**. Checklist ghi rõ chưa kiểm UI.
-- E: trigger/coverage đã được đọc; còn cập nhật wording và số đo trên bản backup.
+- E: trigger SQLite/PostgreSQL đã xác minh; test UPDATE/DELETE + PostgreSQL migration checks đạt `10 passed, 1 warning`. Đã cập nhật phạm vi trigger, wording HIPAA/GDPR/WORM, mô tả `ui_events`/`hitl_events` và số đo demo `27 bảng/82 studies/14 ui_events/31 hitl_events`.
 - F: chạy ruff/full pytest, sinh lại schema và tổng hợp báo cáo.
 
 - Commit checkpoint C: `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` (`docs: record correction routes and retained request data`).
-- Commit checkpoint D: sẽ ghi hash sau commit riêng.
+- Commit checkpoint D: `25cc9ddfc1af08ab2f08770a160a74b151f39fb9` (`test(e2e): move e2e workflow into pytest and document model path`).
+- Commit checkpoint E: sẽ ghi hash sau commit riêng.
 
 ## Việc tiếp theo
 

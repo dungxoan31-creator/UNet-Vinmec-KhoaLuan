@@ -40,8 +40,8 @@
 | **API V1 (`/api/v1/cases/confirm`)** | **LEGACY-IN-USE** | Frontend duyệt ca chuyển sang `/api/reviews/batch`, nhưng V1 vẫn được kiểm thử tương thích ngược. | Đánh dấu `@router.post("/cases/confirm", deprecated=True)` trong `backend/app/routers/v1_endpoints.py`. | `test_protected_clinical_api.py` PASS 17/17. |
 | **API V1 (`/api/v1/segment/candidate`, `/api/v1/cdss/evaluate`)** | **KEEP** | `adnex.js` và `capabilities-modal.js` chủ động gọi các endpoint này để chạy thử nghiệm CDSS và khảo sát mô hình. | **Giữ nguyên**, không xóa vì đây là tính năng nghiên cứu active. | `capabilities-modal.js` và ADNEX chạy bình thường. |
 | **Trường phẳng trong `CaseItem`** | **LEGACY-IN-USE** | `CaseItem` chứa cả `images` và trường phẳng. Frontend một số màn hình cũ có thể tham chiếu. | Đánh dấu `Field(deprecated=True)` cho các trường phẳng (`image_id`, `image_filename`, `lesion_type`, `max_diameter_mm`, `doctor_action`) trong `backend/schemas/schemas.py`. | Serialization Pydantic hợp lệ 100%. |
-| **Bệnh nhân kép (`patients` + `patient_directory`)** | **KEEP (Chủ đích bảo mật)** | Tách dữ liệu ẩn danh nghiên cứu (HMAC PID) khỏi dữ liệu hành chính tiếp nhận theo chuẩn HIPAA/GDPR. | Tạo helper `get_unified_patient_view` trong `backend/services/patient_identity.py` hợp nhất truy vấn ở tầng service, không gộp vật lý trong DB. | `test_patient_identity.py` PASS. |
-| **Bảng `ui_events` vs `hitl_events`** | **KEEP** | `frontend/app/hitl-tracker.js` gọi đồng thời `/api/hitl/events` (cho `ui_events`) và `/api/hitl/sessions/{id}/events` (cho `hitl_events`). Script `scripts/kpi_report.py` đọc `ui_events`. | **Giữ nguyên cả 2 bảng**. Sửa fixture test user trong `test_ui_events_telemetry.py` để bổ sung `UserRoleGrantModel`. | `test_ui_events_telemetry.py` PASS 3/3 (100%). |
+| **Bệnh nhân kép (`patients` + `patient_directory`)** | **KEEP (Chủ đích bảo mật)** | Tách dữ liệu định danh nghiên cứu và dữ liệu hành chính; áp dụng nguyên tắc tách định danh/ẩn danh hóa, tham khảo tinh thần HIPAA/GDPR, không tuyên bố đạt các chuẩn này. | Tạo helper `get_unified_patient_view` trong `backend/services/patient_identity.py` hợp nhất truy vấn ở tầng service, không gộp vật lý trong DB. | Kết quả vòng hiện tại ghi ở mục F. |
+| **Bảng `ui_events` và `hitl_events`** | **KEEP** | `ui_events` ghi telemetry thao tác vi mô phục vụ KPI tốc độ; `hitl_events` lưu sự kiện HITL có thứ tự `seq` phục vụ nghiên cứu. | **Giữ nguyên cả 2 bảng**; không gộp luồng telemetry. | Snapshot demo đo sau Mục A: `ui_events=14`, `hitl_events=31`. |
 | **Bảng Auth OTP (`email_verification_challenges`, `auth_rate_limits`)** | **KEEP** | Đang trực tiếp phục vụ cơ chế đăng nhập không mật khẩu (Passwordless Email OTP). | **Giữ nguyên**, tuyệt đối không đụng chạm. | Đăng nhập OTP hoạt động ổn định. |
 | **Bảng `case_leases`** | **KEEP** | Khóa tranh chấp nhiều tab/nhiều người dùng mở cùng ca khám. `frontend/app/leases.js` chủ động renew lease. | **Giữ nguyên**. | Chống ghi đè đồng thời bảo đảm an toàn dữ liệu. |
 | **Trường `uncertainty_map_png`** | **KEEP (Dự phòng MC Dropout)** | Trường BLOB trong `predictions`. `viewer.js` đã có xử lý ẩn panel an toàn khi NULL. | **Giữ nguyên cột**. Ghi nhận rõ trong tài liệu kỹ thuật. | Viewer không bao giờ crash khi map là NULL. |
@@ -233,11 +233,10 @@ Nếu cần khôi phục lại trạng thái trước khi dọn dẹp:
 - **Tiêu chuẩn file sinh ra (`backend/db/schema_tieng_viet.sql`):**
   - 100% bảng và cột được chuyển đổi sang tên tiếng Việt chuẩn mực: `CA_KHAM_SIEU_AM`, `ma_dinh_danh`, `thoi_diem_tao`, `so_luot_kham`...
   - Mỗi dòng định nghĩa cột đều có chú thích truy nguyên: `/* Codebase: <tên_bảng>.<tên_cột> */`.
-  - Thứ tự tạo bảng tuân thủ nghiêm ngặt giải thuật Topological Dependency Sort (27 bảng).
+  - Thứ tự tạo bảng được sắp theo phụ thuộc khóa ngoại. Kết quả lịch sử trước khi thêm `manual_mask_drafts` cần được phân biệt với schema hiện hành; cập nhật số hiện hành ở Vòng kiểm chứng lần 3.
 - **Kiểm chứng nạp CSDL độc lập:**
   - Thực thi nạp toàn bộ file SQL vào SQLite in-memory với cờ kiểm tra khóa ngoại bật tối đa (`PRAGMA foreign_keys = ON;`).
-  - Kết quả: **27/27 bảng tạo thành công, 0 lỗi cú pháp, 0 lỗi thứ tự khóa ngoại**.
-  - So sánh tự động giữa file SQL và `Base.metadata`: 27 bảng, 0 chênh lệch.
+  - Kết quả `27/27` và `27 bảng` là của lần kiểm chứng trước khi thêm `manual_mask_drafts`; không dùng làm số liệu schema hiện hành.
 - **Lệnh tái lập tự động:**
   ```powershell
   .\.venv\Scripts\python.exe scripts/generate_schema_tieng_viet.py
@@ -247,40 +246,20 @@ Nếu cần khôi phục lại trạng thái trước khi dọn dẹp:
 
 ### 7.5. Mục 5 — Rà Soát & Chuẩn Hóa Khẳng Định Học Thuật
 
-- **Tính chất Append-Only của `audit_logs`:**
+- **Trigger Append-Only cho `audit_logs`:**
   - Đã rà soát toàn bộ codebase: Không có bất kỳ câu lệnh `UPDATE` hay `DELETE` nào tác động lên `audit_logs`.
-  - Đặc biệt, tại `backend/db/database.py` (dòng 859–870), hệ thống cài đặt sẵn 2 Database Triggers vật lý chặn trực tiếp ở tầng CSDL:
-    - `trg_audit_logs_no_update`: Chặn lệnh UPDATE và ném ngoại lệ `ABORT`.
-    - `trg_audit_logs_no_delete`: Chặn lệnh DELETE và ném ngoại lệ `ABORT`.
-  - Đã cập nhật tài liệu `docs/ERD_logic_khoa_luan.md` và `Bo_quy_chuan_khoa_luan_NEU_tham_khao/01_SO_TAY_QUY_CHUAN.md`: Thay cách gọi phóng đại "WORM" bằng thuật ngữ chuẩn xác có thể bảo vệ trước hội đồng: *"Append-Only Audit Log với Database Triggers chặn UPDATE/DELETE ở tầng CSDL (`backend/db/database.py`, dòng 859–870)"*.
-- **Tiêu chuẩn HIPAA/GDPR:**
-  - Đã điều chỉnh cách diễn đạt trong tài liệu: Thay vì tuyên bố "đáp ứng tiêu chuẩn HIPAA/GDPR" (dễ bị bắt bẻ do là workstation nghiên cứu RUO), tài liệu chuyển thành: *"Áp dụng nguyên tắc tách danh tính và ẩn danh hóa dữ liệu, tham khảo tinh thần bảo mật của HIPAA/GDPR"*.
+  - SQLite cài `trg_audit_logs_no_update` và `trg_audit_logs_no_delete` bằng `RAISE(ABORT, ...)`; PostgreSQL cài function bằng `RAISE EXCEPTION` và hai trigger tương ứng (`backend/db/database.py`, `_ensure_audit_immutability` và `_ensure_audit_immutability_postgres`).
+  - Tài liệu chuyển từ cách gọi **trước:** “WORM”/“bất biến” sang mô tả **sau:** “Append-Only Audit Log với trigger SQLite/PostgreSQL chặn UPDATE/DELETE”. Đây mô tả hành vi đã kiểm tra, không phải tuyên bố đạt chuẩn ngoài.
+- **Cách nhắc đến HIPAA/GDPR:**
+  - Cách diễn đạt **trước:** “tách ... theo chuẩn HIPAA/GDPR” được đổi thành **sau:** “áp dụng nguyên tắc tách định danh và ẩn danh hóa, tham khảo tinh thần HIPAA/GDPR”; không khẳng định hệ thống tuân thủ hoặc được chứng nhận theo các chuẩn đó.
 
 ---
 
-### 7.6. Mục 6 — Kiểm Thử Đầu-Cuối (E2E) Tự Động & Bảng Checklist Thủ Công
+### 7.6. Mục 6 — Bằng chứng E2E đã được cập nhật tại Mục D
 
-- **Kiểm thử tự động đầu-cuối (`scripts/test_e2e_workflow.py`):**
-  - Chạy kiểm thử tự động toàn bộ 11 bước nghiệp vụ lâm sàng qua API:
-    - `[Step 1]` Cấp JWT token xác thực cho DOCTOR (Alpha, Beta) và ADMIN.
-    - `[Step 2]` Tiếp nhận ca mới kèm số lượt khám `visit_no` (`POST /api/cases`).
-    - `[Step 3]` Tải lên ảnh siêu âm kèm kiểm tra deduplication SHA-256 (`POST /api/cases/{id}/images`).
-    - `[Step 4]` Chiếm giữ distributed case lease (`POST /api/workspace/cases/{id}/lease`).
-    - `[Step 5]` Kích hoạt suy luận AI U-Net++ (`POST /api/predict/{image_id}`).
-    - `[Step 6]` Bác sĩ hiệu chỉnh cọ/tẩy, đo Caliper D1/D2, chọn O-RADS 3 và xác nhận duyệt (`POST /api/reviews/batch`).
-    - `[Step 7]` Kiểm tra Worklist truy vấn danh sách ca chứa mảng `images[...]` (`GET /api/cases`).
-    - `[Step 8]` Xác nhận luồng phân công KTV cũ bị chặn an toàn với **HTTP 410 Gone**.
-    - `[Step 9]` Xác nhận chốt chặn an toàn RUO: `POST /api/generate-report` trả về **HTTP 501 Not Implemented**.
-    - `[Step 10]` Xác nhận cách ly đa cơ sở y tế: Bác sĩ cơ sở B bị chặn khi truy cập ca cơ sở A (**HTTP 403 Forbidden**).
-    - `[Step 11]` Quản trị viên truy vấn Nhật ký kiểm toán ghi nhận toàn bộ chuỗi hành vi (`GET /api/admin/audit-logs`).
-  - **Kết quả lệnh chạy:**
-    ```
-    =================================================================
-    ALL 11 END-TO-END CLINICAL WORKFLOW STEPS PASSED WITH 100% SUCCESS!
-    =================================================================
-    ```
-- **Bảng Checklist kiểm thử thủ công:**
-  - Đã biên soạn tài liệu chi tiết tại `docs/E2E_CHECKLIST.md` với bảng 10 kịch bản kiểm thử trực quan trên giao diện, có hướng dẫn chạy local và chốt chặn an toàn RUO.
+- Dòng lệnh cũ và thông báo “ALL 11 ... 100% SUCCESS” không được dùng làm bằng chứng kiểm tra model hoặc UI: script dùng synthetic inference adapter với giá trị cố định.
+- Kết quả hiện tại là pytest API `TestClient`; kết quả, fixture, giới hạn inference và đường model được ghi tại **Mục D**.
+- `docs/E2E_CHECKLIST.md` là danh sách các bước cần kiểm thủ công; trạng thái UI cho mọi bước là **CHƯA KIỂM UI**. Người dùng cần tự thực hiện trước khi merge.
 
 ---
 
@@ -356,3 +335,44 @@ Không có frontend caller trực tiếp đến năm route trả 410. Tuy nhiên
 | Demo workspace | `PENDING: 16` (tổng 16) | `CORRECTION_REQUESTED: 16` |
 
 Do có 16 correction request chờ xử lý cùng 16 notification liên quan trong DB demo và phụ thuộc runtime nêu trên, **không phân loại correction_requests là DEAD**. Không đề xuất xóa bảng/model/schema/migration/test trong vòng này. `CORRECTION_START` trong `hitl_events` là telemetry riêng, không phải `notifications.event_type`.
+
+## Mục D — E2E API, synthetic inference và giới hạn UI
+
+`tests/e2e/test_e2e_workflow.py` đã là pytest `TestClient` test có marker `@pytest.mark.e2e`; marker đã đăng ký trong `pyproject.toml`. Lần chạy ban đầu tái hiện 8 `ERROR` setup: payload dùng `indication`, fixture gọi lease/upload routes cũ, ảnh JPEG giả không giải mã được và inference thiếu page/revision headers. Đã sửa đúng test contract: dùng `clinical_notes`, upload ảnh tổng hợp JPEG có sẵn qua `POST /api/upload` với `study_id`, lease qua `/api/workspace/cases/{id}/lease` cùng `tab_id`/`page_instance_id`, và gửi lease/page/revision headers cho predict. Fixture facility isolation và assert chặn Doctor B ở facility khác được giữ nguyên.
+
+Đường suy luận trong E2E **không chạy checkpoint**: `tests/helpers/synthetic_inference.py` thay `model_registry.predict` bằng mask cố định 64×64. Stub trả `confidence_score=0.5`, `model_forward_ms=0.0`, `model_version=test-only`, và `uncertainty_map_png=None`. Vì vậy E2E chỉ xác nhận luồng API; không kiểm tra U-Net++, chất lượng segmentation, độ tin cậy lâm sàng hay hiệu năng mô hình. Script `scripts/test_e2e_workflow.py` đã ghi giới hạn này ở đầu file; cờ `--real-model` chỉ chấp nhận adapter đã được app config nạp từ manifest đạt serving gate và nếu chạy được sẽ in `confidence`, `inference_time_ms`, `model_version`, số pixel mask > 0.
+
+Checkpoint file `checkpoints/unetplusplus_resnet34_2026-10-06/unetplusplus_resnet34_best.pth` có trong workspace, nhưng manifest `evaluation/selected_model.json` khai báo `candidate_only=true`, `independent_test_status=BLOCKED`, `independent_gate_status=BLOCKED`, `clinician_validation=false`; runtime trả `CHECKPOINT_PATH=None`. Lệnh `python scripts/test_e2e_workflow.py --real-model` dừng với `Real-model E2E not run: no serving-eligible checkpoint is loaded by the configured manifest (CHECKPOINT_PATH=None).` (exit 2); **chưa chạy được model thật**, không có số đo inference thật. Không nạp/bỏ qua gate cho checkpoint candidate.
+
+Lần chạy yêu cầu `.\.venv\Scripts\python.exe -m pytest -q -m e2e --tb=short` cho kết quả `10 passed, 1 skipped, 1775 deselected, 1 warning in 20.08s`. Ruff trên hai file Python E2E: `All checks passed!`; Pyright trên cùng phạm vi: `0 errors, 0 warnings, 0 informations`.
+
+`docs/E2E_CHECKLIST.md` ghi rõ **chưa kiểm UI**. Người dùng cần tự bấm/quan sát: đăng nhập OTP thật; Worklist trên giao diện; Brush/Eraser trên viewer; đo Caliper D1/D2; panel bất định khi `uncertainty_map_png` là `NULL`; và trang audit logs. `TestClient` API pass không chứng minh UI pass.
+
+### Ghi nhận an toàn về probe `--real-model`
+
+Ở lần probe đầu, `backend.app.main` được import trước bước kiểm readiness. Import này gọi `init_db()` (`backend/app/main.py:78`) và hook `retry_pending_file_deletions` (`:80–85`). Lệnh đã in `SQLite DB initialized and verified`. Chưa có backup trước probe. Backup SQLite online được tạo ngay sau đó; bản sao root mở được và báo `28 tables`, `14 studies`, `pending_file_deletions=0`, `integrity_check=ok`. Do snapshot là sau startup, không thể xác định từ nó liệu hook có xử lý một hàng đợi trước đó hay không. Không truy vấn/sửa DB demo trong probe này. Đã chuyển import app xuống sau readiness gate; lần chạy lại dừng trước import `main.py` và thoát 2, không in thông báo khởi tạo DB.
+
+**Cần người quyết định:** có cần kiểm tra bổ sung `data/uploads`/đối chiếu nguồn gốc tệp sau lần startup probe không; ước tính 30–60 phút. Không khẳng định DB hoặc file upload không bị ảnh hưởng khi chưa có snapshot trước probe.
+
+## Mục E — Phạm vi trigger, lời khẳng định tài liệu và số đo demo
+
+### Trigger audit logs và test
+
+`backend/db/database.py` cài trigger cho cả hai dialect: SQLite `_ensure_audit_immutability` tạo trigger trước UPDATE và DELETE với `RAISE(ABORT, ...)`; PostgreSQL `_ensure_audit_immutability_postgres` tạo function dùng `RAISE EXCEPTION` và hai trigger tương ứng. `tests/test_audit_remediation_regression.py::test_audit_log_immutability_triggers` kiểm tra UPDATE và DELETE trên SQLite đều bị từ chối; `tests/test_sqlite_to_postgres_migration.py` kiểm tra phát hiện trigger PostgreSQL qua mock, không phải tích hợp PostgreSQL thật. Chạy nhóm test này: `10 passed, 1 warning in 4.94s`.
+
+### Thay đổi diễn đạt trước → sau
+
+| Nơi | Trước | Sau |
+|---|---|---|
+| `docs/ERD_logic_khoa_luan.md` audit log | Ghi trigger ở `database.py:859–870`, không nói rõ dialect | Nêu helper SQLite và PostgreSQL hiện hành; cả hai chặn UPDATE/DELETE; ghi rõ đây không phải chứng nhận tiêu chuẩn ngoài |
+| `Bo_quy_chuan_khoa_luan_NEU_tham_khao/01_SO_TAY_QUY_CHUAN.md` audit log | Gọi timestamp là “nhật ký bất biến”, không nêu dialect | Ghi trigger SQLite/PostgreSQL; timestamp là “thời điểm ghi nhận” |
+| `Bo_quy_chuan.../SKILL.md`, `02_MASTER_PROMPT.md`, `03_CHECKLIST_NGHIEM_THU.md` | Dùng cụm “WORM Audit Log” | Dùng “Append-Only Audit Log” và mô tả trigger DB chặn UPDATE/DELETE |
+| `CLEANUP_REPORT.md` và `docs/ERD_logic_khoa_luan.md` về HIPAA/GDPR/RUO | Cụm có thể bị hiểu là “theo chuẩn/tuân thủ” | Nêu nguyên tắc tách định danh/ẩn danh hóa, tham khảo tinh thần HIPAA/GDPR; không khẳng định chứng nhận hay tuân thủ quy định bên ngoài |
+| `Bo_quy_chuan.../01_SO_TAY_QUY_CHUAN.md` số liệu | Ghi “28 bảng” như số schema chung | Ghi số đo snapshot DB demo; phân biệt DB demo với metadata hiện hành |
+| `docs/ERD_logic_khoa_luan.md` telemetry | Gộp `ui_events`, `hitl_events`, `hitl_sessions` thành một mô tả | Tách `ui_events` telemetry thao tác giao diện tần suất cao/KPI tốc độ khỏi `hitl_events` có `seq`, `session_id`, `task_id`, thời lượng và `payload_hash` phục vụ nghiên cứu theo thứ tự |
+
+Tìm kiếm trong `docs`, `Bo_quy_chuan_khoa_luan_NEU_tham_khao`, `README.md`, `AGENTS.md` không cho thấy tự nhận đạt HIPAA/GDPR hoặc dùng WORM làm cam kết. Các kết quả “tuân thủ” còn lại là yêu cầu/quy tắc hướng dẫn hoặc câu phủ định, không phải tuyên bố chứng nhận.
+
+### Số đo CSDL demo sau Mục A
+
+Truy vấn chỉ đọc trên backup `backups/demo_before_readonly_queries_20261112_154844.db` xác nhận: **27 bảng, 82 studies, 82 visits, 14 dòng `ui_events`, 31 dòng `hitl_events`**. Các số này được ghi vào sổ tay khóa luận như số đo snapshot demo. Snapshot root sau app startup có 28 bảng/14 studies và không được trộn với số liệu demo. DB demo vẫn giữ nguyên; không chạy seed lại.
