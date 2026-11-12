@@ -29,24 +29,26 @@
 ### B.5–B.8 — Phân loại, artifact và worktree
 
 - Set (a), giao giữa 9 baseline `FAILED` và current `FAILED`, có 0 test nên không có nhóm lỗi để phân loại theo thông báo lỗi đầu tiên. Set (b) fail mới = 0; set (c) baseline-only đã vá = 9 (node-id liệt kê trong CLEANUP_REPORT.md). Kết quả này chỉ so sánh outcome `FAILED`; 8 pytest `ERROR` hiện tại được ghi riêng.
-- Nhóm lỗi hiện tại: 8 `ERROR` ở E2E wrapper, lỗi khởi đầu là payload intake `indication` không thuộc schema hiện hành; các bước sau bị lỗi setup dây chuyền. Đây là hợp đồng test/API cũ, không phải lỗi fixture dùng chung; không sửa bằng cách nới multi-facility hoặc kiểm tra upload. Mục D sẽ chuyển wrapper sang API hiện tại với ảnh giải mã hợp lệ. Ước tính sửa và xác minh: 1–2 giờ.
+- Snapshot trước Mục D có 8 `ERROR` ở E2E wrapper; lỗi đầu tiên là `indication` không thuộc schema hiện hành. Mục D đã cập nhật wrapper sang request contract hiện tại và ảnh tổng hợp hợp lệ; targeted E2E hiện đạt. Kết quả suite đầy đủ sẽ được xác minh lại ở F.
 - Không thay đổi fixture chung cho (a), vì giao rỗng. Không có lỗi multi-facility nào được nới lỏng.
 - Đã yêu cầu bỏ khỏi index hai artifact danh sách `.txt`; lưu bằng chứng test trong báo cáo Markdown thay vì commit danh sách thô. Worktree chính xác `E:\baseline_check` được gỡ sau khi lưu 9 node-id; worktree khác `E:\UNet-Vinmec-KhoaLuan-worktrees\baseline_check` được giữ nguyên.
-- Cảnh báo merge: **không merge vào nhánh chính khi còn fail/error chưa xử lý**. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` vẫn chưa được chứng minh là commit ngay trước đợt cleanup vì ref lịch sử không còn.
+- Cảnh báo merge: **không merge vào nhánh chính khi còn fail/error chưa xử lý**. Candidate baseline `7282a5c0e4035b96cbd275327857b05dc6855548` vẫn chưa được chứng minh là commit ngay trước đợt cleanup vì ref lịch sử không còn; cần commit/ref baseline chính xác từ người quản lý repo.
 - Commit B.5–B.8: `117a3c4` (`test: triage baseline failures and fix shared fixtures`).
 
 ### Cần người quyết định
 
-- Nhóm 8 E2E `ERROR` được xác định là wrapper dùng request contract cũ và sẽ xử lý tại Mục D; không bổ sung alias API hoặc nới kiểm tra ảnh. Sau lần chạy API E2E đạt, cập nhật trạng thái cuối tại F.
+- Baseline 120 fail chưa thể chứng minh là có sẵn từ trước: nhánh/ref `chore/cleanup-schema-mismatch` không còn; candidate được dùng ở B chưa xác thực là parent của đợt cleanup. Cần người quản lý cung cấp hash baseline chuẩn; ước tính kiểm tra/đối chiếu 15–30 phút.
+- Lần `--real-model` đầu tiên import `backend.app.main` trước khi kiểm readiness; startup đã gọi `init_db()` và `retry_pending_file_deletions`. Backup được tạo sau đó ghi nhận root DB 28 bảng, 14 studies, integrity `ok`, hàng đợi xóa còn 0; không có backup trước lần import nên chưa xác định được liệu startup đã xử lý hàng đợi nào. Cần người quản lý quyết định có cần kiểm tra bổ sung `data/uploads`/đối chiếu nguồn gốc tệp; ước tính 30–60 phút. Đã đổi thứ tự import, lần probe tiếp theo dừng trước app startup.
 
 ## Mục C–F — Đang tiếp tục
 
 - C: audit hoàn tất; kết quả/route inventory/refs/DB backup counts nằm trong CLEANUP_REPORT.md. Bảo toàn correction table/model vì DB demo có 16 request `PENDING`, 16 notification `CORRECTION_REQUESTED` và còn phụ thuộc runtime.
-- D: kiểm tra đường model và chuyển E2E wrapper cũ sang pytest/TestClient.
+- D: wrapper pytest/TestClient sửa xong; marker đã có sẵn trong `pyproject.toml`. Lệnh yêu cầu đạt `10 passed, 1 skipped, 1775 deselected, 1 warning`; test dùng synthetic stub (`confidence=0.5`, `model_version=test-only`), không đánh giá model. `--real-model` dừng vì `CHECKPOINT_PATH=None`/manifest candidate-only; **chưa chạy được model thật**. Checklist ghi rõ chưa kiểm UI.
 - E: trigger/coverage đã được đọc; còn cập nhật wording và số đo trên bản backup.
 - F: chạy ruff/full pytest, sinh lại schema và tổng hợp báo cáo.
 
-- Commit checkpoint C: sẽ ghi hash sau commit riêng.
+- Commit checkpoint C: `8e8aa79d4990aa57d83f6accee9e680b0274bf6f` (`docs: record correction routes and retained request data`).
+- Commit checkpoint D: sẽ ghi hash sau commit riêng.
 
 ## Việc tiếp theo
 
