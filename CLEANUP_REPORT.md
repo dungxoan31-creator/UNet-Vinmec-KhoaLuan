@@ -127,9 +127,13 @@
    - `PRAGMA foreign_key_check` trả rỗng và `PRAGMA integrity_check` trả `ok`. So sánh tên bảng/cột cho thấy 27/27 bảng và 0 chênh lệch.
    - So sánh thêm kiểu và NOT NULL với `Base.metadata` còn 3 sai khác ở các bảng không thuộc phần migration này: `notifications.event_type` (`VARCHAR(50)` trong DB, `VARCHAR(64)` trong metadata), `notifications.created_at` (DB NOT NULL, metadata nullable), `users.is_global_admin` (DB nullable, metadata NOT NULL). Cả 3 sai khác cũng có trong backup trước migration, nên không do migration `correction_requests` gây ra.
    - **Cần người quyết định:** có cần một migration riêng cho 3 sai khác schema tồn tại từ trước hay không. DB hiện tại được giữ nguyên; lần xác minh này không chạy migration và không restore backup.
-4. **120 ca kiểm thử thất bại có sẵn từ baseline (Baseline Failures):**
-   - *Hiện trạng:* Toàn bộ 120 test fail này nằm trên nhánh `feat/calibration-volume-split`, xuất phát từ việc các test fixture cũ chưa được cập nhật trường `facility_id` phù hợp với chính sách Multi-Facility Isolation mới thêm của hệ thống.
-   - *Khuyến nghị:* Khoanh vùng xử lý trong một nhánh riêng biệt chuyên về đồng bộ test fixture đa cơ sở y tế; không can thiệp sâu trong phạm vi dọn dẹp CSDL.
+4. **Baseline failures — chưa xác nhận được tuyên bố “120 lỗi đã có sẵn”:**
+   - Các artifact cũ trong repo gồm 41 baseline node-id và 17 current node-id; `scripts/compare_failures.py` báo overlap 0, lỗi mới 17, lỗi đã hết 41. Kết quả này không chứng minh “0 lỗi mới”.
+   - Chạy cùng lệnh tại worktree baseline `E:\baseline_check`, commit `7282a5c0e4035b96cbd275327857b05dc6855548` (dùng Python repo chính vì worktree không có `.venv`): `1723 passed, 9 failed, 4 skipped`, exit 1. File baseline trong worktree có 9 node-id sort và duy nhất.
+   - Chạy cùng lệnh tại checkout hiện tại và lưu `current_failures.txt`: `1759 passed, 17 failed, 2 skipped, 8 errors`, exit 1. File có 17 node-id `FAILED`, sort và duy nhất.
+   - So sánh candidate baseline `7282a5c` với current: overlap 0, lỗi mới 17, lỗi đã hết 9. Vì vậy kết quả này không chứng minh các lỗi hiện tại đã có sẵn. Pytest còn báo 8 errors; `-rf` không liệt kê node-id errors trong artifact `current_failures.txt`.
+   - Commit `8f3f2ecde3d2ab380894f72b966e5f5d0e4a79a5`, parent của migration commit `7cd8371`, không chạy được test: pytest exit 4 khi load `tests/conftest.py`, vì `backend/app/routers/cases.py` import `patient_display_id` nhưng `backend/services/patient_identity.py` ở commit đó không định nghĩa hàm này.
+   - **Cần người quyết định:** local refs/reflog không còn nhánh `chore/cleanup-schema-mismatch`; cần xác định commit chính xác ngay trước nhánh đó. Chưa thể kết luận 120 lỗi đã có sẵn hoặc dùng các artifact hiện có làm bằng chứng cho “0 lỗi mới”.
 
 ---
 
