@@ -141,9 +141,9 @@ class AttentionUNet(nn.Module):
         return out
 
 
-def build_model(in_channels=1, num_classes=1, pretrained_weights_path=None):
-    mo_hinh = AttentionUNet(in_channels=in_channels, num_classes=num_classes)
-    if pretrained_weights_path:
-        mo_hinh.load_state_dict(torch.load(pretrained_weights_path, map_location="cpu"))
-        print(f"Loaded pretrained weights from {pretrained_weights_path}")
+def xay_dung_mo_hinh(in_channels=1, so_luong_lop=1, duong_dan_trong_so_da_huan_luyen_san=None):
+    mo_hinh = AttentionUNet(in_channels=in_channels, num_classes=so_luong_lop)
+    if duong_dan_trong_so_da_huan_luyen_san:
+        mo_hinh.load_state_dict(torch.load(duong_dan_trong_so_da_huan_luyen_san, map_location="cpu"))
+        print(f"Loaded pretrained weights from {duong_dan_trong_so_da_huan_luyen_san}")
     return mo_hinh

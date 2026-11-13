@@ -16,11 +16,11 @@ from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
-from ai_training.train_baseline_unet import ComboLoss, validate_training_split_identity
+from ai_training.train_baseline_unet import ComboLoss, kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
 from backend.models.unet import StandardUNet
 
 
-def summarize_samples(samples: list[dict]) -> dict:
+def tom_tat_danh_sach_mau(samples: list[dict]) -> dict:
     summary = compute_dataset_clinical_summary(samples)
     summary["empty_mask_cases_count"] = summary.pop("normal_cases_count")
     summary["empty_mask_specificity"] = summary.pop("specificity_normal_cases")
@@ -35,13 +35,13 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _prediction_filename(sample_number: int, case_id: str) -> str:
-    case_digest = hashlib.sha256(case_id.encode("utf-8")).hexdigest()[:16]
-    return f"{sample_number:04d}_{case_digest}.png"
+def _prediction_filename(so_mau: int, ma_ca_benh: str) -> str:
+    case_digest = hashlib.sha256(ma_ca_benh.encode("utf-8")).hexdigest()[:16]
+    return f"{so_mau:04d}_{case_digest}.png"
 
 
-def _verified_run_config(root: Path, split_dir: Path, test_csv: Path, checkpoint: Path) -> dict:
-    identity_status = validate_training_split_identity(split_dir)
+def _cau_hinh_chay_da_xac_minh(root: Path, split_dir: Path, test_csv: Path, checkpoint: Path) -> dict:
+    identity_status = kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(split_dir)
     if identity_status != "patient_level_verified":
         raise ValueError("Patient-level independence is not verified for this Test evaluation")
 
@@ -78,14 +78,14 @@ def _verified_run_config(root: Path, split_dir: Path, test_csv: Path, checkpoint
     return config
 
 
-def _write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
+def _ghi_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
     with path.open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
 
 
-def _write_error_panel(root: Path, output_path: Path, record: dict) -> None:
+def _ghi_bang_loi(root: Path, duong_dan_dau_ra: Path, record: dict) -> None:
     def read(path_key: str) -> np.ndarray:
         duong_dan = Path(record[path_key])
         if not duong_dan.is_absolute():
@@ -116,16 +116,16 @@ def _write_error_panel(root: Path, output_path: Path, record: dict) -> None:
     danh_sach_nhan = ["Original", "Ground truth", "Prediction", "FP red / FN blue"]
     for panel, nhan in zip(panels, danh_sach_nhan):
         cv2.putText(panel, nhan, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2, cv2.LINE_AA)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(output_path), np.hstack(panels)):
-        raise OSError(f"Could not write error-analysis panel: {output_path}")
+    duong_dan_dau_ra.parent.mkdir(parents=True, exist_ok=True)
+    if not cv2.imwrite(str(duong_dan_dau_ra), np.hstack(panels)):
+        raise OSError(f"Could not write error-analysis panel: {duong_dan_dau_ra}")
 
 
-def _write_error_analysis(root: Path, output_dir: Path, best: list[dict], errors: list[dict]) -> None:
+def _write_error_analysis(root: Path, thu_muc_dau_ra: Path, best: list[dict], errors: list[dict]) -> None:
     for nhan, rows in (("best", best), ("fp_fn_errors", errors)):
         for index, ban_ghi in enumerate(rows, start=1):
             filename = f"{nhan}_{index:02d}_dice_{ban_ghi['dice']:.3f}.png"
-            _write_error_panel(root, output_dir / "error_analysis" / filename, ban_ghi)
+            _ghi_bang_loi(root, thu_muc_dau_ra / "error_analysis" / filename, ban_ghi)
 
 
 def evaluate(
@@ -157,7 +157,7 @@ def evaluate(
         checkpoint.relative_to(root)
     except ValueError as exc:
         raise ValueError("checkpoint must be located inside root to keep artifacts traceable") from exc
-    config = _verified_run_config(root, split_dir, test_csv, checkpoint)
+    config = _cau_hinh_chay_da_xac_minh(root, split_dir, test_csv, checkpoint)
     with (split_dir / "all_samples.csv").open(newline="", encoding="utf-8-sig") as stream:
         index_rows = list(csv.DictReader(stream))
     index_by_case = {row["case_id"]: row for row in index_rows}
@@ -209,12 +209,12 @@ def evaluate(
                 })
                 count += 1
 
-    metrics = summarize_samples(per_image)
+    metrics = tom_tat_danh_sach_mau(per_image)
     sources = defaultdict(list)
     for ban_ghi in per_image:
         for nguon in ban_ghi["source_datasets"].split(";"):
             sources[nguon].append(ban_ghi)
-    by_source = [{"dataset": name, "source_membership_count": len(rows), **summarize_samples(rows)} for name, rows in sorted(sources.items())]
+    by_source = [{"dataset": name, "source_membership_count": len(rows), **tom_tat_danh_sach_mau(rows)} for name, rows in sorted(sources.items())]
 
     ranked = sorted(per_image, key=lambda row: row["dice"], reverse=True)
     worst = sorted(per_image, key=lambda row: row["fp"] + row["fn"], reverse=True)
@@ -252,8 +252,8 @@ def evaluate(
     output_dir.mkdir(parents=True, exist_ok=True)
     _write_error_analysis(root, output_dir, best_cases, error_cases)
     (output_dir / "test_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    _write_csv(output_dir / "test_per_image.csv", per_image, list(per_image[0]))
-    _write_csv(output_dir / "test_metrics_by_source.csv", by_source, list(by_source[0]))
+    _ghi_csv(output_dir / "test_per_image.csv", per_image, list(per_image[0]))
+    _ghi_csv(output_dir / "test_metrics_by_source.csv", by_source, list(by_source[0]))
     print(json.dumps(summary, indent=2))
     return summary
 

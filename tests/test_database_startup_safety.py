@@ -341,7 +341,7 @@ def test_init_db_stops_when_legacy_patient_is_linked_across_facilities(tmp_path,
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session, sessionmaker
 
-    from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
+    from backend.core.patient_identity import ma_bam_ma_benh_nhan, ma_khoa_pid_benh_nhan
     from backend.db import database
 
     db_path = tmp_path / "ambiguous-patient-identity.sqlite3"
@@ -363,8 +363,8 @@ def test_init_db_stops_when_legacy_patient_is_linked_across_facilities(tmp_path,
             db.add(database.PatientModel(
                 id="legacy-shared-patient",
                 anonymized_pid="SYN-" + "A" * 32,
-                source_pid_hmac=patient_id_digest(source_pid),
-                pid_hmac_key_id=patient_pid_key_id(),
+                source_pid_hmac=ma_bam_ma_benh_nhan(source_pid),
+                pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
                 pid_hmac_scope_version=0,
             ))
             db.add_all([
@@ -386,7 +386,7 @@ def test_init_db_stops_when_legacy_patient_is_linked_across_facilities(tmp_path,
 
         with Session(engine) as db:
             benh_nhan = db.get(database.PatientModel, "legacy-shared-patient")
-            assert benh_nhan.source_pid_hmac == patient_id_digest(source_pid)
+            assert benh_nhan.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid)
             assert benh_nhan.legacy_source_pid_hmac is None
             assert benh_nhan.facility_id is None
             assert db.get(database.StudyModel, "legacy-study-a").patient_id == benh_nhan.id
@@ -399,7 +399,7 @@ def test_init_db_does_not_infer_legacy_patient_facility_from_linked_study(tmp_pa
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session, sessionmaker
 
-    from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
+    from backend.core.patient_identity import ma_bam_ma_benh_nhan, ma_khoa_pid_benh_nhan
     from backend.db import database
 
     db_path = tmp_path / "legacy-patient-facility-not-inferred.sqlite3"
@@ -423,8 +423,8 @@ def test_init_db_does_not_infer_legacy_patient_facility_from_linked_study(tmp_pa
             benh_nhan = database.PatientModel(
                 id="legacy-single-patient",
                 anonymized_pid="SYN-" + "A" * 32,
-                source_pid_hmac=patient_id_digest(source_pid),
-                pid_hmac_key_id=patient_pid_key_id(),
+                source_pid_hmac=ma_bam_ma_benh_nhan(source_pid),
+                pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
                 pid_hmac_scope_version=0,
             )
             study = database.StudyModel(

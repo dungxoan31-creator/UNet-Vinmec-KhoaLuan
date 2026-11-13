@@ -44,9 +44,9 @@ from backend.core.hitl_session_domains import (
     HITL_SESSION_STATUSES,
 )
 from backend.core.study_domains import (
-    CONTRALATERAL_STATUSES,
-    STUDY_OVARY_SIDES,
-    STUDY_STATUSES,
+    DANH_SACH_TRANG_THAI_DOI_BEN,
+    DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP,
+    DANH_SACH_TRANG_THAI_CA_CHUP,
 )
 
 
@@ -54,13 +54,13 @@ def _sql_string_values(values: frozenset[str]) -> str:
     return ", ".join("'" + value.replace("'", "''") + "'" for value in sorted(values))
 
 
-_HITL_EVENT_TYPE_SQL = _sql_string_values(HITL_EVENT_TYPES)
+_SQL_LOAI_SU_KIEN_HITL = _sql_string_values(HITL_EVENT_TYPES)
 _HITL_SESSION_ROLE_SQL = _sql_string_values(HITL_SESSION_ROLES)
 _HITL_SESSION_DATA_ORIGIN_SQL = _sql_string_values(HITL_SESSION_DATA_ORIGINS)
 _HITL_SESSION_STATUS_SQL = _sql_string_values(HITL_SESSION_STATUSES)
-_STUDY_STATUS_SQL = _sql_string_values(STUDY_STATUSES)
-_STUDY_OVARY_SIDE_SQL = _sql_string_values(STUDY_OVARY_SIDES)
-_CONTRALATERAL_STATUS_SQL = _sql_string_values(CONTRALATERAL_STATUSES)
+_SQL_TRANG_THAI_CA_CHUP = _sql_string_values(DANH_SACH_TRANG_THAI_CA_CHUP)
+_SQL_BEN_BUONG_TRUNG_CA_CHUP = _sql_string_values(DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP)
+_SQL_TRANG_THAI_DOI_BEN = _sql_string_values(DANH_SACH_TRANG_THAI_DOI_BEN)
 
 
 @event.listens_for(Engine, "connect")
@@ -123,14 +123,14 @@ def connect_sqlite(path: str, **kwargs) -> sqlite3.Connection:
     return connection
 
 
-def generate_visit_code() -> str:
+def sinh_ma_luot_kham() -> str:
     """Generate high-entropy unique visit code: VIS-YYYYMMDD-XXXXXXXX"""
     date_part = datetime.now(UTC).strftime("%Y%m%d")
     random_part = secrets.token_hex(4).upper()
     return f"VIS-{date_part}-{random_part}"
 
 
-def generate_patient_code() -> str:
+def sinh_ma_benh_nhan() -> str:
     """Generate unique patient directory code: PID-YYMM-XXXX."""
     date_part = datetime.now(UTC).strftime("%y%m")
     random_part = secrets.token_hex(2).upper()
@@ -151,7 +151,7 @@ class FacilityModel(Base):
     visits = relationship("VisitModel", back_populates="facility")
 
 
-VINMEC_FACILITY_DIRECTORY = (
+THU_MUC_CO_SO_VINMEC = (
     {
         "id": "fac-vinmec-times-city",
         "facility_code": "FAC-VINMEC-TC",
@@ -323,15 +323,15 @@ class StudyModel(Base):
         Index("uq_studies_visit_no", "visit_no", unique=True),
         Index("ix_studies_facility_status_created", "facility_id", "status", "created_at"),
         CheckConstraint(
-            f"status IS NOT NULL AND status IN ({_STUDY_STATUS_SQL})",
+            f"status IS NOT NULL AND status IN ({_SQL_TRANG_THAI_CA_CHUP})",
             name="ck_studies_status",
         ),
         CheckConstraint(
-            f"ovary_side IS NOT NULL AND ovary_side IN ({_STUDY_OVARY_SIDE_SQL})",
+            f"ovary_side IS NOT NULL AND ovary_side IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP})",
             name="ck_studies_ovary_side",
         ),
         CheckConstraint(
-            f"contralateral_status IS NOT NULL AND contralateral_status IN ({_CONTRALATERAL_STATUS_SQL})",
+            f"contralateral_status IS NOT NULL AND contralateral_status IN ({_SQL_TRANG_THAI_DOI_BEN})",
             name="ck_studies_contralateral_status",
         ),
     )
@@ -965,7 +965,7 @@ class HITLEventModel(Base):
     __table_args__ = (
         UniqueConstraint("session_id", "task_id", "seq", name="uq_session_task_seq"),
         CheckConstraint(
-            f"event_type IN ({_HITL_EVENT_TYPE_SQL})",
+            f"event_type IN ({_SQL_LOAI_SU_KIEN_HITL})",
             name="ck_hitl_events_event_type",
         ),
         ForeignKeyConstraint(["image_id"], ["images.id"], name="fk_hitl_events_image"),
@@ -1051,7 +1051,7 @@ def _ensure_audit_immutability_postgres(engine_or_conn) -> None:
         tx_conn.execute(text(do_block_sql))
 
 
-def _migrate_cleanup_schema_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_schema_don_dep_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Drop legacy consumed_password_reset_tokens and technician_id from correction_requests."""
     cursor.execute("DROP TABLE IF EXISTS consumed_password_reset_tokens;")
     cursor.execute("PRAGMA table_info(correction_requests);")
@@ -1104,7 +1104,7 @@ def _run_sqlite_schema_migrations(conn) -> None:
         raw_conn = conn.connection.driver_connection
         _migrate_auth_email_schema_on_connection(raw_conn)
         cursor = raw_conn.cursor()
-        _migrate_patient_identity_on_connection(cursor)
+        _migrate_dinh_danh_benh_nhan_tren_ket_noi(cursor)
         cursor.execute("PRAGMA table_info(studies);")
         columns = [col[1] for col in cursor.fetchall()]
         if "study_code" not in columns:
@@ -1133,9 +1133,9 @@ def _run_sqlite_schema_migrations(conn) -> None:
         unlabeled_rows = cursor.fetchall()
         for idx, (p_id,) in enumerate(unlabeled_rows, start=1):
             cursor.execute("UPDATE patient_directory SET patient_code = ? WHERE id = ?;", (f"PID-{idx:06d}", p_id))
-        _migrate_case_idempotency_on_connection(cursor)
+        _migrate_idempotency_ca_benh_tren_ket_noi(cursor)
         _migrate_visit_numbers_on_connection(cursor)
-        _migrate_visits_on_connection(cursor)
+        _migrate_danh_sach_luot_kham_tren_ket_noi(cursor)
         _ensure_study_domains(raw_conn)
         cursor.execute("PRAGMA table_info(images);")
         image_columns = [col[1] for col in cursor.fetchall()]
@@ -1145,8 +1145,8 @@ def _run_sqlite_schema_migrations(conn) -> None:
             cursor.execute("ALTER TABLE images ADD COLUMN file_hash VARCHAR(64);")
         if "source_content_sha256" not in image_columns:
             cursor.execute("ALTER TABLE images ADD COLUMN source_content_sha256 VARCHAR(64);")
-        _migrate_image_upload_idempotency_on_connection(cursor)
-        _migrate_image_quality_lifecycle_on_connection(cursor)
+        _migrate_idempotency_tai_len_anh_tren_ket_noi(cursor)
+        _migrate_vong_doi_chat_luong_anh_tren_ket_noi(cursor)
         if "calibration_source" not in image_columns:
             cursor.execute("ALTER TABLE images ADD COLUMN calibration_source VARCHAR(16);")
         _ensure_image_laterality_domain(raw_conn)
@@ -1189,7 +1189,7 @@ def _run_sqlite_schema_migrations(conn) -> None:
             cursor.execute("ALTER TABLE predictions ADD COLUMN provenance_json JSON;")
         if "uncertainty_map_png" not in pred_columns:
             cursor.execute("ALTER TABLE predictions ADD COLUMN uncertainty_map_png BLOB;")
-        _migrate_prediction_idempotency_on_connection(cursor)
+        _migrate_idempotency_du_doan_tren_ket_noi(cursor)
         cursor.execute("PRAGMA table_info(users);")
         user_columns = [col[1] for col in cursor.fetchall()]
         if user_columns and "password_hash" not in user_columns:
@@ -1204,11 +1204,11 @@ def _run_sqlite_schema_migrations(conn) -> None:
             cursor.execute("ALTER TABLE users ADD COLUMN facility_id VARCHAR(36);")
         if user_columns and "is_global_admin" not in user_columns:
             cursor.execute("ALTER TABLE users ADD COLUMN is_global_admin BOOLEAN DEFAULT 0;")
-        _migrate_reference_integrity_on_connection(conn)
+        _migrate_toan_ven_tham_chieu_tren_ket_noi(conn)
         _ensure_review_action_domain(raw_conn)
         _ensure_hitl_event_type_domain(raw_conn)
         _ensure_hitl_session_domains(raw_conn)
-        _migrate_cleanup_schema_on_connection(cursor)
+        _migrate_schema_don_dep_tren_ket_noi(cursor)
         _ensure_audit_immutability(raw_conn)
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS ix_studies_facility_status_created ON studies(facility_id, status, created_at);"
@@ -1264,14 +1264,14 @@ def init_db():
             raise
         raise RuntimeError("Database schema creation failed") from exc
 
-    _migrate_patient_facility_scope(engine)
+    _migrate_pham_vi_co_so_benh_nhan(engine)
 
     admin_email = os.environ.get("APP_ADMIN_EMAIL", "").strip().lower()
     if not admin_email:
         raise RuntimeError("APP_ADMIN_EMAIL is required; configure the one authorized administrator before startup.")
 
     with SessionLocal() as db:
-        for facility_data in VINMEC_FACILITY_DIRECTORY:
+        for facility_data in THU_MUC_CO_SO_VINMEC:
             co_so = (
                 db.query(FacilityModel)
                 .filter(FacilityModel.facility_code == facility_data["facility_code"])
@@ -1449,12 +1449,12 @@ def _migrate_auth_email_schema_on_connection(conn: sqlite3.Connection) -> None:
         )
 
 
-def _migrate_patient_identity_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_dinh_danh_benh_nhan_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Add identity columns and validate HMAC metadata without rewriting legacy IDs."""
     from backend.core.patient_identity import (
-        is_synthetic_patient_id,
-        patient_pid_key_id,
-        patient_pid_secret,
+        la_ma_benh_nhan_tong_hop,
+        ma_khoa_pid_benh_nhan,
+        bi_mat_pid_benh_nhan,
     )
 
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(patients)").fetchall()}
@@ -1489,18 +1489,18 @@ def _migrate_patient_identity_on_connection(cursor: sqlite3.Cursor) -> None:
         "ON patients(facility_id, legacy_source_pid_hmac)"
     )
 
-    secret = patient_pid_secret()
-    key_id = patient_pid_key_id(secret)
+    secret = bi_mat_pid_benh_nhan()
+    key_id = ma_khoa_pid_benh_nhan(secret)
     rows = cursor.execute(
         "SELECT id, anonymized_pid, source_pid_hmac, pid_hmac_key_id, legacy_source_pid_hmac FROM patients ORDER BY id"
     ).fetchall()
     for ma_benh_nhan, stored_pid, stored_digest, stored_key_id, legacy_digest in rows:
         if stored_digest is not None:
-            if stored_key_id != key_id or not (is_synthetic_patient_id(stored_pid) or stored_pid == stored_digest):
+            if stored_key_id != key_id or not (la_ma_benh_nhan_tong_hop(stored_pid) or stored_pid == stored_digest):
                 raise RuntimeError("Stored patient pseudonyms do not match the configured HMAC key.")
             continue
         if legacy_digest is not None:
-            if stored_key_id != key_id or not (is_synthetic_patient_id(stored_pid) or stored_pid == legacy_digest):
+            if stored_key_id != key_id or not (la_ma_benh_nhan_tong_hop(stored_pid) or stored_pid == legacy_digest):
                 raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
             continue
         if stored_key_id is not None:
@@ -1538,16 +1538,16 @@ def _ensure_postgres_patient_identity_columns(engine) -> None:
         )
 
 
-def _migrate_patient_facility_scope(engine) -> None:
+def _migrate_pham_vi_co_so_benh_nhan(engine) -> None:
     """Validate patient HMAC/facility metadata without rewriting legacy identities."""
     from backend.core.patient_identity import (
-        is_synthetic_patient_id,
-        patient_pid_key_id,
-        patient_pid_secret,
+        la_ma_benh_nhan_tong_hop,
+        ma_khoa_pid_benh_nhan,
+        bi_mat_pid_benh_nhan,
     )
 
-    secret = patient_pid_secret()
-    key_id = patient_pid_key_id(secret)
+    secret = bi_mat_pid_benh_nhan()
+    key_id = ma_khoa_pid_benh_nhan(secret)
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     with session_factory() as db:
         try:
@@ -1579,14 +1579,14 @@ def _migrate_patient_facility_scope(engine) -> None:
                 if benh_nhan.pid_hmac_scope_version == 0:
                     if benh_nhan.source_pid_hmac:
                         if benh_nhan.pid_hmac_key_id != key_id or not (
-                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            la_ma_benh_nhan_tong_hop(benh_nhan.anonymized_pid)
                             or benh_nhan.anonymized_pid == benh_nhan.source_pid_hmac
                         ):
                             raise RuntimeError("Stored legacy patient pseudonyms do not match the configured HMAC key.")
                     if benh_nhan.legacy_source_pid_hmac and (
                         benh_nhan.pid_hmac_key_id != key_id
                         or not (
-                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            la_ma_benh_nhan_tong_hop(benh_nhan.anonymized_pid)
                             or benh_nhan.anonymized_pid == benh_nhan.legacy_source_pid_hmac
                         )
                     ):
@@ -1601,7 +1601,7 @@ def _migrate_patient_facility_scope(engine) -> None:
                     if benh_nhan.source_pid_hmac and (
                         benh_nhan.pid_hmac_key_id != key_id
                         or not (
-                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            la_ma_benh_nhan_tong_hop(benh_nhan.anonymized_pid)
                             or benh_nhan.anonymized_pid == benh_nhan.source_pid_hmac
                         )
                         or not benh_nhan.facility_id
@@ -1673,7 +1673,7 @@ def _migrate_visit_numbers_on_connection(cursor: sqlite3.Cursor) -> None:
     cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_studies_visit_no ON studies(visit_no)")
 
 
-def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_danh_sach_luot_kham_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Backfill first-class Visit records (VIS-YYYYMMDD-XXXXXXXX) for existing studies."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(studies)").fetchall()}
     if "visit_id" not in columns:
@@ -1703,7 +1703,7 @@ def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
             cursor.execute("UPDATE studies SET visit_id = ? WHERE id = ?", (actual_visit_id, study_id))
 
 
-def _migrate_case_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_idempotency_ca_benh_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Add durable, unique intake retry identifiers to existing SQLite databases."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(studies)").fetchall()}
     if "idempotency_key_digest" not in columns:
@@ -1715,7 +1715,7 @@ def _migrate_case_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
     )
 
 
-def _migrate_image_upload_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_idempotency_tai_len_anh_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Add durable, unique upload retry identifiers to existing SQLite databases."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(images)").fetchall()}
     if "upload_idempotency_key_digest" not in columns:
@@ -1728,7 +1728,7 @@ def _migrate_image_upload_idempotency_on_connection(cursor: sqlite3.Cursor) -> N
     )
 
 
-def _migrate_image_quality_lifecycle_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_vong_doi_chat_luong_anh_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Add default-safe quality and replacement metadata to existing image tables."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(images)").fetchall()}
     if "quality_status" not in columns:
@@ -1740,7 +1740,7 @@ def _migrate_image_quality_lifecycle_on_connection(cursor: sqlite3.Cursor) -> No
     cursor.execute("CREATE INDEX IF NOT EXISTS ix_images_replaces_image_id ON images(replaces_image_id)")
 
 
-def _migrate_prediction_idempotency_on_connection(cursor: sqlite3.Cursor) -> None:
+def _migrate_idempotency_du_doan_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
     """Add durable, unique prediction retry identifiers to existing SQLite databases."""
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(predictions)").fetchall()}
     if "idempotency_key_digest" not in columns:
@@ -1822,10 +1822,10 @@ def _ensure_study_domains(connection: sqlite3.Connection) -> None:
     """Guard case workflow and ovary assessment values on legacy SQLite tables."""
     invalid_row = connection.execute(
         "SELECT id FROM studies "
-        f"WHERE status IS NULL OR status NOT IN ({_STUDY_STATUS_SQL}) "
-        f"OR ovary_side IS NULL OR ovary_side NOT IN ({_STUDY_OVARY_SIDE_SQL}) "
+        f"WHERE status IS NULL OR status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
+        f"OR ovary_side IS NULL OR ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
         f"OR contralateral_status IS NULL "
-        f"OR contralateral_status NOT IN ({_CONTRALATERAL_STATUS_SQL}) "
+        f"OR contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
         "ORDER BY id LIMIT 1"
     ).fetchone()
     if invalid_row:
@@ -1838,17 +1838,17 @@ def _ensure_study_domains(connection: sqlite3.Connection) -> None:
     triggers = (
         "CREATE TRIGGER trg_studies_domain_insert "
         "BEFORE INSERT ON studies "
-        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_STUDY_STATUS_SQL}) "
-        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_STUDY_OVARY_SIDE_SQL}) "
+        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
+        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
         f"OR NEW.contralateral_status IS NULL "
-        f"OR NEW.contralateral_status NOT IN ({_CONTRALATERAL_STATUS_SQL}) "
+        f"OR NEW.contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
         "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END",
         "CREATE TRIGGER trg_studies_domain_update "
         "BEFORE UPDATE OF status, ovary_side, contralateral_status ON studies "
-        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_STUDY_STATUS_SQL}) "
-        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_STUDY_OVARY_SIDE_SQL}) "
+        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
+        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
         f"OR NEW.contralateral_status IS NULL "
-        f"OR NEW.contralateral_status NOT IN ({_CONTRALATERAL_STATUS_SQL}) "
+        f"OR NEW.contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
         "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END",
     )
     for statement in triggers:
@@ -1952,7 +1952,7 @@ def _ensure_hitl_event_type_domain(connection: sqlite3.Connection) -> None:
     """Guard legacy HITL telemetry tables against event names rejected by the API."""
     invalid_row = connection.execute(
         "SELECT id FROM hitl_events "
-        f"WHERE event_type IS NULL OR event_type NOT IN ({_HITL_EVENT_TYPE_SQL}) "
+        f"WHERE event_type IS NULL OR event_type NOT IN ({_SQL_LOAI_SU_KIEN_HITL}) "
         "ORDER BY id LIMIT 1"
     ).fetchone()
     if invalid_row:
@@ -1961,11 +1961,11 @@ def _ensure_hitl_event_type_domain(connection: sqlite3.Connection) -> None:
     triggers = (
         "CREATE TRIGGER IF NOT EXISTS trg_hitl_events_event_type_insert "
         "BEFORE INSERT ON hitl_events "
-        f"WHEN NEW.event_type IS NULL OR NEW.event_type NOT IN ({_HITL_EVENT_TYPE_SQL}) "
+        f"WHEN NEW.event_type IS NULL OR NEW.event_type NOT IN ({_SQL_LOAI_SU_KIEN_HITL}) "
         "BEGIN SELECT RAISE(ABORT, 'HITL event type is not supported'); END",
         "CREATE TRIGGER IF NOT EXISTS trg_hitl_events_event_type_update "
         "BEFORE UPDATE OF event_type ON hitl_events "
-        f"WHEN NEW.event_type IS NULL OR NEW.event_type NOT IN ({_HITL_EVENT_TYPE_SQL}) "
+        f"WHEN NEW.event_type IS NULL OR NEW.event_type NOT IN ({_SQL_LOAI_SU_KIEN_HITL}) "
         "BEGIN SELECT RAISE(ABORT, 'HITL event type is not supported'); END",
     )
     for statement in triggers:
@@ -2004,7 +2004,7 @@ def _ensure_hitl_session_domains(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
-def _migrate_reference_integrity_on_connection(connection) -> None:
+def _migrate_toan_ven_tham_chieu_tren_ket_noi(connection) -> None:
     """Add review/HITL reference constraints without silently discarding legacy rows."""
     if connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() != 1:
         raise RuntimeError("SQLite foreign key enforcement is disabled")
@@ -2016,7 +2016,7 @@ def _migrate_reference_integrity_on_connection(connection) -> None:
     if not _has_foreign_key(connection, "predictions", ("image_id",), "images", ("id",)):
         raise RuntimeError("Could not add the prediction-to-image foreign key")
 
-    _ensure_prediction_reference_key(connection)
+    _dam_bao_khoa_tham_chieu_du_doan(connection)
     prediction_violations = connection.exec_driver_sql("PRAGMA foreign_key_check(predictions)").all()
     if prediction_violations:
         raise RuntimeError("Prediction rows contain invalid image references")
@@ -2098,17 +2098,17 @@ def _ensure_hitl_event_study_guards(connection) -> None:
         connection.exec_driver_sql(statement)
 
 
-def _add_missing_nullable_columns(connection, model_table) -> None:
-    table_name = model_table.name
+def _add_missing_nullable_columns(connection, bang_mo_hinh) -> None:
+    table_name = bang_mo_hinh.name
     quoted_table = _quote_sqlite_identifier(table_name)
     existing_columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")}
-    expected_columns = set(model_table.columns.keys())
+    expected_columns = set(bang_mo_hinh.columns.keys())
     unexpected_columns = existing_columns - expected_columns
     if unexpected_columns:
         names = ", ".join(sorted(unexpected_columns))
         raise RuntimeError(f"Cannot safely migrate {table_name}: unknown columns ({names})")
 
-    for column in model_table.columns:
+    for column in bang_mo_hinh.columns:
         if column.name in existing_columns:
             continue
         if column.primary_key or not column.nullable:
@@ -2118,7 +2118,7 @@ def _add_missing_nullable_columns(connection, model_table) -> None:
         connection.exec_driver_sql(f"ALTER TABLE {quoted_table} ADD COLUMN {quoted_column} {type_name}")
 
 
-def _ensure_prediction_reference_key(connection) -> None:
+def _dam_bao_khoa_tham_chieu_du_doan(connection) -> None:
     index_name = "uq_prediction_id_image"
     index_rows = connection.exec_driver_sql("PRAGMA index_list(predictions)").all()
     for row in index_rows:
@@ -2133,35 +2133,35 @@ def _ensure_prediction_reference_key(connection) -> None:
     connection.exec_driver_sql("CREATE UNIQUE INDEX uq_prediction_id_image ON predictions(id, image_id)")
 
 
-def _has_foreign_key(connection, table_name, source_columns, target_table, target_columns) -> bool:
+def _has_foreign_key(connection, ten_bang, danh_sach_cot_nguon, bang_muc_tieu, danh_sach_cot_muc_tieu) -> bool:
     groups = {}
-    for row in connection.exec_driver_sql(f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"):
+    for row in connection.exec_driver_sql(f"PRAGMA foreign_key_list({_quote_sqlite_identifier(ten_bang)})"):
         groups.setdefault(row[0], []).append(row)
 
-    expected = tuple(zip(source_columns, target_columns, strict=True))
+    expected = tuple(zip(danh_sach_cot_nguon, danh_sach_cot_muc_tieu, strict=True))
     for rows in groups.values():
         ordered_rows = sorted(rows, key=lambda row: row[1])
         signature = tuple((row[3], row[4]) for row in ordered_rows)
-        if ordered_rows[0][2] == target_table and signature == expected:
+        if ordered_rows[0][2] == bang_muc_tieu and signature == expected:
             return True
     return False
 
 
-def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
-    quoted_table = _quote_sqlite_identifier(table_name)
+def _rebuild_sqlite_table(connection, ten_bang, bang_mo_hinh) -> None:
+    quoted_table = _quote_sqlite_identifier(ten_bang)
     existing_columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")}
-    expected_columns = set(model_table.columns.keys())
+    expected_columns = set(bang_mo_hinh.columns.keys())
     if existing_columns != expected_columns:
-        raise RuntimeError(f"Cannot safely rebuild {table_name}: legacy columns do not match the model")
+        raise RuntimeError(f"Cannot safely rebuild {ten_bang}: legacy columns do not match the model")
 
-    _ensure_no_inbound_foreign_keys(connection, table_name)
+    _ensure_no_inbound_foreign_keys(connection, ten_bang)
     saved_objects = connection.exec_driver_sql(
         "SELECT type, name, sql FROM sqlite_master "
         "WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL "
         "ORDER BY type, name",
-        (table_name,),
+        (ten_bang,),
     ).all()
-    temporary_name = f"_migration_{table_name}_reference_integrity"
+    temporary_name = f"_migration_{ten_bang}_reference_integrity"
     quoted_temporary = _quote_sqlite_identifier(temporary_name)
     if connection.exec_driver_sql(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -2171,20 +2171,20 @@ def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
 
     migration_metadata = MetaData()
     for source_table in Base.metadata.sorted_tables:
-        if source_table is not model_table:
+        if source_table is not bang_mo_hinh:
             source_table.to_metadata(migration_metadata)
-    migration_table = model_table.to_metadata(migration_metadata, name=temporary_name)
+    migration_table = bang_mo_hinh.to_metadata(migration_metadata, name=temporary_name)
     create_table_sql = str(CreateTable(migration_table).compile(dialect=connection.dialect))
     connection.exec_driver_sql(create_table_sql)
 
-    column_list = ", ".join(_quote_sqlite_identifier(column) for column in model_table.columns.keys())
+    column_list = ", ".join(_quote_sqlite_identifier(column) for column in bang_mo_hinh.columns.keys())
     connection.exec_driver_sql(
         f"INSERT INTO {quoted_temporary} ({column_list}) SELECT {column_list} FROM {quoted_table}"
     )
     connection.exec_driver_sql(f"DROP TABLE {quoted_table}")
-    connection.exec_driver_sql(f"ALTER TABLE {quoted_temporary} RENAME TO {_quote_sqlite_identifier(table_name)}")
+    connection.exec_driver_sql(f"ALTER TABLE {quoted_temporary} RENAME TO {_quote_sqlite_identifier(ten_bang)}")
 
-    migration_table.name = table_name
+    migration_table.name = ten_bang
     expected_indexes = {index.name for index in migration_table.indexes}
     for index in migration_table.indexes:
         connection.exec_driver_sql(str(CreateIndex(index).compile(dialect=connection.dialect)))
@@ -2195,19 +2195,19 @@ def _rebuild_sqlite_table(connection, table_name, model_table) -> None:
 
     violations = connection.exec_driver_sql(f"PRAGMA foreign_key_check({quoted_table})").all()
     if violations:
-        raise RuntimeError(f"Foreign-key violations remain after rebuilding {table_name}")
+        raise RuntimeError(f"Foreign-key violations remain after rebuilding {ten_bang}")
 
 
-def _ensure_no_inbound_foreign_keys(connection, target_table) -> None:
+def _ensure_no_inbound_foreign_keys(connection, bang_muc_tieu) -> None:
     tables = connection.exec_driver_sql(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
     ).scalars()
     for table_name in tables:
-        if table_name == target_table:
+        if table_name == bang_muc_tieu:
             continue
         groups = {}
         for row in connection.exec_driver_sql(f"PRAGMA foreign_key_list({_quote_sqlite_identifier(table_name)})"):
-            if row[2] == target_table:
+            if row[2] == bang_muc_tieu:
                 groups.setdefault(row[0], []).append(row)
         for rows in groups.values():
             source_columns = [row[3] for row in sorted(rows, key=lambda row: row[1])]
@@ -2215,14 +2215,14 @@ def _ensure_no_inbound_foreign_keys(connection, target_table) -> None:
             if connection.exec_driver_sql(
                 f"SELECT 1 FROM {_quote_sqlite_identifier(table_name)} WHERE {referenced} LIMIT 1"
             ).first():
-                raise RuntimeError(f"Cannot rebuild {target_table}: another table has references")
+                raise RuntimeError(f"Cannot rebuild {bang_muc_tieu}: another table has references")
 
 
 def _quote_sqlite_identifier(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def get_db():
+def lay_db():
     db = SessionLocal()
     try:
         yield db

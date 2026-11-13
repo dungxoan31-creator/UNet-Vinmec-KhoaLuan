@@ -7,16 +7,16 @@ import cv2
 import numpy as np
 
 
-def _write_synthetic_pair(image_path, mask_path, center):
-    image_path.parent.mkdir(parents=True, exist_ok=True)
-    mask_path.parent.mkdir(parents=True, exist_ok=True)
+def _ghi_cap_tong_hop(duong_dan_anh, duong_dan_mat_na, center):
+    duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+    duong_dan_mat_na.parent.mkdir(parents=True, exist_ok=True)
     anh = np.zeros((96, 96), dtype=np.uint8)
     cv2.ellipse(anh, center, (24, 18), 0, 0, 360, 80, -1)
     cv2.circle(anh, center, 7, 20, -1)
     mat_na = np.zeros_like(anh)
     cv2.ellipse(mat_na, center, (12, 9), 0, 0, 360, 255, -1)
-    assert cv2.imwrite(str(image_path), anh)
-    assert cv2.imwrite(str(mask_path), mat_na)
+    assert cv2.imwrite(str(duong_dan_anh), anh)
+    assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
 
 
 def test_builder_copies_and_reports_only_synthetic_pairs(tmp_path, monkeypatch):
@@ -29,17 +29,17 @@ def test_builder_copies_and_reports_only_synthetic_pairs(tmp_path, monkeypatch):
     source_ceus_images = tmp_path / "source/ceus/images"
     source_ceus_masks = tmp_path / "source/ceus/masks"
 
-    _write_synthetic_pair(
+    _ghi_cap_tong_hop(
         source_2d_images / "synthetic_left.png",
         source_2d_masks / "synthetic_left_binary.PNG",
         (30, 34),
     )
-    _write_synthetic_pair(
+    _ghi_cap_tong_hop(
         source_3d_images / "synthetic_right.png",
         source_3d_masks / "synthetic_right_binary.PNG",
         (62, 58),
     )
-    _write_synthetic_pair(
+    _ghi_cap_tong_hop(
         source_ceus_images / "synthetic_left.png",
         source_ceus_masks / "synthetic_left.PNG",
         (30, 34),

@@ -14,11 +14,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.db.database import CaseLeaseModel, StudyModel, UserModel
-from backend.services.correction_access import require_case_read_access
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 
-LEASE_SECONDS = 45
-_FINAL_STATUSES = {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}
-_NON_REVIEWED_FINAL_STATUSES = _FINAL_STATUSES - {"REVIEWED"}
+GIAY_QUYEN_GIU = 45
+_DANH_SACH_TRANG_THAI_CUOI_CUNG = {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}
+_NON_REVIEWED_FINAL_STATUSES = _DANH_SACH_TRANG_THAI_CUOI_CUNG - {"REVIEWED"}
 logger = logging.getLogger(__name__)
 
 
@@ -26,22 +26,22 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def hash_lease_token(token: str) -> str:
+def bam_token_quyen_giu(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
-def _lease_response(token: str, expires_at: datetime, expected_review_revision: int) -> dict:
+def _phan_hoi_quyen_giu(token: str, expires_at: datetime, ban_sua_doi_ban_xem_xet_ky_vong: int) -> dict:
     return {
         "granted": True,
         "lease_token": token,
         "expires_at": expires_at.replace(tzinfo=UTC).isoformat(),
-        "lease_seconds": LEASE_SECONDS,
-        "expected_review_revision": expected_review_revision,
+        "lease_seconds": GIAY_QUYEN_GIU,
+        "expected_review_revision": ban_sua_doi_ban_xem_xet_ky_vong,
     }
 
 
 def _deny() -> dict:
-    return {"granted": False, "lease_token": None, "expires_at": None, "lease_seconds": LEASE_SECONDS}
+    return {"granted": False, "lease_token": None, "expires_at": None, "lease_seconds": GIAY_QUYEN_GIU}
 
 
 def _abort_transaction(db: Session, operation: str):
@@ -77,7 +77,7 @@ def _abort_transaction(db: Session, operation: str):
     return bind, rollback_error_type
 
 
-def _verify_active_lease(bind, study_id, user_id, tab_id, page_instance_id, token):
+def _xac_minh_quyen_giu_dang_hoat_dong(bind, ma_ca_chup, ma_nguoi_dung, tab_id, page_instance_id, token):
     if not token:
         return False
     if bind is None:
@@ -87,11 +87,11 @@ def _verify_active_lease(bind, study_id, user_id, tab_id, page_instance_id, toke
             lease = (
                 verify_db.query(CaseLeaseModel)
                 .filter_by(
-                    study_id=study_id,
-                    owner_user_id=user_id,
+                    study_id=ma_ca_chup,
+                    owner_user_id=ma_nguoi_dung,
                     tab_id=tab_id,
                     page_instance_id=page_instance_id,
-                    token_hash=hash_lease_token(token),
+                    token_hash=bam_token_quyen_giu(token),
                 )
                 .first()
             )
@@ -102,7 +102,7 @@ def _verify_active_lease(bind, study_id, user_id, tab_id, page_instance_id, toke
         return None
 
 
-def _verify_lease_absent(bind, study_id, user_id, page_instance_id, token):
+def _verify_lease_absent(bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token):
     if bind is None or not token:
         return None
     try:
@@ -110,10 +110,10 @@ def _verify_lease_absent(bind, study_id, user_id, page_instance_id, token):
             lease = (
                 verify_db.query(CaseLeaseModel.study_id)
                 .filter_by(
-                    study_id=study_id,
-                    owner_user_id=user_id,
+                    study_id=ma_ca_chup,
+                    owner_user_id=ma_nguoi_dung,
                     page_instance_id=page_instance_id,
-                    token_hash=hash_lease_token(token),
+                    token_hash=bam_token_quyen_giu(token),
                 )
                 .first()
             )
@@ -122,7 +122,7 @@ def _verify_lease_absent(bind, study_id, user_id, page_instance_id, token):
         return None
 
 
-def require_active_case_lease(
+def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
     db: Session,
     study_id: str,
     user: UserModel,
@@ -153,27 +153,27 @@ def require_active_case_lease(
     if not study:
         _abort_transaction(db, "validate")
         raise HTTPException(status_code=404, detail="Case not found.")
-    require_case_read_access(db, user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, user, study)
     if advance_revision and expected_revision is None:
         _abort_transaction(db, "revision")
         raise HTTPException(status_code=422, detail="An expected review revision is required.")
     if expected_revision is not None and (study.review_revision or 0) != expected_revision:
         _abort_transaction(db, "revision")
         raise HTTPException(status_code=409, detail="The case changed; refresh it before applying this update.")
-    blocked_statuses = _NON_REVIEWED_FINAL_STATUSES if allow_reviewed else _FINAL_STATUSES
+    blocked_statuses = _NON_REVIEWED_FINAL_STATUSES if allow_reviewed else _DANH_SACH_TRANG_THAI_CUOI_CUNG
     if (study.status or "").upper() in blocked_statuses:
         _abort_transaction(db, "validate")
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
     now = _now()
-    expires_at = now + timedelta(seconds=LEASE_SECONDS)
+    expires_at = now + timedelta(seconds=GIAY_QUYEN_GIU)
     result = db.execute(
         update(CaseLeaseModel)
         .where(
             CaseLeaseModel.study_id == study_id,
             CaseLeaseModel.owner_user_id == user.id,
             CaseLeaseModel.page_instance_id == page_instance_id,
-            CaseLeaseModel.token_hash == hash_lease_token(lease_token),
+            CaseLeaseModel.token_hash == bam_token_quyen_giu(lease_token),
             CaseLeaseModel.expires_at > now,
         )
         .values(expires_at=expires_at)
@@ -192,11 +192,11 @@ def require_active_case_lease(
             raise HTTPException(status_code=409, detail="The case changed; refresh it before applying this update.")
 
 
-def lock_case_study_write(db: Session, study_id: str) -> None:
+def khoa_ca_benh_de_ghi(db: Session, ma_ca_chup: str) -> None:
     """Take the Study-row write lock shared by lease acquisition and first upload."""
     result = db.execute(
         update(StudyModel)
-        .where(StudyModel.id == study_id)
+        .where(StudyModel.id == ma_ca_chup)
         .values(review_revision=StudyModel.review_revision)
     )
     if result.rowcount != 1:
@@ -204,11 +204,11 @@ def lock_case_study_write(db: Session, study_id: str) -> None:
         raise HTTPException(status_code=404, detail="Case not found.")
 
 
-def has_active_case_lease(db: Session, study_id: str) -> bool:
+def co_quyen_giu_ca_benh_dang_hoat_dong(db: Session, ma_ca_chup: str) -> bool:
     """Return whether a non-expired edit lease currently exists for the study."""
     return (
         db.query(CaseLeaseModel.study_id)
-        .filter(CaseLeaseModel.study_id == study_id, CaseLeaseModel.expires_at > _now())
+        .filter(CaseLeaseModel.study_id == ma_ca_chup, CaseLeaseModel.expires_at > _now())
         .first()
         is not None
     )
@@ -216,17 +216,17 @@ def has_active_case_lease(db: Session, study_id: str) -> bool:
 
 def verify_active_case_lease_readonly(
     db: Session,
-    study_id: str,
+    ma_ca_chup: str,
     user: UserModel,
-    lease_token: str | None,
+    token_quyen_giu: str | None,
     page_instance_id: str | None,
 ) -> None:
     """Preflight a lease without taking a SQLite write lock during file decoding."""
     valid_token = (
-        isinstance(lease_token, str)
-        and 32 <= len(lease_token) <= 256
-        and lease_token.isascii()
-        and re.fullmatch(r"[A-Za-z0-9_-]+", lease_token) is not None
+        isinstance(token_quyen_giu, str)
+        and 32 <= len(token_quyen_giu) <= 256
+        and token_quyen_giu.isascii()
+        and re.fullmatch(r"[A-Za-z0-9_-]+", token_quyen_giu) is not None
     )
     valid_page = (
         isinstance(page_instance_id, str)
@@ -239,20 +239,20 @@ def verify_active_case_lease_readonly(
 
     bind = db.get_bind()
     with Session(bind=bind) as read_db:
-        study = read_db.query(StudyModel).filter(StudyModel.id == study_id).first()
+        study = read_db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).first()
         if not study:
             raise HTTPException(status_code=404, detail="Case not found.")
-        require_case_read_access(read_db, user, study)
-        if (study.status or "").upper() in _FINAL_STATUSES:
+        yeu_cau_truy_cap_doc_ca_benh(read_db, user, study)
+        if (study.status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
             raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
         lease = (
             read_db.query(CaseLeaseModel.study_id)
             .filter(
-                CaseLeaseModel.study_id == study_id,
+                CaseLeaseModel.study_id == ma_ca_chup,
                 CaseLeaseModel.owner_user_id == user.id,
                 CaseLeaseModel.page_instance_id == page_instance_id,
-                CaseLeaseModel.token_hash == hash_lease_token(lease_token),
+                CaseLeaseModel.token_hash == bam_token_quyen_giu(token_quyen_giu),
                 CaseLeaseModel.expires_at > _now(),
             )
             .first()
@@ -261,50 +261,50 @@ def verify_active_case_lease_readonly(
             raise HTTPException(status_code=423, detail="An active case-edit lease is required.")
 
 
-def acquire_case_lease(
+def chiem_giu_quyen_giu_ca_benh(
     db: Session,
-    study_id: str,
+    ma_ca_chup: str,
     user: UserModel,
     tab_id: str,
     page_instance_id: str,
-    lease_token: str | None,
+    token_quyen_giu: str | None,
 ) -> dict:
     ma_nguoi_dung = str(user.id)
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).first()
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
-    require_case_read_access(db, user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, user, study)
     if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
     expected_review_revision = study.review_revision or 0
 
     for attempt in range(3):
         now = _now()
-        expires_at = now + timedelta(seconds=LEASE_SECONDS)
+        expires_at = now + timedelta(seconds=GIAY_QUYEN_GIU)
         candidate_token = None
         try:
-            if not lease_token:
-                lock_case_study_write(db, study_id)
+            if not token_quyen_giu:
+                khoa_ca_benh_de_ghi(db, ma_ca_chup)
                 study = (
                     db.query(StudyModel)
-                    .filter(StudyModel.id == study_id)
+                    .filter(StudyModel.id == ma_ca_chup)
                     .populate_existing()
                     .first()
                 )
                 if not study:
                     raise HTTPException(status_code=404, detail="Case not found.")
-                require_case_read_access(db, user, study)
+                yeu_cau_truy_cap_doc_ca_benh(db, user, study)
                 if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
                     raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
                 expected_review_revision = study.review_revision or 0
 
-            if lease_token:
-                token_hash = hash_lease_token(lease_token)
-                candidate_token = lease_token
+            if token_quyen_giu:
+                token_hash = bam_token_quyen_giu(token_quyen_giu)
+                candidate_token = token_quyen_giu
                 renewed = db.execute(
                     update(CaseLeaseModel)
                     .where(
-                        CaseLeaseModel.study_id == study_id,
+                        CaseLeaseModel.study_id == ma_ca_chup,
                         CaseLeaseModel.owner_user_id == ma_nguoi_dung,
                         CaseLeaseModel.tab_id == tab_id,
                         CaseLeaseModel.page_instance_id == page_instance_id,
@@ -316,7 +316,7 @@ def acquire_case_lease(
                 if renewed.rowcount == 1:
                     study = (
                         db.query(StudyModel)
-                        .filter(StudyModel.id == study_id)
+                        .filter(StudyModel.id == ma_ca_chup)
                         .populate_existing()
                         .first()
                     )
@@ -325,7 +325,7 @@ def acquire_case_lease(
                         raise HTTPException(status_code=404, detail="Case not found.")
                     expected_review_revision = study.review_revision or 0
                     db.commit()
-                    return _lease_response(lease_token, expires_at, expected_review_revision)
+                    return _phan_hoi_quyen_giu(token_quyen_giu, expires_at, expected_review_revision)
                 # A heartbeat is renewal-only. It must not recreate a released or
                 # expired lease after a delayed request arrives.
                 _abort_transaction(db, "renew")
@@ -334,11 +334,11 @@ def acquire_case_lease(
             new_token = secrets.token_urlsafe(32)
             candidate_token = new_token
             statement = sqlite_insert(CaseLeaseModel).values(
-                study_id=study_id,
+                study_id=ma_ca_chup,
                 owner_user_id=ma_nguoi_dung,
                 tab_id=tab_id,
                 page_instance_id=page_instance_id,
-                token_hash=hash_lease_token(new_token),
+                token_hash=bam_token_quyen_giu(new_token),
                 acquired_at=now,
                 expires_at=expires_at,
             )
@@ -348,7 +348,7 @@ def acquire_case_lease(
                     "owner_user_id": ma_nguoi_dung,
                     "tab_id": tab_id,
                     "page_instance_id": page_instance_id,
-                    "token_hash": hash_lease_token(new_token),
+                    "token_hash": bam_token_quyen_giu(new_token),
                     "acquired_at": now,
                     "expires_at": expires_at,
                 },
@@ -359,18 +359,18 @@ def acquire_case_lease(
                 _abort_transaction(db, "acquire")
                 return _deny()
             db.commit()
-            return _lease_response(new_token, expires_at, expected_review_revision)
+            return _phan_hoi_quyen_giu(new_token, expires_at, expected_review_revision)
         except OperationalError as exc:
             bind, rollback_error_type = _abort_transaction(db, "acquire")
-            persisted_expiry = _verify_active_lease(
-                bind, study_id, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
+            persisted_expiry = _xac_minh_quyen_giu_dang_hoat_dong(
+                bind, ma_ca_chup, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
             )
             if isinstance(persisted_expiry, datetime):
                 logger.critical(
                     "Lease commit raised after the active token was persisted; returning verified lease.",
                     extra={"lease_commit_error_after_persist": True},
                 )
-                return _lease_response(candidate_token, persisted_expiry, expected_review_revision)
+                return _phan_hoi_quyen_giu(candidate_token, persisted_expiry, expected_review_revision)
             if attempt < 2 and ("locked" in str(exc).lower() or "busy" in str(exc).lower()):
                 time.sleep(0.15 * (attempt + 1))
                 continue
@@ -385,15 +385,15 @@ def acquire_case_lease(
             raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
         except Exception:
             bind, rollback_error_type = _abort_transaction(db, "acquire")
-            persisted_expiry = _verify_active_lease(
-                bind, study_id, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
+            persisted_expiry = _xac_minh_quyen_giu_dang_hoat_dong(
+                bind, ma_ca_chup, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
             )
             if isinstance(persisted_expiry, datetime):
                 logger.critical(
                     "Lease commit raised after the active token was persisted; returning verified lease.",
                     extra={"lease_commit_error_after_persist": True},
                 )
-                return _lease_response(candidate_token, persisted_expiry, expected_review_revision)
+                return _phan_hoi_quyen_giu(candidate_token, persisted_expiry, expected_review_revision)
             if persisted_expiry is None:
                 logger.critical(
                     "Lease commit outcome is uncertain.",
@@ -405,26 +405,26 @@ def acquire_case_lease(
             raise
 
 
-def release_case_lease(
+def giai_phong_quyen_giu_ca_benh(
     db: Session,
-    study_id: str,
+    ma_ca_chup: str,
     user: UserModel,
-    lease_token: str,
+    token_quyen_giu: str,
     page_instance_id: str,
 ) -> dict:
     ma_nguoi_dung = str(user.id)
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).first()
     if study:
-        require_case_read_access(db, user, study)
+        yeu_cau_truy_cap_doc_ca_benh(db, user, study)
     released = False
     for attempt in range(3):
         try:
             result = db.execute(
                 delete(CaseLeaseModel).where(
-                    CaseLeaseModel.study_id == study_id,
+                    CaseLeaseModel.study_id == ma_ca_chup,
                     CaseLeaseModel.owner_user_id == ma_nguoi_dung,
                     CaseLeaseModel.page_instance_id == page_instance_id,
-                    CaseLeaseModel.token_hash == hash_lease_token(lease_token),
+                    CaseLeaseModel.token_hash == bam_token_quyen_giu(token_quyen_giu),
                 )
             )
             released = result.rowcount == 1
@@ -433,7 +433,7 @@ def release_case_lease(
         except OperationalError as exc:
             bind, rollback_error_type = _abort_transaction(db, "release")
             is_released = _verify_lease_absent(
-                bind, study_id, ma_nguoi_dung, page_instance_id, lease_token
+                bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu
             )
             if is_released is True:
                 logger.critical(
@@ -456,7 +456,7 @@ def release_case_lease(
         except Exception:
             bind, rollback_error_type = _abort_transaction(db, "release")
             is_released = _verify_lease_absent(
-                bind, study_id, ma_nguoi_dung, page_instance_id, lease_token
+                bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu
             )
             if is_released is True:
                 logger.critical(

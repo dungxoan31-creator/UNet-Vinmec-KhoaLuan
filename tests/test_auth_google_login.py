@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.db.database import Base, PendingGoogleIdentityLinkModel, UserModel, UserRoleGrantModel, get_db
+from backend.db.database import Base, PendingGoogleIdentityLinkModel, UserModel, UserRoleGrantModel, lay_db
 
 
 @pytest.fixture
@@ -28,10 +28,10 @@ def google_auth_client(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     with TestClient(app) as client:
         yield client, engine
-    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(lay_db, None)
     engine.dispose()
 
 
@@ -44,32 +44,32 @@ def _install_verified_identity(monkeypatch, *, subject, email, hosted_domain=Non
         email_verified=True,
         hosted_domain=hosted_domain,
     )
-    monkeypatch.setattr(auth, "verify_google_id_token", lambda _credential, _client_id: identity, raising=False)
+    monkeypatch.setattr(auth, "xac_minh_token_ma_google", lambda _credential, _client_id: identity, raising=False)
 
 
-def _post_google_callback(client, *, cookie_token="csrf-token", body_token="csrf-token"):
+def _post_google_callback(client, *, cookie_token="csrf-token", token_than="csrf-token"):
     client.cookies.set("g_csrf_token", cookie_token)
     return client.post(
         "/api/auth/google/callback",
-        data={"credential": "test-provider-credential", "g_csrf_token": body_token},
+        data={"credential": "test-provider-credential", "g_csrf_token": token_than},
         follow_redirects=False,
     )
 
 
-def _add_doctor(engine, *, user_id, email, google_subject=None, active=True):
+def _them_bac_si(engine, *, ma_nguoi_dung, email, doi_tuong_google=None, active=True):
     with Session(engine) as db:
         user = UserModel(
-            id=user_id,
-            username=user_id,
+            id=ma_nguoi_dung,
+            username=ma_nguoi_dung,
             email=email,
             email_verified=False,
-            google_subject=google_subject,
+            google_subject=doi_tuong_google,
             full_name="Pre-provisioned Doctor",
             role="DOCTOR",
             is_active=active,
         )
         db.add(user)
-        db.add(UserRoleGrantModel(user_id=user_id, role="DOCTOR"))
+        db.add(UserRoleGrantModel(user_id=ma_nguoi_dung, role="DOCTOR"))
         db.commit()
 
 
@@ -87,12 +87,12 @@ def test_google_callback_rejects_invalid_csrf_pair(google_auth_client, monkeypat
     verifier_called = []
     monkeypatch.setattr(
         auth,
-        "verify_google_id_token",
+        "xac_minh_token_ma_google",
         lambda *_args: verifier_called.append(True),
         raising=False,
     )
 
-    response = _post_google_callback(client, cookie_token="cookie-token", body_token="different-token")
+    response = _post_google_callback(client, cookie_token="cookie-token", token_than="different-token")
 
     _assert_generic_sign_in_failure(response)
     assert verifier_called == []
@@ -106,11 +106,11 @@ def test_google_login_never_auto_provisions_or_rebinds_subject(
     if account_state == "unknown":
         identity = {"subject": "unprovisioned-subject", "email": "new.person@gmail.com"}
     else:
-        _add_doctor(
+        _them_bac_si(
             engine,
-            user_id=f"{account_state}-user",
+            ma_nguoi_dung=f"{account_state}-user",
             email="doctor@example.org" if account_state == "already_linked_elsewhere" else "doctor@gmail.com",
-            google_subject="old-google-subject" if account_state == "already_linked_elsewhere" else None,
+            doi_tuong_google="old-google-subject" if account_state == "already_linked_elsewhere" else None,
             active=account_state != "inactive",
         )
         identity = {
@@ -132,7 +132,7 @@ def test_google_login_never_auto_provisions_or_rebinds_subject(
 
 def test_unmanaged_email_creates_pending_request_without_session(google_auth_client, monkeypatch):
     client, engine = google_auth_client
-    _add_doctor(engine, user_id="yahoo-doctor", email="doctor@yahoo.com")
+    _them_bac_si(engine, ma_nguoi_dung="yahoo-doctor", email="doctor@yahoo.com")
     _install_verified_identity(
         monkeypatch,
         subject="verified-external-subject",
@@ -154,11 +154,11 @@ def test_unmanaged_email_creates_pending_request_without_session(google_auth_cli
 
 def test_linked_google_user_receives_existing_session_cookie(google_auth_client, monkeypatch):
     client, engine = google_auth_client
-    _add_doctor(
+    _them_bac_si(
         engine,
-        user_id="linked-doctor",
+        ma_nguoi_dung="linked-doctor",
         email="doctor@gmail.com",
-        google_subject="stable-google-subject",
+        doi_tuong_google="stable-google-subject",
     )
     _install_verified_identity(
         monkeypatch,
@@ -180,7 +180,7 @@ def test_linked_google_user_receives_existing_session_cookie(google_auth_client,
 
 def test_google_managed_email_links_to_existing_user_and_issues_session(google_auth_client, monkeypatch):
     client, engine = google_auth_client
-    _add_doctor(engine, user_id="gmail-doctor", email="Doctor@gmail.com")
+    _them_bac_si(engine, ma_nguoi_dung="gmail-doctor", email="Doctor@gmail.com")
     _install_verified_identity(
         monkeypatch,
         subject="new-gmail-subject",

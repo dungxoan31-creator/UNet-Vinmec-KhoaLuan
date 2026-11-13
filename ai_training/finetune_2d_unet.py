@@ -12,9 +12,9 @@ from torch.utils.data import DataLoader
 
 from ai_training.train_baseline_unet import (
     ComboLoss,
-    compute_batch_dice,
-    load_train_val_datasets,
-    validate_checkpoint_provenance,
+    tinh_batch_dice,
+    tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh,
+    kiem_tra_hop_le_nguon_goc_checkpoint,
 )
 from backend.models.unet import StandardUNet
 
@@ -24,11 +24,11 @@ def finetune(split_dir: Path, checkpoint: Path, output_dir: Path, epochs: int = 
         raise ValueError("Epochs must be positive")
 
     split_dir = Path(split_dir)
-    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = load_train_val_datasets(split_dir)
+    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(split_dir)
     manifest_path = split_dir / "manifest.json"
     split_manifest_sha256 = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-    initial_checkpoint_sha256 = validate_checkpoint_provenance(
-        checkpoint, expected_split_manifest_sha256=split_manifest_sha256
+    initial_checkpoint_sha256 = kiem_tra_hop_le_nguon_goc_checkpoint(
+        checkpoint, manifest_sha256_tap_chia_ky_vong=split_manifest_sha256
     )
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,7 @@ def finetune(split_dir: Path, checkpoint: Path, output_dir: Path, epochs: int = 
             scaler.update()
             count = danh_sach_anh.shape[0]
             train_loss_sum += loss.item() * count
-            train_dice_sum += compute_batch_dice(logits.detach(), danh_sach_mat_na) * count
+            train_dice_sum += tinh_batch_dice(logits.detach(), danh_sach_mat_na) * count
 
         mo_hinh.eval()
         val_dice_sum = 0.0
@@ -78,7 +78,7 @@ def finetune(split_dir: Path, checkpoint: Path, output_dir: Path, epochs: int = 
                 danh_sach_mat_na = batch["mask"].to(device)
                 with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
                     logits = mo_hinh(danh_sach_anh)
-                val_dice_sum += compute_batch_dice(logits, danh_sach_mat_na) * danh_sach_anh.shape[0]
+                val_dice_sum += tinh_batch_dice(logits, danh_sach_mat_na) * danh_sach_anh.shape[0]
 
         train_loss = train_loss_sum / len(tap_du_lieu_huan_luyen)
         train_dice = train_dice_sum / len(tap_du_lieu_huan_luyen)

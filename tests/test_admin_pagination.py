@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import require_admin
-from backend.db.database import Base, FacilityModel, ImageModel, ReviewModel, StudyModel, UserModel, get_db
+from backend.db.database import Base, FacilityModel, ImageModel, ReviewModel, StudyModel, UserModel, lay_db
+
+REPORT_DETAIL_DENIED = "Báo cáo quản trị chỉ cung cấp số liệu tổng hợp."
 
 
 @pytest.fixture
@@ -31,18 +33,18 @@ def admin_client(tmp_path):
         with Session(engine) as db:
             yield db
 
-    previous_db_override = app.dependency_overrides.get(get_db)
+    previous_db_override = app.dependency_overrides.get(lay_db)
     previous_admin_override = app.dependency_overrides.get(require_admin)
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     app.dependency_overrides[require_admin] = lambda: admin
     try:
         with TestClient(app) as client:
             yield client, engine
     finally:
         if previous_db_override is None:
-            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(lay_db, None)
         else:
-            app.dependency_overrides[get_db] = previous_db_override
+            app.dependency_overrides[lay_db] = previous_db_override
         if previous_admin_override is None:
             app.dependency_overrides.pop(require_admin, None)
         else:
@@ -70,9 +72,9 @@ def facility_scoped_admin_client(tmp_path):
         with Session(engine) as db:
             yield db
 
-    previous_db_override = app.dependency_overrides.get(get_db)
+    previous_db_override = app.dependency_overrides.get(lay_db)
     previous_admin_override = app.dependency_overrides.get(require_admin)
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     app.dependency_overrides[require_admin] = lambda: admin
     try:
         with Session(engine) as db:
@@ -97,9 +99,9 @@ def facility_scoped_admin_client(tmp_path):
             yield client, engine
     finally:
         if previous_db_override is None:
-            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(lay_db, None)
         else:
-            app.dependency_overrides[get_db] = previous_db_override
+            app.dependency_overrides[lay_db] = previous_db_override
         if previous_admin_override is None:
             app.dependency_overrides.pop(require_admin, None)
         else:
@@ -157,10 +159,8 @@ def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_cl
         params={"doctor_id": "target-doctor", "limit": 500},
     )
 
-    assert response.status_code == 200
-    cases = response.json()
-    assert [case["study_id"] for case in cases] == ["matching-study"]
-    assert cases[0]["doctor_id"] == "target-doctor"
+    assert response.status_code == 403
+    assert response.json()["detail"] == REPORT_DETAIL_DENIED
 
 
 def test_csv_exports_all_matching_rows_beyond_json_limit(admin_client):
@@ -188,15 +188,10 @@ def test_csv_exports_all_matching_rows_beyond_json_limit(admin_client):
     )
     response = client.get("/api/admin/reports/cases/export-csv", params={"status": "PENDING"})
 
-    assert page_response.status_code == 200
-    assert response.status_code == 200
-    csv_lines = response.content.decode("utf-8-sig").splitlines()
-    assert len(csv_lines) == 502
-    csv_codes = [line.split(",", 1)[0].strip('"') for line in csv_lines[1:]]
-    page_codes = [case["study_code"] for case in page_response.json()]
-    all_matching_codes = [f"TEST-CSV-{index:04d}" for index in range(501)]
-    assert csv_codes == all_matching_codes
-    assert page_codes == all_matching_codes[:500]
+    assert page_response.status_code == 403
+    assert page_response.json()["detail"] == REPORT_DETAIL_DENIED
+    assert response.status_code == 403
+    assert response.json()["detail"] == REPORT_DETAIL_DENIED
 
 
 def test_report_drilldown_offset_pages_cover_every_matching_study(admin_client):
@@ -227,15 +222,8 @@ def test_report_drilldown_offset_pages_cover_every_matching_study(admin_client):
         for offset in (0, 100, 200)
     ]
 
-    assert all(page.status_code == 200 for page in pages)
-    page_items = [page.json() for page in pages]
-    assert [len(items) for items in page_items] == [101, 101, 5]
-    visible_codes = [
-        case["study_code"]
-        for items in page_items
-        for case in items[:100]
-    ]
-    assert visible_codes == expected_codes
+    assert all(page.status_code == 403 for page in pages)
+    assert all(page.json()["detail"] == REPORT_DETAIL_DENIED for page in pages)
 
 
 def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_client):
@@ -301,12 +289,10 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
         "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-filter"}
     )
 
-    assert summary.status_code == drilldown.status_code == 200
+    assert summary.status_code == 200
+    assert drilldown.status_code == 403
+    assert drilldown.json()["detail"] == REPORT_DETAIL_DENIED
     assert summary.json()["total_cases"] == 2
-    assert {case["study_id"] for case in drilldown.json()} == {
-        "reviewed-by-filter-doctor",
-        "assigned-to-filter-doctor",
-    }
 
 
 def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_client):
@@ -348,11 +334,12 @@ def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_clien
     summary = client.get("/api/admin/analytics/summary").json()
     filtered_cases = client.get(
         "/api/admin/reports/cases", params={"orads": "O-RADS 0"}
-    ).json()
+    )
 
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 0
-    assert [case["study_id"] for case in filtered_cases] == ["orads-zero-case"]
+    assert filtered_cases.status_code == 403
+    assert filtered_cases.json()["detail"] == REPORT_DETAIL_DENIED
 
 
 def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
@@ -407,17 +394,16 @@ def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
     csv_response = client.get("/api/admin/reports/cases/export-csv")
 
     assert summary_response.status_code == 200
-    assert drilldown_response.status_code == 200
-    assert excluded_filter_response.status_code == 200
-    assert csv_response.status_code == 200
+    assert drilldown_response.status_code == 403
+    assert excluded_filter_response.status_code == 403
+    assert csv_response.status_code == 403
+    assert drilldown_response.json()["detail"] == REPORT_DETAIL_DENIED
+    assert excluded_filter_response.json()["detail"] == REPORT_DETAIL_DENIED
+    assert csv_response.json()["detail"] == REPORT_DETAIL_DENIED
     summary = summary_response.json()
     assert summary["total_cases"] == summary["total_images"] == summary["total_reviews"] == 1
     assert summary["orads_distribution"]["O-RADS 2"] == 1
     assert summary["orads_distribution"]["O-RADS 5"] == 0
-    assert [case["study_id"] for case in drilldown_response.json()] == ["alpha-study"]
-    assert excluded_filter_response.json() == []
-    assert "SYNTHETIC-ALPHA" in csv_response.text
-    assert "SYNTHETIC-BETA" not in csv_response.text
 
 
 def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_client):
@@ -529,46 +515,36 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
     drilldown_response = client.get("/api/admin/reports/cases")
 
     assert summary_response.status_code == 200
-    assert drilldown_response.status_code == 200
+    assert drilldown_response.status_code == 403
+    assert drilldown_response.json()["detail"] == REPORT_DETAIL_DENIED
     summary = summary_response.json()
-    cases = drilldown_response.json()
-    expected_orads = {
-        key: sum(case["orads"] == key for case in cases)
-        for key in summary["orads_distribution"]
-    }
-    expected_lesions = {
-        key: sum(case["lesion_type"] == key for case in cases)
-        for key in summary["lesion_distribution"]
-    }
 
     assert summary["total_reviews"] == 3
-    assert len(cases) == 3
-    assert summary["orads_distribution"] == expected_orads
-    assert summary["lesion_distribution"] == expected_lesions
-    assert cases[0]["orads"] == "O-RADS 3"
+    assert summary["total_cases"] == 3
+    assert summary["orads_distribution"]["O-RADS 3"] == 1
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 1
 
     orads_zero_cases = client.get(
         "/api/admin/reports/cases", params={"orads": "O-RADS 0"}
-    ).json()
-    assert [case["study_id"] for case in orads_zero_cases] == ["orads-zero-study"]
+    )
+    assert orads_zero_cases.status_code == 403
+    assert orads_zero_cases.json()["detail"] == REPORT_DETAIL_DENIED
 
-    prior_doctor_summary = client.get(
+    prior_doctor_summary_response = client.get(
         "/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-a"}
-    ).json()
-    prior_doctor_cases = client.get(
+    )
+    prior_doctor_detail = client.get(
         "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-a"}
-    ).json()
-    latest_doctor_summary = client.get(
+    )
+    latest_doctor_summary_response = client.get(
         "/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-b"}
-    ).json()
-    latest_doctor_cases = client.get(
+    )
+    latest_doctor_detail = client.get(
         "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-b"}
-    ).json()
-    assert prior_doctor_summary["total_cases"] == len(prior_doctor_cases) == 2
-    assert {case["study_id"] for case in prior_doctor_cases} == {
-        "orads-zero-study",
-        "unreviewed-study",
-    }
-    assert latest_doctor_summary["total_cases"] == len(latest_doctor_cases) == 1
+    )
+    assert prior_doctor_summary_response.status_code == 200
+    assert latest_doctor_summary_response.status_code == 200
+    assert prior_doctor_detail.status_code == latest_doctor_detail.status_code == 403
+    assert prior_doctor_summary_response.json()["total_cases"] == 2
+    assert latest_doctor_summary_response.json()["total_cases"] == 1

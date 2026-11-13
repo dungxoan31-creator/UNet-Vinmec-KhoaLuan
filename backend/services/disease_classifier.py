@@ -9,8 +9,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from backend.core.calibration import normalize_pixel_spacing
-from backend.core.mmotu_labels import MMOTU_8_CLASSES
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
+from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8
 from backend.services.diagnostic_engine import LESION_VI_MAP
 from backend.services.image_classifier import ResearchImageClassifier, image_classifier
 
@@ -20,14 +20,14 @@ class DiseaseClassifierService:
         # Reuse one bounded CPU model across API and CLI calls. The device argument
         # remains accepted for older callers; classification does not compete for VRAM.
         self.classifier = image_classifier if checkpoint_path is None else ResearchImageClassifier(checkpoint_path)
-        self.class_names = list(MMOTU_8_CLASSES)
+        self.class_names = list(DANH_SACH_LOP_MMOTU_8)
         self.device = "cpu"
 
     @property
     def is_loaded(self):
         return self.classifier.model is not None
 
-    def predict_disease(self, image, mask=None, pixel_spacing_mm=None):
+    def predict_disease(self, image, mask=None, khoang_cach_diem_anh_mm=None):
         if (not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8
                 or image.ndim not in (2, 3)
                 or (image.ndim == 3 and image.shape[2] not in (1, 3, 4))
@@ -49,7 +49,7 @@ class DiseaseClassifierService:
                 raise ValueError("Mask must be finite, 2D and match decoded source image dimensions.")
             binary = (mask > 0).astype(np.uint8)
             area = int(binary.sum())
-            spacing = normalize_pixel_spacing(pixel_spacing_mm)
+            spacing = chuan_hoa_khoang_cach_diem_anh(khoang_cach_diem_anh_mm)
             equivalent = float(np.sqrt(4 * area / np.pi))
             danh_sach_phep_do.update(lesion_detected=area > 0, area_px=area, equivalent_diameter_px=round(equivalent, 2))
             if spacing is not None and area > 0:

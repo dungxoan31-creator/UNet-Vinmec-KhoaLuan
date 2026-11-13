@@ -16,7 +16,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
-from ai_training.train_baseline_unet import ComboLoss, validate_training_split_integrity
+from ai_training.train_baseline_unet import ComboLoss, kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
 from backend.models.unet import StandardUNet
 
 GRAY_MEAN = 0.449
@@ -64,7 +64,7 @@ def batch_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[str, torc
     }
 
 
-def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
+def chay_epoch(model, loader, criterion, device, optimizer=None, scaler=None):
     training = optimizer is not None
     model.train(training)
     total_loss = 0.0
@@ -106,7 +106,7 @@ def train(split_dir: Path, output_dir: Path, epochs=30, batch_size=2, learning_r
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
-    split_integrity = validate_training_split_integrity(split_dir)
+    split_integrity = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(split_dir)
     manifest_path = split_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     train_csv, val_csv, test_csv = (
@@ -135,8 +135,8 @@ def train(split_dir: Path, output_dir: Path, epochs=30, batch_size=2, learning_r
     lich_su, best_dice, best_epoch, no_improvement = [], -1.0, 0, 0
     started = time.perf_counter()
     for epoch in range(1, epochs + 1):
-        train_stats = run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(mo_hinh, val_loader, criterion, device)
+        train_stats = chay_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_stats = chay_epoch(mo_hinh, val_loader, criterion, device)
         if train_stats["optimizer_steps"]:
             scheduler.step()
         improved = val_stats["dice"] > best_dice

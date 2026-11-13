@@ -23,8 +23,8 @@ def test_cross_facility_admin_cannot_reset_other_facility_password(monkeypatch):
         fac_a = create_test_facility(db, f"fac-a-{suffix}", f"Facility A {suffix}")
         fac_b = create_test_facility(db, f"fac-b-{suffix}", f"Facility B {suffix}")
 
-        admin_a = create_test_user(db, facility_id=fac_a.id, role="ADMIN", username=f"admin_{suffix}")
-        doc_b = create_test_user(db, facility_id=fac_b.id, role="DOCTOR", username=f"doc_{suffix}")
+        admin_a = create_test_user(db, ma_co_so=fac_a.id, role="ADMIN", username=f"admin_{suffix}")
+        doc_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR", username=f"doc_{suffix}")
         doc_b.password_hash = None
         db.commit()
 
@@ -50,7 +50,7 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-f10-{suffix}", f"Facility F10 {suffix}")
-        quan_tri_vien = create_test_user(db, facility_id=fac.id, role="ADMIN", username=f"admin_f10_{suffix}")
+        quan_tri_vien = create_test_user(db, ma_co_so=fac.id, role="ADMIN", username=f"admin_f10_{suffix}")
         db.commit()
 
         token = create_access_token({"sub": quan_tri_vien.username, "role": "ADMIN", "facility_id": fac.id})
@@ -93,20 +93,20 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         fac_a = create_test_facility(db, f"fac-f11a-{suffix}", f"Facility A {suffix}")
         fac_b = create_test_facility(db, f"fac-f11b-{suffix}", f"Facility B {suffix}")
 
-        user_a = create_test_user(db, facility_id=fac_a.id, role="DOCTOR", username=f"doc_a_{suffix}")
-        user_b = create_test_user(db, facility_id=fac_b.id, role="DOCTOR", username=f"doc_b_{suffix}")
+        user_a = create_test_user(db, ma_co_so=fac_a.id, role="DOCTOR", username=f"doc_a_{suffix}")
+        user_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR", username=f"doc_b_{suffix}")
 
         # Seed 2 studies in Facility A
         pat_a = create_test_patient(db)
-        std_a1 = create_test_study(db, facility_id=fac_a.id, patient_id=pat_a.id)
-        create_test_image(db, study_id=std_a1.id)
-        std_a2 = create_test_study(db, facility_id=fac_a.id, patient_id=pat_a.id)
-        create_test_image(db, study_id=std_a2.id)
+        std_a1 = create_test_study(db, ma_co_so=fac_a.id, ma_benh_nhan=pat_a.id)
+        create_test_image(db, ma_ca_chup=std_a1.id)
+        std_a2 = create_test_study(db, ma_co_so=fac_a.id, ma_benh_nhan=pat_a.id)
+        create_test_image(db, ma_ca_chup=std_a2.id)
 
         # Seed 1 study in Facility B
         pat_b = create_test_patient(db)
-        std_b1 = create_test_study(db, facility_id=fac_b.id, patient_id=pat_b.id)
-        create_test_image(db, study_id=std_b1.id)
+        std_b1 = create_test_study(db, ma_co_so=fac_b.id, ma_benh_nhan=pat_b.id)
+        create_test_image(db, ma_ca_chup=std_b1.id)
         db.commit()
 
         token_a = create_access_token({"sub": user_a.username, "role": "DOCTOR", "facility_id": fac_a.id})
@@ -127,12 +127,12 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         assert stats_a["total_cases_received"] != stats_b["total_cases_received"] or stats_a["total_cases_received"] >= 2
 
 
-def _make_valid_simple_cyst_findings(diameter_mm: float) -> dict:
+def _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(duong_kinh_mm: float) -> dict:
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
         "ultrasound_exam_complete": True,
-        "max_diameter_mm": diameter_mm,
+        "max_diameter_mm": duong_kinh_mm,
         "locules_count": 1,
         "has_solid_component": False,
         "papillary_projections_count": 0,
@@ -152,28 +152,28 @@ def test_cdss_100mm_boundary_and_simple_cyst_orads3():
     engine = CDSSReasoningEngine()
 
     # 1. 99.9 mm -> O-RADS 2
-    res_99_9 = engine.evaluate_case(vision_findings=_make_valid_simple_cyst_findings(99.9))
+    res_99_9 = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(99.9))
     assert res_99_9["status"] == "RULE_MATCHED"
     assert res_99_9["orads_stratification"]["category"] == "O-RADS 2"
 
     # 2. Exactly 100.0 mm -> O-RADS 3 (was bug F02: previously returned O-RADS 2)
-    res_100 = engine.evaluate_case(vision_findings=_make_valid_simple_cyst_findings(100.0))
+    res_100 = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(100.0))
     assert res_100["status"] == "RULE_MATCHED"
     assert res_100["orads_stratification"]["category"] == "O-RADS 3", (
         f"Expected O-RADS 3 for 100.0 mm, got {res_100['orads_stratification']['category']}"
     )
 
     # 3. 100.1 mm -> O-RADS 3
-    res_100_1 = engine.evaluate_case(vision_findings=_make_valid_simple_cyst_findings(100.1))
+    res_100_1 = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(100.1))
     assert res_100_1["status"] == "RULE_MATCHED"
     assert res_100_1["orads_stratification"]["category"] == "O-RADS 3"
 
     # 4. NaN / Inf / non-finite -> UNSUPPORTED_PATTERN
-    res_nan = engine.evaluate_case(vision_findings=_make_valid_simple_cyst_findings(float("nan")))
+    res_nan = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(float("nan")))
     assert res_nan["status"] == "UNSUPPORTED_PATTERN"
 
     # 5. <= 30 mm without physiologic flag -> UNSUPPORTED_PATTERN
-    res_30 = engine.evaluate_case(vision_findings=_make_valid_simple_cyst_findings(30.0))
+    res_30 = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(30.0))
     assert res_30["status"] == "UNSUPPORTED_PATTERN"
 
 
@@ -184,8 +184,8 @@ def test_cdss_multi_lesion_aggregation_worst_case(monkeypatch):
 
     engine = CDSSReasoningEngine()
 
-    lesion_2 = _make_valid_simple_cyst_findings(50.0)  # O-RADS 2
-    lesion_3 = _make_valid_simple_cyst_findings(120.0) # O-RADS 3
+    lesion_2 = _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(50.0)  # O-RADS 2
+    lesion_3 = _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(120.0) # O-RADS 3
 
     # All matched: overall is worst-case (O-RADS 3)
     res_multi = engine.evaluate_multi_lesions(
@@ -221,7 +221,7 @@ def test_cdss_multi_lesion_aggregation_worst_case(monkeypatch):
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-cdss-{suffix}")
-        u = create_test_user(db, facility_id=fac.id, role="DOCTOR", username=f"doc_cdss_{suffix}")
+        u = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc_cdss_{suffix}")
         token = create_access_token({"sub": u.username, "role": "DOCTOR", "facility_id": fac.id})
     with TestClient(app) as client:
         resp = client.post(
@@ -297,12 +297,12 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
 
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-f08-{suffix}")
-        doc = create_test_user(db, facility_id=fac.id, role="DOCTOR", username=f"doc_f08_{suffix}")
-        tech = create_test_user(db, facility_id=fac.id, role="SENIOR", username=f"tech_f08_{suffix}")
+        doc = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc_f08_{suffix}")
+        tech = create_test_user(db, ma_co_so=fac.id, role="SENIOR", username=f"tech_f08_{suffix}")
 
         # Single-image study
-        study = create_test_study(db, facility_id=fac.id, assignee_id=doc.id)
-        img = create_test_image(db, study_id=study.id)
+        study = create_test_study(db, ma_co_so=fac.id, ma_nguoi_duoc_giao=doc.id)
+        img = create_test_image(db, ma_ca_chup=study.id)
 
         corr = CorrectionRequestModel(
             id=f"corr-f08-{suffix}",

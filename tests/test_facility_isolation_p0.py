@@ -21,7 +21,7 @@ from backend.db.database import (
     UserModel,
     UserRoleGrantModel,
 )
-from backend.services.facility_service import check_facility_access
+from backend.services.facility_service import kiem_tra_truy_cap_co_so
 
 
 def _role_grants(*roles: str):
@@ -42,7 +42,7 @@ class TestFacilityIsolationP0:
             facility_id="FAC-001",
         )
         # Should not raise any exception
-        check_facility_access(bac_si, "FAC-001")
+        kiem_tra_truy_cap_co_so(bac_si, "FAC-001")
 
     def test_different_facility_access_forbidden(self):
         """User accessing entity in a different facility raises 403."""
@@ -55,7 +55,7 @@ class TestFacilityIsolationP0:
             facility_id="FAC-001",
         )
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(bac_si, "FAC-002")
+            kiem_tra_truy_cap_co_so(bac_si, "FAC-002")
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
@@ -72,7 +72,7 @@ class TestFacilityIsolationP0:
         bac_si.dependency = object()
 
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(bac_si, "FAC-002")
+            kiem_tra_truy_cap_co_so(bac_si, "FAC-002")
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
@@ -89,14 +89,14 @@ class TestFacilityIsolationP0:
         )
         # Even if entity has facility_id
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(bac_si, "FAC-001")
+            kiem_tra_truy_cap_co_so(bac_si, "FAC-001")
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên."
 
         # Even if entity facility_id is also None
         with pytest.raises(HTTPException) as exc_info_null:
-            check_facility_access(bac_si, None)
+            kiem_tra_truy_cap_co_so(bac_si, None)
 
         assert exc_info_null.value.status_code == 403
         assert exc_info_null.value.detail == "Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên."
@@ -112,7 +112,7 @@ class TestFacilityIsolationP0:
             facility_id="FAC-001",
         )
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(bac_si, None)
+            kiem_tra_truy_cap_co_so(bac_si, None)
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Bản ghi không thuộc cơ sở y tế hợp lệ hoặc chưa được định danh cơ sở."
@@ -129,11 +129,11 @@ class TestFacilityIsolationP0:
             is_global_admin=True,
         )
         # Access facility Alpha
-        check_facility_access(global_admin, "FAC-001")
+        kiem_tra_truy_cap_co_so(global_admin, "FAC-001")
         # Access facility Beta
-        check_facility_access(global_admin, "FAC-002")
+        kiem_tra_truy_cap_co_so(global_admin, "FAC-002")
         # Access unassigned record (entity_facility_id is None)
-        check_facility_access(global_admin, None)
+        kiem_tra_truy_cap_co_so(global_admin, None)
 
     def test_facility_scoped_admin_restricted_to_own_facility(self):
         """Facility Admin (role == 'ADMIN' and facility_id == 'FAC-001') is confined to their facility."""
@@ -146,17 +146,17 @@ class TestFacilityIsolationP0:
             facility_id="FAC-001",
         )
         # Can access own facility
-        check_facility_access(quan_tri_vien_co_so, "FAC-001")
+        kiem_tra_truy_cap_co_so(quan_tri_vien_co_so, "FAC-001")
 
         # Cannot access another facility
         with pytest.raises(HTTPException) as exc_diff:
-            check_facility_access(quan_tri_vien_co_so, "FAC-002")
+            kiem_tra_truy_cap_co_so(quan_tri_vien_co_so, "FAC-002")
         assert exc_diff.value.status_code == 403
         assert exc_diff.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
 
         # Cannot access entity with None facility
         with pytest.raises(HTTPException) as exc_null:
-            check_facility_access(quan_tri_vien_co_so, None)
+            kiem_tra_truy_cap_co_so(quan_tri_vien_co_so, None)
         assert exc_null.value.status_code == 403
         assert exc_null.value.detail == "Bản ghi không thuộc cơ sở y tế hợp lệ hoặc chưa được định danh cơ sở."
 
@@ -365,13 +365,13 @@ def test_get_case_detail_isolation(facility_env):
     assert resp_create.status_code == 200
     study_id = resp_create.json()["study_id"]
 
-    # Doctor B reads Doctor A's case -> 403 Forbidden
+    # Doctor B reads Doctor A's case -> generic 404 to hide case existence
     resp_b = client.get(
         f"/api/cases/{study_id}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b.status_code == 403
-    assert "cơ sở khác" in resp_b.json()["detail"]
+    assert resp_b.status_code == 404
+    assert resp_b.json()["detail"] == "Không tìm thấy ca khám."
 
     # Doctor A reads own case -> 200 OK
     resp_a = client.get(
@@ -467,14 +467,14 @@ def test_case_lease_isolation(facility_env):
         "lease_token": None,
     }
 
-    # Doctor B attempts to acquire lease -> 403 Forbidden
+    # Doctor B attempts to acquire lease -> generic 404 to hide case existence
     resp_b_lease = client.post(
         f"/api/workspace/cases/{study_id}/lease",
         headers={"Authorization": f"Bearer {token_b}"},
         json=lease_payload,
     )
-    assert resp_b_lease.status_code == 403
-    assert "cơ sở khác" in resp_b_lease.json()["detail"]
+    assert resp_b_lease.status_code == 404
+    assert resp_b_lease.json()["detail"] == "Không tìm thấy ca khám."
 
     # Doctor A acquires lease -> 200 OK
     resp_a_lease = client.post(
@@ -520,20 +520,19 @@ def test_case_image_endpoints_isolation(facility_env):
     db.add(img_record)
     db.commit()
 
-    # Doctor B calls /api/images/{image_id}/source.png -> 403 Forbidden
+    # Doctor B calls /api/images/{image_id}/source.png -> generic 404
     resp_b_img = client.get(
         f"/api/images/{ma_anh}/source.png",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_img.status_code == 403
-    assert "cơ sở khác" in resp_b_img.json()["detail"]
+    assert resp_b_img.status_code == 404
 
-    # Doctor B calls /api/cases/{study_id}/images/{image_id} -> 403 Forbidden
+    # Doctor B calls /api/cases/{study_id}/images/{image_id} -> generic 404
     resp_b_case_img = client.get(
         f"/api/cases/{study_id}/images/{ma_anh}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_case_img.status_code == 403
+    assert resp_b_case_img.status_code == 404
 
     # Doctor A calls /api/images/{image_id}/source.png -> 200 OK
     resp_a_img = client.get(
@@ -588,31 +587,30 @@ def test_viewer_source_and_measurements_isolation(facility_env):
         f"/api/images/{ma_anh}/viewer-source",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_vs.status_code == 403
-    assert "cơ sở khác" in resp_b_vs.json()["detail"]
+    assert resp_b_vs.status_code == 404
 
-    # Doctor B requests measurements -> 403
+    # Doctor B requests measurements -> generic 404
     resp_b_meas = client.post(
         f"/api/images/{ma_anh}/measurements",
         headers={"Authorization": f"Bearer {token_b}"},
         json={"rle_mask": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
     )
-    assert resp_b_meas.status_code == 403
+    assert resp_b_meas.status_code == 404
 
-    # Doctor B requests region-assignments -> 403
+    # Doctor B requests region-assignments -> generic 404
     resp_b_regions = client.get(
         f"/api/cases/{study_id}/images/{ma_anh}/region-assignments",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_regions.status_code == 403
+    assert resp_b_regions.status_code == 404
 
-    # Doctor B requests calibration -> 403
+    # Doctor B requests calibration -> generic 404
     resp_b_cal = client.post(
         f"/api/images/{ma_anh}/calibrate",
         headers={"Authorization": f"Bearer {token_b}"},
         json={"pixel_spacing_mm": 0.3},
     )
-    assert resp_b_cal.status_code == 403
+    assert resp_b_cal.status_code == 404
 
     # Doctor A requests viewer-source -> 200
     resp_a_vs = client.get(
@@ -657,14 +655,14 @@ def test_direct_upload_assigns_facility_and_no_fake_pid(facility_env):
         f"/api/cases/{created_study_id}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_case.status_code == 403
+    assert resp_b_case.status_code == 404
 
     # Doctor B cannot access the uploaded image
     resp_b_img = client.get(
         f"/api/images/{created_image_id}/viewer-source",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_b_img.status_code == 403
+    assert resp_b_img.status_code == 404
 
     # Doctor A can access both
     resp_a_case = client.get(
@@ -880,7 +878,7 @@ def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(
         f"/api/cases/{own_case.id}",
         headers={"Authorization": f"Bearer {global_dual_token}"},
     )
-    assert dual_admin_detail.status_code == 403
+    assert dual_admin_detail.status_code == 404
 
     dual_visit_list = client.get(
         "/api/v1/visits",

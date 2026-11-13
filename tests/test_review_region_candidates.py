@@ -17,7 +17,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.services.inference_engine import InferenceEngine
 
@@ -44,12 +44,12 @@ def region_case(tmp_path):
     def temporary_db():
         with Session(engine) as db:
             yield db
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             yield client, engine
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -78,11 +78,11 @@ def test_rejects_cross_study_or_image_reference(region_case):
 
 
 def test_full_mask_and_empty_mask_have_valid_candidate_counts():
-    from backend.services.lesion_reconciliation import review_component_candidates
-    full = review_component_candidates(np.ones((512, 512), dtype=np.uint8))
+    from backend.services.lesion_reconciliation import danh_sach_ung_vien_thanh_phan_ban_xem_xet
+    full = danh_sach_ung_vien_thanh_phan_ban_xem_xet(np.ones((512, 512), dtype=np.uint8))
     assert full["components"][0]["seed_xy"] == [0, 0]
     assert full["components"][0]["pixel_count"] == 512 * 512
-    assert review_component_candidates(np.zeros((512, 512), dtype=np.uint8))["components"] == []
+    assert danh_sach_ung_vien_thanh_phan_ban_xem_xet(np.zeros((512, 512), dtype=np.uint8))["components"] == []
 
 
 def test_corrupt_stored_review_mask_fails_closed(region_case):
@@ -96,12 +96,12 @@ def test_corrupt_stored_review_mask_fails_closed(region_case):
 
 
 def test_excess_components_fail_closed():
-    from backend.services.lesion_reconciliation import review_component_candidates
+    from backend.services.lesion_reconciliation import danh_sach_ung_vien_thanh_phan_ban_xem_xet
     mat_na = np.zeros((512, 512), dtype=np.uint8)
     for i in range(129):
         mat_na[(i // 20) * 3, (i % 20) * 3] = 1
     with pytest.raises(ValueError, match="Too many"):
-        review_component_candidates(mat_na)
+        danh_sach_ung_vien_thanh_phan_ban_xem_xet(mat_na)
 
 
 def test_candidates_require_authentication(region_case):

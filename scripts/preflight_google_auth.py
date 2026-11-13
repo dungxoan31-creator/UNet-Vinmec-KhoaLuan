@@ -8,10 +8,10 @@ import os
 import sys
 
 from google_auth_cutover import (
-    DEFAULT_ADMIN_EMAIL,
+    EMAIL_QUAN_TRI_VIEN_MAC_DINH,
     configured_admin_email,
-    make_database_engine,
-    preflight_report,
+    tao_engine_co_so_du_lieu,
+    bao_cao_preflight,
 )
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--db", help="Database path or SQLAlchemy URL; defaults to DATABASE_URL/APP_DB_PATH")
     parser.add_argument(
         "--admin-email",
-        default=os.environ.get("APP_ADMIN_EMAIL", DEFAULT_ADMIN_EMAIL),
+        default=os.environ.get("APP_ADMIN_EMAIL", EMAIL_QUAN_TRI_VIEN_MAC_DINH),
         help="The single configured global admin email",
     )
     args = parser.parse_args()
@@ -29,11 +29,11 @@ def main() -> int:
     engine = None
     try:
         admin_email = configured_admin_email(args.admin_email)
-        engine = make_database_engine(args.db, read_only=True)
+        engine = tao_engine_co_so_du_lieu(args.db, read_only=True)
         with engine.connect() as connection:
             if connection.dialect.name == "sqlite":
                 connection.exec_driver_sql("PRAGMA query_only=ON")
-            report = preflight_report(connection, admin_email)
+            report = bao_cao_preflight(connection, admin_email)
             connection.rollback()
     except (ValueError, SQLAlchemyError, OSError):
         print(

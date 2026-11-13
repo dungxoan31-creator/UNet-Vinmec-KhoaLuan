@@ -12,11 +12,11 @@ from typing import Any
 import cv2
 import numpy as np
 
-from evaluation.protocol import audit_inputs, load_cases, load_protocol, normalize_reference, resolve_dataset_path
-from evaluation.segmentation_metrics import aggregate_metrics, score_masks
+from evaluation.protocol import kiem_toan_danh_sach_dau_vao, tai_danh_sach_ca_benh, tai_quy_trinh, chuan_hoa_tham_chieu, resolve_dataset_path
+from evaluation.segmentation_metrics import aggregate_metrics, cham_diem_danh_sach_mat_na
 
 
-def _compute_sha256(path: Path) -> str:
+def _tinh_sha256(path: Path) -> str:
     hasher = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1024 * 1024):
@@ -24,7 +24,7 @@ def _compute_sha256(path: Path) -> str:
     return hasher.hexdigest().lower()
 
 
-def _save_histogram_png(values: list[float], output_path: Path, title: str = "Dice Distribution"):
+def _save_histogram_png(values: list[float], duong_dan_dau_ra: Path, title: str = "Dice Distribution"):
     """Draw a 20-bin histogram [0, 1] using PIL/cv2 without GUI dependencies."""
     w, h = 600, 400
     img = np.full((h, w, 3), 255, dtype=np.uint8)
@@ -54,13 +54,13 @@ def _save_histogram_png(values: list[float], output_path: Path, title: str = "Di
     cv2.putText(img, "0.0", (margin_x - 10, h - margin_y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0), 1)
     cv2.putText(img, "1.0", (w - margin_x - 15, h - margin_y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0), 1)
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(output_path), img)
+    duong_dan_dau_ra.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(duong_dan_dau_ra), img)
 
 
-def freeze_protocol(
-    protocol_path: Path,
-    manifest_path: Path,
+def dong_bang_quy_trinh(
+    duong_dan_quy_trinh: Path,
+    duong_dan_manifest: Path,
     output: Path,
     prior_test_access: bool = False,
     notes: str = ""
@@ -68,9 +68,9 @@ def freeze_protocol(
     """Freeze and lock protocol and manifest hashes prior to evaluation."""
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    proto = load_protocol(protocol_path)
-    proto_sha = _compute_sha256(protocol_path)
-    manifest_sha = _compute_sha256(manifest_path)
+    proto = tai_quy_trinh(duong_dan_quy_trinh)
+    proto_sha = _tinh_sha256(duong_dan_quy_trinh)
+    manifest_sha = _tinh_sha256(duong_dan_manifest)
     lock_data = {
         "schema_version": 1,
         "locked_at": datetime.datetime.now(datetime.UTC).isoformat(),
@@ -85,46 +85,46 @@ def freeze_protocol(
     return lock_data
 
 
-def evaluate_run(
+def danh_gia_chay(
     root: Path,
-    protocol_path: Path,
-    manifest_path: Path,
+    duong_dan_quy_trinh: Path,
+    duong_dan_manifest: Path,
     output: Path,
-    run_kind: str,
+    loai_chay: str,
     engine: Any | None = None,
-    lock_path: Path | None = None
+    duong_dan_khoa_chan: Path | None = None
 ) -> dict[str, Any]:
     """Execute complete reproducible native-space segmentation evaluation."""
     root = root.resolve()
-    protocol_path = protocol_path.resolve()
-    manifest_path = manifest_path.resolve()
+    duong_dan_quy_trinh = duong_dan_quy_trinh.resolve()
+    duong_dan_manifest = duong_dan_manifest.resolve()
     output = output.resolve()
 
-    if run_kind == "independent_test" and lock_path is None:
+    if loai_chay == "independent_test" and duong_dan_khoa_chan is None:
         raise ValueError("independent_test requires a frozen protocol lock")
 
-    protocol = load_protocol(protocol_path)
-    danh_sach_ca_benh = load_cases(root, manifest_path)
-    protocol_sha = _compute_sha256(protocol_path)
-    manifest_sha = _compute_sha256(manifest_path)
-    if run_kind not in protocol.get("run_kinds", []):
-        raise ValueError(f"Unknown run_kind '{run_kind}'. Allowed: {protocol.get('run_kinds', [])}")
+    protocol = tai_quy_trinh(duong_dan_quy_trinh)
+    danh_sach_ca_benh = tai_danh_sach_ca_benh(root, duong_dan_manifest)
+    protocol_sha = _tinh_sha256(duong_dan_quy_trinh)
+    manifest_sha = _tinh_sha256(duong_dan_manifest)
+    if loai_chay not in protocol.get("run_kinds", []):
+        raise ValueError(f"Unknown run_kind '{loai_chay}'. Allowed: {protocol.get('run_kinds', [])}")
 
-    if lock_path:
+    if duong_dan_khoa_chan:
         try:
-            lock_data = json.loads(Path(lock_path).read_text(encoding="utf-8"))
+            lock_data = json.loads(Path(duong_dan_khoa_chan).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError("Protocol lock is missing or invalid") from exc
         if not isinstance(lock_data, dict):
             raise ValueError("Protocol lock is missing or invalid")
-        if run_kind == "independent_test" and lock_data.get("prior_test_access") is not False:
+        if loai_chay == "independent_test" and lock_data.get("prior_test_access") is not False:
             raise ValueError("Prior test access must be explicitly false for independent_test")
         if lock_data.get("protocol_sha256") != protocol_sha:
             raise ValueError("Protocol lock mismatch: protocol file was modified")
         if lock_data.get("manifest_sha256") != manifest_sha:
             raise ValueError("Protocol lock mismatch: manifest file was modified")
 
-    if run_kind == "independent_test":
+    if loai_chay == "independent_test":
         model_config = protocol.get("model")
         if not isinstance(model_config, dict):
             raise ValueError("independent_test protocol requires a model checkpoint configuration")
@@ -142,7 +142,7 @@ def evaluate_run(
             checkpoint_path.relative_to(root)
         except ValueError as exc:
             raise ValueError("independent_test checkpoint must be located inside the project root") from exc
-        if not checkpoint_path.is_file() or _compute_sha256(checkpoint_path) != checkpoint_sha.lower():
+        if not checkpoint_path.is_file() or _tinh_sha256(checkpoint_path) != checkpoint_sha.lower():
             raise ValueError("independent_test checkpoint is missing or does not match the protocol hash")
         if lock_data.get("checkpoint_sha256") != checkpoint_sha:
             raise ValueError("Protocol lock mismatch: checkpoint hash was modified")
@@ -166,12 +166,12 @@ def evaluate_run(
         log_fp.write(line + "\n")
         log_fp.flush()
 
-    log(f"Starting evaluation run. run_kind={run_kind}, output={output}")
+    log(f"Starting evaluation run. run_kind={loai_chay}, output={output}")
 
     # Save protocol and input audit snapshot
     (output / "protocol.json").write_text(json.dumps(protocol, indent=2), encoding="utf-8")
 
-    audit = audit_inputs(root, danh_sach_ca_benh, protocol, run_kind)
+    audit = kiem_toan_danh_sach_dau_vao(root, danh_sach_ca_benh, protocol, loai_chay)
     (output / "input_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
 
     # Failures file
@@ -186,7 +186,7 @@ def evaluate_run(
     run_manifest = {
         "schema_version": 1,
         "run_id": output.name,
-        "run_kind": run_kind,
+        "run_kind": loai_chay,
         "status": "RUNNING",
         "start_time": datetime.datetime.now(datetime.UTC).isoformat(),
         "protocol_sha256": protocol_sha,
@@ -215,8 +215,8 @@ def evaluate_run(
         lwriter.writerow([
             datetime.datetime.now(datetime.UTC).isoformat(),
             output.name,
-            run_kind,
-            str(manifest_path).replace("\\", "/"),
+            loai_chay,
+            str(duong_dan_manifest).replace("\\", "/"),
             "STARTED",
             "evaluator_agent"
         ])
@@ -228,7 +228,7 @@ def evaluate_run(
         if not cp_path.is_file():
             raise FileNotFoundError(f"Checkpoint not found: {cp_path}")
 
-        calc_cp_sha = _compute_sha256(cp_path)
+        calc_cp_sha = _tinh_sha256(cp_path)
         expected_cp_sha = (protocol["model"].get("checkpoint_sha256") or "").lower()
         if expected_cp_sha and calc_cp_sha != expected_cp_sha:
             raise ValueError(f"Checkpoint SHA256 mismatch: expected {expected_cp_sha}, got {calc_cp_sha}")
@@ -257,7 +257,7 @@ def evaluate_run(
 
             raw_img = cv2.imdecode(np.frombuffer(img_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
             raw_gt = cv2.imdecode(np.frombuffer(byte_mat_na, np.uint8), cv2.IMREAD_GRAYSCALE)
-            gt_norm = normalize_reference(raw_gt)
+            gt_norm = chuan_hoa_tham_chieu(raw_gt)
 
             tensor_512, padded_gray, transform, _ = preprocessor.preprocess_for_inference(raw_img)
             pred_512 = engine.predict_binary(tensor_512)
@@ -271,9 +271,9 @@ def evaluate_run(
             # Save native binary prediction PNG (0 or 255 for standard PNG visualization)
             pred_png_path = preds_dir / f"{sid}.png"
             cv2.imwrite(str(pred_png_path), native_pred * 255)
-            pred_sha = _compute_sha256(pred_png_path)
+            pred_sha = _tinh_sha256(pred_png_path)
 
-            scores = score_masks(native_pred, gt_norm)
+            scores = cham_diem_danh_sach_mat_na(native_pred, gt_norm)
             row_dict = {
                 "sample_id": sid,
                 "source_case_id": ca_benh.get("source_case_id", ""),
@@ -314,7 +314,7 @@ def evaluate_run(
             if read_img is None:
                 raise RuntimeError(f"Readback failure: cannot decode PNG {p_file}")
             # Compare sha
-            if _compute_sha256(p_file) != row["prediction_sha256"]:
+            if _tinh_sha256(p_file) != row["prediction_sha256"]:
                 raise RuntimeError(f"Readback SHA256 mismatch for sample {sid}")
 
         # Write per_image_metrics.csv
@@ -348,10 +348,10 @@ def evaluate_run(
             writer.writerows(per_case_rows)
 
         # Statistical Aggregation
-        summary = aggregate_metrics(per_image_rows, bootstrap_seed=protocol["evaluation"].get("bootstrap_seed", 42))
+        summary = aggregate_metrics(per_image_rows, hat_giong_khoi_dong=protocol["evaluation"].get("bootstrap_seed", 42))
         summary["schema_version"] = 1
         summary["run_id"] = output.name
-        summary["run_kind"] = run_kind
+        summary["run_kind"] = loai_chay
         summary["status"] = "COMPLETE"
         summary["counts"] = {
             "total_samples": len(per_image_rows),
@@ -378,8 +378,8 @@ def evaluate_run(
             lwriter.writerow([
                 datetime.datetime.now(datetime.UTC).isoformat(),
                 output.name,
-                run_kind,
-                str(manifest_path).replace("\\", "/"),
+                loai_chay,
+                str(duong_dan_manifest).replace("\\", "/"),
                 "COMPLETED",
                 "evaluator_agent"
             ])
@@ -399,8 +399,8 @@ def evaluate_run(
             lwriter.writerow([
                 datetime.datetime.now(datetime.UTC).isoformat(),
                 output.name,
-                run_kind,
-                str(manifest_path).replace("\\", "/"),
+                loai_chay,
+                str(duong_dan_manifest).replace("\\", "/"),
                 "FAILED",
                 "evaluator_agent"
             ])
@@ -422,9 +422,9 @@ def main():
     args = parser.parse_args()
 
     if args.freeze:
-        freeze_protocol(
-            protocol_path=args.protocol,
-            manifest_path=args.manifest,
+        dong_bang_quy_trinh(
+            duong_dan_quy_trinh=args.protocol,
+            duong_dan_manifest=args.manifest,
             output=args.output,
             prior_test_access=args.prior_test_access
         )
@@ -434,13 +434,13 @@ def main():
     if not args.run_kind:
         parser.error("--run-kind is required when not using --freeze")
 
-    summary = evaluate_run(
+    summary = danh_gia_chay(
         root=args.root,
-        protocol_path=args.protocol,
-        manifest_path=args.manifest,
+        duong_dan_quy_trinh=args.protocol,
+        duong_dan_manifest=args.manifest,
         output=args.output,
-        run_kind=args.run_kind,
-        lock_path=args.lock
+        loai_chay=args.run_kind,
+        duong_dan_khoa_chan=args.lock
     )
     print(f"Run {args.run_kind} completed. Primary Dice Mean: {summary['primary']['dice']['mean']}")
 

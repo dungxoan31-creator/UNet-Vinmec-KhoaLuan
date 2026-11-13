@@ -9,8 +9,8 @@ from backend.app.main import app
 from backend.app.routers import evaluation
 
 
-def _write_sample_index(
-    path, *, case_id, image_path, mask_path, row_overrides=None, omit_columns=()
+def _ghi_chi_muc_mau(
+    path, *, ma_ca_benh, duong_dan_anh, duong_dan_mat_na, row_overrides=None, omit_columns=()
 ):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as stream:
@@ -35,9 +35,9 @@ def _write_sample_index(
         )
         writer.writeheader()
         row = {
-            "case_id": case_id,
-            "image_path": image_path,
-            "mask_path": mask_path,
+            "case_id": ma_ca_benh,
+            "image_path": duong_dan_anh,
+            "mask_path": duong_dan_mat_na,
             "dice": 0.5,
             "iou": 0.4,
             "recall": 0.5,
@@ -94,15 +94,15 @@ def _write_metrics_fixture(tmp_path, monkeypatch):
         duong_dan.write_text(json.dumps(contents[name]), encoding="utf-8")
 
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
-    monkeypatch.setattr(evaluation, "VAL_SUMMARY_PATH", str(danh_sach_tep["validation"]))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_TOM_TAT_KIEM_DINH", str(danh_sach_tep["validation"]))
     monkeypatch.setattr(evaluation, "TEST_METRICS_PATH", str(danh_sach_tep["test"]))
-    monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(danh_sach_tep["manifest"]))
-    monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(evaluation_root / "missing-current.json"))
-    monkeypatch.setattr(evaluation, "RELEASE_STATUS_PATH", str(evaluation_root / "missing-release.json"))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_MANIFEST_TAP_CHIA", str(danh_sach_tep["manifest"]))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_CHAY_HIEN_TAI", str(evaluation_root / "missing-current.json"))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_TRANG_THAI_PHAT_HANH", str(evaluation_root / "missing-release.json"))
     return danh_sach_tep
 
 
-def _valid_current_run_summary():
+def _tom_tat_chay_hop_le_hien_tai():
     metric_names = ("dice", "iou", "recall", "precision", "specificity", "hd95_px")
     primary = {
         name: {
@@ -135,12 +135,12 @@ def _valid_current_run_summary():
     }
 
 
-def _write_current_run_pointer(evaluation_root, summary_path):
+def _write_current_run_pointer(evaluation_root, duong_dan_tom_tat):
     pointer = evaluation_root / "current_run.json"
     pointer.write_text(
         json.dumps(
             {
-                "summary_path": str(summary_path.relative_to(evaluation_root.parent)).replace("\\", "/"),
+                "summary_path": str(duong_dan_tom_tat.relative_to(evaluation_root.parent)).replace("\\", "/"),
                 "run_id": "legacy_test_v1",
                 "run_kind": "retrospective_test_replay",
                 "status": "COMPLETE",
@@ -161,7 +161,7 @@ def test_sample_source_resolver_rejects_paths_outside_project_root(tmp_path, mon
     (tmp_path / "outside.png").write_bytes(b"private mask bytes")
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
     with pytest.raises(HTTPException) as error:
-        evaluation._resolve_sample_source("../outside.jpg")
+        evaluation._xac_dinh_nguon_mau("../outside.jpg")
     assert error.value.status_code == 404
 
 
@@ -172,7 +172,7 @@ def test_sample_source_resolver_rejects_project_files_outside_dataset_root(tmp_p
     private_file.write_text("private configuration", encoding="utf-8")
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
     with pytest.raises(HTTPException) as error:
-        evaluation._resolve_sample_source("backend/.env")
+        evaluation._xac_dinh_nguon_mau("backend/.env")
     assert error.value.status_code == 404
 
 
@@ -198,7 +198,7 @@ def test_sample_source_resolver_does_not_alias_missing_legacy_source_to_other_da
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
 
     with pytest.raises(HTTPException) as error:
-        evaluation._resolve_sample_source(
+        evaluation._xac_dinh_nguon_mau(
             "dataset/Vinmec_2D/train/train_image/sample.jpg"
         )
 
@@ -222,11 +222,11 @@ def test_metrics_does_not_read_summary_outside_evaluation_root(
     pointer = evaluation_root / "current_run.json"
     pointer.write_text(json.dumps({"summary_path": str(private_summary)}), encoding="utf-8")
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
-    monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
-    monkeypatch.setattr(evaluation, "VAL_SUMMARY_PATH", str(evaluation_root / "missing-validation.json"))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_CHAY_HIEN_TAI", str(pointer))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_TOM_TAT_KIEM_DINH", str(evaluation_root / "missing-validation.json"))
     monkeypatch.setattr(evaluation, "TEST_METRICS_PATH", str(evaluation_root / "missing-test.json"))
-    monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(evaluation_root / "missing-manifest.json"))
-    monkeypatch.setattr(evaluation, "RELEASE_STATUS_PATH", str(evaluation_root / "missing-release.json"))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_MANIFEST_TAP_CHIA", str(evaluation_root / "missing-manifest.json"))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_TRANG_THAI_PHAT_HANH", str(evaluation_root / "missing-release.json"))
 
     with TestClient(app) as client:
         phan_hoi = client.get("/api/evaluation/metrics")
@@ -252,7 +252,7 @@ def test_metrics_reports_missing_current_run_summary_without_claiming_completion
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_CHAY_HIEN_TAI", str(pointer))
 
     with TestClient(app) as client:
         phan_hoi = client.get("/api/evaluation/metrics")
@@ -276,7 +276,7 @@ def test_metrics_withholds_current_run_with_invalid_summary_integrity(
 ):
     _write_metrics_fixture(tmp_path, monkeypatch)
     evaluation_root = tmp_path / "project" / "evaluation"
-    summary = _valid_current_run_summary()
+    summary = _tom_tat_chay_hop_le_hien_tai()
     if invalid_case == "missing_metrics_section":
         summary.pop("primary")
     elif invalid_case == "metric_out_of_range":
@@ -289,7 +289,7 @@ def test_metrics_withholds_current_run_with_invalid_summary_integrity(
     summary_path.parent.mkdir(parents=True)
     summary_path.write_text(json.dumps(summary), encoding="utf-8")
     pointer = _write_current_run_pointer(evaluation_root, summary_path)
-    monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_CHAY_HIEN_TAI", str(pointer))
 
     with TestClient(app) as client:
         phan_hoi = client.get("/api/evaluation/metrics")
@@ -311,9 +311,9 @@ def test_metrics_loads_current_run_only_after_summary_integrity_validation(
     evaluation_root = tmp_path / "project" / "evaluation"
     summary_path = evaluation_root / "runs" / "legacy_test_v1" / "summary.json"
     summary_path.parent.mkdir(parents=True)
-    summary_path.write_text(json.dumps(_valid_current_run_summary()), encoding="utf-8")
+    summary_path.write_text(json.dumps(_tom_tat_chay_hop_le_hien_tai()), encoding="utf-8")
     pointer = _write_current_run_pointer(evaluation_root, summary_path)
-    monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_CHAY_HIEN_TAI", str(pointer))
 
     with TestClient(app) as client:
         phan_hoi = client.get("/api/evaluation/metrics")
@@ -343,11 +343,11 @@ def test_evaluation_samples_reject_malformed_metrics_and_counts(
     tmp_path, monkeypatch, evaluation_admin_access, field, value
 ):
     index = tmp_path / "samples.csv"
-    _write_sample_index(
+    _ghi_chi_muc_mau(
         index,
-        case_id="fixture-case",
-        image_path="dataset/image.jpg",
-        mask_path="dataset/mask.png",
+        ma_ca_benh="fixture-case",
+        duong_dan_anh="dataset/image.jpg",
+        duong_dan_mat_na="dataset/mask.png",
         row_overrides={field: value},
     )
     monkeypatch.setattr(evaluation, "PER_IMAGE_CSV_PATH", str(index))
@@ -361,11 +361,11 @@ def test_evaluation_samples_reject_missing_metric_columns(
     tmp_path, monkeypatch, evaluation_admin_access
 ):
     index = tmp_path / "samples.csv"
-    _write_sample_index(
+    _ghi_chi_muc_mau(
         index,
-        case_id="fixture-case",
-        image_path="dataset/image.jpg",
-        mask_path="dataset/mask.png",
+        ma_ca_benh="fixture-case",
+        duong_dan_anh="dataset/image.jpg",
+        duong_dan_mat_na="dataset/mask.png",
         omit_columns=("precision",),
     )
     monkeypatch.setattr(evaluation, "PER_IMAGE_CSV_PATH", str(index))
@@ -381,11 +381,11 @@ def test_evaluation_sample_list_fails_closed_when_provenance_is_unverified(
     project = tmp_path / "project"
     project.mkdir()
     index = tmp_path / "samples.csv"
-    _write_sample_index(
+    _ghi_chi_muc_mau(
         index,
-        case_id="fixture-case",
-        image_path="dataset/image.jpg",
-        mask_path="dataset/mask.png",
+        ma_ca_benh="fixture-case",
+        duong_dan_anh="dataset/image.jpg",
+        duong_dan_mat_na="dataset/mask.png",
     )
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
     monkeypatch.setattr(evaluation, "PER_IMAGE_CSV_PATH", str(index))
@@ -406,11 +406,11 @@ def test_workstation_bundle_rejects_out_of_range_benchmark_metric(
     (tap_du_lieu / "image.jpg").write_bytes(b"image")
     (tap_du_lieu / "mask.png").write_bytes(b"mask")
     index = tmp_path / "samples.csv"
-    _write_sample_index(
+    _ghi_chi_muc_mau(
         index,
-        case_id="fixture-case",
-        image_path="dataset/image.jpg",
-        mask_path="dataset/mask.png",
+        ma_ca_benh="fixture-case",
+        duong_dan_anh="dataset/image.jpg",
+        duong_dan_mat_na="dataset/mask.png",
         row_overrides={"dice": "1.01"},
     )
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))

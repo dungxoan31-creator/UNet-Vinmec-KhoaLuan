@@ -7,13 +7,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ai_training.train_baseline_unet import validate_training_split_identity, validate_training_split_integrity
-from tests.patient_split_fixture import attach_source_identity_evidence
+from ai_training.train_baseline_unet import kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen, kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
-def _write_splits(root, patient_ids, manifest, image_hashes=None):
+def _write_splits(root, danh_sach_ma_benh_nhan, manifest, image_hashes=None):
     root.mkdir(parents=True)
-    for split, ids in patient_ids.items():
+    for split, ids in danh_sach_ma_benh_nhan.items():
         requested_hashes = (image_hashes or {}).get(split, [])
         rows = []
         for index, ma_benh_nhan in enumerate(ids):
@@ -40,10 +40,10 @@ def _write_splits(root, patient_ids, manifest, image_hashes=None):
     manifest = dict(manifest)
     if manifest.get("patient_ids_verified") is True:
         manifest.setdefault("source_patient_identity_verified", True)
-    manifest.setdefault("split_counts", {split: len(ids) for split, ids in patient_ids.items()})
+    manifest.setdefault("split_counts", {split: len(ids) for split, ids in danh_sach_ma_benh_nhan.items()})
     (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if manifest.get("source_patient_identity_verified") is True:
-        attach_source_identity_evidence(root)
+        gan_kem_bang_chung_dinh_danh_nguon(root)
 
 
 def test_image_level_training_integrity_does_not_require_patient_ids(tmp_path, monkeypatch):
@@ -54,13 +54,13 @@ def test_image_level_training_integrity_does_not_require_patient_ids(tmp_path, m
         {"identity_limit": "No verified source Patient/Case IDs; split is image-level only"},
     )
 
-    status = validate_training_split_integrity(splits)
+    status = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits)
     assert status["status"] == "image_level_verified"
     assert status["patient_level_independence_verified"] is False
     assert status["integrity_checked_splits"] == ["train", "val", "test"]
     assert status["test_split_integrity_inspected"] is True
 
-    from ai_training.train_baseline_unet import train_baseline
+    from ai_training.train_baseline_unet import huan_luyen_baseline
 
     reached_loader = []
 
@@ -74,7 +74,7 @@ def test_image_level_training_integrity_does_not_require_patient_ids(tmp_path, m
     )
     output = tmp_path / "checkpoint-output"
     with pytest.raises(RuntimeError, match="image-level gate passed"):
-        train_baseline(splits_dir=splits, checkpoint_dir=output)
+        huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=output)
     assert reached_loader
     assert not output.exists()
 
@@ -108,20 +108,20 @@ def test_refinement_rejects_incomplete_image_level_split_before_reading_checkpoi
         encoding="utf-8",
     )
 
-    real_file_sha256 = refinement.file_sha256
+    real_file_sha256 = refinement.sha256_tep
 
     def reject_checkpoint_read(path):
         if Path(path).resolve() == checkpoint.resolve():
             raise AssertionError("The split identity gate must run before reading a checkpoint")
         return real_file_sha256(path)
 
-    monkeypatch.setattr(refinement, "file_sha256", reject_checkpoint_read)
+    monkeypatch.setattr(refinement, "sha256_tep", reject_checkpoint_read)
     with pytest.raises(ValueError, match="Split contains no samples"):
         refinement.run_refinement(tmp_path)
 
 
 def test_baseline_rejects_source_image_mask_shape_mismatch_before_output(tmp_path, monkeypatch):
-    from ai_training.train_baseline_unet import train_baseline
+    from ai_training.train_baseline_unet import huan_luyen_baseline
 
     splits = tmp_path / "verified-splits"
     splits.mkdir()
@@ -150,7 +150,7 @@ def test_baseline_rejects_source_image_mask_shape_mismatch_before_output(tmp_pat
         }),
         encoding="utf-8",
     )
-    attach_source_identity_evidence(splits)
+    gan_kem_bang_chung_dinh_danh_nguon(splits)
     monkeypatch.setattr(
         "ai_training.train_baseline_unet.get_train_val_dataloaders",
         lambda **_kwargs: pytest.fail("Mismatched source pair reached dataset loading"),
@@ -158,7 +158,7 @@ def test_baseline_rejects_source_image_mask_shape_mismatch_before_output(tmp_pat
     output = tmp_path / "checkpoint-output"
 
     with pytest.raises(ValueError, match="(?i)image/mask dimensions differ"):
-        train_baseline(splits_dir=splits, checkpoint_dir=output)
+        huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=output)
 
     assert not output.exists()
 
@@ -177,11 +177,11 @@ def test_verified_split_rejects_unreadable_source_mask(tmp_path):
     train_csv.to_csv(splits / "train.csv", index=False)
 
     with pytest.raises(ValueError, match="(?i)source mask is unreadable"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_baseline_rejects_nonbinary_mask_before_output(tmp_path, monkeypatch):
-    from ai_training.train_baseline_unet import train_baseline
+    from ai_training.train_baseline_unet import huan_luyen_baseline
 
     splits = tmp_path / "verified-splits"
     _write_splits(
@@ -201,13 +201,13 @@ def test_baseline_rejects_nonbinary_mask_before_output(tmp_path, monkeypatch):
     output = tmp_path / "checkpoint-output"
 
     with pytest.raises(ValueError, match="(?i)non-binary pixel values"):
-        train_baseline(splits_dir=splits, checkpoint_dir=output)
+        huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=output)
 
     assert not output.exists()
 
 
 def test_baseline_rejects_incomplete_split_before_creating_checkpoint_directory(tmp_path):
-    from ai_training.train_baseline_unet import train_baseline
+    from ai_training.train_baseline_unet import huan_luyen_baseline
 
     splits = tmp_path / "unverified-splits"
     splits.mkdir()
@@ -217,13 +217,13 @@ def test_baseline_rejects_incomplete_split_before_creating_checkpoint_directory(
     output = tmp_path / "checkpoint-output"
 
     with pytest.raises(ValueError, match="Required train split is missing"):
-        train_baseline(splits_dir=splits, checkpoint_dir=output)
+        huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=output)
 
     assert not output.exists()
 
 
 def test_baseline_blocks_checkpoint_without_provenance_before_creating_output(tmp_path):
-    from ai_training.train_baseline_unet import train_baseline
+    from ai_training.train_baseline_unet import huan_luyen_baseline
 
     splits = tmp_path / "verified-splits"
     _write_splits(
@@ -236,9 +236,9 @@ def test_baseline_blocks_checkpoint_without_provenance_before_creating_output(tm
     output = tmp_path / "checkpoint-output"
 
     with pytest.raises(ValueError, match="(?i)checkpoint provenance"):
-        train_baseline(
+        huan_luyen_baseline(
             splits_dir=splits,
-            checkpoint_dir=output,
+            thu_muc_checkpoint=output,
             initial_checkpoint_path=checkpoint,
         )
 
@@ -254,7 +254,7 @@ def test_verified_patient_split_rejects_patient_overlap(tmp_path):
     )
 
     with pytest.raises(ValueError, match="overlap"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_patient_split_accepts_disjoint_patients(tmp_path):
@@ -265,7 +265,7 @@ def test_verified_patient_split_accepts_disjoint_patients(tmp_path):
         {"patient_ids_verified": True},
     )
 
-    assert validate_training_split_identity(splits) == "patient_level_verified"
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "patient_level_verified"
 
 
 def test_patient_split_flags_without_source_identity_artifacts_are_not_verified(tmp_path):
@@ -287,7 +287,7 @@ def test_patient_split_flags_without_source_identity_artifacts_are_not_verified(
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(ValueError, match="(?i)source identity evidence"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_patient_split_rejects_patient_id_changed_after_split_creation(tmp_path):
@@ -303,7 +303,7 @@ def test_verified_patient_split_rejects_patient_id_changed_after_split_creation(
     train_rows.to_csv(duong_dan_huan_luyen, index=False)
 
     with pytest.raises(ValueError, match="(?i)patient_id.*source metadata"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 @pytest.mark.parametrize(
@@ -322,7 +322,7 @@ def test_verified_patient_split_rejects_changed_source_identity_artifact(tmp_pat
     duong_dan_nguon.write_bytes(duong_dan_nguon.read_bytes() + b" ")
 
     with pytest.raises(ValueError, match=f"(?i){error_pattern}"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_patient_split_rejects_hashed_synthetic_identity_attestation(tmp_path):
@@ -342,7 +342,7 @@ def test_verified_patient_split_rejects_hashed_synthetic_identity_attestation(tm
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(ValueError, match="(?i)identity manifest does not verify"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_synthetic_ids_cannot_claim_verified_source_patient_identity(tmp_path):
@@ -358,7 +358,7 @@ def test_synthetic_ids_cannot_claim_verified_source_patient_identity(tmp_path):
     )
 
     with pytest.raises(ValueError, match="(?i)patient-level independence"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_dataset_loader_loads_only_train_and_validation(tmp_path, monkeypatch):
@@ -379,7 +379,7 @@ def test_verified_dataset_loader_loads_only_train_and_validation(tmp_path, monke
             loaded.append((Path(csv_file).name, is_train))
 
     monkeypatch.setattr(training, "OvarianUltrasoundDataset", DatasetProbe)
-    training.load_verified_train_val_datasets(splits)
+    training.tai_danh_sach_tap_du_lieu_da_xac_minh_huan_luyen_kiem_dinh(splits)
 
     assert loaded == [("train.csv", True), ("val.csv", False)]
 
@@ -423,7 +423,7 @@ def test_baseline_uses_a_train_validation_only_loader(tmp_path, monkeypatch):
     monkeypatch.setattr(training, "get_dataloaders", test_inclusive_loader, raising=False)
 
     with pytest.raises(StopBeforeTraining):
-        training.train_baseline(splits_dir=splits, checkpoint_dir=tmp_path / "output")
+        training.huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=tmp_path / "output")
     assert loaded == ["train.csv", "val.csv"]
 
 
@@ -436,7 +436,7 @@ def test_verified_patient_split_rejects_a_row_without_patient_id(tmp_path):
     )
 
     with pytest.raises(ValueError, match="(?i)empty patient_id"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_training_split_rejects_duplicate_image_hash_between_splits(tmp_path):
@@ -450,7 +450,7 @@ def test_training_split_rejects_duplicate_image_hash_between_splits(tmp_path):
     )
 
     with pytest.raises(ValueError, match="(?i)image SHA-256 overlap"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_split_rejects_image_hash_metadata_mismatch(tmp_path):
@@ -481,10 +481,10 @@ def test_verified_split_rejects_image_hash_metadata_mismatch(tmp_path):
             }]
         ).to_csv(splits / f"{split}.csv", index=False)
     (splits / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    attach_source_identity_evidence(splits)
+    gan_kem_bang_chung_dinh_danh_nguon(splits)
 
     with pytest.raises(ValueError, match="(?i)image SHA-256 does not match the source file"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_split_rejects_mask_changed_after_hashing(tmp_path):
@@ -500,7 +500,7 @@ def test_verified_split_rejects_mask_changed_after_hashing(tmp_path):
     assert cv2.imwrite(str(train_row["mask_path"]), changed_mask)
 
     with pytest.raises(ValueError, match="(?i)mask SHA-256 does not match the source file"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_split_requires_mask_hash_column(tmp_path):
@@ -514,7 +514,7 @@ def test_verified_split_requires_mask_hash_column(tmp_path):
     pd.read_csv(duong_dan_huan_luyen).drop(columns=["mask_sha256"]).to_csv(duong_dan_huan_luyen, index=False)
 
     with pytest.raises(ValueError, match="(?i)mask_sha256 column"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_verified_patient_split_rejects_malformed_counts(tmp_path):
@@ -526,13 +526,13 @@ def test_verified_patient_split_rejects_malformed_counts(tmp_path):
     )
 
     with pytest.raises(ValueError, match="(?i)split_counts"):
-        validate_training_split_identity(splits)
+        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
 def test_candidate_training_pipelines_reject_incomplete_image_level_split(tmp_path):
     from ai_training.finetune_2d_unet import finetune
-    from ai_training.train_baseline_unet import train_baseline
-    from ai_training.train_full_unet import train_full
+    from ai_training.train_baseline_unet import huan_luyen_baseline
+    from ai_training.train_full_unet import huan_luyen_day_du
     from ai_training.train_standard_unet_gray_imagenet_norm import train as train_standard
     from ai_training.train_unetplusplus_resnet34 import train as train_unetplusplus
 
@@ -546,8 +546,8 @@ def test_candidate_training_pipelines_reject_incomplete_image_level_split(tmp_pa
     checkpoint = tmp_path / "checkpoint-not-read.pth"
     output_dirs = [tmp_path / f"candidate-output-{index}" for index in range(5)]
     pipelines = (
-        lambda output: train_baseline(splits_dir=splits, checkpoint_dir=output),
-        lambda output: train_full(split_dir=splits, output_dir=output, epochs=1),
+        lambda output: huan_luyen_baseline(splits_dir=splits, thu_muc_checkpoint=output),
+        lambda output: huan_luyen_day_du(thu_muc_tap_chia=splits, thu_muc_dau_ra=output, epochs=1),
         lambda output: finetune(split_dir=splits, checkpoint=checkpoint, output_dir=output, epochs=1),
         lambda output: train_standard(split_dir=splits, output_dir=output, epochs=1),
         lambda output: train_unetplusplus(split_dir=splits, output_dir=output, epochs=1),
@@ -559,7 +559,7 @@ def test_candidate_training_pipelines_reject_incomplete_image_level_split(tmp_pa
 
 
 def test_full_training_rejects_empty_legacy_split_before_reading_source_test(tmp_path):
-    from ai_training.train_full_unet import train_full
+    from ai_training.train_full_unet import huan_luyen_day_du
 
     split_dir = tmp_path / "legacy-sample-level-split"
     split_dir.mkdir()
@@ -577,7 +577,7 @@ def test_full_training_rejects_empty_legacy_split_before_reading_source_test(tmp
     output_dir = tmp_path / "training-output"
 
     with pytest.raises(ValueError, match="Split contains no samples"):
-        train_full(split_dir=split_dir, output_dir=output_dir, epochs=1)
+        huan_luyen_day_du(thu_muc_tap_chia=split_dir, thu_muc_dau_ra=output_dir, epochs=1)
 
     assert not output_dir.exists()
 
@@ -586,7 +586,7 @@ def test_full_training_reaches_model_build_for_image_level_split_without_patient
     import torch
 
     import ai_training.train_full_unet as full_training
-    from ai_training.train_full_unet import train_full
+    from ai_training.train_full_unet import huan_luyen_day_du
 
     class TinyDataset(torch.utils.data.Dataset):
         def __len__(self):
@@ -597,7 +597,7 @@ def test_full_training_reaches_model_build_for_image_level_split_without_patient
 
     monkeypatch.setattr(
         full_training,
-        "load_train_val_datasets",
+        "tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh",
         lambda _split_dir: (TinyDataset(), TinyDataset(), {"split_counts": {"train": 1, "val": 1, "test": 1}}),
     )
 
@@ -610,7 +610,7 @@ def test_full_training_reaches_model_build_for_image_level_split_without_patient
     monkeypatch.setattr(full_training, "StandardUNet", stop_at_model_build)
     output_dir = tmp_path / "training-output"
     with pytest.raises(StopBeforeTraining):
-        train_full(split_dir=tmp_path / "image-level", output_dir=output_dir, epochs=1)
+        huan_luyen_day_du(thu_muc_tap_chia=tmp_path / "image-level", thu_muc_dau_ra=output_dir, epochs=1)
     assert output_dir.is_dir()
 
 

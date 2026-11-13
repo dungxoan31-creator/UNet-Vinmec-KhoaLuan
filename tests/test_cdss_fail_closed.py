@@ -14,7 +14,7 @@ from backend.services.cdss_engine import (
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
 
-def _iota_eligible_context(**context):
+def _ngu_canh_iota_du_dieu_kien(**context):
     return {
         "is_persistent_adnexal_mass": True,
         "surgery_indicated": True,
@@ -22,7 +22,7 @@ def _iota_eligible_context(**context):
     }
 
 
-def _physiologic_follicle_findings(**overrides):
+def _ket_qua_ghi_nhan_nang_noan_sinh_ly(**overrides):
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
@@ -44,8 +44,8 @@ def _physiologic_follicle_findings(**overrides):
 
 
 def test_missing_descriptors_never_produce_a_risk_category():
-    result = CDSSReasoningEngine().evaluate_case(
-        vision_findings={"max_diameter_mm": 35.0}, patient_context={}
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        vision_findings={"max_diameter_mm": 35.0}, ngu_canh_benh_nhan={}
     )
     assert result["status"] == "INSUFFICIENT_DATA"
     assert result["orads_stratification"]["category"] is None
@@ -55,8 +55,8 @@ def test_missing_descriptors_never_produce_a_risk_category():
 
 
 def test_project_physiologic_follicle_rule_excludes_exactly_30_mm():
-    result = CDSSReasoningEngine().evaluate_case(
-        _physiologic_follicle_findings(max_diameter_mm=30.0),
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        _ket_qua_ghi_nhan_nang_noan_sinh_ly(max_diameter_mm=30.0),
         {"is_premenopausal": True},
     )
 
@@ -68,8 +68,8 @@ def test_project_physiologic_follicle_rule_excludes_exactly_30_mm():
 
 @pytest.mark.parametrize("diameter,expected_category", [(29.9, "O-RADS 1"), (30.0, None), (30.1, None)])
 def test_physiologic_policy_boundary_is_versioned_and_explicit(diameter, expected_category):
-    result = CDSSReasoningEngine().evaluate_case(
-        _physiologic_follicle_findings(max_diameter_mm=diameter), {"is_premenopausal": True}
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        _ket_qua_ghi_nhan_nang_noan_sinh_ly(max_diameter_mm=diameter), {"is_premenopausal": True}
     )
     assert result["orads_stratification"]["category"] == expected_category
     assert result["implementation_policy"]["diameter_rule_mm"] == "0 < diameter < 30"
@@ -95,7 +95,7 @@ def test_cdss_request_model_has_no_fabricated_clinical_defaults():
 
 @pytest.mark.parametrize("findings", [[], "invalid", 7])
 def test_engine_fails_closed_for_non_object_findings(findings):
-    result = CDSSReasoningEngine().evaluate_case(findings)
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings)
 
     assert result["status"] == "INSUFFICIENT_DATA"
     assert result["orads_stratification"]["category"] is None
@@ -143,7 +143,7 @@ def test_cdss_api_does_not_apply_iota_without_eligibility_context():
 
 
 def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         vision_findings={
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
@@ -159,7 +159,7 @@ def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
             "has_ascites": False,
             "has_peritoneal_nodules": False,
         },
-        patient_context={"is_postmenopausal": False},
+        ngu_canh_benh_nhan={"is_postmenopausal": False},
     )
     assert result["status"] == "RULE_MATCHED"
     assert result["orads_stratification"]["category"] == "O-RADS 2"
@@ -168,8 +168,8 @@ def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
 
 
 def test_orads_1_requires_explicit_premenopausal_physiologic_follicle():
-    result = CDSSReasoningEngine().evaluate_case(
-        _physiologic_follicle_findings(), {"is_premenopausal": True}
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        _ket_qua_ghi_nhan_nang_noan_sinh_ly(), {"is_premenopausal": True}
     )
 
     assert result["status"] == "RULE_MATCHED"
@@ -179,11 +179,11 @@ def test_orads_1_requires_explicit_premenopausal_physiologic_follicle():
 
 def test_orads_1_does_not_follow_from_size_without_confirmed_physiology():
     engine = CDSSReasoningEngine()
-    without_type = _physiologic_follicle_findings()
+    without_type = _ket_qua_ghi_nhan_nang_noan_sinh_ly()
     del without_type["physiologic_lesion_type"]
     del without_type["physiologic_morphology_confirmed"]
 
-    result = engine.evaluate_case(without_type, {"is_premenopausal": True})
+    result = engine.danh_gia_ca_benh(without_type, {"is_premenopausal": True})
     assert result["orads_stratification"]["category"] is None
 
     for change in (
@@ -194,14 +194,14 @@ def test_orads_1_does_not_follow_from_size_without_confirmed_physiology():
         {"physiologic_morphology_confirmed": False},
         {"has_solid_component": True},
     ):
-        result = engine.evaluate_case(
-            _physiologic_follicle_findings(**change), {"is_premenopausal": True}
+        result = engine.danh_gia_ca_benh(
+            _ket_qua_ghi_nhan_nang_noan_sinh_ly(**change), {"is_premenopausal": True}
         )
         assert result["orads_stratification"]["category"] is None
 
 
 def test_orads_1_requires_explicit_premenopausal_context():
-    result = CDSSReasoningEngine().evaluate_case(_physiologic_follicle_findings(), {})
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_ket_qua_ghi_nhan_nang_noan_sinh_ly(), {})
 
     assert result["status"] == "INSUFFICIENT_DATA"
     assert result["orads_stratification"]["category"] is None
@@ -209,8 +209,8 @@ def test_orads_1_requires_explicit_premenopausal_context():
 
 
 def test_unknown_morphology_field_cannot_be_ignored_for_low_risk_rule():
-    result = CDSSReasoningEngine().evaluate_case(
-        _physiologic_follicle_findings(wall_irreglar=True),
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        _ket_qua_ghi_nhan_nang_noan_sinh_ly(wall_irreglar=True),
         {"is_premenopausal": True},
     )
 
@@ -219,9 +219,9 @@ def test_unknown_morphology_field_cannot_be_ignored_for_low_risk_rule():
 
 
 def test_unknown_vision_fields_block_adnex_probabilities():
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         vision_findings={"wall_irreglar": True},
-        adnex_inputs=_adnex_inputs(),
+        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(),
     )
 
     assert (
@@ -233,7 +233,7 @@ def test_unknown_vision_fields_block_adnex_probabilities():
 
 
 def test_cdss_api_fails_closed_for_unknown_nested_finding_fields():
-    findings = _physiologic_follicle_findings(wall_irreglar=True)
+    findings = _ket_qua_ghi_nhan_nang_noan_sinh_ly(wall_irreglar=True)
     with TestClient(app) as client:
         phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
@@ -246,8 +246,8 @@ def test_cdss_api_fails_closed_for_unknown_nested_finding_fields():
 
 
 def test_conflicting_special_lesion_types_fail_closed_instead_of_selecting_first_rule():
-    findings = _physiologic_follicle_findings(classic_benign_lesion_type="dermoid")
-    result = CDSSReasoningEngine().evaluate_case(
+    findings = _ket_qua_ghi_nhan_nang_noan_sinh_ly(classic_benign_lesion_type="dermoid")
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         findings,
         {"is_premenopausal": True},
     )
@@ -257,13 +257,13 @@ def test_conflicting_special_lesion_types_fail_closed_instead_of_selecting_first
 
 
 def test_binary_mask_and_pathology_text_do_not_trigger_orads():
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         vision_findings={
             "max_diameter_mm": 45.0,
             "pathology": "endometrioma",
             "binary_mask_rle": {"size": [512, 512], "counts": [262144]},
         },
-        patient_context={"age": 32},
+        ngu_canh_benh_nhan={"age": 32},
     )
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
@@ -291,10 +291,10 @@ def test_conflicting_or_unsupported_descriptors_are_not_downgraded_to_simple_cys
         {"color_score": 4},
         {"acoustic_shadowing": True},
     ):
-        result = CDSSReasoningEngine().evaluate_case({**base, **change}, {})
+        result = CDSSReasoningEngine().danh_gia_ca_benh({**base, **change}, {})
         assert result["orads_stratification"]["category"] is None
 
-    missing_shadow_descriptor = CDSSReasoningEngine().evaluate_case(
+    missing_shadow_descriptor = CDSSReasoningEngine().danh_gia_ca_benh(
         {key: value for key, value in base.items() if key != "acoustic_shadowing"}, {}
     )
     assert missing_shadow_descriptor["status"] == "INSUFFICIENT_DATA"
@@ -316,13 +316,13 @@ def test_simple_cyst_rule_rejects_size_boundaries_and_nonfinite_values():
         "has_peritoneal_nodules": False,
     }
     for duong_kinh in (30.0, 0, -5, float("nan"), float("inf"), True):
-        result = CDSSReasoningEngine().evaluate_case(
+        result = CDSSReasoningEngine().danh_gia_ca_benh(
             {**base, "max_diameter_mm": duong_kinh}, {}
         )
         assert result["orads_stratification"]["category"] is None
 
     # Simple cyst >= 100mm matches O-RADS 3 under ACR O-RADS US v2022
-    result_large = CDSSReasoningEngine().evaluate_case(
+    result_large = CDSSReasoningEngine().danh_gia_ca_benh(
         {**base, "max_diameter_mm": 100.1}, {}
     )
     assert result_large["orads_stratification"]["category"] == "O-RADS 3"
@@ -342,14 +342,14 @@ def test_iota_simple_rules_use_explicit_clinician_feature_descriptors():
         "m4_irregular_multilocular_solid_ge_100mm": False,
         "m5_very_strong_color_doppler": False,
     }
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         {
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
             "ultrasound_exam_complete": True,
             "iota_simple_rules": descriptors,
         },
-        _iota_eligible_context(),
+        _ngu_canh_iota_du_dieu_kien(),
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "BENIGN"
@@ -362,14 +362,14 @@ def test_iota_simple_rules_use_explicit_clinician_feature_descriptors():
         "b3_acoustic_shadows": False,
         "m3_four_or_more_papillary_projections": True,
     }
-    malignant = CDSSReasoningEngine().evaluate_case(
+    malignant = CDSSReasoningEngine().danh_gia_ca_benh(
         {
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
             "ultrasound_exam_complete": True,
             "iota_simple_rules": malignant_descriptors,
         },
-        _iota_eligible_context(),
+        _ngu_canh_iota_du_dieu_kien(),
     )
     assert malignant["iota_evaluation"]["rule_verdict"] == "MALIGNANT"
 
@@ -405,7 +405,7 @@ def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, io
         "iota_simple_rules": descriptors,
     }
 
-    result = CDSSReasoningEngine().evaluate_case(findings, _iota_eligible_context())
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings, _ngu_canh_iota_du_dieu_kien())
 
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
@@ -416,7 +416,7 @@ def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, io
 def test_iota_simple_rules_require_persistent_surgical_candidate_context():
     descriptors = {feature: False for feature in IOTA_B_FEATURES + IOTA_M_FEATURES}
     descriptors["b3_acoustic_shadows"] = True
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         {
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
@@ -442,9 +442,9 @@ def test_iota_simple_rules_stay_unevaluated_outside_the_surgery_candidate_scope(
         "ultrasound_exam_complete": True,
         "iota_simple_rules": descriptors,
     }
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         findings,
-        _iota_eligible_context(surgery_indicated=False),
+        _ngu_canh_iota_du_dieu_kien(surgery_indicated=False),
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
@@ -455,14 +455,14 @@ def test_iota_simple_rules_stay_unevaluated_outside_the_surgery_candidate_scope(
 def test_iota_simple_rules_require_boolean_eligibility_attestations():
     descriptors = {feature: False for feature in IOTA_B_FEATURES + IOTA_M_FEATURES}
     descriptors["b3_acoustic_shadows"] = True
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         {
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
             "ultrasound_exam_complete": True,
             "iota_simple_rules": descriptors,
         },
-        _iota_eligible_context(is_persistent_adnexal_mass="true"),
+        _ngu_canh_iota_du_dieu_kien(is_persistent_adnexal_mass="true"),
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
@@ -486,14 +486,14 @@ def test_iota_simple_rules_are_inconclusive_for_mixed_or_no_features():
     )
     for positive_features in ((), ("b3_acoustic_shadows", "m1_irregular_solid_tumor")):
         descriptors = {name: name in positive_features for name in names}
-        result = CDSSReasoningEngine().evaluate_case(
+        result = CDSSReasoningEngine().danh_gia_ca_benh(
             {
                 "assessment_source": "clinician",
                 "modality": "ultrasound_2d",
                 "ultrasound_exam_complete": True,
                 "iota_simple_rules": descriptors,
             },
-            _iota_eligible_context(),
+            _ngu_canh_iota_du_dieu_kien(),
         )
         assert result["iota_evaluation"]["rule_verdict"] == "INCONCLUSIVE"
 
@@ -505,7 +505,7 @@ def test_iota_simple_rules_fail_closed_for_missing_malformed_or_unverified_featu
         "ultrasound_exam_complete": True,
         "iota_simple_rules": {"b3_acoustic_shadows": True},
     }
-    result = CDSSReasoningEngine().evaluate_case(base, _iota_eligible_context())
+    result = CDSSReasoningEngine().danh_gia_ca_benh(base, _ngu_canh_iota_du_dieu_kien())
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
     assert "iota_simple_rules.b1_unilocular_cyst" in result["iota_evaluation"]["missing_fields"]
 
@@ -522,10 +522,10 @@ def test_iota_simple_rules_fail_closed_for_missing_malformed_or_unverified_featu
             )},
         },
     }
-    assert CDSSReasoningEngine().evaluate_case(malformed, _iota_eligible_context())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    assert CDSSReasoningEngine().danh_gia_ca_benh(malformed, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
 
     unverified = {**base, "assessment_source": "ai"}
-    assert CDSSReasoningEngine().evaluate_case(unverified, _iota_eligible_context())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    assert CDSSReasoningEngine().danh_gia_ca_benh(unverified, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
 
 
 def _typical_dermoid_findings(**overrides):
@@ -568,9 +568,9 @@ def test_iota_malignant_rule_never_coexists_with_a_low_risk_orads_match():
         "has_ascites": True,
         "has_peritoneal_nodules": False,
     }
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         {**simple_cyst, "iota_simple_rules": iota_features},
-        _iota_eligible_context(),
+        _ngu_canh_iota_du_dieu_kien(),
     )
 
     assert result["status"] == "UNSUPPORTED_PATTERN"
@@ -600,9 +600,9 @@ def test_iota_m_feature_with_b_feature_cannot_fall_through_to_low_risk_orads():
     findings["color_score"] = 2
     findings["acoustic_shadowing"] = True
     findings["has_ascites"] = True
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         {**findings, "iota_simple_rules": descriptors},
-        _iota_eligible_context(),
+        _ngu_canh_iota_du_dieu_kien(),
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "INCONCLUSIVE"
@@ -627,9 +627,9 @@ def test_iota_m_feature_is_not_downgraded_when_other_features_are_missing():
         "has_peritoneal_nodules": False,
         "iota_simple_rules": {"m2_ascites": True},
     }
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         findings,
-        _iota_eligible_context(),
+        _ngu_canh_iota_du_dieu_kien(),
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
@@ -655,7 +655,7 @@ def test_unscoped_clinician_m_feature_cannot_be_overridden_by_low_risk_acr_field
         "has_peritoneal_nodules": False,
         "iota_simple_rules": {"m2_ascites": True},
     }
-    result = CDSSReasoningEngine().evaluate_case(findings, {})
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings, {})
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
     assert result["iota_evaluation"]["eligibility_status"] == "NOT_CONFIRMED"
@@ -680,7 +680,7 @@ def test_malformed_iota_feature_cannot_fall_through_to_low_risk_orads():
         "has_peritoneal_nodules": False,
         "iota_simple_rules": {"m2_ascites": "true"},
     }
-    result = CDSSReasoningEngine().evaluate_case(findings, _iota_eligible_context())
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings, _ngu_canh_iota_du_dieu_kien())
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
     assert "iota_simple_rules.m2_ascites" in result["iota_evaluation"]["missing_fields"]
@@ -700,7 +700,7 @@ def test_cdss_api_fails_closed_for_malformed_iota_descriptor_types():
             "/api/v1/cdss/evaluate",
             json={
                 "vision_findings": findings,
-                "patient_context": _iota_eligible_context(),
+                "patient_context": _ngu_canh_iota_du_dieu_kien(),
             },
         )
 
@@ -714,7 +714,7 @@ def test_cdss_api_fails_closed_for_malformed_iota_descriptor_types():
 
 
 def test_confirmed_typical_dermoid_shadowing_matches_orads_two():
-    result = CDSSReasoningEngine().evaluate_case(_typical_dermoid_findings(), {})
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_typical_dermoid_findings(), {})
 
     assert result["status"] == "RULE_MATCHED"
     assert result["orads_stratification"]["category"] == "O-RADS 2"
@@ -739,7 +739,7 @@ def test_cdss_api_matches_only_explicitly_confirmed_typical_dermoid():
     [(99.9, "O-RADS 2"), (100.0, "O-RADS 3")],
 )
 def test_typical_dermoid_orads_category_uses_ten_cm_boundary(diameter, category):
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         _typical_dermoid_findings(max_diameter_mm=diameter), {}
     )
 
@@ -762,7 +762,7 @@ def test_typical_dermoid_orads_category_uses_ten_cm_boundary(diameter, category)
     ],
 )
 def test_atypical_or_incomplete_dermoid_descriptions_do_not_get_orads_category(change):
-    result = CDSSReasoningEngine().evaluate_case(_typical_dermoid_findings(**change), {})
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_typical_dermoid_findings(**change), {})
 
     assert result["orads_stratification"]["category"] is None
 
@@ -785,7 +785,7 @@ def test_cdss_api_fails_closed_for_noncanonical_cyst_content(echogenicity):
 
 
 def test_acoustic_shadowing_alone_does_not_classify_a_dermoid():
-    result = CDSSReasoningEngine().evaluate_case(
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
         _typical_dermoid_findings(
             classic_benign_lesion_type=None,
             classic_benign_morphology_confirmed=None,
@@ -797,7 +797,7 @@ def test_acoustic_shadowing_alone_does_not_classify_a_dermoid():
     assert result["orads_stratification"]["category"] is None
 
 
-def _adnex_inputs(variant="WITH_CA125", **overrides):
+def _danh_sach_dau_vao_adnex(variant="WITH_CA125", **overrides):
     inputs = {
         "model_variant": variant,
         "age_years": 50.0,
@@ -848,7 +848,7 @@ def _adnex_inputs(variant="WITH_CA125", **overrides):
 def test_adnex_calculates_both_published_variants_and_returns_five_probabilities(
     variant, expected
 ):
-    result = CDSSReasoningEngine().evaluate_case(adnex_inputs=_adnex_inputs(variant))
+    result = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(variant))
 
     evaluation = result["adnex_evaluation"]
     assert evaluation["status"] == "EVALUATED_RUO"
@@ -864,11 +864,11 @@ def test_adnex_calculates_both_published_variants_and_returns_five_probabilities
 
 def test_adnex_is_not_evaluated_when_any_predictor_is_missing_or_null():
     for inputs in (
-        {key: value for key, value in _adnex_inputs().items() if key != "has_ascites"},
-        _adnex_inputs(has_ascites=None),
-        _adnex_inputs(model_variant=None),
+        {key: value for key, value in _danh_sach_dau_vao_adnex().items() if key != "has_ascites"},
+        _danh_sach_dau_vao_adnex(has_ascites=None),
+        _danh_sach_dau_vao_adnex(model_variant=None),
     ):
-        evaluation = CDSSReasoningEngine().evaluate_case(adnex_inputs=inputs)[
+        evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)[
             "adnex_evaluation"
         ]
         assert evaluation["status"] == "NOT_EVALUATED"
@@ -881,7 +881,7 @@ def test_adnex_is_not_evaluated_when_any_predictor_is_missing_or_null():
     [{1: "unexpected", "unexpected": 1}, {"model_variant": []}],
 )
 def test_engine_fails_closed_for_malformed_adnex_objects(inputs):
-    evaluation = CDSSReasoningEngine().evaluate_case(adnex_inputs=inputs)[
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)[
         "adnex_evaluation"
     ]
 
@@ -901,8 +901,8 @@ def test_engine_fails_closed_for_malformed_adnex_objects(inputs):
     ],
 )
 def test_adnex_fails_closed_outside_explicit_model_scope(change):
-    evaluation = CDSSReasoningEngine().evaluate_case(
-        adnex_inputs=_adnex_inputs(**change)
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(
+        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change)
     )["adnex_evaluation"]
 
     assert evaluation["status"] == "NOT_EVALUATED"
@@ -910,10 +910,10 @@ def test_adnex_fails_closed_outside_explicit_model_scope(change):
 
 
 def test_adnex_fails_closed_when_same_assessment_marks_a_physiologic_follicle():
-    result = CDSSReasoningEngine().evaluate_case(
-        vision_findings=_physiologic_follicle_findings(max_diameter_mm=20.0),
-        patient_context={"is_premenopausal": True},
-        adnex_inputs=_adnex_inputs(physiologic_follicle_confirmed=False),
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        vision_findings=_ket_qua_ghi_nhan_nang_noan_sinh_ly(max_diameter_mm=20.0),
+        ngu_canh_benh_nhan={"is_premenopausal": True},
+        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(physiologic_follicle_confirmed=False),
     )
 
     assert result["orads_stratification"]["category"] == "O-RADS 1"
@@ -938,8 +938,8 @@ def test_adnex_fails_closed_when_same_request_has_conflicting_lesion_descriptors
         "has_peritoneal_nodules": False,
     }
 
-    result = CDSSReasoningEngine().evaluate_case(
-        findings, {}, _adnex_inputs()
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        findings, {}, _danh_sach_dau_vao_adnex()
     )
 
     adnex = result["adnex_evaluation"]
@@ -972,8 +972,8 @@ def test_adnex_fails_closed_when_same_request_has_conflicting_lesion_descriptors
 def test_adnex_fails_closed_when_present_duplicate_vision_predictor_has_invalid_type(
     field, value
 ):
-    result = CDSSReasoningEngine().evaluate_case(
-        {field: value}, {}, _adnex_inputs()
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        {field: value}, {}, _danh_sach_dau_vao_adnex()
     )
 
     adnex = result["adnex_evaluation"]
@@ -993,9 +993,9 @@ def test_adnex_fails_closed_when_present_duplicate_vision_predictor_has_invalid_
 def test_adnex_fails_closed_when_patient_context_conflicts_with_eligibility(
     patient_context,
 ):
-    evaluation = CDSSReasoningEngine().evaluate_case(
-        patient_context=patient_context,
-        adnex_inputs=_adnex_inputs(),
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(
+        ngu_canh_benh_nhan=patient_context,
+        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(),
     )["adnex_evaluation"]
 
     assert evaluation["status"] == "NOT_EVALUATED"
@@ -1022,8 +1022,8 @@ def test_adnex_fails_closed_when_patient_context_conflicts_with_eligibility(
     ],
 )
 def test_adnex_rejects_invalid_or_extreme_predictors_without_probabilities(change):
-    evaluation = CDSSReasoningEngine().evaluate_case(
-        adnex_inputs=_adnex_inputs(**change)
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(
+        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change)
     )["adnex_evaluation"]
 
     assert evaluation["status"] == "NOT_EVALUATED"
@@ -1032,8 +1032,8 @@ def test_adnex_rejects_invalid_or_extreme_predictors_without_probabilities(chang
 
 def test_adnex_uses_published_categories_for_more_than_three_papillary_projections():
     engine = CDSSReasoningEngine()
-    four = engine.evaluate_case(adnex_inputs=_adnex_inputs(papillary_projections_count=4))
-    more = engine.evaluate_case(adnex_inputs=_adnex_inputs(papillary_projections_count=7))
+    four = engine.danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(papillary_projections_count=4))
+    more = engine.danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(papillary_projections_count=7))
 
     assert more["adnex_evaluation"]["status"] == "EVALUATED_RUO"
     assert more["adnex_evaluation"]["probabilities"] == pytest.approx(
@@ -1045,7 +1045,7 @@ def test_adnex_api_evaluates_typed_request_and_keeps_incomplete_request_fail_clo
     with TestClient(app) as client:
         complete = client.post(
             "/api/v1/cdss/evaluate",
-            json={"adnex_inputs": _adnex_inputs()},
+            json={"adnex_inputs": _danh_sach_dau_vao_adnex()},
         )
         incomplete = client.post(
             "/api/v1/cdss/evaluate",

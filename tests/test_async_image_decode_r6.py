@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool as starlette_run_in_threadpo
 
 from backend.app.main import app
 from backend.app.routers import inference
-from backend.db.database import Base, FacilityModel, get_db
+from backend.db.database import Base, FacilityModel, lay_db
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
@@ -147,7 +147,7 @@ def test_upload_image_offloads_cpu_bound_png(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         png_bytes = make_test_png(256, 256)
         with TestClient(app) as client:
@@ -160,7 +160,7 @@ def test_upload_image_offloads_cpu_bound_png(tmp_path, monkeypatch):
         assert "_preflight_raster_dimensions" in called_functions
         assert "decode_ultrasound_image" in called_functions
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -191,7 +191,7 @@ def test_upload_image_offloads_cpu_bound_dicom(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         dcm_bytes = make_test_dicom()
         with TestClient(app) as client:
@@ -206,5 +206,5 @@ def test_upload_image_offloads_cpu_bound_dicom(tmp_path, monkeypatch):
         assert "save_as" in called_functions
         assert "decode_ultrasound_image" in called_functions
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

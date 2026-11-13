@@ -36,7 +36,7 @@ def test_questionnaire_medians_and_no_fake_participants():
         {"participant_code": "TECH-01", "session_id": "sess-tech", "item_id": "learnability", "rating": 4, "na_reason": None},
     ]
 
-    summary = summarize_questionnaire(responses, participants, study_status="CONDUCTED")
+    summary = summarize_questionnaire(responses, participants, trang_thai_ca_chup="CONDUCTED")
 
     # Participant counts
     assert summary["participant_counts"]["total_unique"] == 4
@@ -96,7 +96,7 @@ def test_feedback_html_escaped():
         }
     ]
 
-    summary = summarize_questionnaire(responses, participants, study_status="CONDUCTED")
+    summary = summarize_questionnaire(responses, participants, trang_thai_ca_chup="CONDUCTED")
     feedback_entries = summary["feedback"]
     assert len(feedback_entries) == 1
     escaped = feedback_entries[0]["feedback"]
@@ -108,10 +108,10 @@ def test_feedback_html_escaped():
 
 def test_study_status_preservation():
     # Explicit study_status passed must be preserved
-    summary_planned = summarize_questionnaire([], [], study_status="PLANNED")
+    summary_planned = summarize_questionnaire([], [], trang_thai_ca_chup="PLANNED")
     assert summary_planned["study_status"] == "PLANNED"
 
-    summary_not_conducted = summarize_questionnaire([], [], study_status="NOT_CONDUCTED")
+    summary_not_conducted = summarize_questionnaire([], [], trang_thai_ca_chup="NOT_CONDUCTED")
     assert summary_not_conducted["study_status"] == "NOT_CONDUCTED"
 
 

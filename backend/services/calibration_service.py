@@ -11,8 +11,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from backend.core.calibration import derive_pixel_spacing_from_caliper, normalize_pixel_spacing
-from backend.services.image_service import extract_dicom_calibration_spacing
+from backend.core.calibration import suy_ra_khoang_cach_diem_anh_tu_caliper, chuan_hoa_khoang_cach_diem_anh
+from backend.services.image_service import trich_xuat_khoang_cach_hieu_chuan_dicom
 
 
 def calibrate_by_two_point_caliper(
@@ -21,7 +21,7 @@ def calibrate_by_two_point_caliper(
     known_distance_mm: float,
 ) -> dict[str, Any]:
     """Derive calibration from two manual caliper points and known real distance."""
-    spacing = derive_pixel_spacing_from_caliper(point1, point2, known_distance_mm)
+    spacing = suy_ra_khoang_cach_diem_anh_tu_caliper(point1, point2, known_distance_mm)
     if spacing is not None:
         return {
             "pixel_spacing_mm": spacing,
@@ -39,15 +39,15 @@ def calibrate_by_two_point_caliper(
     }
 
 
-def detect_ruler_spacing_from_raster(image_np: np.ndarray) -> tuple[float | None, float]:
+def detect_ruler_spacing_from_raster(np_anh: np.ndarray) -> tuple[float | None, float]:
     """
     Detects periodic depth ruler tick marks in the image margins (left or right 12% strip).
     Returns (spacing_mm_per_px, confidence) or (None, 0.0).
     """
-    if image_np is None or len(image_np.shape) < 2:
+    if np_anh is None or len(np_anh.shape) < 2:
         return None, 0.0
 
-    gray = cv2.cvtColor(image_np, cv2.COLOR_BGR2GRAY) if len(image_np.shape) == 3 else image_np
+    gray = cv2.cvtColor(np_anh, cv2.COLOR_BGR2GRAY) if len(np_anh.shape) == 3 else np_anh
     h, w = gray.shape[:2]
     if h < 100 or w < 100:
         return None, 0.0
@@ -118,7 +118,7 @@ def detect_ruler_spacing_from_raster(image_np: np.ndarray) -> tuple[float | None
 
     if best_spacing is not None and best_conf >= 0.7:
         try:
-            norm_spacing = normalize_pixel_spacing(round(best_spacing, 4))
+            norm_spacing = chuan_hoa_khoang_cach_diem_anh(round(best_spacing, 4))
             return norm_spacing, round(best_conf, 2)
         except Exception:
             return None, 0.0
@@ -135,7 +135,7 @@ def get_automatic_calibration(
     """
     # 1. Try DICOM
     if file_path.lower().endswith(".dcm"):
-        dcm_spacing = extract_dicom_calibration_spacing(file_path)
+        dcm_spacing = trich_xuat_khoang_cach_hieu_chuan_dicom(file_path)
         if dcm_spacing is not None:
             return {
                 "pixel_spacing_mm": dcm_spacing,

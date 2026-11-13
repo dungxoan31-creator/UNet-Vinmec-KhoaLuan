@@ -11,10 +11,10 @@ from sqlalchemy import bindparam, create_engine, inspect, text
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.pool import NullPool
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_ADMIN_EMAIL = "dungxoan31@gmail.com"
-CANONICAL_ROLES = {"ADMIN", "DOCTOR"}
-REQUIRED_USER_COLUMNS = {
+GOC_DU_AN = Path(__file__).resolve().parents[1]
+EMAIL_QUAN_TRI_VIEN_MAC_DINH = "dungxoan31@gmail.com"
+DANH_SACH_VAI_TRO_CHUAN_TAC = {"ADMIN", "DOCTOR"}
+DANH_SACH_COT_NGUOI_DUNG_BAT_BUOC = {
     "id",
     "email",
     "email_verified",
@@ -28,7 +28,7 @@ REQUIRED_USER_COLUMNS = {
 
 
 def configured_admin_email(value: str | None) -> str:
-    email = (value or DEFAULT_ADMIN_EMAIL).strip().casefold()
+    email = (value or EMAIL_QUAN_TRI_VIEN_MAC_DINH).strip().casefold()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise ValueError("invalid_admin_email")
     return email
@@ -46,10 +46,10 @@ def masked_email(email: str | None) -> str:
     return f"{local[:1]}***@{masked_domain}"
 
 
-def database_target(explicit: str | None) -> str | URL:
+def muc_tieu_co_so_du_lieu(explicit: str | None) -> str | URL:
     target = explicit or os.environ.get("DATABASE_URL") or os.environ.get("APP_DB_PATH")
     if not target:
-        target = str(PROJECT_ROOT / "ovarian_ai.db")
+        target = str(GOC_DU_AN / "ovarian_ai.db")
     if target.startswith(("postgres://", "postgresql://")):
         prefix = "postgresql+psycopg://"
         target = prefix + target.split("://", 1)[1]
@@ -60,12 +60,12 @@ def database_target(explicit: str | None) -> str | URL:
         return url
     path = Path(target).expanduser()
     if not path.is_absolute():
-        path = PROJECT_ROOT / path
+        path = GOC_DU_AN / path
     return URL.create("sqlite", database=str(path.resolve()))
 
 
-def make_database_engine(target: str | None, *, read_only: bool) -> Engine:
-    url = database_target(target)
+def tao_engine_co_so_du_lieu(target: str | None, *, read_only: bool) -> Engine:
+    url = muc_tieu_co_so_du_lieu(target)
     connect_args: dict[str, Any] = {"timeout": 15}
     if url.get_backend_name() == "sqlite":
         if read_only:
@@ -85,18 +85,18 @@ def make_database_engine(target: str | None, *, read_only: bool) -> Engine:
     return create_engine(url, connect_args=connect_args, poolclass=NullPool)
 
 
-def add_issue(
+def them_van_de(
     issues: list[dict[str, Any]],
     code: str,
     message: str,
     *,
-    user_id: str | None = None,
+    ma_nguoi_dung: str | None = None,
     email: str | None = None,
     severity: str = "error",
 ) -> None:
     issue: dict[str, Any] = {"code": code, "severity": severity, "message": message}
-    if user_id is not None:
-        issue["user_id"] = user_id
+    if ma_nguoi_dung is not None:
+        issue["user_id"] = ma_nguoi_dung
     if email is not None:
         issue["email_masked"] = masked_email(email)
     issues.append(issue)
@@ -112,24 +112,24 @@ def _email_domain(email: str | None) -> str | None:
     return email.rsplit("@", 1)[1].strip().casefold()
 
 
-def preflight_report(connection, admin_email: str) -> dict[str, Any]:
+def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     inspector = inspect(connection)
     tables = set(inspector.get_table_names())
     missing_tables = {"users", "user_role_grants"} - tables
     if missing_tables:
-        add_issue(issues, "schema_incomplete", "Required authentication tables are missing.")
-        return _report(admin_email, 0, 0, issues)
+        them_van_de(issues, "schema_incomplete", "Required authentication tables are missing.")
+        return _report(email_quan_tri_vien, 0, 0, issues)
 
     user_columns = {column["name"] for column in inspector.get_columns("users")}
-    missing_columns = REQUIRED_USER_COLUMNS - user_columns
+    missing_columns = DANH_SACH_COT_NGUOI_DUNG_BAT_BUOC - user_columns
     grant_columns = {column["name"] for column in inspector.get_columns("user_role_grants")}
     if "user_id" not in grant_columns or "role" not in grant_columns:
-        add_issue(issues, "schema_incomplete", "Required role grant columns are missing.")
+        them_van_de(issues, "schema_incomplete", "Required role grant columns are missing.")
     if missing_columns:
-        add_issue(issues, "schema_incomplete", "Required authentication account columns are missing.")
+        them_van_de(issues, "schema_incomplete", "Required authentication account columns are missing.")
     if missing_columns or "user_id" not in grant_columns or "role" not in grant_columns:
-        return _report(admin_email, 0, 0, issues)
+        return _report(email_quan_tri_vien, 0, 0, issues)
 
     users = connection.execute(
         text(
@@ -154,11 +154,11 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
         if email:
             by_email.setdefault(email.casefold(), []).append(user)
         else:
-            add_issue(
+            them_van_de(
                 issues,
                 "missing_email",
                 "Account has no email address; assign and verify an identity before cutover.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 severity=account_severity,
             )
 
@@ -167,24 +167,24 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
         if is_active:
             active_users.append(user)
 
-        if user["role"] not in CANONICAL_ROLES:
-            add_issue(
+        if user["role"] not in DANH_SACH_VAI_TRO_CHUAN_TAC:
+            them_van_de(
                 issues,
                 "noncanonical_role",
                 "Account has a legacy or unsupported role that requires manual reconciliation.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 email=email or None,
                 severity=account_severity,
             )
         elif user["role"] == "ADMIN":
             legacy_admin_users.add(user_id)
         for role in grants.get(user_id, set()):
-            if role not in CANONICAL_ROLES:
-                add_issue(
+            if role not in DANH_SACH_VAI_TRO_CHUAN_TAC:
+                them_van_de(
                     issues,
                     "noncanonical_role",
                     "Account has a legacy or unsupported role grant that requires manual reconciliation.",
-                    user_id=user_id,
+                    ma_nguoi_dung=user_id,
                     email=email or None,
                     severity=account_severity,
                 )
@@ -192,41 +192,41 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
                 admin_grant_users.add(user_id)
 
         user_grants = grants.get(user_id, set())
-        if is_active and not (user_grants & CANONICAL_ROLES):
-            add_issue(
+        if is_active and not (user_grants & DANH_SACH_VAI_TRO_CHUAN_TAC):
+            them_van_de(
                 issues,
                 "missing_login_role_grant",
                 "Active account has no supported login role grant.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 email=email or None,
             )
-        if user["role"] in CANONICAL_ROLES and user["role"] not in user_grants:
-            add_issue(
+        if user["role"] in DANH_SACH_VAI_TRO_CHUAN_TAC and user["role"] not in user_grants:
+            them_van_de(
                 issues,
                 "role_grant_mismatch",
                 "The legacy role column has no matching role grant; reconcile permissions before cutover.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 email=email or None,
             )
 
         if is_active and (
             not email or not _is_true(user["email_verified"]) or not user["google_subject"]
         ):
-            add_issue(
+            them_van_de(
                 issues,
                 "identity_link_required",
                 "Active account needs a verified email and linked Google subject before cutover.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 email=email or None,
             )
 
         domain = _email_domain(email)
         if is_active and domain and domain not in {"gmail.com", "googlemail.com"}:
-            add_issue(
+            them_van_de(
                 issues,
                 "identity_domain_review_required",
                 "Confirm this account belongs to an approved Google Workspace domain before linking; hosted-domain evidence is not stored in the user record.",
-                user_id=user_id,
+                ma_nguoi_dung=user_id,
                 email=email,
                 severity="warning",
             )
@@ -234,7 +234,7 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
     for entries in by_email.values():
         if len(entries) > 1:
             email = (entries[0]["email"] or "").strip()
-            add_issue(
+            them_van_de(
                 issues,
                 "duplicate_email",
                 f"{len(entries)} accounts share the same email address after case normalization.",
@@ -242,20 +242,20 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
             )
     for entries in by_subject.values():
         if len(entries) > 1:
-            add_issue(
+            them_van_de(
                 issues,
                 "duplicate_google_subject",
                 "Multiple accounts share one Google subject; resolve the identity collision manually.",
             )
 
-    configured_admins = by_email.get(admin_email, [])
+    configured_admins = by_email.get(email_quan_tri_vien, [])
     configured_admin_ids = {str(user["id"]) for user in configured_admins}
     if len(configured_admins) != 1:
-        add_issue(
+        them_van_de(
             issues,
             "configured_admin_missing" if not configured_admins else "conflicting_admin",
             "The configured admin email must resolve to exactly one account.",
-            email=admin_email,
+            email=email_quan_tri_vien,
         )
     else:
         admin = configured_admins[0]
@@ -270,24 +270,24 @@ def preflight_report(connection, admin_email: str) -> dict[str, Any]:
             or not _is_true(admin["is_global_admin"])
             or admin["facility_id"] is not None
         ):
-            add_issue(
+            them_van_de(
                 issues,
                 "configured_admin_invariant_invalid",
                 "Configured admin must be active, Google-linked, dual-role, and global across facilities.",
-                user_id=admin_id,
-                email=admin_email,
+                ma_nguoi_dung=admin_id,
+                email=email_quan_tri_vien,
             )
 
     admin_identity_users = admin_grant_users | legacy_admin_users
     if len(admin_identity_users) != 1 or admin_identity_users != configured_admin_ids:
-        add_issue(
+        them_van_de(
             issues,
             "conflicting_admin",
             "Exactly one ADMIN grant must belong to the configured admin account.",
-            email=admin_email,
+            email=email_quan_tri_vien,
         )
 
-    return _report(admin_email, len(users), len(active_users), issues)
+    return _report(email_quan_tri_vien, len(users), len(active_users), issues)
 
 
 def _report(

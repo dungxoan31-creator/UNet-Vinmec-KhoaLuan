@@ -18,18 +18,18 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
 
 def synthetic_fixture_image():
-    from scripts.generate_synthetic_e2e_fixtures import FIXTURES_DIR, generate_fixtures
+    from scripts.generate_synthetic_e2e_fixtures import THU_MUC_FIXTURES, sinh_fixtures
 
-    anh = FIXTURES_DIR / "synthetic_left.png"
+    anh = THU_MUC_FIXTURES / "synthetic_left.png"
     if not anh.is_file():
-        generate_fixtures()
+        sinh_fixtures()
     if not anh.is_file():
         raise FileNotFoundError(f"Synthetic E2E fixture was not generated: {anh}")
     return anh
@@ -39,13 +39,13 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.routers import inference
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     duong_dan_anh = synthetic_fixture_image()
     assert duong_dan_anh.is_file()
-    assert model_registry.get_primary_adapter().is_loaded
+    assert model_registry.lay_bo_chuyen_doi_chinh().is_loaded
 
     db_engine = create_engine(
         f"sqlite:///{tmp_path / 'smoke.db'}", connect_args={"check_same_thread": False}
@@ -65,7 +65,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
         with Session(db_engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             with duong_dan_anh.open("rb") as anh:
@@ -74,13 +74,13 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
             ma_anh = uploaded.json()["image_id"]
             study_id = uploaded.json()["study_id"]
             lease = active_case_lease(client, study_id)
-            lease_headers = {
+            headers_quyen_giu = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
                 "X-Case-Expected-Revision": "0",
             }
 
-            predicted = client.post(f"/api/predict/{ma_anh}?generate_overlay=true", headers=lease_headers)
+            predicted = client.post(f"/api/predict/{ma_anh}?generate_overlay=true", headers=headers_quyen_giu)
             assert predicted.status_code == 200, predicted.text
             du_doan = predicted.json()
             assert du_doan["prediction_id"]
@@ -100,7 +100,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
             assert du_doan["cdss_classification"] == {}
 
             rle = du_doan["rle_mask"]
-            adapter = model_registry.get_primary_adapter()
+            adapter = model_registry.lay_bo_chuyen_doi_chinh()
             edited_mask = adapter.engine.rle_to_mask(rle)
             edited_mask[0:4, 0:4] = 1 - edited_mask[0:4, 0:4]
             edited_rle = adapter.engine.mask_to_rle(edited_mask)
@@ -177,7 +177,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
             assert audit.actor_id == "doctor"
             assert upload_audit.actor_id == "doctor"
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         db_engine.dispose()
 
 
@@ -197,7 +197,7 @@ def test_upload_with_unknown_study_does_not_leave_file(tmp_path, monkeypatch):
         with Session(db_engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         duong_dan_anh = synthetic_fixture_image()
         with TestClient(app) as client, duong_dan_anh.open("rb") as anh:
@@ -211,5 +211,5 @@ def test_upload_with_unknown_study_does_not_leave_file(tmp_path, monkeypatch):
         with Session(db_engine) as db:
             assert db.query(ImageModel).count() == 0
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         db_engine.dispose()

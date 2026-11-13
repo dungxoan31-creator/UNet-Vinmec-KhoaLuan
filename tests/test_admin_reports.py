@@ -14,7 +14,7 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     UserRoleGrantModel,
-    get_db,
+    lay_db,
 )
 
 
@@ -107,7 +107,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
 
     try:
         with TestClient(app) as client:
@@ -211,7 +211,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             forbidden_cases = client.get("/api/admin/reports/cases", headers=doc_headers)
             assert forbidden_cases.status_code == 403
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
 
 
 def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
@@ -276,9 +276,9 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
         with Session(engine) as db:
             yield db
 
-    previous_db_override = app.dependency_overrides.get(get_db)
+    previous_db_override = app.dependency_overrides.get(lay_db)
     previous_admin_override = app.dependency_overrides.get(require_admin)
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     app.dependency_overrides[require_admin] = lambda: quan_tri_vien
     try:
         with TestClient(app) as client:
@@ -310,9 +310,9 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
             assert productivity_rows[1][1] == doctor_name
     finally:
         if previous_db_override is None:
-            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(lay_db, None)
         else:
-            app.dependency_overrides[get_db] = previous_db_override
+            app.dependency_overrides[lay_db] = previous_db_override
         if previous_admin_override is None:
             app.dependency_overrides.pop(require_admin, None)
         else:

@@ -8,16 +8,16 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.app.security import require_clinical
-from backend.db.database import AuditLogModel, PatientDirectoryModel, UserModel, generate_patient_code, get_db
+from backend.db.database import AuditLogModel, PatientDirectoryModel, UserModel, sinh_ma_benh_nhan, lay_db
 from backend.schemas.schemas import PatientDirectoryCreateRequest, PatientDirectoryItem, PatientDirectoryUpdateRequest
 
 router = APIRouter(tags=["Patient Directory"])
 
 
-def _facility_id(current_user: UserModel) -> str:
-    if not current_user.facility_id:
+def _ma_co_so(nguoi_dung_hien_tai: UserModel) -> str:
+    if not nguoi_dung_hien_tai.facility_id:
         raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
-    return current_user.facility_id
+    return nguoi_dung_hien_tai.facility_id
 
 
 def _item(row: PatientDirectoryModel) -> PatientDirectoryItem:
@@ -32,7 +32,7 @@ def _item(row: PatientDirectoryModel) -> PatientDirectoryItem:
     )
 
 
-def _record_audit(db: Session, row: PatientDirectoryModel, action: str, user: UserModel, fields: list[str]) -> None:
+def _ghi_nhan_kiem_toan(db: Session, row: PatientDirectoryModel, action: str, user: UserModel, fields: list[str]) -> None:
     db.add(
         AuditLogModel(
             entity_name="patient_directory",
@@ -51,9 +51,9 @@ def list_patient_directory(
     offset: int = Query(0, ge=0),
     search: str | None = Query(None, max_length=120),
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
-    ma_co_so = _facility_id(current_user)
+    ma_co_so = _ma_co_so(current_user)
     query = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
@@ -72,11 +72,11 @@ def list_patient_directory(
 def create_patient_directory_entry(
     payload: PatientDirectoryCreateRequest,
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
-    ma_co_so = _facility_id(current_user)
+    ma_co_so = _ma_co_so(current_user)
     now = datetime.now(UTC)
-    patient_code = (payload.patient_code or "").strip() or generate_patient_code()
+    patient_code = (payload.patient_code or "").strip() or sinh_ma_benh_nhan()
     row = PatientDirectoryModel(
         id=str(uuid.uuid4()),
         facility_id=ma_co_so,
@@ -89,7 +89,7 @@ def create_patient_directory_entry(
         updated_at=now,
     )
     db.add(row)
-    _record_audit(db, row, "PATIENT_DIRECTORY_CREATED", current_user, ["patient_code", "display_name", "birth_year"])
+    _ghi_nhan_kiem_toan(db, row, "PATIENT_DIRECTORY_CREATED", current_user, ["patient_code", "display_name", "birth_year"])
     try:
         db.commit()
         db.refresh(row)
@@ -103,11 +103,11 @@ def create_patient_directory_entry(
 def get_patient_directory_entry(
     patient_id: str,
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     row = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.id == patient_id,
-        PatientDirectoryModel.facility_id == _facility_id(current_user),
+        PatientDirectoryModel.facility_id == _ma_co_so(current_user),
         PatientDirectoryModel.is_active.is_(True),
     ).first()
     if row is None:
@@ -120,9 +120,9 @@ def update_patient_directory_entry(
     patient_id: str,
     payload: PatientDirectoryUpdateRequest,
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
-    ma_co_so = _facility_id(current_user)
+    ma_co_so = _ma_co_so(current_user)
     now = datetime.now(UTC)
     changes = {
         "display_name": payload.display_name,
@@ -175,7 +175,7 @@ def update_patient_directory_entry(
     if row is None:
         db.rollback()
         raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ trong cơ sở hiện tại.")
-    _record_audit(db, row, "PATIENT_DIRECTORY_UPDATED", current_user, fields)
+    _ghi_nhan_kiem_toan(db, row, "PATIENT_DIRECTORY_UPDATED", current_user, fields)
     try:
         db.commit()
         db.refresh(row)
@@ -190,9 +190,9 @@ def deactivate_patient_directory_entry(
     patient_id: str,
     expected_version: int = Query(..., ge=1),
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
-    ma_co_so = _facility_id(current_user)
+    ma_co_so = _ma_co_so(current_user)
     row = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.id == patient_id,
         PatientDirectoryModel.facility_id == ma_co_so,
@@ -218,7 +218,7 @@ def deactivate_patient_directory_entry(
     row.is_active = False
     row.version = expected_version + 1
     row.updated_at = now
-    _record_audit(db, row, "PATIENT_DIRECTORY_DEACTIVATED", current_user, ["is_active"])
+    _ghi_nhan_kiem_toan(db, row, "PATIENT_DIRECTORY_DEACTIVATED", current_user, ["is_active"])
     try:
         db.commit()
     except Exception as exc:

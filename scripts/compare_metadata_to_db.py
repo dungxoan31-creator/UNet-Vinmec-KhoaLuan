@@ -11,9 +11,9 @@ os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "production-ready-hmac-secr
 from backend.db.database import Base
 
 
-def compare_db_to_metadata(db_path: str):
-    print(f"Comparing Base.metadata to SQLite DB: {db_path}")
-    conn = sqlite3.connect(db_path)
+def so_sanh_db_voi_du_lieu_mo_ta(duong_dan_db: str):
+    print(f"Comparing Base.metadata to SQLite DB: {duong_dan_db}")
+    conn = sqlite3.connect(duong_dan_db)
     cur = conn.cursor()
 
     # Get DB tables (excluding sqlite internal tables)
@@ -66,5 +66,5 @@ def compare_db_to_metadata(db_path: str):
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else "data/demo_workspace/ovarian_ai.db"
-    success = compare_db_to_metadata(target)
+    success = so_sanh_db_voi_du_lieu_mo_ta(target)
     sys.exit(0 if success else 1)

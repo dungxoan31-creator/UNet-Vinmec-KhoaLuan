@@ -34,8 +34,8 @@ class SpeckleFilter:
 
     @staticmethod
     def lee_filter(
-        image_gray: np.ndarray,
-        window_size: int = 5,
+        anh_xam: np.ndarray,
+        kich_thuoc_cua_so: int = 5,
         noise_variance: float = 0.04,
     ) -> np.ndarray:
         """Adaptive Lee Filter for multiplicative ultrasound speckle noise.
@@ -52,11 +52,11 @@ class SpeckleFilter:
         Returns:
             Denoised 2D uint8 image with preserved edges.
         """
-        if window_size % 2 == 0:
-            window_size += 1
+        if kich_thuoc_cua_so % 2 == 0:
+            kich_thuoc_cua_so += 1
 
-        img_float = image_gray.astype(np.float32)
-        ksize = (window_size, window_size)
+        img_float = anh_xam.astype(np.float32)
+        ksize = (kich_thuoc_cua_so, kich_thuoc_cua_so)
 
         # Fast local mean and variance using box filter O(1) per pixel
         local_mean = cv2.boxFilter(img_float, -1, ksize, borderType=cv2.BORDER_REFLECT)
@@ -74,7 +74,7 @@ class SpeckleFilter:
 
     @staticmethod
     def srad_filter(
-        image_gray: np.ndarray,
+        anh_xam: np.ndarray,
         n_iter: int = 8,
         dt: float = 0.1,
         q0: float = 0.15,
@@ -104,7 +104,7 @@ class SpeckleFilter:
         Returns:
             Denoised 2D uint8 image with sharp boundaries.
         """
-        intensity = image_gray.astype(np.float32) / 255.0
+        intensity = anh_xam.astype(np.float32) / 255.0
         dt = min(max(dt, 0.01), 0.25)
 
         for t in range(n_iter):
@@ -166,12 +166,12 @@ class CaliperInpainter:
         self.inpaint_radius = inpaint_radius
 
     @staticmethod
-    def detect_calipers(
-        image_np: np.ndarray,
+    def phat_hien_danh_sach_caliper(
+        np_anh: np.ndarray,
         intensity_threshold: int = 238,
         max_stroke_thickness: float = 2.4,
-        max_component_area: int = 650,
-        min_component_area: int = 2,
+        dien_tich_thanh_phan_toi_da: int = 650,
+        dien_tich_thanh_phan_toi_thieu: int = 2,
     ) -> np.ndarray:
         """Detect synthetic ultrasound calipers, crosshairs, tick marks, and text overlays.
 
@@ -185,10 +185,10 @@ class CaliperInpainter:
         Returns:
             Binary mask (2D uint8) of detected calipers (255 for marker, 0 elsewhere).
         """
-        if len(image_np.shape) == 3:
-            gray = cv2.cvtColor(image_np, cv2.COLOR_BGR2GRAY)
+        if len(np_anh.shape) == 3:
+            gray = cv2.cvtColor(np_anh, cv2.COLOR_BGR2GRAY)
             # Detect colored calipers (yellow, cyan, green calipers in Doppler or modern machines)
-            b, g, r = image_np[:, :, 0], image_np[:, :, 1], image_np[:, :, 2]
+            b, g, r = np_anh[:, :, 0], np_anh[:, :, 1], np_anh[:, :, 2]
             color_diff = np.maximum(
                 np.abs(r.astype(np.int16) - g.astype(np.int16)),
                 np.maximum(
@@ -198,7 +198,7 @@ class CaliperInpainter:
             )
             color_marker_candidates = (color_diff > 30) & (gray > 80)
         else:
-            gray = image_np.copy()
+            gray = np_anh.copy()
             color_marker_candidates = np.zeros_like(gray, dtype=bool)
 
         # High-intensity thresholding for bright annotations & calipers
@@ -226,7 +226,7 @@ class CaliperInpainter:
 
             # True biological cyst walls typically span larger connected areas (> 800-2000 px).
             # Calipers, ticks, dotted lines, and characters are compact/small.
-            if min_component_area <= area <= max_component_area and w <= 160 and h <= 80:
+            if dien_tich_thanh_phan_toi_thieu <= area <= dien_tich_thanh_phan_toi_da and w <= 160 and h <= 80:
                 comp_binary = (danh_sach_nhan == i).astype(np.uint8) * 255
                 # Distance transform to verify thin synthetic stroke (<= max_stroke_thickness)
                 dist = cv2.distanceTransform(comp_binary, cv2.DIST_L2, 3)
@@ -253,7 +253,7 @@ class CaliperInpainter:
 
     def inpaint(
         self,
-        image_np: np.ndarray,
+        np_anh: np.ndarray,
         marker_mask: np.ndarray | None = None,
         dilate_radius: int = 1,
     ) -> tuple[np.ndarray, np.ndarray]:
@@ -268,10 +268,10 @@ class CaliperInpainter:
             Tuple of (inpainted_image, detected_marker_mask).
         """
         if marker_mask is None:
-            marker_mask = self.detect_calipers(image_np)
+            marker_mask = self.phat_hien_danh_sach_caliper(np_anh)
 
         if np.sum(marker_mask) == 0:
-            return image_np.copy(), marker_mask
+            return np_anh.copy(), marker_mask
 
         # Dilate slightly to ensure full coverage of boundary pixels
         if dilate_radius > 0:
@@ -282,7 +282,7 @@ class CaliperInpainter:
             inp_mask = marker_mask
 
         # Apply OpenCV inpainting
-        inpainted = cv2.inpaint(image_np, inp_mask, inpaintRadius=self.inpaint_radius, flags=self.method_flag)
+        inpainted = cv2.inpaint(np_anh, inp_mask, inpaintRadius=self.inpaint_radius, flags=self.method_flag)
         return inpainted, marker_mask
 
 
@@ -336,11 +336,11 @@ class UltrasoundMetrics:
     @staticmethod
     def compute_snr_gain(
         noisy_roi: np.ndarray,
-        filtered_roi: np.ndarray,
+        roi_da_loc: np.ndarray,
     ) -> dict[str, float]:
         """Compute Signal-to-Noise Ratio (SNR) and gain in dB for a homogeneous region."""
         n_float = noisy_roi.astype(np.float32)
-        f_float = filtered_roi.astype(np.float32)
+        f_float = roi_da_loc.astype(np.float32)
 
         mean_n, std_n = float(np.mean(n_float)), float(np.std(n_float))
         mean_f, std_f = float(np.mean(f_float)), float(np.std(f_float))
@@ -369,12 +369,12 @@ class UltrasoundMetrics:
     @staticmethod
     def compute_cnr(
         image: np.ndarray,
-        lesion_mask: np.ndarray,
+        mat_na_ton_thuong: np.ndarray,
         background_mask: np.ndarray,
     ) -> float:
         """Compute Contrast-to-Noise Ratio (CNR) between lesion interior and surrounding tissue."""
         img_f = image.astype(np.float32)
-        lesion_vals = img_f[lesion_mask > 0]
+        lesion_vals = img_f[mat_na_ton_thuong > 0]
         bg_vals = img_f[background_mask > 0]
 
         if lesion_vals.size == 0 or bg_vals.size == 0:
@@ -460,19 +460,19 @@ class UltrasoundEnhancer:
 
     def letterbox_resize(
         self,
-        image_np: np.ndarray,
-        target_size: tuple[int, int] | None = None,
-        is_mask: bool = False,
+        np_anh: np.ndarray,
+        kich_thuoc_muc_tieu: tuple[int, int] | None = None,
+        la_mat_na: bool = False,
     ) -> tuple[np.ndarray, dict[str, Any]]:
         """Letterbox resize preserving exact aspect ratio via symmetric black borders.
 
         Matches UltrasoundPreprocessor specification for zero-drift inference.
         """
-        if target_size is None:
-            target_size = self.target_size
+        if kich_thuoc_muc_tieu is None:
+            kich_thuoc_muc_tieu = self.target_size
 
-        target_w, target_h = target_size
-        orig_h, orig_w = image_np.shape[:2]
+        target_w, target_h = kich_thuoc_muc_tieu
+        orig_h, orig_w = np_anh.shape[:2]
 
         scale = min(target_w / orig_w, target_h / orig_h)
         new_w = int(orig_w * scale)
@@ -481,17 +481,17 @@ class UltrasoundEnhancer:
         if new_w < 1 or new_h < 1:
             raise ValueError("Input aspect ratio collapses a resize dimension at target size.")
 
-        interp = cv2.INTER_NEAREST if is_mask else cv2.INTER_LINEAR
-        resized = cv2.resize(image_np, (new_w, new_h), interpolation=interp)
+        interp = cv2.INTER_NEAREST if la_mat_na else cv2.INTER_LINEAR
+        resized = cv2.resize(np_anh, (new_w, new_h), interpolation=interp)
 
         pad_x = (target_w - new_w) // 2
         pad_y = (target_h - new_h) // 2
 
-        if len(image_np.shape) == 3:
-            padded = np.zeros((target_h, target_w, image_np.shape[2]), dtype=image_np.dtype)
+        if len(np_anh.shape) == 3:
+            padded = np.zeros((target_h, target_w, np_anh.shape[2]), dtype=np_anh.dtype)
             padded[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
         else:
-            padded = np.zeros((target_h, target_w), dtype=image_np.dtype)
+            padded = np.zeros((target_h, target_w), dtype=np_anh.dtype)
             padded[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
 
         transform_params = {
@@ -511,8 +511,8 @@ class UltrasoundEnhancer:
 
     def enhance_and_preprocess(
         self,
-        image_np: np.ndarray,
-        denoise_override: str | None = None,
+        np_anh: np.ndarray,
+        ghi_de_khu_nhieu: str | None = None,
         inpaint_override: bool | None = None,
     ) -> dict[str, Any]:
         """Execute full end-to-end preprocessing & enhancement pipeline.
@@ -533,17 +533,17 @@ class UltrasoundEnhancer:
                 - transform_params: Scaling and padding metadata
                 - metrics: Quantitative EPI, SNR gain, ENL, and similarity scores
         """
-        if not isinstance(image_np, np.ndarray) or image_np.size == 0:
+        if not isinstance(np_anh, np.ndarray) or np_anh.size == 0:
             raise ValueError("Input image_np must be a valid non-empty NumPy array.")
 
         # 1. Grayscale normalization
-        if len(image_np.shape) == 3:
-            orig_gray = cv2.cvtColor(image_np, cv2.COLOR_BGR2GRAY)
+        if len(np_anh.shape) == 3:
+            orig_gray = cv2.cvtColor(np_anh, cv2.COLOR_BGR2GRAY)
         else:
-            orig_gray = image_np.copy()
+            orig_gray = np_anh.copy()
 
         do_inpaint = self.enable_caliper_removal if inpaint_override is None else inpaint_override
-        denoise_mode = self.denoise_method if denoise_override is None else denoise_override.lower()
+        denoise_mode = self.denoise_method if ghi_de_khu_nhieu is None else ghi_de_khu_nhieu.lower()
 
         # 2. Inpainting calipers & markers
         caliper_mask = np.zeros_like(orig_gray, dtype=np.uint8)
@@ -556,7 +556,7 @@ class UltrasoundEnhancer:
         if denoise_mode == "lee":
             denoised_gray = self.speckle_filter.lee_filter(
                 inpainted_gray,
-                window_size=self.lee_window_size,
+                kich_thuoc_cua_so=self.lee_window_size,
                 noise_variance=self.lee_noise_var,
             )
         elif denoise_mode == "srad":

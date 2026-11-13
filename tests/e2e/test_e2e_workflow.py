@@ -50,7 +50,7 @@ from backend.db.database import (  # noqa: E402
     UserRoleGrantModel,
     init_db,
 )
-from tests.helpers.synthetic_inference import enable_synthetic_inference  # noqa: E402
+from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +62,7 @@ def e2e_client(tmp_path_factory):
         def setattr(self, target, name, value):
             setattr(target, name, value)
 
-    enable_synthetic_inference(_SimpleMonkeyPatch(), model_registry)
+    bat_suy_luan_tong_hop(_SimpleMonkeyPatch(), model_registry)
     return TestClient(app)
 
 

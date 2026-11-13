@@ -90,7 +90,7 @@ def overlay_test_env(tmp_path):
 def test_inference_engine_predict_default_no_overlay(monkeypatch):
     """InferenceEngine.run_inference defaults to generate_overlay=False."""
     from backend.app.config import model_registry
-    engine = model_registry.get_primary_adapter().engine
+    engine = model_registry.lay_bo_chuyen_doi_chinh().engine
     engine.forward_probabilities = lambda _tensor: np.zeros((512, 512), dtype=np.float32)
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     dummy_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -108,9 +108,9 @@ def test_inference_engine_predict_default_no_overlay(monkeypatch):
 def test_api_predict_default_no_overlay(overlay_test_env, monkeypatch):
     """POST /api/predict/{image_id} returns overlay_base64=None by default, unless ?generate_overlay=true."""
     from backend.app.config import model_registry
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
     client = overlay_test_env["client"]
     token = overlay_test_env["token"]
     anh = overlay_test_env["image"]
@@ -126,7 +126,7 @@ def test_api_predict_default_no_overlay(overlay_test_env, monkeypatch):
     lease = lease_resp.json()
     lease_token = lease["lease_token"]
 
-    lease_headers = {
+    headers_quyen_giu = {
         "Authorization": f"Bearer {token}",
         "X-Case-Lease-Token": lease_token,
         "X-Case-Page-Instance-Id": page_inst_id,
@@ -135,15 +135,15 @@ def test_api_predict_default_no_overlay(overlay_test_env, monkeypatch):
     }
 
     # 1. Default call -> overlay_base64 is None
-    resp_default = client.post(f"/api/predict/{anh.id}", headers=lease_headers)
+    resp_default = client.post(f"/api/predict/{anh.id}", headers=headers_quyen_giu)
     assert resp_default.status_code == 200, resp_default.text
     data_default = resp_default.json()
     assert data_default["overlay_base64"] is None, "API must not return overlay by default"
     assert data_default["rle_mask"] is not None
-    lease_headers["X-Case-Expected-Revision"] = str(data_default["review_revision"])
+    headers_quyen_giu["X-Case-Expected-Revision"] = str(data_default["review_revision"])
 
     # 2. Call with generate_overlay=true -> overlay_base64 is present
-    headers_with_overlay = {**lease_headers, "Idempotency-Key": str(uuid.uuid4())}
+    headers_with_overlay = {**headers_quyen_giu, "Idempotency-Key": str(uuid.uuid4())}
     resp_with_overlay = client.post(f"/api/predict/{anh.id}?generate_overlay=true", headers=headers_with_overlay)
     assert resp_with_overlay.status_code == 200, resp_with_overlay.text
     data_with_overlay = resp_with_overlay.json()

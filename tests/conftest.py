@@ -7,16 +7,16 @@ from pathlib import Path
 
 # Test fixtures must never be written into the application's default database.
 _runtime = tempfile.TemporaryDirectory(prefix="ova-pytest-")
-_runtime_root = Path(_runtime.name).resolve()
-_test_db_path = _runtime_root / "tests.sqlite3"
+_goc_luc_chay = Path(_runtime.name).resolve()
+_test_db_path = _goc_luc_chay / "tests.sqlite3"
 
 # These values must override the caller's shell. DATABASE_URL takes precedence
 # over APP_DB_PATH in backend.db.database, so setting only the latter does not
 # isolate a run when the developer environment contains a persistent URL.
 os.environ["APP_DB_PATH"] = str(_test_db_path)
 os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_path.as_posix()}"
-os.environ["APP_DATA_DIR"] = str(_runtime_root / "data")
-os.environ["APP_BACKUP_DIR"] = str(_runtime_root / "backups")
+os.environ["APP_DATA_DIR"] = str(_goc_luc_chay / "data")
+os.environ["APP_BACKUP_DIR"] = str(_goc_luc_chay / "backups")
 os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "test-only-patient-id-hmac-key-2026-10-21")
 os.environ["APP_ADMIN_EMAIL"] = "test-admin@example.test"
 
@@ -33,7 +33,7 @@ _test_paths = (
 )
 if _test_url.get_backend_name() != "sqlite" or _test_url_path != _test_db_path:
     raise RuntimeError("pytest requires an isolated SQLite database inside its disposable runtime")
-if any(not path.is_relative_to(_runtime_root) for path in _test_paths):
+if any(not path.is_relative_to(_goc_luc_chay) for path in _test_paths):
     raise RuntimeError("pytest database and storage targets must remain inside its disposable runtime")
 
 import pytest

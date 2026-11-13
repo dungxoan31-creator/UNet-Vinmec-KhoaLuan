@@ -84,9 +84,9 @@ def test_partial_patient_evidence_does_not_attach_replay_to_official_selection(t
         )
 
     monkeypatch.setattr(finalizer, "ROOT", tmp_path)
-    monkeypatch.setattr(finalizer, "RESULT_DIR", result_dir)
-    monkeypatch.setattr(finalizer, "SPLIT_DIR", split_dir)
-    monkeypatch.setattr(finalizer, "SELECTION_PATH", selection_path)
+    monkeypatch.setattr(finalizer, "THU_MUC_KET_QUA", result_dir)
+    monkeypatch.setattr(finalizer, "THU_MUC_TAP_CHIA", split_dir)
+    monkeypatch.setattr(finalizer, "DUONG_DAN_LUA_CHON", selection_path)
 
     finalizer.main()
 

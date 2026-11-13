@@ -23,7 +23,7 @@ def test_unetplusplus_manifest_selects_architecture_and_grayscale_normalization(
 
     assert engine.architecture_name == "U-Net++ (ResNet34 ImageNet)"
     diem_anh = torch.tensor([[[[0.449, 0.675]]]])
-    torch.testing.assert_close(engine.prepare_model_input(diem_anh), torch.tensor([[[[0.0, 1.0]]]]))
+    torch.testing.assert_close(engine.chuan_bi_dau_vao_mo_hinh(diem_anh), torch.tensor([[[[0.0, 1.0]]]]))
 
 
 def test_horizontal_flip_tta_unflips_and_averages_probabilities(monkeypatch):

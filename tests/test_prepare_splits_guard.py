@@ -42,7 +42,7 @@ def _metadata(root: Path, count_per_class: int = 12) -> pd.DataFrame:
 
 def test_image_level_split_ignores_and_removes_patient_ids(tmp_path):
     data = _metadata(tmp_path)
-    validated, evidence = prepare_splits.validate_image_split_metadata(data, root=tmp_path)
+    validated, evidence = prepare_splits.kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(data, root=tmp_path)
 
     assert "patient_id" not in validated
     assert evidence["patient_identity_used"] is False
@@ -62,7 +62,7 @@ def test_image_split_rejects_duplicate_content(tmp_path):
     data.loc[1, "image_path"] = data.loc[0, "image_path"]
 
     with pytest.raises(ValueError, match="Duplicate image content"):
-        prepare_splits.validate_image_split_metadata(data, root=tmp_path)
+        prepare_splits.kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(data, root=tmp_path)
 
 
 def test_image_split_rejects_misaligned_image_and_mask(tmp_path):
@@ -71,7 +71,7 @@ def test_image_split_rejects_misaligned_image_and_mask(tmp_path):
     assert cv2.imwrite(str(first_mask), np.zeros((16, 20), dtype=np.uint8))
 
     with pytest.raises(ValueError, match="dimensions differ"):
-        prepare_splits.validate_image_split_metadata(data, root=tmp_path)
+        prepare_splits.kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(data, root=tmp_path)
 
 
 def test_image_split_builder_writes_three_partitions_and_never_patient_ids(tmp_path, monkeypatch):
@@ -95,7 +95,7 @@ def test_image_split_builder_writes_three_partitions_and_never_patient_ids(tmp_p
 
 def test_create_image_level_splits_requires_valid_fractions(tmp_path):
     data = _metadata(tmp_path)
-    validated, _ = prepare_splits.validate_image_split_metadata(data, root=tmp_path)
+    validated, _ = prepare_splits.kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(data, root=tmp_path)
 
     with pytest.raises(ValueError, match="sum to less than 1"):
-        prepare_splits.create_image_level_splits(validated, val_fraction=0.5, test_fraction=0.5)
+        prepare_splits.create_image_level_splits(validated, ty_le_kiem_dinh=0.5, test_fraction=0.5)

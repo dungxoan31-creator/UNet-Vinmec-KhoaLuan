@@ -6,17 +6,17 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULT_DIR = ROOT / "evaluation/retrain_2d_2026-10-03"
-SPLIT_DIR = ROOT / "ai_training/splits/vinmec_2d_retrain_2026-10-03"
-SELECTION_PATH = ROOT / "evaluation/selected_model.json"
+THU_MUC_KET_QUA = ROOT / "evaluation/retrain_2d_2026-10-03"
+THU_MUC_TAP_CHIA = ROOT / "ai_training/splits/vinmec_2d_retrain_2026-10-03"
+DUONG_DAN_LUA_CHON = ROOT / "evaluation/selected_model.json"
 
 
 def main() -> None:
-    selection = json.loads(SELECTION_PATH.read_text(encoding="utf-8"))
+    selection = json.loads(DUONG_DAN_LUA_CHON.read_text(encoding="utf-8"))
     checkpoint = ROOT / selection["checkpoint"]
     checksum = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    summary = json.loads((RESULT_DIR / "test/summary.json").read_text(encoding="utf-8"))
-    manifest = json.loads((SPLIT_DIR / "manifest.json").read_text(encoding="utf-8"))
+    summary = json.loads((THU_MUC_KET_QUA / "test/summary.json").read_text(encoding="utf-8"))
+    manifest = json.loads((THU_MUC_TAP_CHIA / "manifest.json").read_text(encoding="utf-8"))
     if checksum != selection["checkpoint_sha256"] or checksum != summary["checkpoint_sha256"]:
         raise ValueError("Test evaluation checkpoint does not match the validation selection")
     if summary["threshold"] != selection["threshold"] or summary["split"] != "test":
@@ -24,15 +24,15 @@ def main() -> None:
     if summary["count"] != manifest["counts"]["test"]:
         raise ValueError("Test image count differs from the split manifest")
 
-    with (RESULT_DIR / "test/per_image.csv").open(newline="", encoding="utf-8") as stream:
+    with (THU_MUC_KET_QUA / "test/per_image.csv").open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     if len(rows) != summary["count"] or len({row["case_id"] for row in rows}) != len(rows):
         raise ValueError("Missing or duplicate per-image results")
 
     def case_record(row: dict[str, str]) -> dict:
         ma_ca_benh = row["case_id"]
-        du_doan = RESULT_DIR / "test/prediction_masks" / f"{ma_ca_benh}.png"
-        panel = RESULT_DIR / "test/comparison_panels" / f"{ma_ca_benh}.png"
+        du_doan = THU_MUC_KET_QUA / "test/prediction_masks" / f"{ma_ca_benh}.png"
+        panel = THU_MUC_KET_QUA / "test/comparison_panels" / f"{ma_ca_benh}.png"
         if not du_doan.is_file() or not panel.is_file() or not (ROOT / row["image_path"]).is_file() or not (ROOT / row["mask_path"]).is_file():
             raise FileNotFoundError(f"Incomplete image, mask, prediction or panel for {ma_ca_benh}")
         fp, fn = int(row["fp"]), int(row["fn"])
@@ -79,7 +79,7 @@ def main() -> None:
         "full_metrics_path": "evaluation/retrain_2d_2026-10-03/test/summary.json",
         "per_image_metrics_path": "evaluation/retrain_2d_2026-10-03/test/per_image.csv",
     }
-    duong_dan_bao_cao = RESULT_DIR / "test_summary.json"
+    duong_dan_bao_cao = THU_MUC_KET_QUA / "test_summary.json"
     duong_dan_bao_cao.write_text(json.dumps(bao_cao, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(bao_cao, ensure_ascii=False, indent=2))
 

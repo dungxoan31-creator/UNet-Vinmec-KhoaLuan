@@ -14,7 +14,7 @@ PROBABILITIES = {
 }
 
 
-def complete_clinician_findings():
+def hoan_tat_ket_qua_ghi_nhan_bac_si_lam_sang():
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
@@ -39,14 +39,14 @@ def test_estimated_mask_features_are_not_automatically_sent_to_cdss():
     img_gray[200:300, 200:300] = 5
 
     findings = synthesize_multibranch_findings(
-        study_id="STUDY-TEST-001",
+        ma_ca_chup="STUDY-TEST-001",
         side="right",
-        pixel_spacing_mm=0.2,
-        lesion_measurements={"longest_diameter_mm": 25.0},
-        follicle_measurements=None,
+        khoang_cach_diem_anh_mm=0.2,
+        danh_sach_phep_do_ton_thuong={"longest_diameter_mm": 25.0},
+        danh_sach_phep_do_nang_noan=None,
         lesion_probs=PROBABILITIES,
-        img_gray=img_gray,
-        binary_mask=mat_na,
+        anh_xam=img_gray,
+        mat_na_nhi_phan=mat_na,
     )
 
     assert findings["study_id"] == "STUDY-TEST-001"
@@ -59,10 +59,10 @@ def test_estimated_mask_features_are_not_automatically_sent_to_cdss():
 
 def test_explicit_clinician_findings_use_nested_orads_category_mapping():
     findings = synthesize_multibranch_findings(
-        study_id="STUDY-TEST-002",
+        ma_ca_chup="STUDY-TEST-002",
         side="left",
         lesion_probs=PROBABILITIES,
-        clinician_findings=complete_clinician_findings(),
+        ket_qua_ghi_nhan_bac_si_lam_sang=hoan_tat_ket_qua_ghi_nhan_bac_si_lam_sang(),
     )
 
     chan_doan = findings["ai_diagnosis"]
@@ -73,10 +73,10 @@ def test_explicit_clinician_findings_use_nested_orads_category_mapping():
 
 def test_missing_clinician_descriptors_are_not_marked_complete():
     findings = synthesize_multibranch_findings(
-        study_id="STUDY-TEST-003",
+        ma_ca_chup="STUDY-TEST-003",
         side="left",
         lesion_probs=PROBABILITIES,
-        clinician_findings={
+        ket_qua_ghi_nhan_bac_si_lam_sang={
             "assessment_source": "clinician",
             "modality": "ultrasound_2d",
             "max_diameter_mm": 40.0,
@@ -92,7 +92,7 @@ def test_missing_clinician_descriptors_are_not_marked_complete():
 
 def test_synthesize_abstains_on_invalid_probability_vector():
     findings = synthesize_multibranch_findings(
-        study_id="STUDY-TEST-004",
+        ma_ca_chup="STUDY-TEST-004",
         side="left",
         lesion_probs={"simple_cyst": float("nan")},
     )

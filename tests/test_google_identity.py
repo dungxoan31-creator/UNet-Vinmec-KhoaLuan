@@ -37,7 +37,7 @@ def test_verify_google_id_token_rejects_invalid_claims(monkeypatch, invalid_clai
     monkeypatch.setattr(google_identity.id_token, "verify_oauth2_token", google_verifier)
 
     with pytest.raises(google_identity.GoogleIdentityError):
-        google_identity.verify_google_id_token("provider-credential", "vinmec-test-client-id")
+        google_identity.xac_minh_token_ma_google("provider-credential", "vinmec-test-client-id")
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_signed_google_token_clock_drift_and_trust_checks(
 
     monkeypatch.setattr(google_identity.google_requests, 'Request', lambda: fetch_test_certificates)
     if accepted:
-        assert google_identity.verify_google_id_token(credential, 'test-client').email == 'doctor@example.test'
+        assert google_identity.xac_minh_token_ma_google(credential, 'test-client').email == 'doctor@example.test'
     else:
         with pytest.raises(google_identity.GoogleIdentityError):
-            google_identity.verify_google_id_token(credential, 'test-client')
+            google_identity.xac_minh_token_ma_google(credential, 'test-client')

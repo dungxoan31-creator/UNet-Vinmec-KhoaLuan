@@ -30,22 +30,22 @@ class UltrasoundPreprocessor:
         self.denoise_method = denoise_method
 
     @staticmethod
-    def _is_valid_image_array(image_np):
+    def _la_mang_anh_hop_le(np_anh):
         return (
-            isinstance(image_np, np.ndarray)
-            and image_np.size > 0
-            and image_np.ndim in (2, 3)
-            and (image_np.ndim == 2 or image_np.shape[2] in (3, 4))
+            isinstance(np_anh, np.ndarray)
+            and np_anh.size > 0
+            and np_anh.ndim in (2, 3)
+            and (np_anh.ndim == 2 or np_anh.shape[2] in (3, 4))
         )
 
-    def crop_fan_beam_roi(self, image_np):
+    def crop_fan_beam_roi(self, np_anh):
         """
         Detects the ultrasound fan-beam / sector cone and crops out outer black borders & text metadata.
         """
-        if len(image_np.shape) == 3:
-            gray = cv2.cvtColor(image_np, cv2.COLOR_BGR2GRAY)
+        if len(np_anh.shape) == 3:
+            gray = cv2.cvtColor(np_anh, cv2.COLOR_BGR2GRAY)
         else:
-            gray = image_np.copy()
+            gray = np_anh.copy()
 
         # Threshold to find non-black ultrasound beam area
         _, thresh = cv2.threshold(gray, 15, 255, cv2.THRESH_BINARY)
@@ -57,32 +57,32 @@ class UltrasoundPreprocessor:
         # Find largest contour (the fan beam)
         contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
-            return image_np, (0, 0, image_np.shape[1], image_np.shape[0])
+            return np_anh, (0, 0, np_anh.shape[1], np_anh.shape[0])
 
         largest_cnt = max(contours, key=cv2.contourArea)
         x, y, w, h = cv2.boundingRect(largest_cnt)
 
         # Ensure minimal bounding box sanity
         if w < 50 or h < 50:
-            return image_np, (0, 0, image_np.shape[1], image_np.shape[0])
+            return np_anh, (0, 0, np_anh.shape[1], np_anh.shape[0])
 
-        cropped = image_np[y : y + h, x : x + w]
+        cropped = np_anh[y : y + h, x : x + w]
         return cropped, (x, y, w, h)
 
-    def letterbox_resize(self, image_np, target_size=None, is_mask=False):
+    def letterbox_resize(self, np_anh, kich_thuoc_muc_tieu=None, la_mat_na=False):
         """
         Resizes image or binary mask to target_size (default 512x512) preserving aspect ratio via black padding.
         Uses cv2.INTER_LINEAR (Bilinear) for images and cv2.INTER_NEAREST (Nearest Neighbor) for masks.
         Returns: padded_image, transform_params
         """
-        if not self._is_valid_image_array(image_np):
+        if not self._la_mang_anh_hop_le(np_anh):
             raise ValueError("image_np must be a non-empty image array with 2D grayscale or 3/4-channel color data.")
 
-        if target_size is None:
-            target_size = self.target_size
+        if kich_thuoc_muc_tieu is None:
+            kich_thuoc_muc_tieu = self.target_size
 
-        target_w, target_h = target_size
-        orig_h, orig_w = image_np.shape[:2]
+        target_w, target_h = kich_thuoc_muc_tieu
+        orig_h, orig_w = np_anh.shape[:2]
 
         scale = min(target_w / orig_w, target_h / orig_h)
         new_w = int(orig_w * scale)
@@ -90,18 +90,18 @@ class UltrasoundPreprocessor:
         if new_w < 1 or new_h < 1:
             raise ValueError("Input aspect ratio collapses a resize dimension at the requested target size.")
 
-        interp = cv2.INTER_NEAREST if is_mask else cv2.INTER_LINEAR
-        resized = cv2.resize(image_np, (new_w, new_h), interpolation=interp)
+        interp = cv2.INTER_NEAREST if la_mat_na else cv2.INTER_LINEAR
+        resized = cv2.resize(np_anh, (new_w, new_h), interpolation=interp)
 
         # Create padded canvas
         pad_x = (target_w - new_w) // 2
         pad_y = (target_h - new_h) // 2
 
-        if len(image_np.shape) == 3:
-            padded = np.zeros((target_h, target_w, image_np.shape[2]), dtype=image_np.dtype)
+        if len(np_anh.shape) == 3:
+            padded = np.zeros((target_h, target_w, np_anh.shape[2]), dtype=np_anh.dtype)
             padded[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
         else:
-            padded = np.zeros((target_h, target_w), dtype=image_np.dtype)
+            padded = np.zeros((target_h, target_w), dtype=np_anh.dtype)
             padded[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
 
         transform_params = {
@@ -119,7 +119,7 @@ class UltrasoundPreprocessor:
         }
         return padded, transform_params
 
-    def inverse_letterbox_mask(self, mask_512: np.ndarray, transform_params: dict) -> np.ndarray:
+    def inverse_letterbox_mask(self, mat_na_512: np.ndarray, transform_params: dict) -> np.ndarray:
         """
         Restores a 512x512 padded binary mask back to its original image dimensions
         using Nearest Neighbor interpolation (cv2.INTER_NEAREST) to preserve exact binary mask edges.
@@ -134,7 +134,7 @@ class UltrasoundPreprocessor:
         new_h = int(orig_h * scale)
 
         # Crop active unpadded region
-        cropped_mask = mask_512[pad_y : pad_y + new_h, pad_x : pad_x + new_w]
+        cropped_mask = mat_na_512[pad_y : pad_y + new_h, pad_x : pad_x + new_w]
         if cropped_mask.size == 0:
             return np.zeros((orig_h, orig_w), dtype=np.uint8)
 
@@ -142,12 +142,12 @@ class UltrasoundPreprocessor:
         orig_mask = cv2.resize(cropped_mask, (orig_w, orig_h), interpolation=cv2.INTER_NEAREST)
         return orig_mask
 
-    def enhance_contrast_and_denoise(self, gray_np):
+    def enhance_contrast_and_denoise(self, np_xam):
         """
         Applies Median filter for speckle noise suppression + CLAHE for local contrast enhancement.
         """
         # Mild median blur to suppress ultrasound speckle
-        denoised = cv2.medianBlur(gray_np, 3)
+        denoised = cv2.medianBlur(np_xam, 3)
         # Adaptive histogram equalization
         enhanced = self.clahe.apply(denoised)
         return enhanced
@@ -166,7 +166,7 @@ class UltrasoundPreprocessor:
         is_suitable = True
         error_reasons = []
 
-        if not self._is_valid_image_array(image_np):
+        if not self._la_mang_anh_hop_le(image_np):
             return {
                 "is_suitable": False,
                 "is_acceptable": False,
@@ -358,11 +358,11 @@ class UltrasoundPreprocessor:
             "checklist": checklist,
         }
 
-    def assess_image_quality(self, gray_np):
+    def assess_image_quality(self, np_xam):
         """
         Legacy wrapper for backwards compatibility with validation pipeline.
         """
-        suitability = self.validate_ultrasound_suitability(gray_np)
+        suitability = self.validate_ultrasound_suitability(np_xam)
         return {
             "iqa_score": suitability["iqa_score"],
             "laplacian_variance": suitability["laplacian_variance"],
@@ -387,7 +387,7 @@ class UltrasoundPreprocessor:
             - transform_params: dict with scaling and padding offsets
             - iqa_report: dict with quality scores
         """
-        if not self._is_valid_image_array(image_np):
+        if not self._la_mang_anh_hop_le(image_np):
             raise ValueError("image_np must be a non-empty image array with 2D grayscale or 3/4-channel color data.")
 
         do_caliper = self.enable_caliper_removal if enable_caliper_removal is None else enable_caliper_removal

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GOC_DU_AN = Path(__file__).resolve().parents[1]
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 
 
@@ -103,7 +103,7 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
     from backend.db import database
 
     client = TestClient(app)
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
@@ -167,11 +167,11 @@ def test_prediction_provenance_survives_restart(tmp_path):
     from backend.app.main import app
     from backend.db import database
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     active_checksum = getattr(getattr(adapter, "engine", None), "model_checksum", None)
 
     client = TestClient(app)
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),

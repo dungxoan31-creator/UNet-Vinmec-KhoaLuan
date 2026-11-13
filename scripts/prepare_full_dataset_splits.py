@@ -16,11 +16,11 @@ GROUPS = {
 FIELDS = ("case_id", "image_path", "mask_path", "patient_id")
 
 
-def _read_sources(audit_dir: Path, filenames: tuple[str, ...], group: str) -> list[dict[str, str]]:
+def _doc_danh_sach_nguon(thu_muc_kiem_toan: Path, filenames: tuple[str, ...], group: str) -> list[dict[str, str]]:
     rows = []
     seen = set()
     for filename in filenames:
-        with (audit_dir / filename).open(newline="", encoding="utf-8-sig") as stream:
+        with (thu_muc_kiem_toan / filename).open(newline="", encoding="utf-8-sig") as stream:
             for row in csv.DictReader(stream):
                 if row["status"] != "matched":
                     raise ValueError(f"Unvalidated pair in {filename}: sample_id={row['sample_id']} status={row['status']}")
@@ -43,7 +43,7 @@ def prepare(audit_dir: Path, output_dir: Path, val_fraction: float, seed: int) -
     output_dir.mkdir(parents=True, exist_ok=True)
     summaries = {}
     for group, sources in GROUPS.items():
-        rows = _read_sources(audit_dir, sources, group)
+        rows = _doc_danh_sach_nguon(audit_dir, sources, group)
         rng = random.Random(seed)
         rng.shuffle(rows)
         n_val = max(1, round(len(rows) * val_fraction))

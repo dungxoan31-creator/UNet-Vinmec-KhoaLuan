@@ -24,7 +24,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.services.inference_engine import InferenceEngine
 
@@ -59,21 +59,21 @@ def region_clinical_case(tmp_path):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             yield client, engine, study_id, ma_anh, ma_ban_xem_xet
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
-def confirm_regions(client, active_case_lease, study_id, image_id, review_id):
-    review_base = f"/api/cases/{study_id}/images/{image_id}/reviews/{review_id}"
+def xac_nhan_danh_sach_vung(client, quyen_giu_ca_benh_dang_hoat_dong, ma_ca_chup, ma_anh, ma_ban_xem_xet):
+    review_base = f"/api/cases/{ma_ca_chup}/images/{ma_anh}/reviews/{ma_ban_xem_xet}"
     candidates = client.get(review_base + "/region-candidates")
     assert candidates.status_code == 200, candidates.text
     data = candidates.json()
-    lease = active_case_lease(client, study_id)
+    lease = quyen_giu_ca_benh_dang_hoat_dong(client, ma_ca_chup)
     phan_hoi = client.post(review_base + "/region-assignments", json={
         "request_id": str(uuid.uuid4()),
         "expected_revision": 0,
@@ -83,7 +83,7 @@ def confirm_regions(client, active_case_lease, study_id, image_id, review_id):
         **lease,
     })
     assert phan_hoi.status_code == 200, phan_hoi.text
-    assignments = client.get(f"/api/cases/{study_id}/images/{image_id}/region-assignments")
+    assignments = client.get(f"/api/cases/{ma_ca_chup}/images/{ma_anh}/region-assignments")
     assert assignments.status_code == 200, assignments.text
     snapshot = assignments.json()["assignment"]
     assert snapshot["assignment_request_id"] == phan_hoi.json()["assignment_request_id"]
@@ -91,29 +91,29 @@ def confirm_regions(client, active_case_lease, study_id, image_id, review_id):
     return data, snapshot, first, lease
 
 
-def measurement_path(study_id, image_id, region_id):
-    return f"/api/cases/{study_id}/images/{image_id}/regions/{region_id}/calipers"
+def duong_dan_phep_do(ma_ca_chup, ma_anh, ma_vung):
+    return f"/api/cases/{ma_ca_chup}/images/{ma_anh}/regions/{ma_vung}/calipers"
 
 
-def assessment_path(study_id, image_id, region_id):
-    return f"/api/cases/{study_id}/images/{image_id}/regions/{region_id}/cdss-assessments"
+def duong_dan_danh_gia(ma_ca_chup, ma_anh, ma_vung):
+    return f"/api/cases/{ma_ca_chup}/images/{ma_anh}/regions/{ma_vung}/cdss-assessments"
 
 
-def region_query(snapshot, review_id):
+def region_query(snapshot, ma_ban_xem_xet):
     return {
         "assignment_request_id": snapshot["assignment_request_id"],
-        "review_id": review_id,
+        "review_id": ma_ban_xem_xet,
         "mask_sha256": snapshot["mask_sha256"],
     }
 
 
-def make_caliper(snapshot, review_id, region_id, lease, *, revision, points, label="D1", request_id=None):
+def tao_caliper(snapshot, ma_ban_xem_xet, ma_vung, lease, *, revision, points, label="D1", ma_yeu_cau=None):
     return {
-        "request_id": request_id or str(uuid.uuid4()),
+        "request_id": ma_yeu_cau or str(uuid.uuid4()),
         "expected_revision": revision,
         "assignment_request_id": snapshot["assignment_request_id"],
-        "review_id": review_id,
-        "region_id": region_id,
+        "review_id": ma_ban_xem_xet,
+        "region_id": ma_vung,
         "mask_sha256": snapshot["mask_sha256"],
         "label": label,
         "points": points,
@@ -129,10 +129,10 @@ def test_region_write_rejects_assignment_changed_after_context_read(
     from backend.services import region_clinical_service
 
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    original_require_lease = region_clinical_service.require_active_case_lease
+    original_require_lease = region_clinical_service.yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
     changed = False
 
     def change_assignment_after_context(db, *args, **kwargs):
@@ -166,11 +166,11 @@ def test_region_write_rejects_assignment_changed_after_context_read(
                 competing_db.commit()
         return original_require_lease(db, *args, **kwargs)
 
-    monkeypatch.setattr(region_clinical_service, "require_active_case_lease", change_assignment_after_context)
+    monkeypatch.setattr(region_clinical_service, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", change_assignment_after_context)
     if write_kind == "caliper":
         phan_hoi = client.post(
-            measurement_path(study_id, ma_anh, vung["region_id"]),
-            json=make_caliper(
+            duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
+            json=tao_caliper(
                 snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                 revision=0, points=[[12, 22], [38, 22]],
             ),
@@ -178,7 +178,7 @@ def test_region_write_rejects_assignment_changed_after_context_read(
         action_type = "SAVE"
     else:
         phan_hoi = client.post(
-            assessment_path(study_id, ma_anh, vung["region_id"]),
+            duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]),
             json={
                 "request_id": str(uuid.uuid4()),
                 "expected_assessment_revision": 0,
@@ -217,7 +217,7 @@ def test_region_write_rechecks_context_after_waiting_for_sqlite_writer(
     from sqlalchemy import event
 
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     # Readers see the old committed assignment while another connection owns
@@ -231,13 +231,13 @@ def test_region_write_rechecks_context_after_waiting_for_sqlite_writer(
             lease_update_started.set()
 
     if write_kind == "caliper":
-        duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
-        payload = make_caliper(
+        duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+        payload = tao_caliper(
             snapshot, ma_ban_xem_xet, vung["region_id"], lease,
             revision=0, points=[[12, 22], [38, 22]],
         )
     else:
-        duong_dan = assessment_path(study_id, ma_anh, vung["region_id"])
+        duong_dan = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
         payload = {
             "request_id": str(uuid.uuid4()),
             "expected_assessment_revision": 0,
@@ -304,12 +304,12 @@ def test_caliper_is_region_bound_source_coordinate_calibrated_and_reloadable(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    candidates, snapshot, vung, lease = confirm_regions(
+    candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    base = measurement_path(study_id, ma_anh, vung["region_id"])
+    base = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
     query = region_query(snapshot, ma_ban_xem_xet)
-    payload = make_caliper(
+    payload = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [40, 20]],
     )
@@ -335,7 +335,7 @@ def test_caliper_is_region_bound_source_coordinate_calibrated_and_reloadable(
     assert loaded.json()["measurements"]["D1"]["request_id"] == event["request_id"]
     assert len(loaded.json()["history"]) == 1
 
-    tampered = make_caliper(
+    tampered = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=1, points=[[200, 300], [220, 300]],
     )
@@ -348,7 +348,7 @@ def test_region_caliper_maps_nonsquare_source_points_to_letterbox_region(
     region_clinical_case, active_case_lease,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    candidates, snapshot, _first_region, lease = confirm_regions(
+    candidates, snapshot, _first_region, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     with Session(engine) as db:
@@ -368,12 +368,12 @@ def test_region_caliper_maps_nonsquare_source_points_to_letterbox_region(
 
     # Source pixels [250, 307.5] → [275, 307.5] map to model pixels
     # [200, 310] → [220, 310] in the 512×512 letterboxed review mask.
-    payload = make_caliper(
+    payload = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[250, 307.5], [275, 307.5]],
     )
     phan_hoi = client.post(
-        measurement_path(study_id, ma_anh, vung["region_id"]),
+        duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
         json=payload,
     )
 
@@ -392,7 +392,7 @@ def test_two_disjoint_components_keep_independent_region_calipers(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    candidates, snapshot, _first_region, lease = confirm_regions(
+    candidates, snapshot, _first_region, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     assert len(candidates["components"]) == 2
@@ -414,10 +414,10 @@ def test_two_disjoint_components_keep_independent_region_calipers(
     for location, points, expected_diameter_px in danh_sach_ca_benh:
         component = components_by_location[location]
         vung = assignments_by_component[component["component_index"]]
-        duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
+        duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
         phan_hoi = client.post(
             duong_dan,
-            json=make_caliper(
+            json=tao_caliper(
                 snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                 revision=0, points=points,
             ),
@@ -427,7 +427,7 @@ def test_two_disjoint_components_keep_independent_region_calipers(
         assert event["region_id"] == vung["region_id"]
         assert event["diameter_px"] == expected_diameter_px
         assert event["diameter_mm"] == expected_diameter_px * 0.1
-        assessment_path_for_region = assessment_path(study_id, ma_anh, vung["region_id"])
+        assessment_path_for_region = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
         assessment_payload = {
             "request_id": str(uuid.uuid4()),
             "expected_assessment_revision": 0,
@@ -476,17 +476,17 @@ def test_d1_d2_calipers_keep_independent_revisions_and_history(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    base = measurement_path(study_id, ma_anh, vung["region_id"])
+    base = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
     query = region_query(snapshot, ma_ban_xem_xet)
 
-    d1_payload = make_caliper(
+    d1_payload = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [40, 20]], label="D1",
     )
-    d2_payload = make_caliper(
+    d2_payload = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[25, 20], [25, 50]], label="D2",
     )
@@ -499,7 +499,7 @@ def test_d1_d2_calipers_keep_independent_revisions_and_history(
     assert d1_event["diameter_px"] == d2_event["diameter_px"] == 30
     assert d1_event["diameter_mm"] == d2_event["diameter_mm"] == 3
 
-    d1_updated = client.post(base, json=make_caliper(
+    d1_updated = client.post(base, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=1, points=[[10, 21], [30, 21]], label="D1",
     ))
@@ -531,16 +531,16 @@ def test_latest_d2_is_not_hidden_by_a_capped_d1_history(
     region_clinical_case, active_case_lease,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    base = measurement_path(study_id, ma_anh, vung["region_id"])
+    base = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
     query = region_query(snapshot, ma_ban_xem_xet)
-    d1 = client.post(base, json=make_caliper(
+    d1 = client.post(base, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [40, 20]], label="D1",
     ))
-    d2 = client.post(base, json=make_caliper(
+    d2 = client.post(base, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[25, 20], [25, 50]], label="D2",
     ))
@@ -597,7 +597,7 @@ def test_latest_d2_is_not_hidden_by_a_capped_d1_history(
     assert client.get(base, params={**query, "limit": 101}).status_code == 422
     assert client.get(base, params={**query, "cursor": "not-a-cursor"}).status_code == 422
     assessment_cursor = client.get(
-        assessment_path(study_id, ma_anh, vung["region_id"]),
+        duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]),
         params={**query, "cursor": body["history_next_cursor"]},
     )
     assert assessment_cursor.status_code == 422
@@ -607,12 +607,12 @@ def test_cdss_assessment_saves_real_engine_result_and_exact_caliper_provenance(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     caliper = client.post(
-        measurement_path(study_id, ma_anh, vung["region_id"]),
-        json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+        duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
+        json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                           revision=0, points=[[10, 20], [40, 20]]),
     )
     assert caliper.status_code == 200, caliper.text
@@ -636,7 +636,7 @@ def test_cdss_assessment_saves_real_engine_result_and_exact_caliper_provenance(
         "source_caliper_event_id": event["request_id"],
         **lease,
     }
-    base = assessment_path(study_id, ma_anh, vung["region_id"])
+    base = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     saved = client.post(base, json=payload)
     assert saved.status_code == 200, saved.text
     result = saved.json()
@@ -679,7 +679,7 @@ def test_assessment_save_response_is_stale_if_newer_revision_commits_first(
     region_clinical_case, active_case_lease, monkeypatch,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     payload = {
@@ -733,7 +733,7 @@ def test_assessment_save_response_is_stale_if_newer_revision_commits_first(
 
     monkeypatch.setattr(Session, "commit", commit_with_newer_assessment)
     phan_hoi = client.post(
-        assessment_path(study_id, ma_anh, vung["region_id"]),
+        duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]),
         json=payload,
     )
     assert phan_hoi.status_code == 200, phan_hoi.text
@@ -746,13 +746,13 @@ def test_assessment_ack_is_stale_if_source_caliper_changes_before_response(
     region_clinical_case, active_case_lease, monkeypatch,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    caliper_path = measurement_path(study_id, ma_anh, vung["region_id"])
+    caliper_path = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
     original_caliper = client.post(
         caliper_path,
-        json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+        json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                           revision=0, points=[[10, 20], [40, 20]]),
     )
     assert original_caliper.status_code == 200, original_caliper.text
@@ -790,14 +790,14 @@ def test_assessment_ack_is_stale_if_source_caliper_changes_before_response(
             injected = True
             changed = client.post(
                 caliper_path,
-                json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+                json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                                   revision=1, points=[[11, 20], [39, 20]]),
             )
             assert changed.status_code == 200, changed.text
 
     monkeypatch.setattr(Session, "commit", commit_then_update_source_caliper)
     phan_hoi = client.post(
-        assessment_path(study_id, ma_anh, vung["region_id"]),
+        duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]),
         json=assessment_payload,
     )
 
@@ -811,17 +811,17 @@ def test_caliper_update_invalidates_linked_assessment_and_revision_races(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    cpath = measurement_path(study_id, ma_anh, vung["region_id"])
-    first = client.post(cpath, json=make_caliper(
+    cpath = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    first = client.post(cpath, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [40, 20]],
     ))
     assert first.status_code == 200, first.text
 
-    apath = assessment_path(study_id, ma_anh, vung["region_id"])
+    apath = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     danh_gia = {
         "request_id": str(uuid.uuid4()),
         "expected_assessment_revision": 0,
@@ -839,7 +839,7 @@ def test_caliper_update_invalidates_linked_assessment_and_revision_races(
     saved = client.post(apath, json=danh_gia)
     assert saved.status_code == 200, saved.text
 
-    updated = client.post(cpath, json=make_caliper(
+    updated = client.post(cpath, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=1, points=[[11, 20], [39, 20]],
     ))
@@ -852,7 +852,7 @@ def test_caliper_update_invalidates_linked_assessment_and_revision_races(
     stale_write = {**danh_gia, "request_id": str(uuid.uuid4()), "expected_assessment_revision": 1}
     stale_response = client.post(apath, json=stale_write)
     assert stale_response.status_code == 409
-    wrong_revision = client.post(cpath, json=make_caliper(
+    wrong_revision = client.post(cpath, json=tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [39, 20]],
     ))
@@ -863,17 +863,17 @@ def test_newer_assignment_snapshot_stales_saved_region_assessment(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    candidates, snapshot, vung, lease = confirm_regions(
+    candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     caliper_response = client.post(
-        measurement_path(study_id, ma_anh, vung["region_id"]),
-        json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+        duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
+        json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                           revision=0, points=[[10, 20], [40, 20]]),
     )
     assert caliper_response.status_code == 200, caliper_response.text
     caliper = caliper_response.json()
-    assessment_path_for_region = assessment_path(study_id, ma_anh, vung["region_id"])
+    assessment_path_for_region = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     danh_gia = {
         "request_id": str(uuid.uuid4()),
         "expected_assessment_revision": 0,
@@ -940,16 +940,16 @@ def test_current_assessment_remains_readable_after_old_revision_history_cap(
     region_clinical_case, active_case_lease,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     caliper = client.post(
-        measurement_path(study_id, ma_anh, vung["region_id"]),
-        json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+        duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
+        json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                           revision=0, points=[[10, 20], [40, 20]]),
     )
     assert caliper.status_code == 200, caliper.text
-    duong_dan = assessment_path(study_id, ma_anh, vung["region_id"])
+    duong_dan = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     payload = {
         "request_id": str(uuid.uuid4()),
         "expected_assessment_revision": 0,
@@ -1060,17 +1060,17 @@ def test_retiring_region_keeps_caliper_history_but_blocks_current_use(
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    candidates, snapshot, vung, lease = confirm_regions(
+    candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    caliper_path = measurement_path(study_id, ma_anh, vung["region_id"])
+    caliper_path = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
     saved = client.post(
         caliper_path,
-        json=make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+        json=tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                           revision=0, points=[[10, 20], [40, 20]]),
     )
     assert saved.status_code == 200, saved.text
-    assessment_path_for_region = assessment_path(study_id, ma_anh, vung["region_id"])
+    assessment_path_for_region = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     assessment_payload = {
         "request_id": str(uuid.uuid4()),
         "expected_assessment_revision": 0,
@@ -1145,7 +1145,7 @@ def test_retiring_region_keeps_caliper_history_but_blocks_current_use(
     }
     missing_region = client.get(caliper_path, params=current_query)
     assert missing_region.status_code == 404
-    stale_write = make_caliper(
+    stale_write = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=1, points=[[11, 20], [39, 20]],
     )
@@ -1156,15 +1156,15 @@ def test_unverified_calibration_never_produces_mm_and_new_review_stales_region(
     region_clinical_case, active_case_lease,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     with Session(engine) as db:
         anh = db.get(ImageModel, ma_anh)
         anh.calibration_source = "UNKNOWN"
         db.commit()
-    base = measurement_path(study_id, ma_anh, vung["region_id"])
-    payload = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    base = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    payload = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=0, points=[[10, 20], [40, 20]])
     saved = client.post(base, json=payload)
     assert saved.status_code == 200, saved.text
@@ -1184,7 +1184,7 @@ def test_unverified_calibration_never_produces_mm_and_new_review_stales_region(
     assert stale_get.status_code == 200, stale_get.text
     assert stale_get.json()["current"] is False
     assert stale_get.json()["measurements"]["D1"]["current"] is False
-    changed = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    changed = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=1, points=[[11, 20], [39, 20]])
     stale_write = client.post(base, json=changed)
     assert stale_write.status_code == 409
@@ -1196,11 +1196,11 @@ def test_caliper_commit_acknowledgement_loss_returns_complete_current_event(
     from sqlalchemy.exc import IntegrityError
 
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
-    payload = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    payload = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=0, points=[[10, 20], [40, 20]])
     original_commit = Session.commit
     injected = False
@@ -1234,11 +1234,11 @@ def test_caliper_save_response_is_stale_if_newer_revision_commits_before_respons
     region_clinical_case, active_case_lease, monkeypatch,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
-    payload = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    payload = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=0, points=[[10, 20], [40, 20]])
     original_commit = Session.commit
     injected = False
@@ -1297,11 +1297,11 @@ def test_caliper_ack_is_stale_when_review_changes_before_response(
     region_clinical_case, active_case_lease, monkeypatch,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
-    payload = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    payload = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=0, points=[[10, 20], [40, 20]])
     original_commit = Session.commit
     injected = False
@@ -1344,7 +1344,7 @@ def test_assessment_commit_acknowledgement_loss_rechecks_staleness(
     from sqlalchemy.exc import IntegrityError
 
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     payload = {
@@ -1391,7 +1391,7 @@ def test_assessment_commit_acknowledgement_loss_rechecks_staleness(
             raise IntegrityError("simulated commit acknowledgement loss", {}, RuntimeError("connection reset"))
 
     monkeypatch.setattr(Session, "commit", commit_with_concurrent_new_review)
-    phan_hoi = client.post(assessment_path(study_id, ma_anh, vung["region_id"]), json=payload)
+    phan_hoi = client.post(duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]), json=payload)
 
     assert injected is True
     assert phan_hoi.status_code == 200, phan_hoi.text
@@ -1408,7 +1408,7 @@ def test_assessment_ack_is_stale_when_review_changes_before_success_response(
     region_clinical_case, active_case_lease, monkeypatch,
 ):
     client, engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     payload = {
@@ -1455,7 +1455,7 @@ def test_assessment_ack_is_stale_when_review_changes_before_success_response(
 
     monkeypatch.setattr(Session, "commit", commit_then_save_new_review)
     phan_hoi = client.post(
-        assessment_path(study_id, ma_anh, vung["region_id"]), json=payload,
+        duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]), json=payload,
     )
 
     assert injected is True
@@ -1471,11 +1471,11 @@ def test_concurrent_identical_caliper_request_is_idempotent_and_revision_conflic
     from threading import Barrier
 
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    duong_dan = measurement_path(study_id, ma_anh, vung["region_id"])
-    payload = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+    duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
+    payload = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
                            revision=0, points=[[10, 20], [40, 20]])
     barrier = Barrier(2)
 
@@ -1495,8 +1495,8 @@ def test_concurrent_identical_caliper_request_is_idempotent_and_revision_conflic
     race_barrier = Barrier(2)
 
     def send_competing(request_id, points):
-        competing = make_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
-                                 revision=1, points=points, request_id=request_id)
+        competing = tao_caliper(snapshot, ma_ban_xem_xet, vung["region_id"], lease,
+                                 revision=1, points=points, ma_yeu_cau=request_id)
         race_barrier.wait(timeout=10)
         return client.post(duong_dan, json=competing)
 
@@ -1508,7 +1508,7 @@ def test_concurrent_identical_caliper_request_is_idempotent_and_revision_conflic
         ))
     assert sorted(response.status_code for response in competing_responses) == [200, 409]
 
-    assessment_path_for_region = assessment_path(study_id, ma_anh, vung["region_id"])
+    assessment_path_for_region = duong_dan_danh_gia(study_id, ma_anh, vung["region_id"])
     assessment_payload = {
         "request_id": str(uuid.uuid4()),
         "expected_assessment_revision": 0,
@@ -1543,15 +1543,15 @@ def test_region_writes_fail_closed_without_lease_or_on_unconfirmed_descriptors(
     from backend.app.routers.auth import get_current_user
 
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    caliper_payload = make_caliper(
+    caliper_payload = tao_caliper(
         snapshot, ma_ban_xem_xet, vung["region_id"], lease,
         revision=0, points=[[10, 20], [40, 20]],
     )
     no_lease = {key: value for key, value in caliper_payload.items() if key not in {"lease_token", "page_instance_id"}}
-    assert client.post(measurement_path(study_id, ma_anh, vung["region_id"]), json=no_lease).status_code == 422
+    assert client.post(duong_dan_phep_do(study_id, ma_anh, vung["region_id"]), json=no_lease).status_code == 422
 
     danh_gia = {
         "request_id": str(uuid.uuid4()),
@@ -1565,16 +1565,16 @@ def test_region_writes_fail_closed_without_lease_or_on_unconfirmed_descriptors(
         "patient_context": {},
         **lease,
     }
-    assert client.post(assessment_path(study_id, ma_anh, vung["region_id"]), json=danh_gia).status_code == 422
+    assert client.post(duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]), json=danh_gia).status_code == 422
 
     unsupported = {**danh_gia, "confirmed": True,
                    "vision_findings": {"assessment_source": "clinician", "unknown_patient_diagnosis": "malignant"}}
-    assert client.post(assessment_path(study_id, ma_anh, vung["region_id"]), json=unsupported).status_code == 422
+    assert client.post(duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]), json=unsupported).status_code == 422
 
     original = app.dependency_overrides[get_current_user]
     app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech", username="tech", role="TECHNICIAN")
     try:
-        assert client.post(measurement_path(study_id, ma_anh, vung["region_id"]), json=caliper_payload).status_code == 403
+        assert client.post(duong_dan_phep_do(study_id, ma_anh, vung["region_id"]), json=caliper_payload).status_code == 403
     finally:
         app.dependency_overrides[get_current_user] = original
 
@@ -1583,10 +1583,10 @@ def test_region_caliper_huge_integer_coordinate_returns_validation_error_not_ser
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
-    payload = make_caliper(
+    payload = tao_caliper(
         snapshot,
         ma_ban_xem_xet,
         vung["region_id"],
@@ -1597,7 +1597,7 @@ def test_region_caliper_huge_integer_coordinate_returns_validation_error_not_ser
 
     with TestClient(app, raise_server_exceptions=False) as safe_client:
         phan_hoi = safe_client.post(
-            measurement_path(study_id, ma_anh, vung["region_id"]),
+            duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
             json=payload,
         )
 
@@ -1608,12 +1608,12 @@ def test_region_cdss_huge_caliper_descriptor_returns_validation_error_not_server
     region_clinical_case, active_case_lease,
 ):
     client, _engine, study_id, ma_anh, ma_ban_xem_xet = region_clinical_case
-    _candidates, snapshot, vung, lease = confirm_regions(
+    _candidates, snapshot, vung, lease = xac_nhan_danh_sach_vung(
         client, active_case_lease, study_id, ma_anh, ma_ban_xem_xet,
     )
     caliper = client.post(
-        measurement_path(study_id, ma_anh, vung["region_id"]),
-        json=make_caliper(
+        duong_dan_phep_do(study_id, ma_anh, vung["region_id"]),
+        json=tao_caliper(
             snapshot, ma_ban_xem_xet, vung["region_id"], lease,
             revision=0, points=[[10, 20], [40, 20]],
         ),
@@ -1640,7 +1640,7 @@ def test_region_cdss_huge_caliper_descriptor_returns_validation_error_not_server
     }
     with TestClient(app, raise_server_exceptions=False) as safe_client:
         phan_hoi = safe_client.post(
-            assessment_path(study_id, ma_anh, vung["region_id"]),
+            duong_dan_danh_gia(study_id, ma_anh, vung["region_id"]),
             json=payload,
         )
 

@@ -2,11 +2,11 @@ import pytest
 
 
 def test_pixel_spacing_rejects_numbers_that_cannot_be_safely_scaled():
-    from backend.services.image_service import validate_pixel_spacing
+    from backend.services.image_service import kiem_tra_hop_le_khoang_cach_diem_anh
 
     for spacing in (10**10000, 1e200):
         with pytest.raises(ValueError):
-            validate_pixel_spacing(spacing)
+            kiem_tra_hop_le_khoang_cach_diem_anh(spacing)
 
 
 def test_measurement_spacing_normalizers_fail_closed_on_overflowing_integer():
@@ -14,14 +14,14 @@ def test_measurement_spacing_normalizers_fail_closed_on_overflowing_integer():
     from backend.services.morphology_extractor import MorphologicalFeatureExtractor
 
     spacing = 10**10000
-    assert InferenceEngine._normalize_pixel_spacing(spacing) is None
+    assert InferenceEngine._chuan_hoa_khoang_cach_diem_anh(spacing) is None
     assert MorphologicalFeatureExtractor._normalize_spacing(spacing) is None
 
 
 def test_stored_calibration_with_overflowing_value_is_not_trusted():
-    from backend.services.source_measurements import calibration_metadata
+    from backend.services.source_measurements import du_lieu_mo_ta_hieu_chuan
 
-    metadata = calibration_metadata(10**10000)
+    metadata = du_lieu_mo_ta_hieu_chuan(10**10000)
 
     assert metadata == {
         "pixel_spacing_mm": None,
@@ -41,9 +41,9 @@ def test_stored_calibration_with_overflowing_value_is_not_trusted():
 def test_unverified_calibration_never_exposes_physical_spacing(
     stored_spacing, dicom_spacing, source,
 ):
-    from backend.services.source_measurements import calibration_metadata
+    from backend.services.source_measurements import du_lieu_mo_ta_hieu_chuan
 
-    assert calibration_metadata(stored_spacing, dicom_spacing, source) == {
+    assert du_lieu_mo_ta_hieu_chuan(stored_spacing, dicom_spacing, source) == {
         "pixel_spacing_mm": None,
         "calibrated": False,
         "calibration_source": "UNKNOWN",

@@ -132,11 +132,11 @@ class MedicalReportGenerator:
         has_usable_calibration_metadata = (
             meas.get("calibrated") is True
             and meas.get("calibration_source") in {"DICOM", "MANUAL"}
-            and _has_valid_pixel_spacing(meas.get("pixel_spacing_mm"))
+            and _co_khoang_cach_diem_anh_hop_le(meas.get("pixel_spacing_mm"))
         )
-        d1_text = _report_measurement_text(d1, "mm") if has_usable_calibration_metadata else None
-        d2_text = _report_measurement_text(d2, "mm") if has_usable_calibration_metadata else None
-        area_text = _report_measurement_text(area, "cm²") if has_usable_calibration_metadata else None
+        d1_text = _van_ban_phep_do_bao_cao(d1, "mm") if has_usable_calibration_metadata else None
+        d2_text = _van_ban_phep_do_bao_cao(d2, "mm") if has_usable_calibration_metadata else None
+        area_text = _van_ban_phep_do_bao_cao(area, "cm²") if has_usable_calibration_metadata else None
         d1_str = d1_text or "Chưa ghi nhận"
         d2_str = d2_text or "Chưa ghi nhận"
         area_str = area_text or "Chưa ghi nhận"
@@ -223,18 +223,18 @@ class MedicalReportGenerator:
                 normalized[key] = escape(value) if isinstance(value, str) else "Chưa ghi nhận"
         return normalized
 
-    def generate_pdf_report(self, report_data: dict[str, Any], output_path: str | None = None) -> bytes:
+    def sinh_bao_cao_pdf(self, report_data: dict[str, Any], duong_dan_dau_ra: str | None = None) -> bytes:
         """
         Generate an RUO report draft with supplied data and Unicode-capable fonts.
         """
         normalized_data = self._normalize_report_data(report_data)
-        return self._generate_via_reportlab(normalized_data, output_path)
+        return self._generate_via_reportlab(normalized_data, duong_dan_dau_ra)
 
-    def _generate_via_reportlab(self, data: dict[str, Any], output_path: str | None = None) -> bytes:
+    def _generate_via_reportlab(self, data: dict[str, Any], duong_dan_dau_ra: str | None = None) -> bytes:
         """ReportLab single-page A4 generator using registered TrueType Unicode fonts."""
         buffer = BytesIO()
         doc = SimpleDocTemplate(
-            output_path if output_path else buffer,
+            duong_dan_dau_ra if duong_dan_dau_ra else buffer,
             pagesize=A4,
             leftMargin=1.2 * cm,
             rightMargin=1.2 * cm,
@@ -325,8 +325,8 @@ class MedicalReportGenerator:
         story.append(Spacer(1, 4 * mm))
 
         doc.build(story)
-        if output_path:
-            with open(output_path, "rb") as f:
+        if duong_dan_dau_ra:
+            with open(duong_dan_dau_ra, "rb") as f:
                 return f.read()
         return buffer.getvalue()
 
@@ -336,15 +336,15 @@ REPORT_RUO_DISCLAIMER = (
     "Xác thực chữ ký số: ngoài phạm vi phiên bản RUO."
 )
 
-_NUMBER_WITH_UNIT = re.compile(
+_SO_VOI_DON_VI = re.compile(
     r"(?P<number>\d+(?:[.,]\d+)?)(?:\s*(?P<unit>mm(?:²|2|³|3)?|cm(?:²|2|³|3)?|ml|px|%)(?![A-Za-z0-9_]))?",
     re.IGNORECASE,
 )
 
 
-def _number_unit_tokens(text: str) -> Counter:
+def _tokens_don_vi_so(text: str) -> Counter:
     tokens = Counter()
-    for match in _NUMBER_WITH_UNIT.finditer(text):
+    for match in _SO_VOI_DON_VI.finditer(text):
         raw_number = match.group("number").replace(",", ".")
         try:
             number = Decimal(raw_number).normalize()
@@ -355,21 +355,21 @@ def _number_unit_tokens(text: str) -> Counter:
     return tokens
 
 
-def numbers_match(llm_text: str, source_text: str) -> bool:
+def numbers_match(llm_text: str, van_ban_nguon: str) -> bool:
     """Require every summarized numeric value and its unit to exist in the source."""
-    if not isinstance(llm_text, str) or not isinstance(source_text, str):
+    if not isinstance(llm_text, str) or not isinstance(van_ban_nguon, str):
         return False
-    return _number_unit_tokens(llm_text) <= _number_unit_tokens(source_text)
+    return _tokens_don_vi_so(llm_text) <= _tokens_don_vi_so(van_ban_nguon)
 
 
 def _probability_percent(value: Any) -> int | None:
-    number = _finite_number(value)
+    number = _so_huu_han(value)
     if number is None or not 0.0 <= number <= 1.0:
         return None
     return int(round(number * 100))
 
 
-def _finite_number(value: Any) -> float | None:
+def _so_huu_han(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -379,8 +379,8 @@ def _finite_number(value: Any) -> float | None:
     return normalized if math.isfinite(normalized) else None
 
 
-def _report_measurement_text(value: Any, unit: str) -> str | None:
-    normalized = _finite_number(value)
+def _van_ban_phep_do_bao_cao(value: Any, unit: str) -> str | None:
+    normalized = _so_huu_han(value)
     if normalized is None or normalized <= 0.0:
         return None
     try:
@@ -391,14 +391,14 @@ def _report_measurement_text(value: Any, unit: str) -> str | None:
 
 
 def _fmt(val, unit="", nd=1):
-    normalized = _finite_number(val)
+    normalized = _so_huu_han(val)
     if normalized is None or normalized < 0:
         return "không xác định"
     return f"{normalized:.{nd}f} {unit}".strip()
 
 
-def _has_valid_pixel_spacing(value: Any) -> bool:
-    normalized = _finite_number(value)
+def _co_khoang_cach_diem_anh_hop_le(value: Any) -> bool:
+    normalized = _so_huu_han(value)
     return normalized is not None and normalized > 0.0
 
 
@@ -411,7 +411,7 @@ def build_structured_findings_report(f: dict) -> str:
     side_label = side_vi or "chưa xác định"
 
     lines = [f"TÀI LIỆU NGHIÊN CỨU RUO · SIÊU ÂM BUỒNG TRỨNG {side_title}"]
-    pixel_spacing_valid = _has_valid_pixel_spacing(findings.get("pixel_spacing_mm"))
+    pixel_spacing_valid = _co_khoang_cach_diem_anh_hop_le(findings.get("pixel_spacing_mm"))
 
     ov = findings.get("ovary")
     if isinstance(ov, dict) and ov.get("present") is True:

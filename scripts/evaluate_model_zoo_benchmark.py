@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def benchmark_loaded_adapter(adapter, iterations=5):
+def benchmark_bo_chuyen_doi_da_tai(adapter, iterations=5):
     if not adapter.is_loaded:
         raise RuntimeError("Selected segmentation checkpoint is not loaded and verified.")
     engine = adapter.engine
@@ -61,7 +61,7 @@ def main():
         parser.error("--iterations must be between 1 and 100")
     from backend.app.config import model_registry
 
-    result = benchmark_loaded_adapter(model_registry.get_primary_adapter(), args.iterations)
+    result = benchmark_bo_chuyen_doi_da_tai(model_registry.lay_bo_chuyen_doi_chinh(), args.iterations)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
     print(json.dumps(result, indent=2, allow_nan=False))

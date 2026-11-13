@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+GOC_DU_AN = Path(__file__).resolve().parents[1]
+if str(GOC_DU_AN) not in sys.path:
+    sys.path.insert(0, str(GOC_DU_AN))
 
 
 def build_synthetic_image(seed: int = 20261029) -> np.ndarray:
@@ -66,7 +66,7 @@ def main() -> int:
     args = parse_args()
     from backend.app.config import CHECKPOINT_PATH, MODEL_SELECTION, model_registry, preprocessor
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     engine = adapter.engine
     requested_device = torch.device(engine.device)
     expected_checkpoint_sha256 = str(MODEL_SELECTION.get("checkpoint_sha256", "")).lower()

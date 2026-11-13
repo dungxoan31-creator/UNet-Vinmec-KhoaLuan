@@ -55,7 +55,7 @@ class ComboLoss(nn.Module):
         return self.bce_weight * self.bce(logits, targets) + self.dice_weight * self.dice(logits, targets)
 
 
-def compute_batch_dice(logits, targets, smooth=1e-5):
+def tinh_batch_dice(logits, targets, smooth=1e-5):
     return compute_batch_metrics(logits, targets)["dice"].item()
 
 
@@ -75,7 +75,7 @@ def compute_batch_metrics(logits, targets):
     }
 
 
-def _file_sha256(path):
+def _sha256_tep(path):
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -83,10 +83,10 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
-def _resolve_training_file(splits_dir, recorded, field, csv_path, row_number):
+def _xac_dinh_tep_huan_luyen(splits_dir, recorded, field, duong_dan_csv, so_hang):
     value = str(recorded or "").strip()
     if not value:
-        raise ValueError(f"Missing {field} at {csv_path}:{row_number}")
+        raise ValueError(f"Missing {field} at {duong_dan_csv}:{so_hang}")
     duong_dan = Path(value)
     if duong_dan.is_absolute():
         candidates = (duong_dan,)
@@ -99,13 +99,13 @@ def _resolve_training_file(splits_dir, recorded, field, csv_path, row_number):
     for candidate in candidates:
         if candidate.is_file():
             return candidate.resolve()
-    raise ValueError(f"{field} file does not exist at {csv_path}:{row_number}: {value}")
+    raise ValueError(f"{field} file does not exist at {duong_dan_csv}:{so_hang}: {value}")
 
 
-def _resolve_source_artifact(splits_dir, recorded, field, manifest_path):
+def _resolve_source_artifact(splits_dir, recorded, field, duong_dan_manifest):
     value = str(recorded or "").strip()
     if not value:
-        raise ValueError(f"Missing {field} in source identity evidence: {manifest_path}")
+        raise ValueError(f"Missing {field} in source identity evidence: {duong_dan_manifest}")
     duong_dan = Path(value)
     if duong_dan.is_absolute():
         candidates = (duong_dan,)
@@ -122,7 +122,7 @@ def _resolve_source_artifact(splits_dir, recorded, field, manifest_path):
     raise ValueError(f"{field} file does not exist: {value}")
 
 
-def _load_verified_source_metadata(splits_dir, manifest, manifest_path):
+def _tai_du_lieu_mo_ta_nguon_da_xac_minh(splits_dir, manifest, duong_dan_manifest):
     required_fields = (
         "source_metadata_path",
         "input_metadata_sha256",
@@ -130,19 +130,19 @@ def _load_verified_source_metadata(splits_dir, manifest, manifest_path):
         "identity_manifest_sha256",
     )
     if any(not str(manifest.get(field) or "").strip() for field in required_fields):
-        raise ValueError(f"Patient-level split source identity evidence is missing: {manifest_path}")
+        raise ValueError(f"Patient-level split source identity evidence is missing: {duong_dan_manifest}")
 
     metadata_path = _resolve_source_artifact(
-        splits_dir, manifest["source_metadata_path"], "source_metadata_path", manifest_path
+        splits_dir, manifest["source_metadata_path"], "source_metadata_path", duong_dan_manifest
     )
     identity_path = _resolve_source_artifact(
-        splits_dir, manifest["identity_manifest_path"], "identity_manifest_path", manifest_path
+        splits_dir, manifest["identity_manifest_path"], "identity_manifest_path", duong_dan_manifest
     )
     metadata_hash = str(manifest["input_metadata_sha256"]).strip().lower()
     identity_hash = str(manifest["identity_manifest_sha256"]).strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", metadata_hash) or _file_sha256(metadata_path) != metadata_hash:
+    if not re.fullmatch(r"[0-9a-f]{64}", metadata_hash) or _sha256_tep(metadata_path) != metadata_hash:
         raise ValueError(f"Source metadata SHA-256 does not match the split manifest: {metadata_path}")
-    if not re.fullmatch(r"[0-9a-f]{64}", identity_hash) or _file_sha256(identity_path) != identity_hash:
+    if not re.fullmatch(r"[0-9a-f]{64}", identity_hash) or _sha256_tep(identity_path) != identity_hash:
         raise ValueError(f"Identity manifest SHA-256 does not match the split manifest: {identity_path}")
 
     try:
@@ -199,19 +199,19 @@ def _load_verified_source_metadata(splits_dir, manifest, manifest_path):
     return source_rows
 
 
-def load_initial_checkpoint(model, checkpoint_path, device):
+def load_initial_checkpoint(model, duong_dan_checkpoint, device):
     """Load a compatible model state for fine-tuning and return its SHA-256."""
-    checkpoint_path = Path(checkpoint_path)
-    state_dict = torch.load(checkpoint_path, map_location=device, weights_only=True)
+    duong_dan_checkpoint = Path(duong_dan_checkpoint)
+    state_dict = torch.load(duong_dan_checkpoint, map_location=device, weights_only=True)
     model.load_state_dict(state_dict, strict=True)
-    return _file_sha256(checkpoint_path)
+    return _sha256_tep(duong_dan_checkpoint)
 
 
-def validate_checkpoint_provenance(checkpoint_path, expected_split_manifest_sha256=None):
+def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint, manifest_sha256_tap_chia_ky_vong=None):
     """Accept only a hash-matched checkpoint produced by the verified full trainer."""
-    checkpoint_path = Path(checkpoint_path)
-    provenance_path = checkpoint_path.parent / "full_unet_run_config.json"
-    if not checkpoint_path.is_file() or not provenance_path.is_file():
+    duong_dan_checkpoint = Path(duong_dan_checkpoint)
+    provenance_path = duong_dan_checkpoint.parent / "full_unet_run_config.json"
+    if not duong_dan_checkpoint.is_file() or not provenance_path.is_file():
         raise ValueError("Checkpoint provenance is missing or unverifiable")
     try:
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -222,26 +222,26 @@ def validate_checkpoint_provenance(checkpoint_path, expected_split_manifest_sha2
 
     recorded_path = provenance.get("checkpoint")
     split_hash = provenance.get("split_manifest_sha256")
-    checkpoint_hash = _file_sha256(checkpoint_path)
+    checkpoint_hash = _sha256_tep(duong_dan_checkpoint)
     if (
         provenance.get("identity_status") not in {"patient_level_verified", "image_level_verified"}
         or provenance.get("test_split_image_data_used") is not False
         or provenance.get("checkpoint_sha256") != checkpoint_hash
         or not isinstance(recorded_path, str)
         or not Path(recorded_path).is_absolute()
-        or Path(recorded_path).resolve() != checkpoint_path.resolve()
+        or Path(recorded_path).resolve() != duong_dan_checkpoint.resolve()
         or not isinstance(split_hash, str)
         or not re.fullmatch(r"[0-9a-fA-F]{64}", split_hash)
         or (
-            expected_split_manifest_sha256 is not None
-            and split_hash.lower() != expected_split_manifest_sha256.lower()
+            manifest_sha256_tap_chia_ky_vong is not None
+            and split_hash.lower() != manifest_sha256_tap_chia_ky_vong.lower()
         )
     ):
         raise ValueError("Checkpoint provenance does not verify a test-isolated model")
     return checkpoint_hash
 
 
-def validate_training_split_identity(splits_dir):
+def kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits_dir):
     """Require source-verified patient separation for patient-independent evaluation."""
     splits_dir = Path(splits_dir)
     manifest_path = splits_dir / "manifest.json"
@@ -265,7 +265,7 @@ def validate_training_split_identity(splits_dir):
         raise ValueError(f"split_counts must be an object: {manifest_path}")
     if verified and any(split not in expected_counts for split in ("train", "val", "test")):
         raise ValueError(f"Verified split manifest requires train/val/test split_counts: {manifest_path}")
-    source_rows = _load_verified_source_metadata(splits_dir, manifest, manifest_path)
+    source_rows = _tai_du_lieu_mo_ta_nguon_da_xac_minh(splits_dir, manifest, manifest_path)
     seen_case_ids = set()
     for split in ("train", "val", "test"):
         if split in expected_counts and (type(expected_counts[split]) is not int or expected_counts[split] < 1):
@@ -325,12 +325,12 @@ def validate_training_split_identity(splits_dir):
             ma_bam_mat_na = str(row.get("mask_sha256") or "").strip().lower()
             if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_mat_na):
                 raise ValueError(f"Invalid or missing mask SHA-256 at {duong_dan}:{row_number}")
-            duong_dan_anh = _resolve_training_file(splits_dir, row.get("image_path"), "image_path", duong_dan, row_number)
-            duong_dan_mat_na = _resolve_training_file(splits_dir, row.get("mask_path"), "mask_path", duong_dan, row_number)
-            actual_hash = _file_sha256(duong_dan_anh)
+            duong_dan_anh = _xac_dinh_tep_huan_luyen(splits_dir, row.get("image_path"), "image_path", duong_dan, row_number)
+            duong_dan_mat_na = _xac_dinh_tep_huan_luyen(splits_dir, row.get("mask_path"), "mask_path", duong_dan, row_number)
+            actual_hash = _sha256_tep(duong_dan_anh)
             if actual_hash != ma_bam_anh:
                 raise ValueError(f"Image SHA-256 does not match the source file at {duong_dan}:{row_number}")
-            actual_mask_hash = _file_sha256(duong_dan_mat_na)
+            actual_mask_hash = _sha256_tep(duong_dan_mat_na)
             if actual_mask_hash != ma_bam_mat_na:
                 raise ValueError(f"Mask SHA-256 does not match the source file at {duong_dan}:{row_number}")
             anh = cv2_imread_unicode(str(duong_dan_anh))
@@ -365,7 +365,7 @@ def validate_training_split_identity(splits_dir):
     return "patient_level_verified"
 
 
-def validate_training_split_integrity(splits_dir):
+def kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir):
     """Validate all image-level partitions without requiring patient identifiers.
 
     Train, validation, and test files are read to verify decodability, binary
@@ -419,14 +419,14 @@ def validate_training_split_integrity(splits_dir):
                     raise ValueError(f"Duplicate case_id across image-level splits at {csv_path}:{row_number}")
                 seen_case_ids.add(ma_ca_benh)
 
-            duong_dan_anh = _resolve_training_file(
+            duong_dan_anh = _xac_dinh_tep_huan_luyen(
                 splits_dir, row.get("image_path"), "image_path", csv_path, row_number
             )
-            duong_dan_mat_na = _resolve_training_file(
+            duong_dan_mat_na = _xac_dinh_tep_huan_luyen(
                 splits_dir, row.get("mask_path"), "mask_path", csv_path, row_number
             )
-            ma_bam_anh = _file_sha256(duong_dan_anh)
-            ma_bam_mat_na = _file_sha256(duong_dan_mat_na)
+            ma_bam_anh = _sha256_tep(duong_dan_anh)
+            ma_bam_mat_na = _sha256_tep(duong_dan_mat_na)
             recorded_image_hash = str(row.get("image_sha256") or "").strip().lower()
             recorded_mask_hash = str(row.get("mask_sha256") or "").strip().lower()
             if recorded_image_hash and recorded_image_hash != ma_bam_anh:
@@ -470,9 +470,9 @@ def validate_training_split_integrity(splits_dir):
     }
 
 
-def load_train_val_datasets(splits_dir, seed=42):
+def tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(splits_dir, seed=42):
     """Load Train and Validation after validating all image-level partitions."""
-    validate_training_split_integrity(splits_dir)
+    kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir)
     splits_dir = Path(splits_dir)
     manifest = json.loads((splits_dir / "manifest.json").read_text(encoding="utf-8"))
     tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(splits_dir / "train.csv"), is_train=True, seed=seed)
@@ -480,26 +480,26 @@ def load_train_val_datasets(splits_dir, seed=42):
     return tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest
 
 
-def load_verified_train_val_datasets(splits_dir, seed=42):
+def tai_danh_sach_tap_du_lieu_da_xac_minh_huan_luyen_kiem_dinh(splits_dir, seed=42):
     """Backward-compatible alias; validation is image-level and does not require patient IDs."""
-    return load_train_val_datasets(splits_dir, seed=seed)
+    return tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(splits_dir, seed=seed)
 
 
-def train_baseline(
+def huan_luyen_baseline(
     epochs=12,
-    batch_size=4,
+    kich_thuoc_batch=4,
     lr=1e-3,
-    checkpoint_dir="checkpoints",
+    thu_muc_checkpoint="checkpoints",
     splits_dir="ai_training/splits/unified_vinmec_clean_2026-10-06",
     seed=42,
     patience=8,
     initial_checkpoint_path=None,
 ):
-    split_identity_status = validate_training_split_integrity(splits_dir)["status"]
+    split_identity_status = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir)["status"]
     verified_initial_checkpoint_sha256 = (
-        validate_checkpoint_provenance(
+        kiem_tra_hop_le_nguon_goc_checkpoint(
             initial_checkpoint_path,
-            expected_split_manifest_sha256=_file_sha256(Path(splits_dir) / "manifest.json"),
+            manifest_sha256_tap_chia_ky_vong=_sha256_tep(Path(splits_dir) / "manifest.json"),
         )
         if initial_checkpoint_path is not None
         else None
@@ -512,8 +512,8 @@ def train_baseline(
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[THIẾT BỊ] Huấn luyện trên: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})", flush=True)
 
-    best_checkpoint_path = os.path.join(checkpoint_dir, "baseline_unet_best.pth")
-    last_checkpoint_path = os.path.join(checkpoint_dir, "baseline_unet_last.pth")
+    best_checkpoint_path = os.path.join(thu_muc_checkpoint, "baseline_unet_best.pth")
+    last_checkpoint_path = os.path.join(thu_muc_checkpoint, "baseline_unet_last.pth")
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -524,10 +524,10 @@ def train_baseline(
 
     # 1. Dataloaders
     train_loader, val_loader = get_train_val_dataloaders(
-        splits_dir=splits_dir, batch_size=batch_size, num_workers=0, seed=seed
+        splits_dir=splits_dir, batch_size=kich_thuoc_batch, num_workers=0, seed=seed
     )
-    os.makedirs(checkpoint_dir, exist_ok=True)
-    print(f"[DỮ LIỆU] Số batch Train: {len(train_loader)} | Số batch Val: {len(val_loader)} (Batch size: {batch_size})", flush=True)
+    os.makedirs(thu_muc_checkpoint, exist_ok=True)
+    print(f"[DỮ LIỆU] Số batch Train: {len(train_loader)} | Số batch Val: {len(val_loader)} (Batch size: {kich_thuoc_batch})", flush=True)
 
     # 2. Model & Loss & Optimizer
     mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
@@ -577,7 +577,7 @@ def train_baseline(
 
             sample_count = danh_sach_anh.shape[0]
             train_loss += loss.item() * sample_count
-            train_dice += compute_batch_dice(logits, danh_sach_mat_na) * sample_count
+            train_dice += tinh_batch_dice(logits, danh_sach_mat_na) * sample_count
             train_count += sample_count
 
         train_loss /= train_count
@@ -652,12 +652,12 @@ def train_baseline(
 
     # Lưu log
     for filename in ("baseline_training_history.json", "vinmec_unet_best_history.json"):
-        with open(os.path.join(checkpoint_dir, filename), "w", encoding="utf-8") as stream:
+        with open(os.path.join(thu_muc_checkpoint, filename), "w", encoding="utf-8") as stream:
             json.dump(lich_su, stream, indent=2)
-    with (Path(checkpoint_dir) / "run_config.json").open("w", encoding="utf-8") as stream:
+    with (Path(thu_muc_checkpoint) / "run_config.json").open("w", encoding="utf-8") as stream:
         json.dump({
             "seed": seed,
-            "batch_size": batch_size,
+            "batch_size": kich_thuoc_batch,
             "epochs": epochs,
             "patience": patience,
             "learning_rate": lr,
@@ -669,7 +669,7 @@ def train_baseline(
             "split_identity_status": split_identity_status,
             "split_level": "image-level",
             "patient_level_independence_verified": False,
-            "split_manifest_sha256": _file_sha256(Path(splits_dir) / "manifest.json"),
+            "split_manifest_sha256": _sha256_tep(Path(splits_dir) / "manifest.json"),
             "test_split_image_data_used": False,
             "validation_metric": "mean per-image Dice at 512x512, threshold 0.5",
             "device": str(device),
@@ -688,8 +688,8 @@ def train_baseline(
             },
             "checkpoint_best": best_checkpoint_path,
             "checkpoint_last": last_checkpoint_path,
-            "checkpoint_best_sha256": _file_sha256(best_checkpoint_path),
-            "checkpoint_last_sha256": _file_sha256(last_checkpoint_path),
+            "checkpoint_best_sha256": _sha256_tep(best_checkpoint_path),
+            "checkpoint_last_sha256": _sha256_tep(last_checkpoint_path),
             "initial_checkpoint": str(initial_checkpoint_path) if initial_checkpoint_path is not None else None,
             "initial_checkpoint_sha256": initial_checkpoint_sha256,
         }, stream, indent=2)
@@ -703,4 +703,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train the U-Net baseline on a declared split manifest.")
     parser.add_argument("--splits-dir", default="ai_training/splits/unified_vinmec_clean_2026-10-06")
     args = parser.parse_args()
-    train_baseline(epochs=12, batch_size=4, lr=1e-3, splits_dir=args.splits_dir)
+    huan_luyen_baseline(epochs=12, kich_thuoc_batch=4, lr=1e-3, splits_dir=args.splits_dir)

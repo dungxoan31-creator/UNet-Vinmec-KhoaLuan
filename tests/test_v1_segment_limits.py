@@ -56,7 +56,7 @@ def test_v1_segment_rejects_oversized_dimensions_before_decode(monkeypatch):
 def test_v1_segment_rejects_upload_and_sample_id_as_ambiguous(monkeypatch):
     monkeypatch.setattr(
         v1_endpoints.model_registry,
-        "get_primary_adapter",
+        "lay_bo_chuyen_doi_chinh",
         lambda: (_ for _ in ()).throw(AssertionError("model lookup must not run")),
     )
     upload = UploadFile(filename="image.png", file=BytesIO(b"unused"))
@@ -87,7 +87,7 @@ def test_v1_segment_http_rejects_upload_and_image_id_as_ambiguous(doctor_access)
 def test_v1_segment_rejects_missing_or_blank_source_before_model_lookup(monkeypatch, image_id):
     monkeypatch.setattr(
         v1_endpoints.model_registry,
-        "get_primary_adapter",
+        "lay_bo_chuyen_doi_chinh",
         lambda: (_ for _ in ()).throw(AssertionError("model lookup must not run")),
     )
 

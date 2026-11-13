@@ -64,7 +64,7 @@ class AdvancedHybridLoss(torch.nn.Module):
         return 0.5 * focal_tversky_loss + 0.3 * dice_loss + 0.2 * bce_loss
 
 
-def build_model(pretrained: bool = True) -> torch.nn.Module:
+def xay_dung_mo_hinh(pretrained: bool = True) -> torch.nn.Module:
     return smp.UnetPlusPlus(
         encoder_name="resnet34",
         encoder_weights="imagenet" if pretrained else None,
@@ -74,7 +74,7 @@ def build_model(pretrained: bool = True) -> torch.nn.Module:
     )
 
 
-def normalize_grayscale(images: torch.Tensor) -> torch.Tensor:
+def chuan_hoa_grayscale(images: torch.Tensor) -> torch.Tensor:
     return (images - GRAY_MEAN) / GRAY_STD
 
 
@@ -99,46 +99,46 @@ def segmentation_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[st
     return {key: value.detach().float().cpu().tolist() for key, value in values.items()}
 
 
-def _project_path(recorded: str) -> Path:
+def _duong_dan_du_an(recorded: str) -> Path:
     return resolve_dataset_path(ROOT, recorded).resolve()
 
 
-def _source_specific_path(recorded: str, source_name: str) -> Path:
+def _source_specific_path(recorded: str, ten_nguon: str) -> Path:
     """Resolve without the legacy Vinmec-to-dataset/2d alias fallback."""
     duong_dan = Path(recorded)
     candidate = duong_dan.resolve() if duong_dan.is_absolute() else (ROOT / duong_dan).resolve()
     if not candidate.is_file():
         raise FileNotFoundError(
-            f"Missing source-specific {source_name} file: {candidate}. "
+            f"Missing source-specific {ten_nguon} file: {candidate}. "
             "Legacy path aliases are not accepted as source provenance."
         )
     return candidate
 
 
-def _read_split_records(
-    split_dir: Path,
-    split_name: str,
+def _doc_danh_sach_ban_ghi_tap_chia(
+    thu_muc_tap_chia: Path,
+    ten_tap_chia: str,
     expected_count: int,
     require_hashes: bool = True,
-    strict_source: str | None = None,
+    nguon_nghiem_ngat: str | None = None,
 ) -> list[dict[str, str]]:
     import csv
 
-    csv_path = split_dir / f"{split_name}.csv"
+    csv_path = thu_muc_tap_chia / f"{ten_tap_chia}.csv"
     if not csv_path.is_file():
-        raise FileNotFoundError(f"Missing {split_name} CSV: {csv_path}")
+        raise FileNotFoundError(f"Missing {ten_tap_chia} CSV: {csv_path}")
     with csv_path.open(newline="", encoding="utf-8-sig") as stream:
         danh_sach_ban_ghi = list(csv.DictReader(stream))
     if len(danh_sach_ban_ghi) != expected_count or not danh_sach_ban_ghi:
-        raise ValueError(f"{split_name} record count does not match manifest: {len(danh_sach_ban_ghi)} != {expected_count}")
+        raise ValueError(f"{ten_tap_chia} record count does not match manifest: {len(danh_sach_ban_ghi)} != {expected_count}")
     image_hashes: set[str] = set()
     for row_number, row in enumerate(danh_sach_ban_ghi, start=2):
-        if strict_source:
-            duong_dan_anh = _source_specific_path(row["image_path"], f"{strict_source} image")
-            duong_dan_mat_na = _source_specific_path(row["mask_path"], f"{strict_source} mask")
+        if nguon_nghiem_ngat:
+            duong_dan_anh = _source_specific_path(row["image_path"], f"{nguon_nghiem_ngat} image")
+            duong_dan_mat_na = _source_specific_path(row["mask_path"], f"{nguon_nghiem_ngat} mask")
         else:
-            duong_dan_anh = _project_path(row["image_path"])
-            duong_dan_mat_na = _project_path(row["mask_path"])
+            duong_dan_anh = _duong_dan_du_an(row["image_path"])
+            duong_dan_mat_na = _duong_dan_du_an(row["mask_path"])
         if not duong_dan_anh.is_file() or not duong_dan_mat_na.is_file():
             raise FileNotFoundError(f"Missing image/mask at {csv_path}:{row_number}")
         actual_image_hash = sha256_file(duong_dan_anh)
@@ -150,7 +150,7 @@ def _read_split_records(
         row["image_sha256"] = actual_image_hash
         row["mask_sha256"] = actual_mask_hash
         if actual_image_hash in image_hashes:
-            raise ValueError(f"Duplicate image content within {split_name}: {row.get('case_id')}")
+            raise ValueError(f"Duplicate image content within {ten_tap_chia}: {row.get('case_id')}")
         image_hashes.add(actual_image_hash)
         anh = cv2_imread_unicode(str(duong_dan_anh))
         mat_na = cv2_imread_unicode(str(duong_dan_mat_na))
@@ -161,8 +161,8 @@ def _read_split_records(
     return danh_sach_ban_ghi
 
 
-def validate_mmotu_splits(split_dir: Path) -> dict:
-    manifest_path = split_dir / "manifest.json"
+def validate_mmotu_splits(thu_muc_tap_chia: Path) -> dict:
+    manifest_path = thu_muc_tap_chia / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("dataset") != "MMOTU OTU_2d" or manifest.get("split_level") != "image-level":
         raise ValueError("Stage 1 requires the verified image-level MMOTU OTU_2d split manifest")
@@ -171,8 +171,8 @@ def validate_mmotu_splits(split_dir: Path) -> dict:
     counts = manifest.get("split_counts", {})
     if counts.get("train") != 1000 or counts.get("val") != 469:
         raise ValueError("Expected upstream MMOTU OTU_2d split sizes: 1000 train and 469 validation")
-    train_rows = _read_split_records(split_dir, "train", counts["train"])
-    val_rows = _read_split_records(split_dir, "val", counts["val"])
+    train_rows = _doc_danh_sach_ban_ghi_tap_chia(thu_muc_tap_chia, "train", counts["train"])
+    val_rows = _doc_danh_sach_ban_ghi_tap_chia(thu_muc_tap_chia, "val", counts["val"])
     train_hashes = {row["image_sha256"] for row in train_rows}
     val_hashes = {row["image_sha256"] for row in val_rows}
     if train_hashes & val_hashes:
@@ -195,7 +195,7 @@ def validate_mmotu_splits(split_dir: Path) -> dict:
     }
 
 
-def run_epoch(
+def chay_epoch(
     model: torch.nn.Module,
     loader: DataLoader,
     criterion: AdvancedHybridLoss,
@@ -215,7 +215,7 @@ def run_epoch(
     grad_context = torch.enable_grad if training else torch.no_grad
     with grad_context():
         for batch in loader:
-            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_anh = chuan_hoa_grayscale(batch["image"].to(device, non_blocking=True))
             danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
@@ -242,16 +242,16 @@ def run_epoch(
 
 
 def train_stage1(
-    split_dir: Path,
-    output_dir: Path,
+    thu_muc_tap_chia: Path,
+    thu_muc_dau_ra: Path,
     epochs: int = 10,
-    batch_size: int = 2,
+    kich_thuoc_batch: int = 2,
     patience: int = 5,
     seed: int = 42,
 ) -> dict:
-    split_dir = split_dir.resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    split_integrity = validate_mmotu_splits(split_dir)
+    thu_muc_tap_chia = thu_muc_tap_chia.resolve()
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
+    split_integrity = validate_mmotu_splits(thu_muc_tap_chia)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -260,12 +260,12 @@ def train_stage1(
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
-    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(split_dir / "train.csv"), is_train=True, seed=seed)
-    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
+    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "train.csv"), is_train=True, seed=seed)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "val.csv"), is_train=False)
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
         tap_du_lieu_huan_luyen,
-        batch_size=batch_size,
+        batch_size=kich_thuoc_batch,
         shuffle=True,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
@@ -273,19 +273,19 @@ def train_stage1(
     )
     val_loader = DataLoader(
         tap_du_lieu_kiem_dinh,
-        batch_size=batch_size,
+        batch_size=kich_thuoc_batch,
         shuffle=False,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
     )
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    mo_hinh = build_model(pretrained=True).to(device)
+    mo_hinh = xay_dung_mo_hinh(pretrained=True).to(device)
     criterion = AdvancedHybridLoss().to(device)
     optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=2e-4, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
-    best_path = output_dir / "boosted_unetplusplus_mmotu_stage1_best.pth"
-    last_path = output_dir / "boosted_unetplusplus_mmotu_stage1_last.pth"
+    best_path = thu_muc_dau_ra / "boosted_unetplusplus_mmotu_stage1_best.pth"
+    last_path = thu_muc_dau_ra / "boosted_unetplusplus_mmotu_stage1_last.pth"
     lich_su: list[dict] = []
     best_dice = -1.0
     best_epoch = 0
@@ -293,8 +293,8 @@ def train_stage1(
     started = time.perf_counter()
     for epoch in range(1, epochs + 1):
         epoch_started = time.perf_counter()
-        train_stats = run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(mo_hinh, val_loader, criterion, device)
+        train_stats = chay_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_stats = chay_epoch(mo_hinh, val_loader, criterion, device)
         scheduler.step()
         improved = val_stats["dice"] > best_dice + 1e-6
         if improved:
@@ -315,7 +315,7 @@ def train_stage1(
             "epoch_seconds": round(time.perf_counter() - epoch_started, 2),
         }
         lich_su.append(ban_ghi)
-        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
+        (thu_muc_dau_ra / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"stage=1 epoch={epoch:02d}/{epochs} train_loss={train_stats['loss']:.4f} "
             f"train_dice={train_stats['dice']:.4f} val_loss={val_stats['loss']:.4f} "
@@ -342,16 +342,16 @@ def train_stage1(
         "seed": seed,
         "device": str(device),
         "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
-        "batch_size": batch_size,
+        "batch_size": kich_thuoc_batch,
         "epochs_requested": epochs,
         "epochs_completed": len(lich_su),
         "early_stopping_patience": patience,
         "selection_metric": "mean per-image validation Dice at threshold 0.5",
         "split_integrity": split_integrity,
-        "split_dir": str(split_dir),
-        "train_csv_sha256": sha256_file(split_dir / "train.csv"),
-        "validation_csv_sha256": sha256_file(split_dir / "val.csv"),
-        "split_manifest_sha256": sha256_file(split_dir / "manifest.json"),
+        "split_dir": str(thu_muc_tap_chia),
+        "train_csv_sha256": sha256_file(thu_muc_tap_chia / "train.csv"),
+        "validation_csv_sha256": sha256_file(thu_muc_tap_chia / "val.csv"),
+        "split_manifest_sha256": sha256_file(thu_muc_tap_chia / "manifest.json"),
         "patient_level_independence_verified": False,
         "vinmec_fine_tuned": False,
         "test_split_accessed": False,
@@ -362,28 +362,28 @@ def train_stage1(
         "last_checkpoint": str(last_path),
         "last_checkpoint_sha256": sha256_file(last_path),
         "duration_seconds": round(time.perf_counter() - started, 2),
-        "history_path": str(output_dir / "training_history.json"),
+        "history_path": str(thu_muc_dau_ra / "training_history.json"),
         "clinical_use": "not validated; research only; not for diagnosis or treatment decisions",
     }
-    (output_dir / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    (thu_muc_dau_ra / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2), flush=True)
     return result
 
 
-def validate_vinmec_train_val(split_dir: Path) -> tuple[list[dict[str, str]], list[dict[str, str]], dict]:
+def kiem_tra_hop_le_vinmec_huan_luyen_kiem_dinh(thu_muc_tap_chia: Path) -> tuple[list[dict[str, str]], list[dict[str, str]], dict]:
     """Validate only Vinmec train and validation; never open the test partition."""
-    manifest_path = split_dir / "manifest.json"
+    manifest_path = thu_muc_tap_chia / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Vinmec split manifest is missing: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     counts = manifest.get("split_counts", {})
     if counts.get("train") != 661 or counts.get("val") != 541:
         raise ValueError("Unexpected frozen Vinmec image-level split counts")
-    train_rows = _read_split_records(
-        split_dir, "train", counts["train"], require_hashes=False, strict_source="Vinmec"
+    train_rows = _doc_danh_sach_ban_ghi_tap_chia(
+        thu_muc_tap_chia, "train", counts["train"], require_hashes=False, nguon_nghiem_ngat="Vinmec"
     )
-    val_rows = _read_split_records(
-        split_dir, "val", counts["val"], require_hashes=False, strict_source="Vinmec"
+    val_rows = _doc_danh_sach_ban_ghi_tap_chia(
+        thu_muc_tap_chia, "val", counts["val"], require_hashes=False, nguon_nghiem_ngat="Vinmec"
     )
     train_hashes = {row["image_sha256"] for row in train_rows}
     val_hashes = {row["image_sha256"] for row in val_rows}
@@ -391,8 +391,8 @@ def validate_vinmec_train_val(split_dir: Path) -> tuple[list[dict[str, str]], li
         raise ValueError("Vinmec training and validation have duplicate image SHA-256 values")
     return train_rows, val_rows, {
         "manifest_sha256": sha256_file(manifest_path),
-        "train_csv_sha256": sha256_file(split_dir / "train.csv"),
-        "validation_csv_sha256": sha256_file(split_dir / "val.csv"),
+        "train_csv_sha256": sha256_file(thu_muc_tap_chia / "train.csv"),
+        "validation_csv_sha256": sha256_file(thu_muc_tap_chia / "val.csv"),
         "train_count": len(train_rows),
         "validation_count": len(val_rows),
         "train_validation_sha256_overlap": 0,
@@ -402,16 +402,16 @@ def validate_vinmec_train_val(split_dir: Path) -> tuple[list[dict[str, str]], li
 
 
 def _make_loaders(
-    train_dataset,
-    val_dataset,
-    batch_size: int,
+    tap_du_lieu_huan_luyen,
+    tap_du_lieu_kiem_dinh,
+    kich_thuoc_batch: int,
     seed: int,
     sampler=None,
 ) -> tuple[DataLoader, DataLoader]:
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
+        tap_du_lieu_huan_luyen,
+        batch_size=kich_thuoc_batch,
         shuffle=sampler is None,
         sampler=sampler,
         num_workers=0,
@@ -419,8 +419,8 @@ def _make_loaders(
         generator=generator,
     )
     val_loader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
+        tap_du_lieu_kiem_dinh,
+        batch_size=kich_thuoc_batch,
         shuffle=False,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
@@ -430,24 +430,24 @@ def _make_loaders(
 
 def _fit_finetuning_stage(
     *,
-    stage_number: int,
-    stage_name: str,
+    so_giai_doan: int,
+    ten_giai_doan: str,
     model: torch.nn.Module,
-    train_loader: DataLoader,
-    val_loader: DataLoader,
+    loader_huan_luyen: DataLoader,
+    loader_kiem_dinh: DataLoader,
     optimizer: torch.optim.Optimizer,
     scheduler,
     epochs: int,
     patience: int,
     device: torch.device,
-    output_dir: Path,
+    thu_muc_dau_ra: Path,
     provenance: dict,
     tta_horizontal_flip: bool = False,
-    checkpoint_name: str | None = None,
+    ten_checkpoint: str | None = None,
 ) -> dict:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    best_path = output_dir / (checkpoint_name or f"boosted_unetplusplus_stage{stage_number}_best.pth")
-    last_path = output_dir / f"boosted_unetplusplus_stage{stage_number}_last.pth"
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
+    best_path = thu_muc_dau_ra / (ten_checkpoint or f"boosted_unetplusplus_stage{so_giai_doan}_best.pth")
+    last_path = thu_muc_dau_ra / f"boosted_unetplusplus_stage{so_giai_doan}_last.pth"
     criterion = AdvancedHybridLoss().to(device)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
     lich_su: list[dict] = []
@@ -457,10 +457,10 @@ def _fit_finetuning_stage(
     started = time.perf_counter()
     for epoch in range(1, epochs + 1):
         epoch_started = time.perf_counter()
-        train_stats = run_epoch(model, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(
+        train_stats = chay_epoch(model, loader_huan_luyen, criterion, device, optimizer, scaler)
+        val_stats = chay_epoch(
             model,
-            val_loader,
+            loader_kiem_dinh,
             criterion,
             device,
             tta_horizontal_flip=tta_horizontal_flip,
@@ -486,21 +486,21 @@ def _fit_finetuning_stage(
             "epoch_seconds": round(time.perf_counter() - epoch_started, 2),
         }
         lich_su.append(ban_ghi)
-        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
+        (thu_muc_dau_ra / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
-            f"stage={stage_number} epoch={epoch:02d}/{epochs} train_dice={train_stats['dice']:.4f} "
+            f"stage={so_giai_doan} epoch={epoch:02d}/{epochs} train_dice={train_stats['dice']:.4f} "
             f"val_dice={val_stats['dice']:.4f} val_iou={val_stats['iou']:.4f} "
             f"val_recall={val_stats['recall']:.4f} best_val_dice={best_dice:.4f} "
             f"seconds={ban_ghi['epoch_seconds']:.1f}",
             flush=True,
         )
         if no_improvement >= patience:
-            print(f"stage={stage_number} early_stop=validation_dice_plateau patience={patience}", flush=True)
+            print(f"stage={so_giai_doan} early_stop=validation_dice_plateau patience={patience}", flush=True)
             break
 
     result = {
-        "stage": stage_number,
-        "stage_name": stage_name,
+        "stage": so_giai_doan,
+        "stage_name": ten_giai_doan,
         "status": "completed",
         "architecture": "U-Net++ with ResNet34 ImageNet encoder",
         "loss": "0.5 Focal-Tversky(alpha=0.3,beta=0.7,gamma=0.75) + 0.3 SoftDice + 0.2 BCEWithLogits",
@@ -529,44 +529,44 @@ def _fit_finetuning_stage(
         "last_checkpoint": str(last_path),
         "last_checkpoint_sha256": sha256_file(last_path),
         "duration_seconds": round(time.perf_counter() - started, 2),
-        "history_path": str(output_dir / "training_history.json"),
+        "history_path": str(thu_muc_dau_ra / "training_history.json"),
         "provenance": provenance,
         "clinical_use": "not validated; research only; not for diagnosis or treatment decisions",
     }
-    (output_dir / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    (thu_muc_dau_ra / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2), flush=True)
     return result
 
 
 def train_stage2(
     stage1_checkpoint: Path,
-    mmotu_split_dir: Path,
-    vinmec_split_dir: Path,
-    output_dir: Path,
+    thu_muc_tap_chia_mmotu: Path,
+    thu_muc_tap_chia_vinmec: Path,
+    thu_muc_dau_ra: Path,
     epochs: int = 15,
-    batch_size: int = 2,
+    kich_thuoc_batch: int = 2,
     patience: int = 5,
     seed: int = 42,
 ) -> dict:
-    mmotu_integrity = validate_mmotu_splits(mmotu_split_dir)
-    mmotu_train_rows = _read_split_records(mmotu_split_dir, "train", 1000)
-    vinmec_train_rows, vinmec_val_rows, vinmec_integrity = validate_vinmec_train_val(vinmec_split_dir)
+    mmotu_integrity = validate_mmotu_splits(thu_muc_tap_chia_mmotu)
+    mmotu_train_rows = _doc_danh_sach_ban_ghi_tap_chia(thu_muc_tap_chia_mmotu, "train", 1000)
+    vinmec_train_rows, vinmec_val_rows, vinmec_integrity = kiem_tra_hop_le_vinmec_huan_luyen_kiem_dinh(thu_muc_tap_chia_vinmec)
     mmotu_train_hashes = {row["image_sha256"] for row in mmotu_train_rows}
     vinmec_train_hashes = {row["image_sha256"] for row in vinmec_train_rows}
     vinmec_val_hashes = {row["image_sha256"] for row in vinmec_val_rows}
     if mmotu_train_hashes & (vinmec_train_hashes | vinmec_val_hashes):
         raise ValueError("MMOTU training images overlap Vinmec train/validation by SHA-256")
     mmotu_train = OvarianUltrasoundDataset(
-        str(mmotu_split_dir / "train.csv"),
+        str(thu_muc_tap_chia_mmotu / "train.csv"),
         is_train=True,
         seed=seed,
     )
     vinmec_train = OvarianUltrasoundDataset(
-        str(vinmec_split_dir / "train.csv"),
+        str(thu_muc_tap_chia_vinmec / "train.csv"),
         is_train=True,
         seed=seed + 1,
     )
-    vinmec_val = OvarianUltrasoundDataset(str(vinmec_split_dir / "val.csv"), is_train=False)
+    vinmec_val = OvarianUltrasoundDataset(str(thu_muc_tap_chia_vinmec / "val.csv"), is_train=False)
     combined = ConcatDataset((mmotu_train, vinmec_train))
     per_source_count = max(len(mmotu_train), len(vinmec_train))
     sample_weights = torch.cat(
@@ -581,25 +581,25 @@ def train_stage2(
         replacement=True,
         generator=torch.Generator().manual_seed(seed),
     )
-    train_loader, val_loader = _make_loaders(combined, vinmec_val, batch_size, seed, sampler=sampler)
+    train_loader, val_loader = _make_loaders(combined, vinmec_val, kich_thuoc_batch, seed, sampler=sampler)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    mo_hinh = build_model(pretrained=False).to(device)
+    mo_hinh = xay_dung_mo_hinh(pretrained=False).to(device)
     state_dict = torch.load(stage1_checkpoint, map_location=device, weights_only=True)
     mo_hinh.load_state_dict(state_dict, strict=True)
     optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=2e-4, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     return _fit_finetuning_stage(
-        stage_number=2,
-        stage_name="balanced MMOTU + Vinmec image-level co-training",
+        so_giai_doan=2,
+        ten_giai_doan="balanced MMOTU + Vinmec image-level co-training",
         model=mo_hinh,
-        train_loader=train_loader,
-        val_loader=val_loader,
+        loader_huan_luyen=train_loader,
+        loader_kiem_dinh=val_loader,
         optimizer=optimizer,
         scheduler=scheduler,
         epochs=epochs,
         patience=patience,
         device=device,
-        output_dir=output_dir,
+        thu_muc_dau_ra=thu_muc_dau_ra,
         provenance={
             "stage1_checkpoint_sha256": sha256_file(stage1_checkpoint),
             "mmotu_split_integrity": mmotu_integrity,
@@ -615,23 +615,23 @@ def train_stage2(
 
 def train_stage3(
     stage2_checkpoint: Path,
-    vinmec_split_dir: Path,
-    output_dir: Path,
+    thu_muc_tap_chia_vinmec: Path,
+    thu_muc_dau_ra: Path,
     epochs: int = 25,
-    batch_size: int = 2,
+    kich_thuoc_batch: int = 2,
     patience: int = 6,
     seed: int = 42,
 ) -> dict:
-    _, _, vinmec_integrity = validate_vinmec_train_val(vinmec_split_dir)
+    _, _, vinmec_integrity = kiem_tra_hop_le_vinmec_huan_luyen_kiem_dinh(thu_muc_tap_chia_vinmec)
     vinmec_train = OvarianUltrasoundDataset(
-        str(vinmec_split_dir / "train.csv"),
+        str(thu_muc_tap_chia_vinmec / "train.csv"),
         is_train=True,
         seed=seed,
     )
-    vinmec_val = OvarianUltrasoundDataset(str(vinmec_split_dir / "val.csv"), is_train=False)
-    train_loader, val_loader = _make_loaders(vinmec_train, vinmec_val, batch_size, seed)
+    vinmec_val = OvarianUltrasoundDataset(str(thu_muc_tap_chia_vinmec / "val.csv"), is_train=False)
+    train_loader, val_loader = _make_loaders(vinmec_train, vinmec_val, kich_thuoc_batch, seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    mo_hinh = build_model(pretrained=False).to(device)
+    mo_hinh = xay_dung_mo_hinh(pretrained=False).to(device)
     state_dict = torch.load(stage2_checkpoint, map_location=device, weights_only=True)
     mo_hinh.load_state_dict(state_dict, strict=True)
     optimizer = torch.optim.AdamW(
@@ -655,17 +655,17 @@ def train_stage3(
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, warmup_cosine)
     result = _fit_finetuning_stage(
-        stage_number=3,
-        stage_name="Vinmec-only target fine-tuning",
+        so_giai_doan=3,
+        ten_giai_doan="Vinmec-only target fine-tuning",
         model=mo_hinh,
-        train_loader=train_loader,
-        val_loader=val_loader,
+        loader_huan_luyen=train_loader,
+        loader_kiem_dinh=val_loader,
         optimizer=optimizer,
         scheduler=scheduler,
         epochs=epochs,
         patience=patience,
         device=device,
-        output_dir=output_dir,
+        thu_muc_dau_ra=thu_muc_dau_ra,
         provenance={
             "stage2_checkpoint_sha256": sha256_file(stage2_checkpoint),
             "vinmec_split_integrity": vinmec_integrity,
@@ -679,14 +679,14 @@ def train_stage3(
             "test_split_accessed": False,
         },
         tta_horizontal_flip=True,
-        checkpoint_name="boosted_unetplusplus_multi_source_best.pth",
+        ten_checkpoint="boosted_unetplusplus_multi_source_best.pth",
     )
     requested_checkpoint = ROOT / "checkpoints/boosted_unetplusplus_multi_source_best.pth"
     requested_checkpoint.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(Path(result["best_checkpoint"]), requested_checkpoint)
     result["requested_checkpoint_copy"] = str(requested_checkpoint)
     result["requested_checkpoint_copy_sha256"] = sha256_file(requested_checkpoint)
-    (output_dir / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    (thu_muc_dau_ra / "run_config.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
 
@@ -727,13 +727,13 @@ def main() -> None:
                 mmotu_split_dir,
                 stage1_dir,
                 epochs=args.epochs or 10,
-                batch_size=args.batch_size,
+                kich_thuoc_batch=args.batch_size,
                 patience=args.patience,
                 seed=args.seed,
             )
     if args.stage in {"2", "3", "all"}:
         try:
-            validate_vinmec_train_val(vinmec_split_dir)
+            kiem_tra_hop_le_vinmec_huan_luyen_kiem_dinh(vinmec_split_dir)
         except (FileNotFoundError, ValueError) as exc:
             status = {
                 "pipeline_status": "partial" if args.stage == "all" else "blocked",
@@ -758,7 +758,7 @@ def main() -> None:
             raise FileNotFoundError(f"Stage 2 requires Stage 1 checkpoint: {stage1_path}")
         train_stage2(
             stage1_path, mmotu_split_dir, vinmec_split_dir, stage2_dir,
-            epochs=args.epochs or 15, batch_size=args.batch_size, patience=args.patience, seed=args.seed,
+            epochs=args.epochs or 15, kich_thuoc_batch=args.batch_size, patience=args.patience, seed=args.seed,
         )
     elif args.stage == "3":
         checkpoint = args.stage3_checkpoint or args.stage2_checkpoint or stage2_path
@@ -766,18 +766,18 @@ def main() -> None:
             raise FileNotFoundError(f"Stage 3 requires Stage 2 checkpoint: {checkpoint}")
         train_stage3(
             checkpoint, vinmec_split_dir, stage3_dir,
-            epochs=args.epochs or 25, batch_size=args.batch_size, patience=args.patience, seed=args.seed,
+            epochs=args.epochs or 25, kich_thuoc_batch=args.batch_size, patience=args.patience, seed=args.seed,
         )
     elif args.stage == "all":
         stage1_result = json.loads((stage1_dir / "run_config.json").read_text(encoding="utf-8"))
         try:
             stage2_result = train_stage2(
                 stage1_path, mmotu_split_dir, vinmec_split_dir, stage2_dir,
-                epochs=args.epochs or 15, batch_size=args.batch_size, patience=args.patience, seed=args.seed,
+                epochs=args.epochs or 15, kich_thuoc_batch=args.batch_size, patience=args.patience, seed=args.seed,
             )
             stage3_result = train_stage3(
                 Path(stage2_result["best_checkpoint"]), vinmec_split_dir, stage3_dir,
-                epochs=args.epochs or 25, batch_size=args.batch_size, patience=args.patience, seed=args.seed,
+                epochs=args.epochs or 25, kich_thuoc_batch=args.batch_size, patience=args.patience, seed=args.seed,
             )
             status = {
                 "pipeline_status": "completed",

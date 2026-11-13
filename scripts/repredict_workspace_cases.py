@@ -5,12 +5,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # Ensure project root in sys.path
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT))
-os.chdir(PROJECT_ROOT)
+GOC_DU_AN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(GOC_DU_AN))
+os.chdir(GOC_DU_AN)
 
 # Set demo workspace database
-demo_data = os.path.join(str(PROJECT_ROOT), "data", "demo_workspace")
+demo_data = os.path.join(str(GOC_DU_AN), "data", "demo_workspace")
 os.environ["APP_DATA_DIR"] = demo_data
 os.environ["APP_DB_PATH"] = os.path.join(demo_data, "ovarian_ai.db")
 
@@ -26,7 +26,7 @@ def repredict_all_images():
         images = db.query(ImageModel).all()
         print(f"Found {len(images)} images in database.")
 
-        primary_ad = model_registry.get_primary_adapter()
+        primary_ad = model_registry.lay_bo_chuyen_doi_chinh()
         engine = getattr(primary_ad, "engine", None)
         print(f"Active Engine: {engine.architecture_name if engine else 'None'}")
         print(f"Model Ready: {engine.is_model_ready if engine else 'False'}")

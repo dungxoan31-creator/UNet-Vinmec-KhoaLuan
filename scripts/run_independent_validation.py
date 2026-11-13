@@ -46,18 +46,18 @@ def _inside(root: Path, path: Path, label: str) -> Path:
     return resolved
 
 
-def _resolve_data_path(root: Path, split_dir: Path, value: str) -> Path:
+def _resolve_data_path(root: Path, thu_muc_tap_chia: Path, value: str) -> Path:
     duong_dan = Path(value)
     if duong_dan.is_absolute():
         return duong_dan
-    for base in (root, split_dir):
+    for base in (root, thu_muc_tap_chia):
         candidate = base / duong_dan
         if candidate.is_file():
             return candidate.resolve()
     return (root / duong_dan).resolve()
 
 
-def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
+def _audit_image_splits(root: Path, thu_muc_tap_chia: Path) -> dict[str, Any]:
     split_hashes: dict[str, set[str]] = {name: set() for name in SPLITS}
     row_counts: dict[str, int] = {}
     missing_count = 0
@@ -65,7 +65,7 @@ def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
     within_split_duplicate_counts = {name: 0 for name in SPLITS}
 
     for split in SPLITS:
-        csv_path = split_dir / f"{split}.csv"
+        csv_path = thu_muc_tap_chia / f"{split}.csv"
         if not csv_path.is_file():
             raise FileNotFoundError(f"Missing {split}.csv")
         with csv_path.open(newline="", encoding="utf-8-sig") as stream:
@@ -74,7 +74,7 @@ def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
             raise ValueError(f"Invalid or empty {split}.csv")
         row_counts[split] = len(rows)
         for row in rows:
-            duong_dan_anh = _resolve_data_path(root, split_dir, row["image_path"])
+            duong_dan_anh = _resolve_data_path(root, thu_muc_tap_chia, row["image_path"])
             if not duong_dan_anh.is_file():
                 missing_count += 1
                 continue
@@ -104,7 +104,7 @@ def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
     }
 
 
-def _calibration_result(
+def _ket_qua_hieu_chuan(
     bin_count: np.ndarray,
     bin_probability_sum: np.ndarray,
     bin_positive_sum: np.ndarray,
@@ -131,7 +131,7 @@ def _calibration_result(
     }
 
 
-def _add_calibration(
+def _them_hieu_chuan(
     probabilities: np.ndarray,
     truth: np.ndarray,
     bin_count: np.ndarray,
@@ -168,13 +168,13 @@ def _base_report() -> dict[str, Any]:
     }
 
 
-def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> dict[str, Any]:
+def chay_kiem_tra_hop_le(root: Path, thu_muc_tap_chia: Path, duong_dan_manifest_mo_hinh: Path) -> dict[str, Any]:
     bao_cao = _base_report()
     root = root.resolve()
-    split_dir = _inside(root, split_dir, "split_dir")
-    model_manifest_path = _inside(root, model_manifest_path, "model_manifest")
+    thu_muc_tap_chia = _inside(root, thu_muc_tap_chia, "split_dir")
+    duong_dan_manifest_mo_hinh = _inside(root, duong_dan_manifest_mo_hinh, "model_manifest")
 
-    split_manifest_path = split_dir / "manifest.json"
+    split_manifest_path = thu_muc_tap_chia / "manifest.json"
     try:
         split_manifest = json.loads(split_manifest_path.read_text(encoding="utf-8"))
         if not isinstance(split_manifest, dict):
@@ -183,7 +183,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
             bao_cao["status"] = "BLOCKED_SPLIT_PROVENANCE"
             bao_cao["blockers"].append("SPLIT_SHA256_POLICY_MISSING")
             return bao_cao
-        split_audit = _audit_image_splits(root, split_dir)
+        split_audit = _audit_image_splits(root, thu_muc_tap_chia)
     except FileNotFoundError:
         bao_cao["status"] = "BLOCKED_MISSING_ASSETS"
         bao_cao["blockers"].append("SPLIT_OR_SOURCE_IMAGE_MISSING")
@@ -210,7 +210,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         return bao_cao
 
     try:
-        selected = json.loads(model_manifest_path.read_text(encoding="utf-8"))
+        selected = json.loads(duong_dan_manifest_mo_hinh.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         bao_cao["status"] = "BLOCKED_MODEL_MANIFEST"
         bao_cao["blockers"].append("MODEL_MANIFEST_UNREADABLE")
@@ -253,7 +253,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
     expected_hash = selected.get("checkpoint_sha256")
     expected_split_hashes = training_evidence.get("split_sha256")
     split_hashes_match = isinstance(expected_split_hashes, dict) and all(
-        expected_split_hashes.get(split) == _sha256(split_dir / f"{split}.csv") for split in SPLITS
+        expected_split_hashes.get(split) == _sha256(thu_muc_tap_chia / f"{split}.csv") for split in SPLITS
     )
     manifest_hash_matches = training_evidence.get("split_manifest_sha256") == _sha256(split_manifest_path)
     checkpoint_hash_matches = (
@@ -292,7 +292,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         )
         if not engine.is_model_ready:
             raise RuntimeError("selected checkpoint did not load")
-        tap_du_lieu = OvarianUltrasoundDataset(str(split_dir / "test.csv"), is_train=False)
+        tap_du_lieu = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "test.csv"), is_train=False)
         if len(tap_du_lieu) == 0:
             raise ValueError("test split is empty")
 
@@ -314,7 +314,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
                     raise ValueError("invalid model probability map")
                 du_doan = (probabilities >= threshold).astype(np.uint8)
                 sample_metrics.append(compute_sample_clinical_metrics(du_doan, truth))
-                brier_sum += _add_calibration(probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum)
+                brier_sum += _them_hieu_chuan(probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum)
                 pixel_count += int(probabilities.size)
 
                 # Follicle count & detection evaluation
@@ -351,7 +351,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
                 "segmentation_metrics": {
                     name: float(statistics.fmean(sample[name] for sample in sample_metrics)) for name in METRIC_NAMES
                 },
-                "pixel_probability_calibration": _calibration_result(
+                "pixel_probability_calibration": _ket_qua_hieu_chuan(
                     bin_count, bin_probability_sum, bin_positive_sum, brier_sum, pixel_count
                 ),
                 "follicle_metrics": {
@@ -389,7 +389,7 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        bao_cao = run_validation(root, split_dir, model_manifest)
+        bao_cao = chay_kiem_tra_hop_le(root, split_dir, model_manifest)
     except ValueError:
         bao_cao = _base_report()
         bao_cao["status"] = "BLOCKED_INPUT_PATH"

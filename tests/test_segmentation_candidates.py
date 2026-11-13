@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from backend.services.segmentation_candidates import build_mask_candidate
+from backend.services.segmentation_candidates import xay_dung_ung_vien_mat_na
 
 
 def candidate(mask, **overrides):
@@ -12,7 +12,7 @@ def candidate(mask, **overrides):
         "smoothing_kernel_size": None,
     }
     parameters.update(overrides)
-    return build_mask_candidate(mask, **parameters)
+    return xay_dung_ung_vien_mat_na(mask, **parameters)
 
 
 def test_component_filter_uses_explicit_area():

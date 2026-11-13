@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ai_training.train_classifier_8class import train_classifier
+from ai_training.train_classifier_8class import huan_luyen_bo_phan_loai
 
 TRIALS: tuple[dict[str, Any], ...] = (
     {"name": "balanced_256_finetune_lr1e4", "seed": 43, "image_size": 256, "batch_size": 8, "learning_rate": 1e-4, "head_learning_rate": 1e-3, "balanced_sampling": True, "freeze_encoder": False},
@@ -29,7 +29,7 @@ TRIALS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _write_search_state(path: Path, state: dict[str, Any]) -> None:
+def _ghi_trang_thai_tim_kiem(path: Path, state: dict[str, Any]) -> None:
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(path)
@@ -37,28 +37,28 @@ def _write_search_state(path: Path, state: dict[str, Any]) -> None:
 
 def run_accuracy_search(
     images_dir: Path,
-    train_labels: Path,
-    val_labels: Path,
-    output_dir: Path,
+    danh_sach_nhan_huan_luyen: Path,
+    danh_sach_nhan_kiem_dinh: Path,
+    thu_muc_dau_ra: Path,
     max_trials: int = len(TRIALS),
     no_improvement_limit: int = 3,
     epochs: int = 24,
     patience: int = 5,
-    baseline_run_config: Path | None = None,
+    cau_hinh_chay_baseline: Path | None = None,
 ) -> dict[str, Any]:
     if not 1 <= max_trials <= len(TRIALS):
         raise ValueError(f"max_trials must be between 1 and {len(TRIALS)}")
     if no_improvement_limit < 1 or epochs < 1 or patience < 1:
         raise ValueError("no_improvement_limit, epochs, and patience must be positive")
 
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    if baseline_run_config is None:
-        baseline_run_config = ROOT / "checkpoints/mmotu_8class_classifier_2026-10-27_balanced/run_config.json"
-    baseline_run_config = Path(baseline_run_config)
+    thu_muc_dau_ra = Path(thu_muc_dau_ra)
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
+    if cau_hinh_chay_baseline is None:
+        cau_hinh_chay_baseline = ROOT / "checkpoints/mmotu_8class_classifier_2026-10-27_balanced/run_config.json"
+    cau_hinh_chay_baseline = Path(cau_hinh_chay_baseline)
     baseline: dict[str, Any] | None = None
-    if baseline_run_config.is_file():
-        baseline = json.loads(baseline_run_config.read_text(encoding="utf-8"))
+    if cau_hinh_chay_baseline.is_file():
+        baseline = json.loads(cau_hinh_chay_baseline.read_text(encoding="utf-8"))
         baseline_checkpoint = Path(baseline["best_checkpoint"])
         if not baseline_checkpoint.is_file():
             raise FileNotFoundError(f"Baseline classifier checkpoint is missing: {baseline_checkpoint}")
@@ -87,7 +87,7 @@ def run_accuracy_search(
         },
         "comparison_baseline": (
             {
-                "run_config": str(baseline_run_config.resolve()),
+                "run_config": str(cau_hinh_chay_baseline.resolve()),
                 "validation_accuracy": initial_best_accuracy,
                 "checkpoint": baseline["best_checkpoint"],
                 "checkpoint_sha256": baseline["best_checkpoint_sha256"],
@@ -102,16 +102,16 @@ def run_accuracy_search(
         "best_checkpoint_sha256": baseline["best_checkpoint_sha256"] if baseline else None,
         "trials_without_improvement": 0,
     }
-    state_path = output_dir / "search_results.json"
-    _write_search_state(state_path, state)
+    state_path = thu_muc_dau_ra / "search_results.json"
+    _ghi_trang_thai_tim_kiem(state_path, state)
 
     for trial_index, trial_spec in enumerate(TRIALS[:max_trials], start=1):
-        trial_dir = output_dir / f"trial_{trial_index:02d}_{trial_spec['name']}"
+        trial_dir = thu_muc_dau_ra / f"trial_{trial_index:02d}_{trial_spec['name']}"
         train_kwargs = {key: value for key, value in trial_spec.items() if key != "name"}
-        run_config = train_classifier(
+        run_config = huan_luyen_bo_phan_loai(
             images_dir=images_dir,
-            train_labels=train_labels,
-            val_labels=val_labels,
+            train_labels=danh_sach_nhan_huan_luyen,
+            val_labels=danh_sach_nhan_kiem_dinh,
             output_dir=trial_dir,
             epochs=epochs,
             patience=patience,
@@ -150,7 +150,7 @@ def run_accuracy_search(
             state["trials_without_improvement"] = 0
         else:
             state["trials_without_improvement"] += 1
-        _write_search_state(state_path, state)
+        _ghi_trang_thai_tim_kiem(state_path, state)
         print(
             f"trial={trial_index}/{max_trials} validation_accuracy={validation_accuracy:.4f} "
             f"best={state['best_validation_accuracy']:.4f} "
@@ -163,7 +163,7 @@ def run_accuracy_search(
 
     if "stop_reason" not in state:
         state["stop_reason"] = "maximum trial count reached"
-    _write_search_state(state_path, state)
+    _ghi_trang_thai_tim_kiem(state_path, state)
     print(json.dumps(state, indent=2, ensure_ascii=False), flush=True)
     return state
 
@@ -186,14 +186,14 @@ def main() -> None:
     args = parser.parse_args()
     run_accuracy_search(
         images_dir=args.images_dir,
-        train_labels=args.train_labels,
-        val_labels=args.val_labels,
-        output_dir=args.output_dir,
+        danh_sach_nhan_huan_luyen=args.train_labels,
+        danh_sach_nhan_kiem_dinh=args.val_labels,
+        thu_muc_dau_ra=args.output_dir,
         max_trials=args.max_trials,
         no_improvement_limit=args.no_improvement_limit,
         epochs=args.epochs,
         patience=args.patience,
-        baseline_run_config=args.baseline_run_config,
+        cau_hinh_chay_baseline=args.baseline_run_config,
     )
 
 

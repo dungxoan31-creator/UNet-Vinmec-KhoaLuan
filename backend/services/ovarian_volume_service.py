@@ -28,7 +28,7 @@ PCOM_FOLLICLE_COUNT_THRESHOLD_MONASH: int = 20
 # Prolate ellipsoid coefficient: pi / 6 ≈ 0.523598775... conventionally rounded to 0.5233 in ultrasound software
 PROLATE_ELLIPSOID_COEFFICIENT: float = 0.5233
 
-ValidLaterality = Literal["LEFT", "RIGHT", "UNKNOWN"]
+BenHopLe = Literal["LEFT", "RIGHT", "UNKNOWN"]
 
 
 def calculate_prolate_ellipsoid_volume_ml(
@@ -59,16 +59,16 @@ def calculate_prolate_ellipsoid_volume_ml(
     return round(vol_ml, 2)
 
 
-def evaluate_ovary_morphology(
+def danh_gia_hinh_thai_buong_trung(
     laterality: str,
     d1_mm: float | None = None,
     d2_mm: float | None = None,
     d3_mm: float | None = None,
-    follicle_count_2_9mm: int | None = None,
-    pixel_spacing_mm: float | None = None,
+    so_luong_nang_noan_2_9mm: int | None = None,
+    khoang_cach_diem_anh_mm: float | None = None,
     guideline: str = "monash_2018_2023",
     volume_threshold_ml: float = PCOM_OVARIAN_VOLUME_THRESHOLD_ML,
-    follicle_count_threshold: int | None = None,
+    nguong_so_luong_nang_noan: int | None = None,
 ) -> dict[str, Any]:
     """
     Evaluates ovarian volume and morphological PCOM criteria.
@@ -80,11 +80,11 @@ def evaluate_ovary_morphology(
         lat_normalized = "UNKNOWN"
 
     is_calibrated = (
-        pixel_spacing_mm is not None
-        and not isinstance(pixel_spacing_mm, bool)
-        and isinstance(pixel_spacing_mm, (int, float))
-        and math.isfinite(pixel_spacing_mm)
-        and pixel_spacing_mm > 0.0
+        khoang_cach_diem_anh_mm is not None
+        and not isinstance(khoang_cach_diem_anh_mm, bool)
+        and isinstance(khoang_cach_diem_anh_mm, (int, float))
+        and math.isfinite(khoang_cach_diem_anh_mm)
+        and khoang_cach_diem_anh_mm > 0.0
     )
 
     # Resolve threshold by guideline
@@ -94,8 +94,8 @@ def evaluate_ovary_morphology(
         default_follicle_thresh = PCOM_FOLLICLE_COUNT_THRESHOLD_MONASH
 
     effective_follicle_thresh = (
-        follicle_count_threshold
-        if follicle_count_threshold is not None and follicle_count_threshold > 0
+        nguong_so_luong_nang_noan
+        if nguong_so_luong_nang_noan is not None and nguong_so_luong_nang_noan > 0
         else default_follicle_thresh
     )
 
@@ -121,8 +121,8 @@ def evaluate_ovary_morphology(
         else:
             volume_met = volume_ml >= volume_threshold_ml
 
-    count_valid = isinstance(follicle_count_2_9mm, int) and follicle_count_2_9mm >= 0
-    count_met = count_valid and follicle_count_2_9mm >= effective_follicle_thresh
+    count_valid = isinstance(so_luong_nang_noan_2_9mm, int) and so_luong_nang_noan_2_9mm >= 0
+    count_met = count_valid and so_luong_nang_noan_2_9mm >= effective_follicle_thresh
 
     if volume_met or count_met:
         eval_status = "PCOM_CRITERIA_MET"

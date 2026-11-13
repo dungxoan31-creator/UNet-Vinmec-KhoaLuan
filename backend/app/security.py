@@ -8,16 +8,16 @@ import jwt
 from fastapi import Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from backend.db.database import UserModel, get_db
+from backend.db.database import UserModel, lay_db
 from backend.services.audit_service import record_clinical_access
-from backend.services.user_roles import has_role, roles_for
+from backend.services.user_roles import co_vai_tro, roles_for
 
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 SUPPORTED_LOGIN_ROLES = frozenset({"DOCTOR", "ADMIN"})
-ACCESS_TOKEN_COOKIE_NAME = "ova_access_token"
-CSRF_COOKIE_NAME = "ova_csrf_token"
-CSRF_HEADER_NAME = "X-CSRF-Token"
+TEN_TOKEN_COOKIE_TRUY_CAP = "ova_access_token"
+TEN_CSRF_COOKIE = "ova_csrf_token"
+TEN_CSRF_HEADER = "X-CSRF-Token"
 def _signing_key() -> str:
     key = os.environ.get("APP_JWT_SECRET", "")
     if len(key) < 32:
@@ -64,38 +64,38 @@ def _secure_auth_cookies() -> bool:
     return environment not in {"LOCAL", "TEST", "DEV", "DEVELOPMENT"}
 
 
-def set_auth_cookies(response: Response, access_token: str) -> None:
+def set_auth_cookies(response: Response, token_truy_cap: str) -> None:
     """Issue a host-only HttpOnly access cookie and a separate CSRF double-submit token."""
     max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
     common = {"max_age": max_age, "path": "/", "secure": _secure_auth_cookies(), "samesite": "strict"}
-    response.set_cookie(ACCESS_TOKEN_COOKIE_NAME, access_token, httponly=True, **common)
-    response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(32), httponly=False, **common)
+    response.set_cookie(TEN_TOKEN_COOKIE_TRUY_CAP, token_truy_cap, httponly=True, **common)
+    response.set_cookie(TEN_CSRF_COOKIE, secrets.token_urlsafe(32), httponly=False, **common)
 
 
 def clear_auth_cookies(response: Response) -> None:
     secure = _secure_auth_cookies()
     response.delete_cookie(
-        ACCESS_TOKEN_COOKIE_NAME, path="/", secure=secure, httponly=True, samesite="strict"
+        TEN_TOKEN_COOKIE_TRUY_CAP, path="/", secure=secure, httponly=True, samesite="strict"
     )
-    response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=secure, httponly=False, samesite="strict")
+    response.delete_cookie(TEN_CSRF_COOKIE, path="/", secure=secure, httponly=False, samesite="strict")
 
 
 def get_current_user(
     request: Request,
     authorization: str | None = Header(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ) -> UserModel:
     if authorization:
         if not authorization.startswith("Bearer "):
             raise HTTPException(status_code=401, detail="Sign in required.", headers={"WWW-Authenticate": "Bearer"})
         access_token = authorization[7:]
     else:
-        access_token = request.cookies.get(ACCESS_TOKEN_COOKIE_NAME)
+        access_token = request.cookies.get(TEN_TOKEN_COOKIE_TRUY_CAP)
         if not access_token:
             raise HTTPException(status_code=401, detail="Sign in required.", headers={"WWW-Authenticate": "Bearer"})
         if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
-            csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME)
-            csrf_header = request.headers.get(CSRF_HEADER_NAME)
+            csrf_cookie = request.cookies.get(TEN_CSRF_COOKIE)
+            csrf_header = request.headers.get(TEN_CSRF_HEADER)
             if (
                 not isinstance(csrf_cookie, str)
                 or not isinstance(csrf_header, str)
@@ -151,7 +151,7 @@ def get_current_user(
 
 
 def require_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    if not has_role(current_user, "ADMIN"):
+    if not co_vai_tro(current_user, "ADMIN"):
         raise HTTPException(status_code=403, detail="Admin role required.")
     if not getattr(current_user, "facility_id", None) and getattr(current_user, "is_global_admin", False) is not True:
         raise HTTPException(status_code=403, detail="Tài khoản quản trị chưa được gán cơ sở.")
@@ -161,18 +161,18 @@ def require_admin(current_user: UserModel = Depends(get_current_user)) -> UserMo
 def require_clinical(
     current_user: UserModel = Depends(get_current_user),
     request: Request = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ) -> UserModel:
-    if not has_role(current_user, "DOCTOR"):
+    if not co_vai_tro(current_user, "DOCTOR"):
         if request is not None and hasattr(db, "rollback"):
             db.rollback()
             route_template = getattr(request.scope.get("route"), "path", None)
             record_clinical_access(
                 db,
                 current_user,
-                action_type="CLINICAL_API_ACCESS_DENIED",
-                entity_name="route",
-                entity_id="clinical",
+                loai_hanh_dong="CLINICAL_API_ACCESS_DENIED",
+                ten_thuc_the="route",
+                ma_thuc_the="clinical",
                 outcome="DENIED",
                 route_template=route_template,
             )
@@ -186,19 +186,19 @@ def require_clinical(
 def require_case_reader(
     current_user: UserModel = Depends(get_current_user),
     request: Request = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ) -> UserModel:
     """Allow only the canonical clinical role to enter case-read endpoints."""
-    if not has_role(current_user, "DOCTOR"):
+    if not co_vai_tro(current_user, "DOCTOR"):
         if request is not None and hasattr(db, "rollback"):
             db.rollback()
             route_template = getattr(request.scope.get("route"), "path", None)
             record_clinical_access(
                 db,
                 current_user,
-                action_type="CLINICAL_API_ACCESS_DENIED",
-                entity_name="route",
-                entity_id="clinical",
+                loai_hanh_dong="CLINICAL_API_ACCESS_DENIED",
+                ten_thuc_the="route",
+                ma_thuc_the="clinical",
                 outcome="DENIED",
                 route_template=route_template,
             )

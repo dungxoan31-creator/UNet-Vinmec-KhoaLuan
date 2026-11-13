@@ -54,16 +54,16 @@ def test_prediction_classifies_source_exactly_once(doctor_access, active_case_le
     from backend.app.main import app
     from backend.db.database import SessionLocal
     from tests.helpers.fixture_factory import create_test_image, create_test_study
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     anh = np.random.default_rng(79).integers(30, 190, (180, 360, 3), dtype=np.uint8)
     duong_dan = tmp_path / "synthetic.png"
     cv2.imwrite(str(duong_dan), anh)
     with SessionLocal() as db:
-        study = create_test_study(db, facility_id="FAC-DEFAULT-TEST")
-        ban_ghi = create_test_image(db, study.id, raw_path=str(duong_dan))
+        study = create_test_study(db, ma_co_so="FAC-DEFAULT-TEST")
+        ban_ghi = create_test_image(db, study.id, duong_dan_tho=str(duong_dan))
         study_id, ma_anh = study.id, ban_ghi.id
     calls = []
     original = image_classifier.predict
@@ -84,13 +84,13 @@ def test_prediction_classifies_source_exactly_once(doctor_access, active_case_le
         assert len(calls) == 1
         assert np.array_equal(calls[0], anh)
         assert phan_hoi.json()["timings"]["server_pipeline_ms"] >= phan_hoi.json()["timings"]["classification_ms"]
-        lease_headers = {
+        headers_quyen_giu = {
             "X-Case-Lease-Token": lease["lease_token"],
             "X-Case-Page-Instance-Id": lease["page_instance_id"],
             "X-Case-Expected-Revision": str(phan_hoi.json()["review_revision"]),
         }
-        assert client.post(f"/api/predict/{ma_anh}?model_key=tinyusfm", headers=lease_headers).status_code == 503
-        assert client.post(f"/api/predict/{ma_anh}?model_key=unknown-model", headers=lease_headers).status_code == 422
+        assert client.post(f"/api/predict/{ma_anh}?model_key=tinyusfm", headers=headers_quyen_giu).status_code == 503
+        assert client.post(f"/api/predict/{ma_anh}?model_key=unknown-model", headers=headers_quyen_giu).status_code == 422
         assert len(calls) == 1, "Unavailable adapters must not rerun the primary or classifier"
 
         # Rectangular source geometry must be recovered from the viewer mask.
@@ -120,10 +120,10 @@ def test_unimplemented_registered_models_do_not_become_loaded_from_file_presence
     monkeypatch.setattr(model_service, "InferenceEngine", lambda **_: SimpleNamespace(
         device="cpu", model_name="test", architecture_name="test", is_model_ready=True,
     ))
-    monkeypatch.setattr(model_service.ModelRegistry, "load_persisted_candidates", lambda _: None)
+    monkeypatch.setattr(model_service.SoDangKyMoHinh, "tai_danh_sach_ung_vien_da_luu_ben_vung", lambda _: None)
     monkeypatch.setattr(model_service.os.path, "isfile", lambda _: True)
-    registry = model_service.ModelRegistry()
-    assert registry.get_primary_adapter().is_loaded
+    registry = model_service.SoDangKyMoHinh()
+    assert registry.lay_bo_chuyen_doi_chinh().is_loaded
     for key, adapter in registry.adapters.items():
         if key == "attention_unet":
             continue
@@ -137,15 +137,15 @@ def test_unimplemented_registered_models_do_not_become_loaded_from_file_presence
 def test_latency_benchmark_does_not_invent_accuracy():
     from types import SimpleNamespace
 
-    from scripts.evaluate_model_zoo_benchmark import benchmark_loaded_adapter
+    from scripts.evaluate_model_zoo_benchmark import benchmark_bo_chuyen_doi_da_tai
 
     with pytest.raises(RuntimeError, match="not loaded"):
-        benchmark_loaded_adapter(SimpleNamespace(is_loaded=False))
+        benchmark_bo_chuyen_doi_da_tai(SimpleNamespace(is_loaded=False))
     adapter = SimpleNamespace(
         is_loaded=True, get_info=lambda: {"name": "synthetic test double"},
         engine=SimpleNamespace(device="cpu", forward_probabilities=lambda _: None, model=torch.nn.Identity()),
     )
-    result = benchmark_loaded_adapter(adapter, iterations=2)
+    result = benchmark_bo_chuyen_doi_da_tai(adapter, iterations=2)
     assert result["accuracy_evaluated"] is False
     assert result["dataset"] is None
     assert len(result["latency_ms"]["samples"]) == 2
@@ -156,10 +156,10 @@ def test_cli_reuses_bounded_dicom_decoder_and_source_mask_geometry(tmp_path):
     from backend.services.inference_engine import InferenceEngine
     from backend.services.preprocessor import UltrasoundPreprocessor
     from scripts.predict_image_mask_disease import load_image, load_or_generate_mask
-    from tests.test_dicom_scope_guard import make_dicom
+    from tests.test_dicom_scope_guard import tao_dicom
 
     dicom_path = tmp_path / "synthetic.dcm"
-    dicom_path.write_bytes(make_dicom("US", rows=128, columns=256))
+    dicom_path.write_bytes(tao_dicom("US", rows=128, columns=256))
     decoded = load_image(dicom_path)
     assert decoded.shape[:2] == (128, 256)
     mat_na = np.zeros((128, 256), np.uint8)

@@ -18,7 +18,7 @@ def test_extract_calipers_and_measurements_includes_watershed_follicles():
 
     # With pixel_spacing_mm = 0.2:
     # Radius 14px -> Diameter ~28px -> ~5.6mm (which is within PCOS range 2.0 - 9.0 mm)
-    res = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=0.2)
+    res = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=0.2)
 
     assert "follicles" in res
     danh_sach_nang_noan = res["follicles"]
@@ -35,7 +35,7 @@ def test_extract_calipers_empty_mask_follicles():
     engine.default_pixel_spacing_mm = 0.1
 
     mat_na_rong = np.zeros((512, 512), dtype=np.uint8)
-    res = engine.extract_calipers_and_measurements(mat_na_rong, pixel_spacing_mm=0.2)
+    res = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na_rong, pixel_spacing_mm=0.2)
 
     assert "follicles" in res
     assert res["follicles"]["count"] == 0

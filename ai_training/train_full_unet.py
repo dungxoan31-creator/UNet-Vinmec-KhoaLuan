@@ -11,20 +11,20 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
-from ai_training.train_baseline_unet import ComboLoss, compute_batch_dice, load_train_val_datasets
+from ai_training.train_baseline_unet import ComboLoss, tinh_batch_dice, tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh
 from backend.models.unet import StandardUNet
 
 
-def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: int = 2) -> Path:
-    if epochs < 1 or batch_size < 1:
+def huan_luyen_day_du(thu_muc_tap_chia: Path, thu_muc_dau_ra: Path, epochs: int = 12, kich_thuoc_batch: int = 2) -> Path:
+    if epochs < 1 or kich_thuoc_batch < 1:
         raise ValueError("Epochs and batch size must be positive")
 
-    split_dir = Path(split_dir)
-    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = load_train_val_datasets(split_dir)
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    train_loader = DataLoader(tap_du_lieu_huan_luyen, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(tap_du_lieu_kiem_dinh, batch_size=batch_size, shuffle=False, num_workers=0)
+    thu_muc_tap_chia = Path(thu_muc_tap_chia)
+    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(thu_muc_tap_chia)
+    thu_muc_dau_ra = Path(thu_muc_dau_ra)
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
+    train_loader = DataLoader(tap_du_lieu_huan_luyen, batch_size=kich_thuoc_batch, shuffle=True, num_workers=0)
+    val_loader = DataLoader(tap_du_lieu_kiem_dinh, batch_size=kich_thuoc_batch, shuffle=False, num_workers=0)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
@@ -32,15 +32,15 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
     optimizer = AdamW(mo_hinh.parameters(), lr=1e-3, weight_decay=1e-4)
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
-    duong_dan_lich_su = output_dir / "full_unet_training_history.json"
-    latest = output_dir / "full_unet_latest.pth"
-    final = output_dir / "full_unet_final.pth"
+    duong_dan_lich_su = thu_muc_dau_ra / "full_unet_training_history.json"
+    latest = thu_muc_dau_ra / "full_unet_latest.pth"
+    final = thu_muc_dau_ra / "full_unet_final.pth"
     lich_su = []
     best_val_dice = float("-inf")
     started = time.time()
     print(
         f"Training {len(tap_du_lieu_huan_luyen)} image-level training pairs on {device}; "
-        f"validation pairs={len(tap_du_lieu_kiem_dinh)}, {epochs} epochs, batch size {batch_size}",
+        f"validation pairs={len(tap_du_lieu_kiem_dinh)}, {epochs} epochs, batch size {kich_thuoc_batch}",
         flush=True,
     )
 
@@ -62,7 +62,7 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
             optimizer_steps += scaler.get_scale() >= previous_scale
             count = danh_sach_anh.shape[0]
             train_loss_sum += loss.item() * count
-            train_dice_sum += compute_batch_dice(logits.detach(), danh_sach_mat_na) * count
+            train_dice_sum += tinh_batch_dice(logits.detach(), danh_sach_mat_na) * count
 
         mo_hinh.eval()
         val_dice_sum = 0.0
@@ -72,7 +72,7 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
                 danh_sach_mat_na = batch["mask"].to(device)
                 with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
                     logits = mo_hinh(danh_sach_anh)
-                val_dice_sum += compute_batch_dice(logits, danh_sach_mat_na) * danh_sach_anh.shape[0]
+                val_dice_sum += tinh_batch_dice(logits, danh_sach_mat_na) * danh_sach_anh.shape[0]
 
         if optimizer_steps:
             scheduler.step()
@@ -102,13 +102,13 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
         raise RuntimeError("Validation did not produce a selectable checkpoint")
     latest.replace(final)
     digest = hashlib.sha256(final.read_bytes()).hexdigest()
-    manifest_path = split_dir / "manifest.json"
+    manifest_path = thu_muc_tap_chia / "manifest.json"
     run_config = {
         "architecture": "Standard U-Net (base_filters=32)",
         "identity_status": "image_level_verified",
         "split_level": "image-level",
         "patient_level_independence_verified": False,
-        "split_dir": str(split_dir.resolve()),
+        "split_dir": str(thu_muc_tap_chia.resolve()),
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "train_count": len(tap_du_lieu_huan_luyen),
         "validation_count": len(tap_du_lieu_kiem_dinh),
@@ -119,7 +119,7 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
         "checkpoint_sha256": digest,
         "duration_seconds": round(time.time() - started, 2),
     }
-    (output_dir / "full_unet_run_config.json").write_text(
+    (thu_muc_dau_ra / "full_unet_run_config.json").write_text(
         json.dumps(run_config, indent=2) + "\n", encoding="utf-8"
     )
     print(f"Finished in {(time.time() - started) / 60:.1f} min; checkpoint={final}; sha256={digest}", flush=True)
@@ -137,4 +137,4 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=2)
     args = parser.parse_args()
-    train_full(args.split_dir, args.output_dir, args.epochs, args.batch_size)
+    huan_luyen_day_du(args.split_dir, args.output_dir, args.epochs, args.batch_size)

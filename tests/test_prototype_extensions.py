@@ -27,7 +27,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.services.inference_engine import InferenceEngine
 from backend.services.preprocessor import UltrasoundPreprocessor
@@ -91,12 +91,12 @@ def source_case(tmp_path, doctor_access):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             yield client, engine, rle, nguon
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -183,7 +183,7 @@ def test_manual_spacing_scales_source_calipers_and_review(source_case, active_ca
 def test_manual_calibration_matching_dicom_scale_stays_manual(source_case, active_case_lease, monkeypatch):
     from backend.services import image_service
     client, engine, rle, _ = source_case
-    monkeypatch.setattr(image_service, "extract_dicom_calibration_spacing", lambda _path: 0.2)
+    monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: 0.2)
     with Session(engine) as db:
         db.get(PredictionModel, "prediction").provenance_json = {
             "transform": {
@@ -213,7 +213,7 @@ def test_manual_calibration_matching_dicom_scale_stays_manual(source_case, activ
 def test_legacy_spacing_source_is_unknown(source_case, monkeypatch):
     from backend.services import image_service
     client, engine, rle, _ = source_case
-    monkeypatch.setattr(image_service, "extract_dicom_calibration_spacing", lambda _path: 0.2)
+    monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: 0.2)
     with Session(engine) as db:
         db.get(ImageModel, "image").pixel_spacing_mm = 0.2
         db.commit()
@@ -391,7 +391,7 @@ def test_new_endpoints_require_authentication():
 def test_registry_exposes_only_loaded_engine_checksum_and_threshold(monkeypatch):
     from backend.app.config import model_registry
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     monkeypatch.setattr(adapter, "is_loaded", True)
     monkeypatch.setattr(adapter.engine, "model_checksum", "a" * 64)
     info = adapter.get_info()
@@ -426,7 +426,7 @@ def test_admin_latency_uses_only_positive_database_observations(source_case, mon
     assert data["latency_filter"] == "inference_time_ms > 0"
     assert data["latency_model_version"] is None
     from backend.app.config import model_registry
-    primary_info = model_registry.get_primary_adapter().get_info()
+    primary_info = model_registry.lay_bo_chuyen_doi_chinh().get_info()
     assert data["registered_models"][0]["is_loaded"] == primary_info["is_loaded"]
     assert data["registered_models"][0]["checksum"] == primary_info["checksum"]
     with Session(engine) as db:
@@ -525,7 +525,7 @@ def test_prediction_rejects_invalid_spacing_before_inference(source_case, spacin
     from backend.app.routers import inference
 
     _, engine, _, _ = source_case
-    monkeypatch.setattr(inference, "require_active_case_lease", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(inference, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(inference.preprocessor, "validate_ultrasound_suitability", lambda _image: {"is_suitable": True})
     def unexpected_preprocessing(_image):
         raise RuntimeError("preprocessing ran")
@@ -579,12 +579,12 @@ def test_v1_segmentation_rejects_invalid_manual_spacing(source_case, spacing, mo
 def test_prediction_treats_legacy_invalid_spacing_as_uncalibrated(source_case, stored, monkeypatch):
     from backend.app.config import model_registry
     from backend.app.routers import inference
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     _, engine, _, _ = source_case
-    monkeypatch.setattr(inference, "require_active_case_lease", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(inference, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
     with Session(engine) as db:
         db.get(ImageModel, "image").pixel_spacing_mm = stored
         db.commit()
@@ -607,13 +607,13 @@ def test_prediction_uses_only_verified_calibration_metadata(source_case, source,
     from backend.app.config import model_registry
     from backend.app.routers import inference
     from backend.services import image_service
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     _, engine, _, _ = source_case
-    monkeypatch.setattr(inference, "require_active_case_lease", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(image_service, "extract_dicom_calibration_spacing", lambda _path: dicom_spacing)
+    monkeypatch.setattr(inference, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: dicom_spacing)
     with Session(engine) as db:
         anh = db.get(ImageModel, "image")
         anh.pixel_spacing_mm = 0.2
@@ -656,11 +656,11 @@ def test_v1_segment_uses_only_verified_calibration_metadata(
     from backend.services import image_service
 
     _client, engine, _rle, _source = source_case
-    monkeypatch.setattr(image_service, "extract_dicom_calibration_spacing", lambda _path: dicom_spacing)
-    monkeypatch.setattr(v1_endpoints, "require_active_case_lease", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: dicom_spacing)
+    monkeypatch.setattr(v1_endpoints, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         v1_endpoints.model_registry,
-        "get_primary_adapter",
+        "lay_bo_chuyen_doi_chinh",
         lambda: SimpleNamespace(is_loaded=True),
     )
     monkeypatch.setattr(
@@ -737,7 +737,7 @@ def test_stored_prediction_replay_redacts_unverified_physical_measurements(sourc
         result = inference._stored_prediction_replay_response(
             du_doan,
             db.get(ImageModel, "image"),
-            review_revision=current_revision,
+            ban_sua_doi_ban_xem_xet=current_revision,
         )
 
     assert result["measurements"]["max_diameter_mm"] is None

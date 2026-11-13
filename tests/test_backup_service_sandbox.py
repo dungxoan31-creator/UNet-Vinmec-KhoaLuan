@@ -22,7 +22,7 @@ def test_backup_archive_can_be_restored_inside_isolated_temp_directory(tmp_path)
         data_dir=str(data_dir),
         backup_dir=str(backup_dir),
     )
-    result = service.create_backup(include_images=False)
+    result = service.tao_sao_luu(include_images=False)
     archive_path = Path(result["backup_path"]).resolve()
     assert archive_path.is_relative_to(backup_dir.resolve())
 
@@ -96,7 +96,7 @@ def test_backup_archive_excludes_backup_store_nested_in_media_directory(tmp_path
         )
 
     monkeypatch.setattr("backend.services.backup_service.shutil.copytree", guarded_copytree)
-    result = service.create_backup(include_images=True)
+    result = service.tao_sao_luu(include_images=True)
     archive_path = Path(result["backup_path"]).resolve()
 
     assert observed_excluded == [backup_dir.name]
@@ -132,6 +132,6 @@ def test_failed_archive_write_removes_partial_archive_and_staging_directory(tmp_
     monkeypatch.setattr("backend.services.backup_service.tarfile.open", fail_archive_write)
 
     with pytest.raises(OSError, match="simulated archive write failure"):
-        service.create_backup(include_images=False)
+        service.tao_sao_luu(include_images=False)
 
     assert list(backup_dir.iterdir()) == []

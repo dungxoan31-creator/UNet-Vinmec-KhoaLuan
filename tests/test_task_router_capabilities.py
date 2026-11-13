@@ -67,17 +67,17 @@ def test_task_router_scientific_references_presence():
 
 def test_task_capability_lookup_by_id():
     service = TaskRouterService()
-    seg = service.get_capability_by_id(TaskType.LESION_SEGMENTATION.value)
+    seg = service.lay_nang_luc_theo_ma(TaskType.LESION_SEGMENTATION.value)
     assert seg is not None
     assert seg["status"] == TaskStatus.RESEARCH.value
     assert "U-Net++" in seg["model_architecture"]
 
-    pcos = service.get_capability_by_id(TaskType.PCOS_PCOM_ANALYSIS.value)
+    pcos = service.lay_nang_luc_theo_ma(TaskType.PCOS_PCOM_ANALYSIS.value)
     assert pcos is not None
     assert pcos["status"] == TaskStatus.ROADMAP.value
     assert pcos["requires_multimodal_data"] is True
 
-    none_cap = service.get_capability_by_id("NON_EXISTENT_TASK")
+    none_cap = service.lay_nang_luc_theo_ma("NON_EXISTENT_TASK")
     assert none_cap is None
 
 

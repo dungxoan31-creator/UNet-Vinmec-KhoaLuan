@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.main import app
 from backend.db.database import AuditLogModel, Base, ImageModel, PatientModel, SessionLocal, StudyModel, UserModel
-from backend.services.case_lease_service import acquire_case_lease
+from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 from tests.helpers.fixture_factory import create_test_image
 
 
@@ -39,33 +39,33 @@ def revision_lease_database(tmp_path):
         engine.dispose()
 
 
-def _acquire_revision_lease(test_session, lease_token=None):
+def _chiem_giu_quyen_giu_ban_sua_doi(test_session, token_quyen_giu=None):
     with test_session() as db:
         user = db.get(UserModel, "revision-doctor")
-        return acquire_case_lease(
+        return chiem_giu_quyen_giu_ca_benh(
             db,
             "revision-study",
             user,
             "revision-tab-00000001",
             "revision-page-00000001",
-            lease_token,
+            token_quyen_giu,
         )
 
 
 def test_new_lease_returns_current_review_revision(revision_lease_database):
-    response = _acquire_revision_lease(revision_lease_database)
+    response = _chiem_giu_quyen_giu_ban_sua_doi(revision_lease_database)
 
     assert response.get("expected_review_revision") == 0
 
 
 def test_renewed_lease_returns_current_review_revision(revision_lease_database):
-    first = _acquire_revision_lease(revision_lease_database)
+    first = _chiem_giu_quyen_giu_ban_sua_doi(revision_lease_database)
     with revision_lease_database() as db:
         study = db.get(StudyModel, "revision-study")
         study.review_revision = 5
         db.commit()
 
-    renewed = _acquire_revision_lease(revision_lease_database, first["lease_token"])
+    renewed = _chiem_giu_quyen_giu_ban_sua_doi(revision_lease_database, first["lease_token"])
 
     assert renewed.get("expected_review_revision") == 5
 
@@ -80,8 +80,8 @@ def _reserved_case(client):
     return response.json()
 
 
-def _intake_side_headers(client, study_id, active_case_lease):
-    lease = active_case_lease(client, study_id)
+def _headers_ben_tiep_nhan(client, ma_ca_chup, quyen_giu_ca_benh_dang_hoat_dong):
+    lease = quyen_giu_ca_benh_dang_hoat_dong(client, ma_ca_chup)
     return {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": lease["page_instance_id"],
@@ -94,7 +94,7 @@ def test_intake_sides_requires_expected_revision(doctor_access, active_case_leas
         response = client.put(
             f"/api/cases/{case['study_id']}/intake-sides",
             json={"active_ovary_side": "LEFT", "contralateral_status": "NOT_VISUALIZED"},
-            headers=_intake_side_headers(client, case["study_id"], active_case_lease),
+            headers=_headers_ben_tiep_nhan(client, case["study_id"], active_case_lease),
         )
 
     assert response.status_code == 422, response.text
@@ -103,7 +103,7 @@ def test_intake_sides_requires_expected_revision(doctor_access, active_case_leas
 def test_intake_sides_stale_revision_has_no_partial_side_effects(doctor_access, active_case_lease):
     with TestClient(app) as client:
         case = _reserved_case(client)
-        headers = _intake_side_headers(client, case["study_id"], active_case_lease)
+        headers = _headers_ben_tiep_nhan(client, case["study_id"], active_case_lease)
         response = client.put(
             f"/api/cases/{case['study_id']}/intake-sides",
             json={
@@ -135,27 +135,27 @@ def test_intake_sides_current_revision_advances_with_update(doctor_access, activ
                 "contralateral_status": "NOT_VISUALIZED",
                 "expected_revision": 0,
             },
-            headers=_intake_side_headers(client, case["study_id"], active_case_lease),
+            headers=_headers_ben_tiep_nhan(client, case["study_id"], active_case_lease),
         )
 
     assert response.status_code == 200, response.text
     assert response.json()["review_revision"] == 1
 
 
-def _calibration_case(client):
+def _ca_benh_hieu_chuan(client):
     case = _reserved_case(client)
     image_id = "revision-image-" + uuid4().hex
     with SessionLocal() as db:
-        create_test_image(db, case["study_id"], image_id=image_id)
+        create_test_image(db, case["study_id"], ma_anh=image_id)
     return case, image_id
 
 
 def test_calibration_requires_expected_revision(doctor_access, active_case_lease):
     with TestClient(app) as client:
-        case, image_id = _calibration_case(client)
+        case, image_id = _ca_benh_hieu_chuan(client)
         response = client.post(
             f"/api/images/{image_id}/calibrate?pixel_spacing_mm=0.4",
-            headers=_intake_side_headers(client, case["study_id"], active_case_lease),
+            headers=_headers_ben_tiep_nhan(client, case["study_id"], active_case_lease),
         )
 
     assert response.status_code == 422, response.text
@@ -173,8 +173,8 @@ def test_calibration_requires_expected_revision(doctor_access, active_case_lease
 
 def test_calibration_stale_revision_has_no_partial_side_effects(doctor_access, active_case_lease):
     with TestClient(app) as client:
-        case, image_id = _calibration_case(client)
-        headers = _intake_side_headers(client, case["study_id"], active_case_lease)
+        case, image_id = _ca_benh_hieu_chuan(client)
+        headers = _headers_ben_tiep_nhan(client, case["study_id"], active_case_lease)
         headers["X-Case-Expected-Revision"] = "1"
         response = client.post(
             f"/api/images/{image_id}/calibrate?pixel_spacing_mm=0.4",
@@ -196,8 +196,8 @@ def test_calibration_stale_revision_has_no_partial_side_effects(doctor_access, a
 
 def test_calibration_current_revision_advances_with_update(doctor_access, active_case_lease):
     with TestClient(app) as client:
-        case, image_id = _calibration_case(client)
-        headers = _intake_side_headers(client, case["study_id"], active_case_lease)
+        case, image_id = _ca_benh_hieu_chuan(client)
+        headers = _headers_ben_tiep_nhan(client, case["study_id"], active_case_lease)
         headers["X-Case-Expected-Revision"] = "0"
         response = client.post(
             f"/api/images/{image_id}/calibrate?pixel_spacing_mm=0.4",

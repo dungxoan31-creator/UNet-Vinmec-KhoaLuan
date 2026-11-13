@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 MASK_SHAPE = (512, 512)
-MAX_COMPONENT_AREA = MASK_SHAPE[0] * MASK_SHAPE[1]
+DIEN_TICH_THANH_PHAN_TOI_DA = MASK_SHAPE[0] * MASK_SHAPE[1]
 
 
 def _integer_parameter(name: str, value: object, *, minimum: int, maximum: int) -> int:
@@ -52,7 +52,7 @@ def _validate_smoothing_kernel(value: int | None) -> int | None:
     return kernel_size
 
 
-def build_mask_candidate(
+def xay_dung_ung_vien_mat_na(
     mask: np.ndarray,
     *,
     min_component_area: int,
@@ -68,7 +68,7 @@ def build_mask_candidate(
     """
     nguon = _validate_mask(mask)
     min_area = _integer_parameter(
-        "min_component_area", min_component_area, minimum=0, maximum=MAX_COMPONENT_AREA
+        "min_component_area", min_component_area, minimum=0, maximum=DIEN_TICH_THANH_PHAN_TOI_DA
     )
     closing_size = _integer_parameter(
         "closing_kernel_size", closing_kernel_size, minimum=0, maximum=31

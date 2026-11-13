@@ -9,14 +9,14 @@ import numpy as np
 import torch
 from torchvision.models import resnet34
 
-from backend.core.mmotu_labels import MMOTU_8_CLASSES
+from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKPOINT = ROOT / 'checkpoints/mmotu_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/mmotu_resnet34_8class_best.pth'
 CHECKSUM = '35737b75c89b983a5b51846aba45aebea3144b8d09f70f1e3cfc1f08b1118a92'
 
 
-def classification_tensor(image):
+def tensor_phan_loai(image):
     if not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8:
         raise ValueError('Expected nonempty uint8 image')
     if image.ndim == 2:
@@ -59,15 +59,15 @@ class ResearchImageClassifier:
                 mo_hinh.load_state_dict(torch.load(io.BytesIO(snapshot), map_location='cpu', weights_only=True), strict=True)
                 self.model = mo_hinh.eval()
             with torch.inference_mode():
-                probs = self.model(classification_tensor(image)).softmax(dim=1)[0]
+                probs = self.model(tensor_phan_loai(image)).softmax(dim=1)[0]
             if not torch.isfinite(probs).all():
                 raise ValueError('Nonfinite classifier output')
             values, indices = probs.topk(2)
             abstain = values[0].item() < .60 or (values[0] - values[1]).item() < .15
             return {
                 'status': 'ABSTAIN' if abstain else 'PREDICTED',
-                'suggested_label': None if abstain else MMOTU_8_CLASSES[indices[0].item()],
-                'probabilities': dict(zip(MMOTU_8_CLASSES, probs.tolist(), strict=True)),
+                'suggested_label': None if abstain else DANH_SACH_LOP_MMOTU_8[indices[0].item()],
+                'probabilities': dict(zip(DANH_SACH_LOP_MMOTU_8, probs.tolist(), strict=True)),
                 'research_use_only': True,
                 'score_type': 'uncalibrated_image_class_probability',
                 'requires_clinician_confirmation': True,

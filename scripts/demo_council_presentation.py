@@ -22,9 +22,9 @@ sys.path.insert(0, str(REPO_ROOT))
 import cv2
 import numpy as np
 
-from backend.core.calibration import derive_pixel_spacing_from_caliper
+from backend.core.calibration import suy_ra_khoang_cach_diem_anh_tu_caliper
 from backend.services.morphology_extractor import separate_and_count_follicles_gradient
-from backend.services.ovarian_volume_service import evaluate_ovary_morphology
+from backend.services.ovarian_volume_service import danh_gia_hinh_thai_buong_trung
 
 
 def print_header(title: str):
@@ -96,7 +96,7 @@ def demo_part_2_caliper_and_volume():
     pt2 = (450.0, 150.0)  # Khoảng cách 100 pixels trên thang chia vạch
     known_dist_mm = 10.0   # Tương ứng 10.0 mm trên thước đo
 
-    spacing = derive_pixel_spacing_from_caliper(pt1, pt2, known_distance_mm=known_dist_mm)
+    spacing = suy_ra_khoang_cach_diem_anh_tu_caliper(pt1, pt2, known_distance_mm=known_dist_mm)
     print(f" • Thao tác Caliper: Điểm 1 {pt1} -> Điểm 2 {pt2} (Khoảng cách: 100.0 px)")
     print(f" • Khoảng cách thực tế: {known_dist_mm} mm")
     print(f" => Hệ số Pixel Spacing tính được: {spacing:.4f} mm/pixel")
@@ -118,13 +118,13 @@ def demo_part_2_caliper_and_volume():
     d2_mm = 31.0  # Chiều cao mm
     d3_mm = 26.5  # Chiều sâu/ngang mm
 
-    pcom_eval = evaluate_ovary_morphology(
+    pcom_eval = danh_gia_hinh_thai_buong_trung(
         laterality="LEFT",
         d1_mm=d1_mm,
         d2_mm=d2_mm,
         d3_mm=d3_mm,
-        follicle_count_2_9mm=calib_res['count_in_range'],
-        pixel_spacing_mm=spacing,
+        so_luong_nang_noan_2_9mm=calib_res['count_in_range'],
+        khoang_cach_diem_anh_mm=spacing,
         guideline="monash_2018_2023",
     )
 

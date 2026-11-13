@@ -7,8 +7,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.db.database import AuthRateLimitModel, Base, get_db
-from backend.services.google_identity import VerifiedGoogleIdentity
+from backend.db.database import AuthRateLimitModel, Base, lay_db
+from backend.services.google_identity import DinhDanhGoogleDaXacMinh
 
 
 def test_auth_rate_limit_upsert_compiles_for_postgresql(monkeypatch):
@@ -60,8 +60,8 @@ def test_google_callback_rate_limit_is_keyed_by_verified_email(tmp_path, monkeyp
 
     monkeypatch.setattr(
         auth,
-        "verify_google_id_token",
-        lambda *_: VerifiedGoogleIdentity(
+        "xac_minh_token_ma_google",
+        lambda *_: DinhDanhGoogleDaXacMinh(
             subject="google-subject-unknown",
             email="unknown@example.test",
             email_verified=True,
@@ -78,7 +78,7 @@ def test_google_callback_rate_limit_is_keyed_by_verified_email(tmp_path, monkeyp
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app, follow_redirects=False) as client:
             client.cookies.set("g_csrf_token", "same-csrf-token")
@@ -102,7 +102,7 @@ def test_google_callback_rate_limit_is_keyed_by_verified_email(tmp_path, monkeyp
             assert all(len(record.subject_key) == 64 for record in danh_sach_ban_ghi)
             assert all("unknown@example.test" not in record.subject_key for record in danh_sach_ban_ghi)
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -118,7 +118,7 @@ def test_google_callback_public_limit_uses_socket_peer_not_forwarded_headers(tmp
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app, client=("192.0.2.10", 55100), follow_redirects=False) as client:
             for index in range(30):
@@ -144,7 +144,7 @@ def test_google_callback_public_limit_uses_socket_peer_not_forwarded_headers(tmp
             assert all(len(record.subject_key) == 64 for record in danh_sach_ban_ghi)
             assert all("192.0.2." not in record.subject_key for record in danh_sach_ban_ghi)
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -189,12 +189,12 @@ def test_google_callback_rate_limit_storage_failure_returns_503(tmp_path, monkey
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app, raise_server_exceptions=False, follow_redirects=False) as client:
             phan_hoi = client.post("/api/auth/google/callback", data={})
         assert phan_hoi.status_code == 503
         assert phan_hoi.json() == {"detail": "Authentication is temporarily unavailable."}
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

@@ -17,11 +17,11 @@ from backend.db.database import (
     PendingGoogleIdentityLinkModel,
     UserModel,
     UserRoleGrantModel,
-    get_db,
+    lay_db,
 )
 
 
-def _new_engine(tmp_path):
+def _engine_moi(tmp_path):
     engine = create_engine(
         f"sqlite:///{tmp_path / 'google-provisioning.db'}",
         connect_args={"check_same_thread": False, "timeout": 30},
@@ -41,55 +41,55 @@ def _new_engine(tmp_path):
     return engine
 
 
-def _add_user(engine, *, user_id, username, email, roles, facility_id=None, global_admin=False, google_subject=None):
+def _them_nguoi_dung(engine, *, ma_nguoi_dung, username, email, roles, ma_co_so=None, quan_tri_vien_toan_cuc=False, doi_tuong_google=None):
     with Session(engine) as db:
         db.add(
             UserModel(
-                id=user_id,
+                id=ma_nguoi_dung,
                 username=username,
                 email=email,
                 email_verified=True,
-                google_subject=google_subject,
+                google_subject=doi_tuong_google,
                 full_name=username,
                 role="ADMIN" if "ADMIN" in roles else "DOCTOR",
-                is_global_admin=global_admin,
-                facility_id=facility_id,
+                is_global_admin=quan_tri_vien_toan_cuc,
+                facility_id=ma_co_so,
                 is_active=True,
             )
         )
         db.flush()
-        db.add_all([UserRoleGrantModel(user_id=user_id, role=role) for role in roles])
+        db.add_all([UserRoleGrantModel(user_id=ma_nguoi_dung, role=role) for role in roles])
         db.commit()
 
 
 @pytest.fixture
 def provisioning_client(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-long-random-signing-secret-123456")
-    engine = _new_engine(tmp_path)
+    engine = _engine_moi(tmp_path)
     admin_id = "configured-test-admin"
     doctor_id = "configured-test-doctor"
-    _add_user(
+    _them_nguoi_dung(
         engine,
-        user_id=admin_id,
+        ma_nguoi_dung=admin_id,
         username="test-admin",
         email="admin@example.test",
         roles=["ADMIN", "DOCTOR"],
-        global_admin=True,
+        quan_tri_vien_toan_cuc=True,
     )
-    _add_user(
+    _them_nguoi_dung(
         engine,
-        user_id=doctor_id,
+        ma_nguoi_dung=doctor_id,
         username="test-doctor",
         email="doctor@example.test",
         roles=["DOCTOR"],
-        facility_id="FAC-DEFAULT-TEST",
+        ma_co_so="FAC-DEFAULT-TEST",
     )
 
     def temporary_db():
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     with TestClient(app) as client:
         yield {
             "client": client,
@@ -105,12 +105,12 @@ def provisioning_client(tmp_path, monkeypatch):
                 + create_access_token({"sub": "test-doctor", "uid": doctor_id, "token_version": 1})
             },
         }
-    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(lay_db, None)
     engine.dispose()
 
 
 def test_configured_admin_bootstrap_sets_only_both_global_roles(tmp_path):
-    engine = _new_engine(tmp_path)
+    engine = _engine_moi(tmp_path)
     try:
         user_roles = importlib.import_module("backend.services.user_roles")
         bootstrap = getattr(user_roles, "bootstrap_configured_admin")
@@ -130,14 +130,14 @@ def test_configured_admin_bootstrap_sets_only_both_global_roles(tmp_path):
 
 
 def test_bootstrap_refuses_to_demote_another_admin(tmp_path):
-    engine = _new_engine(tmp_path)
-    _add_user(
+    engine = _engine_moi(tmp_path)
+    _them_nguoi_dung(
         engine,
-        user_id="legacy-admin",
+        ma_nguoi_dung="legacy-admin",
         username="legacy-admin",
         email="legacy-admin@example.test",
         roles=["ADMIN"],
-        global_admin=True,
+        quan_tri_vien_toan_cuc=True,
     )
     try:
         user_roles = importlib.import_module("backend.services.user_roles")

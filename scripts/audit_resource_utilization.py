@@ -14,14 +14,14 @@ OUT = ROOT / "artifacts/resource_audit"
 SOURCE_ROOTS = {"backend", "frontend", "ai_training", "evaluation", "scripts"}
 EXCLUDED = {"archive", "archive_milestone_1", "__pycache__", "node_modules", ".venv"}
 EXTENSIONS = {".py", ".js", ".mjs", ".cjs", ".html", ".css", ".sql", ".ps1", ".yml", ".yaml", ".toml"}
-ROOT_CONFIG = {"requirements.txt", "requirements-lock.txt", "pyproject.toml", "package.json"}
+CAU_HINH_GOC = {"requirements.txt", "requirements-lock.txt", "pyproject.toml", "package.json"}
 
 
 def main():
     names = subprocess.check_output(["rg", "--files", "--hidden", "-g", "!.git", "-g", "!.venv",
                                      "-g", "!node_modules", "-g", "!artifacts", "-g", "!.tmp*"], cwd=ROOT, text=True).splitlines()
     paths = sorted(Path(name.replace("\\", "/")) for name in names
-                   if (name in ROOT_CONFIG or (Path(name).parts[0] in SOURCE_ROOTS and Path(name).suffix in EXTENSIONS))
+                   if (name in CAU_HINH_GOC or (Path(name).parts[0] in SOURCE_ROOTS and Path(name).suffix in EXTENSIONS))
                    and not any(part in EXCLUDED for part in Path(name).parts))
     sources = {path.as_posix(): (ROOT / path).read_text(encoding="utf-8-sig") for path in paths}
     modules = {path[:-3].replace("/", "."): path for path in sources if path.endswith(".py")}
@@ -85,7 +85,7 @@ def main():
         for destination in destinations:
             inbound[destination].append(origin)
     for path, nguon in sources.items():
-        vai_tro = "runtime_config" if path in ROOT_CONFIG else path.split("/")[0]
+        vai_tro = "runtime_config" if path in CAU_HINH_GOC else path.split("/")[0]
         # Category 6 deliberately leaves runtime claims unassigned. The manually
         # verified subsystem matrix is authoritative for categories 1–5.
         resources.append({

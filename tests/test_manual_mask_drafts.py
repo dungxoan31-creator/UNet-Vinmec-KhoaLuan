@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import get_current_user
-from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, get_db
+from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, lay_db
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
@@ -35,13 +35,13 @@ def draft_case(tmp_path, active_case_lease):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[lay_db] = override_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, study_id)
             yield client, engine, study_id, image_id, lease
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -114,8 +114,8 @@ def test_draft_access_is_role_and_facility_scoped(draft_case, role, facility):
         id="test-doctor", username="doctor", full_name="Synthetic", role=role, facility_id=facility,
     )
     try:
-        assert client.get(path(study_id, image_id)).status_code == 403
-        assert client.post(path(study_id, image_id), json=payload(lease)).status_code == 403
+        assert client.get(path(study_id, image_id)).status_code == 404
+        assert client.post(path(study_id, image_id), json=payload(lease)).status_code == 404
     finally:
         app.dependency_overrides[get_current_user] = original
 

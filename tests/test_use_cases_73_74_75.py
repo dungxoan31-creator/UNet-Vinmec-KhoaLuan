@@ -24,7 +24,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 
 
@@ -138,7 +138,7 @@ def test_setup(tmp_path, monkeypatch):
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[lay_db] = override_db
     client = TestClient(app)
 
     doc_token = create_access_token({"sub": "doctor_test", "role": "DOCTOR"})

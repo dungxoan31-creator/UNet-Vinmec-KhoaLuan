@@ -68,7 +68,7 @@ class OvarianUltrasoundDataset(Dataset):
         else:
             self.transform = None
 
-    def _resolve_path(self, value):
+    def _xac_dinh_duong_dan(self, value):
         if os.path.isabs(value):
             return value
         relocated = resolve_dataset_path(Path(__file__).resolve().parents[1], value)
@@ -89,8 +89,8 @@ class OvarianUltrasoundDataset(Dataset):
 
     def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        img_path = self._resolve_path(str(row["image_path"]).replace("\\", "/"))
-        duong_dan_mat_na = self._resolve_path(str(row["mask_path"]).replace("\\", "/"))
+        img_path = self._xac_dinh_duong_dan(str(row["image_path"]).replace("\\", "/"))
+        duong_dan_mat_na = self._xac_dinh_duong_dan(str(row["mask_path"]).replace("\\", "/"))
         ma_ca_benh = str(row["case_id"])
 
         # 1. Read Raw Files
@@ -112,8 +112,8 @@ class OvarianUltrasoundDataset(Dataset):
         mat_na_tho = (mat_na_tho > 0).astype(np.uint8)
 
         # 2. Letterbox Resize (Bilinear for Image, Nearest for Mask)
-        padded_img, _ = self.preprocessor.letterbox_resize(raw_img, target_size=self.target_size, is_mask=False)
-        mat_na_da_dem, _ = self.preprocessor.letterbox_resize(mat_na_tho, target_size=self.target_size, is_mask=True)
+        padded_img, _ = self.preprocessor.letterbox_resize(raw_img, kich_thuoc_muc_tieu=self.target_size, la_mat_na=False)
+        mat_na_da_dem, _ = self.preprocessor.letterbox_resize(mat_na_tho, kich_thuoc_muc_tieu=self.target_size, la_mat_na=True)
 
         # 3. CLAHE Contrast Enhancement
         enhanced_img = self.preprocessor.clahe.apply(padded_img)

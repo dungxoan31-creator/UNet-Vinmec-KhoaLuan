@@ -21,7 +21,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _split_kind(label: str) -> str | None:
+def _chia_loai(label: str) -> str | None:
     token = label.strip().lower()
     if token == "train" or token.endswith("_train"):
         return "train"
@@ -32,9 +32,9 @@ def _split_kind(label: str) -> str | None:
     return None
 
 
-def assign_split(evidence: set[str]) -> str:
+def gan_tap_chia(evidence: set[str]) -> str:
     """Resolve conflicting split evidence conservatively: Test, then Val, then Train."""
-    kinds = {_split_kind(label) for label in evidence} - {None}
+    kinds = {_chia_loai(label) for label in evidence} - {None}
     for split in ("test", "val", "train"):
         if split in kinds:
             return split
@@ -61,13 +61,13 @@ def _fallback_image_hashes(root: Path) -> set[str]:
     return hashes
 
 
-def _read_audit_rows(root: Path) -> list[dict[str, str]]:
+def _doc_danh_sach_hang_kiem_toan(root: Path) -> list[dict[str, str]]:
     audit = root / "reports/dataset_validation_samples.csv"
     with audit.open(newline="", encoding="utf-8-sig") as stream:
         return [row for row in csv.DictReader(stream) if row.get("image_sha256")]
 
 
-def _target_signature(root: Path, record: dict[str, str]) -> str:
+def _chu_ky_muc_tieu(root: Path, record: dict[str, str]) -> str:
     target_rel = next((record.get(field, "") for field in ("annotation_path", "label_path", "mask_path") if record.get(field)), "")
     target = root / target_rel
     mat_na = cv2.imread(str(target), cv2.IMREAD_GRAYSCALE) if target.is_file() else None
@@ -80,7 +80,7 @@ def _target_signature(root: Path, record: dict[str, str]) -> str:
 def build(root: Path, split_dir: Path, index_path: Path) -> dict:
     root = root.resolve()
     grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
-    for row in _read_audit_rows(root):
+    for row in _doc_danh_sach_hang_kiem_toan(root):
         if row.get("status", "").startswith("matched"):
             grouped[row["image_sha256"]].append(row)
 
@@ -91,7 +91,7 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
     danh_sach_ban_ghi = []
     target_disagreements = []
     for ma_bam_anh, source_rows in sorted(grouped.items()):
-        image_signatures = {_target_signature(root, row) for row in source_rows}
+        image_signatures = {_chu_ky_muc_tieu(root, row) for row in source_rows}
         if len(image_signatures) != 1:
             target_disagreements.append(ma_bam_anh)
             continue
@@ -115,7 +115,7 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
             "source_image_paths": ";".join(sorted({row["image_path"] for row in source_rows})),
             "source_target_paths": ";".join(sorted({path for row in source_rows for path in (row["annotation_path"], row["label_path"], row["mask_path"]) if path})),
             "split_evidence": ";".join(sorted(evidence)),
-            "split": assign_split(evidence),
+            "split": gan_tap_chia(evidence),
             "image_sha256": ma_bam_anh,
             "status": "ready_image_level",
         })
@@ -125,12 +125,12 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
     split_dir.mkdir(parents=True, exist_ok=True)
     index_path.parent.mkdir(parents=True, exist_ok=True)
     fields = list(danh_sach_ban_ghi[0])
-    _write_csv(index_path, danh_sach_ban_ghi, fields)
-    _write_csv(split_dir / "all_samples.csv", danh_sach_ban_ghi, fields)
+    _ghi_csv(index_path, danh_sach_ban_ghi, fields)
+    _ghi_csv(split_dir / "all_samples.csv", danh_sach_ban_ghi, fields)
     dataloader_fields = ("case_id", "image_path", "mask_path", "patient_id", "image_sha256")
     for split in ("train", "val", "test"):
         selected = [row for row in danh_sach_ban_ghi if row["split"] == split]
-        _write_csv(split_dir / f"{split}.csv", selected, dataloader_fields)
+        _ghi_csv(split_dir / f"{split}.csv", selected, dataloader_fields)
 
     counts = {split: sum(row["split"] == split for row in danh_sach_ban_ghi) for split in ("train", "val", "test")}
     summary = {
@@ -157,7 +157,7 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
     return summary
 
 
-def _write_csv(path: Path, rows: list[dict[str, str]], fields: tuple[str, ...] | list[str]) -> None:
+def _ghi_csv(path: Path, rows: list[dict[str, str]], fields: tuple[str, ...] | list[str]) -> None:
     with path.open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()

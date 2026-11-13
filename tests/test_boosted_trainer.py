@@ -66,7 +66,7 @@ def test_run_summary_preserves_validated_split_provenance(tmp_path, monkeypatch)
         def forward(self, image):
             return self.segmentation_head(self.decoder(self.encoder(image)))
 
-    monkeypatch.setattr(trainer, "validate_training_split_integrity", lambda _path: integrity)
+    monkeypatch.setattr(trainer, "kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen", lambda _path: integrity)
     dataset_csvs = []
 
     def build_dataset(csv_file, *_args, **_kwargs):
@@ -79,18 +79,18 @@ def test_run_summary_preserves_validated_split_provenance(tmp_path, monkeypatch)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(
         trainer,
-        "evaluate_loader",
+        "danh_gia_loader",
         lambda *_args, **_kwargs: {
             "loss": 0.2, "dice": 0.5, "iou": 0.4,
             "recall": 0.5, "precision": 0.5, "specificity": 0.5,
         },
     )
 
-    summary = trainer.run_training(
-        split_dir=split_dir,
-        output_dir=output_dir,
+    summary = trainer.chay_huan_luyen(
+        thu_muc_tap_chia=split_dir,
+        thu_muc_dau_ra=output_dir,
         epochs=1,
-        batch_size=1,
+        kich_thuoc_batch=1,
         gradient_accumulation_steps=1,
         patience=1,
     )

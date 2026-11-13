@@ -4,7 +4,7 @@ from backend.services.report_generator import MedicalReportGenerator
 
 
 def test_untrusted_report_text_cannot_create_pdf_link_annotations():
-    bao_cao = MedicalReportGenerator().generate_pdf_report(
+    bao_cao = MedicalReportGenerator().sinh_bao_cao_pdf(
         {
             "patientId": "PID-TEST",
             "patientName": '<link href="https://attacker.invalid">Patient</link>',
@@ -20,7 +20,7 @@ def test_patientless_ruo_report_does_not_require_or_invent_patient_id():
     payload = {"studyId": "study-source-001", "study_date": "2026-11-09"}
 
     normalized = generator._normalize_report_data(payload)
-    pdf = generator.generate_pdf_report(payload)
+    pdf = generator.sinh_bao_cao_pdf(payload)
 
     assert normalized["patientId"] == "Không cung cấp"
     assert normalized["patientName"] == "Chưa ghi nhận"
@@ -28,7 +28,7 @@ def test_patientless_ruo_report_does_not_require_or_invent_patient_id():
 
 
 def test_malformed_measurements_fail_closed_instead_of_aborting_report():
-    bao_cao = MedicalReportGenerator().generate_pdf_report({"patientId": "PID-TEST", "measurements": ["invalid"]})
+    bao_cao = MedicalReportGenerator().sinh_bao_cao_pdf({"patientId": "PID-TEST", "measurements": ["invalid"]})
 
     assert bao_cao.startswith(b"%PDF-")
 
@@ -47,7 +47,7 @@ def test_invalid_measurement_numbers_are_omitted_without_aborting_report():
         },
     }
     normalized = generator._normalize_report_data(payload)
-    pdf = generator.generate_pdf_report(payload)
+    pdf = generator.sinh_bao_cao_pdf(payload)
 
     assert pdf.startswith(b"%PDF-")
     assert normalized["ovary_r3"] == "- Số đo: chờ ghi nhận."
@@ -116,7 +116,7 @@ def test_null_report_payload_is_rejected_as_invalid_object():
     import pytest
 
     with pytest.raises(ValueError, match="Report data must be an object"):
-        MedicalReportGenerator().generate_pdf_report(None)
+        MedicalReportGenerator().sinh_bao_cao_pdf(None)
 
 
 def test_client_payload_cannot_mark_a_report_as_approved():
@@ -158,7 +158,7 @@ def test_unverified_clinical_text_is_not_emitted_in_ruo_report(monkeypatch):
         "conclusion_l2": marker,
     }
 
-    pdf = MedicalReportGenerator().generate_pdf_report(payload)
+    pdf = MedicalReportGenerator().sinh_bao_cao_pdf(payload)
     rendered = "\n".join(rendered_paragraphs)
 
     assert pdf.startswith(b"%PDF-")
@@ -180,7 +180,7 @@ def test_generated_pdf_labels_draft_and_omits_unverified_signature(monkeypatch):
         return original_paragraph(text, style)
 
     monkeypatch.setattr(report_generator, "Paragraph", capture_paragraph)
-    pdf = MedicalReportGenerator().generate_pdf_report(
+    pdf = MedicalReportGenerator().sinh_bao_cao_pdf(
         {
             "patientId": "PID-TEST",
             "doctorTitle": "Unverified Doctor Title",

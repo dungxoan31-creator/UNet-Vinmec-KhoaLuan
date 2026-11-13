@@ -17,7 +17,7 @@ import pytest
 
 from scripts.build_evaluation_report import (
     audit_current_run_pointer,
-    audit_run_summary,
+    kiem_toan_tom_tat_chay,
     build_report,
 )
 
@@ -59,10 +59,10 @@ def test_report_values_are_artifact_derived(tmp_path):
     out_dir = tmp_path / "report_out"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[run_dir],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[run_dir],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=out_dir,
     )
 
@@ -94,10 +94,10 @@ def test_missing_cohort_never_becomes_zero_score(tmp_path):
     out_dir = tmp_path / "report_out"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[run_dir],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[run_dir],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=out_dir,
     )
 
@@ -159,7 +159,7 @@ def test_legacy_evaluation_is_historical(tmp_path):
     }
     (run_dir / "summary.json").write_text(json.dumps(summary_data), encoding="utf-8")
 
-    audit = audit_run_summary(run_dir / "summary.json")
+    audit = kiem_toan_tom_tat_chay(run_dir / "summary.json")
     assert audit["is_historical_replay"] is True
     assert "retrospective" in audit["kind_label"].lower()
     assert "independent" not in audit["kind_label"].lower()
@@ -181,10 +181,10 @@ def test_technical_tester_not_clinician(tmp_path):
     out_dir = tmp_path / "report_out"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=user_study_dir,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=user_study_dir,
+        duong_dan_cong_chan_doc_lap=None,
         output=out_dir,
     )
 
@@ -216,10 +216,10 @@ def test_missing_independent_test_blocks_complete(tmp_path):
     out_dir = tmp_path / "report_out"
     _ = build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=gate_file,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=gate_file,
         checks={"overall_exit_code": 0, "live_browser_verified": True},
         output=out_dir,
     )
@@ -235,7 +235,7 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
     evaluation_complete=True, clinician_validation=False.
     If independent gate is BLOCKED, evaluation_complete remains False.
     """
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
     # Subcase A: Gate is PASS, technical fallback verified, prototype ready
     checks_pass = {
@@ -264,10 +264,10 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
         }
     ]
 
-    status_pass = derive_release_status(
+    status_pass = suy_ra_trang_thai_phat_hanh(
         checks=checks_pass,
-        independent_gate=independent_gate_pass,
-        user_study=user_study_fallback,
+        cong_chan_doc_lap=independent_gate_pass,
+        ca_chup_nguoi_dung=user_study_fallback,
         runs=runs_completed,
     )
     assert status_pass["prototype_ready"] is True
@@ -281,10 +281,10 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
         "counts": {"total": 402, "valid": 0, "failed": 402},
         "errors": ["Sample has empty patient_id"],
     }
-    status_blocked = derive_release_status(
+    status_blocked = suy_ra_trang_thai_phat_hanh(
         checks=checks_pass,
-        independent_gate=independent_gate_blocked,
-        user_study=user_study_fallback,
+        cong_chan_doc_lap=independent_gate_blocked,
+        ca_chup_nguoi_dung=user_study_fallback,
         runs=runs_completed,
     )
     assert status_blocked["prototype_ready"] is True
@@ -308,18 +308,18 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
     ],
 )
 def test_clinician_release_gate_fails_closed_on_unverified_study_status(user_study):
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
-    status = derive_release_status(user_study=user_study)
+    status = suy_ra_trang_thai_phat_hanh(ca_chup_nguoi_dung=user_study)
 
     assert status["clinician_validation"] is False
 
 
 def test_clinician_release_gate_accepts_explicit_conducted_record():
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
-    status = derive_release_status(
-        user_study={
+    status = suy_ra_trang_thai_phat_hanh(
+        ca_chup_nguoi_dung={
             "study_status": "CONDUCTED",
             "clinician_count": 1,
             "has_clinician_validation": True,
@@ -331,16 +331,16 @@ def test_clinician_release_gate_accepts_explicit_conducted_record():
 
 
 def test_technical_participant_count_alone_does_not_pass_fallback():
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
-    status = derive_release_status(
+    status = suy_ra_trang_thai_phat_hanh(
         checks={
             "overall_exit_code": 0,
             "live_browser_verified": True,
             "skip_browser": False,
         },
-        independent_gate={"status": "PASS"},
-        user_study={
+        cong_chan_doc_lap={"status": "PASS"},
+        ca_chup_nguoi_dung={
             "study_status": "NOT_CONDUCTED",
             "clinician_count": 0,
             "technical_count": 1,
@@ -361,12 +361,12 @@ def test_technical_participant_count_alone_does_not_pass_fallback():
     ],
 )
 def test_technical_fallback_requires_both_status_and_verification(user_study):
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
-    status = derive_release_status(
+    status = suy_ra_trang_thai_phat_hanh(
         checks={"overall_exit_code": 0, "live_browser_verified": True},
-        independent_gate={"status": "PASS"},
-        user_study=user_study,
+        cong_chan_doc_lap={"status": "PASS"},
+        ca_chup_nguoi_dung=user_study,
         runs=[{"run_kind": "independent_test", "status": "COMPLETE"}],
     )
 
@@ -389,10 +389,10 @@ def test_report_does_not_claim_technical_acceptance_without_evidence(tmp_path):
     output = tmp_path / "report"
     build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=user_study_dir,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=user_study_dir,
+        duong_dan_cong_chan_doc_lap=None,
         output=output,
         checks={"overall_exit_code": 0, "live_browser_verified": True},
     )
@@ -438,10 +438,10 @@ def test_report_uses_model_metadata_when_provided(tmp_path):
     output = tmp_path / "report"
     build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=output,
         prototype_checks_passed=False,
     )
@@ -459,10 +459,10 @@ def test_unknown_evidence_has_no_defaults(tmp_path):
     out_dir = tmp_path / "unknown_report"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=out_dir,
         prototype_checks_passed=False,
     )
@@ -487,7 +487,7 @@ def test_unknown_evidence_has_no_defaults(tmp_path):
 
 def test_browser_skip_prevents_readiness(tmp_path):
     """Skipping browser verification prevents prototype readiness even with overall_exit_code=0."""
-    from scripts.build_evaluation_report import derive_release_status
+    from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
     checks = {
         "overall_exit_code": 0,
@@ -495,7 +495,7 @@ def test_browser_skip_prevents_readiness(tmp_path):
         "browser_skipped": True,
         "live_browser_verified": False,
     }
-    status = derive_release_status(checks=checks)
+    status = suy_ra_trang_thai_phat_hanh(checks=checks)
     assert status["prototype_ready"] is False
     assert status["evaluation_complete"] is False
     assert any("browser" in b.lower() for b in status.get("blockers", []))
@@ -505,10 +505,10 @@ def test_boolean_prototype_flag_cannot_create_browser_evidence(tmp_path):
     output = tmp_path / "report"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=output,
         prototype_checks_passed=True,
     )
@@ -523,10 +523,10 @@ def test_report_does_not_persist_raw_check_command_output(tmp_path):
     output = tmp_path / "report"
     build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=output,
         checks={
             "overall_exit_code": 0,
@@ -552,10 +552,10 @@ def test_status_build_paths_agree(tmp_path):
     }
     build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=None,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=None,
         output=out_dir,
         checks=checks,
     )

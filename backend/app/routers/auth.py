@@ -31,13 +31,13 @@ from backend.db.database import (
     AuthRateLimitModel,
     PendingGoogleIdentityLinkModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.schemas.schemas import (
     TokenResponse,
     UserProfile,
 )
-from backend.services.google_identity import GoogleIdentityError, verify_google_id_token
+from backend.services.google_identity import GoogleIdentityError, xac_minh_token_ma_google
 from backend.services.user_roles import roles_for
 
 router = APIRouter(tags=["Authentication & RBAC"])
@@ -94,7 +94,7 @@ def google_callback(
     response: Response,
     credential: str | None = Form(None),
     g_csrf_token: str | None = Form(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     _reserve_public_auth_attempt(request, db)
     csrf_cookie = request.cookies.get("g_csrf_token", "")
@@ -108,7 +108,7 @@ def google_callback(
         return _google_sign_in_failure()
 
     try:
-        identity = verify_google_id_token(credential, config.GOOGLE_CLIENT_ID)
+        identity = xac_minh_token_ma_google(credential, config.GOOGLE_CLIENT_ID)
     except GoogleIdentityError:
         return _google_sign_in_failure()
     except Exception as exc:
@@ -329,7 +329,7 @@ def _reserve_public_auth_attempt(request: Request, db: Session) -> None:
 @router.get("/api/auth/users", response_model=list[UserProfile])
 def get_system_users(
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
     query = db.query(UserModel)
@@ -346,7 +346,7 @@ def get_current_user_profile(user: UserModel = Depends(get_current_user)):
 
 
 @router.post("/api/auth/logout")
-def logout(response: Response, user: UserModel = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(response: Response, user: UserModel = Depends(get_current_user), db: Session = Depends(lay_db)):
     """Invalidate current user session and revoke active tokens."""
     user.tokens_revoked_at = datetime.now(UTC)
     user.token_version = (getattr(user, "token_version", 1) or 1) + 1

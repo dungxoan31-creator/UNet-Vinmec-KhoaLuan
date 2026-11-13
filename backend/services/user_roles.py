@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.database import UserModel, UserRoleGrantModel
 
-CANONICAL_ROLES = frozenset({"ADMIN", "DOCTOR"})
+DANH_SACH_VAI_TRO_CHUAN_TAC = frozenset({"ADMIN", "DOCTOR"})
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
             raise RuntimeError(
                 "The APP_ADMIN_EMAIL account is inactive; reactivate it through an audited operator action."
             )
-        if nguoi_dung.role not in CANONICAL_ROLES:
+        if nguoi_dung.role not in DANH_SACH_VAI_TRO_CHUAN_TAC:
             raise RuntimeError(
                 "The APP_ADMIN_EMAIL account has a noncanonical legacy role; resolve it manually before startup."
             )
@@ -92,16 +92,16 @@ def roles_for(user: UserModel) -> tuple[str, ...]:
     """Return the user's persisted canonical grants in a stable order."""
     grants = getattr(user, "role_grants", None)
     if grants:
-        return tuple(sorted({grant.role for grant in grants if grant.role in CANONICAL_ROLES}))
+        return tuple(sorted({grant.role for grant in grants if grant.role in DANH_SACH_VAI_TRO_CHUAN_TAC}))
     legacy_role = getattr(user, "role", None)
-    if legacy_role in CANONICAL_ROLES:
+    if legacy_role in DANH_SACH_VAI_TRO_CHUAN_TAC:
         return (legacy_role,)
     return ()
 
 
-def has_role(user: UserModel, role: str) -> bool:
+def co_vai_tro(user: UserModel, role: str) -> bool:
     """Check a role grant without treating a display alias as authority."""
-    return role in CANONICAL_ROLES and role in roles_for(user)
+    return role in DANH_SACH_VAI_TRO_CHUAN_TAC and role in roles_for(user)
 
 
 def migrate_auth_roles(bind) -> RoleMigrationReport:
@@ -134,7 +134,7 @@ def migrate_auth_roles(bind) -> RoleMigrationReport:
         unmapped_user_ids: list[str] = []
         danh_sach_nguoi_dung = db.query(UserModel).order_by(UserModel.id).all()
         for nguoi_dung in danh_sach_nguoi_dung:
-            if nguoi_dung.role not in CANONICAL_ROLES:
+            if nguoi_dung.role not in DANH_SACH_VAI_TRO_CHUAN_TAC:
                 if nguoi_dung.role:
                     unmapped_user_ids.append(nguoi_dung.id)
                 continue

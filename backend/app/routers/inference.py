@@ -37,7 +37,7 @@ from backend.app.config import (
     preprocessor,
 )
 from backend.app.security import get_current_user, require_clinical
-from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS, MAX_UPLOAD_BYTES
+from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS, BYTE_TAI_LEN_TOI_DA
 from backend.core.prediction_idempotency import prediction_idempotency_digests
 from backend.core.upload_idempotency import upload_idempotency_digests
 from backend.db.database import (
@@ -48,7 +48,7 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     VisitNumberCapacityExceeded,
-    get_db,
+    lay_db,
 )
 from backend.schemas.schemas import (
     ImageValidationResult,
@@ -59,25 +59,25 @@ from backend.schemas.schemas import (
 from backend.services.calibration_service import get_automatic_calibration
 from backend.services.audit_service import record_clinical_access
 from backend.services.case_lease_service import (
-    _FINAL_STATUSES,
-    has_active_case_lease,
-    lock_case_study_write,
-    require_active_case_lease,
+    _DANH_SACH_TRANG_THAI_CUOI_CUNG,
+    co_quyen_giu_ca_benh_dang_hoat_dong,
+    khoa_ca_benh_de_ghi,
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong,
     verify_active_case_lease_readonly,
 )
 from backend.services.dicom_privacy import minimize_dicom_patient_metadata
 from backend.services.facility_service import is_global_admin
-from backend.services.correction_access import require_case_read_access
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
 from backend.services.image_classifier import image_classifier
 from backend.services.image_service import (
     decode_ultrasound_image,
-    extract_dicom_calibration_spacing,
-    get_image_calibration,
-    is_single_frame_ultrasound_dicom,
+    trich_xuat_khoang_cach_hieu_chuan_dicom,
+    lay_hieu_chuan_anh,
+    la_dicom_sieu_am_khung_don,
 )
 from backend.services.image_service import (
-    validate_pixel_spacing as _validate_pixel_spacing,
+    kiem_tra_hop_le_khoang_cach_diem_anh as _validate_pixel_spacing,
 )
 from backend.services.inference_engine import InferenceEngine
 from backend.services.measurement_safety import (
@@ -129,39 +129,39 @@ def _preflight_raster_dimensions(contents: bytes) -> None:
     _reject_oversized_decoded_dimensions(chieu_rong, chieu_cao)
 
 
-def _preflight_dicom_dimensions(dicom_dataset) -> None:
-    _reject_oversized_decoded_dimensions(dicom_dataset.get("Columns"), dicom_dataset.get("Rows"))
+def _preflight_dicom_dimensions(tap_du_lieu_dicom) -> None:
+    _reject_oversized_decoded_dimensions(tap_du_lieu_dicom.get("Columns"), tap_du_lieu_dicom.get("Rows"))
 
 
-def _verify_upload_commit(bind, image_id: str, file_path: str, uploaded_hash: str) -> bool | None:
+def _xac_minh_commit_tai_len(bind, ma_anh: str, duong_dan_tep: str, uploaded_hash: str) -> bool | None:
     """Return True/False for a confirmed commit outcome, or None when it is uncertain."""
     if bind is None:
         return None
     try:
         with Session(bind=bind) as verify_db:
-            ban_ghi_anh = verify_db.get(ImageModel, image_id)
+            ban_ghi_anh = verify_db.get(ImageModel, ma_anh)
             if ban_ghi_anh is None:
                 return False
             if (
-                ban_ghi_anh.raw_path != file_path
-                or ban_ghi_anh.filename != os.path.basename(file_path)
+                ban_ghi_anh.raw_path != duong_dan_tep
+                or ban_ghi_anh.filename != os.path.basename(duong_dan_tep)
                 or ban_ghi_anh.file_hash != uploaded_hash
             ):
                 return None
             audit_exists = (
                 verify_db.query(AuditLogModel.id)
-                .filter_by(entity_name="image", entity_id=image_id, action_type="UPLOAD_IMAGE")
+                .filter_by(entity_name="image", entity_id=ma_anh, action_type="UPLOAD_IMAGE")
                 .first()
                 is not None
             )
-            if not audit_exists or not os.path.isfile(file_path):
+            if not audit_exists or not os.path.isfile(duong_dan_tep):
                 return None
             return True
     except Exception:
         return None
 
 
-def validate_pixel_spacing(spacing: float | None) -> float | None:
+def kiem_tra_hop_le_khoang_cach_diem_anh(spacing: float | None) -> float | None:
     """Translate service validation errors into the API's 422 response contract."""
     try:
         return _validate_pixel_spacing(spacing)
@@ -215,8 +215,8 @@ def _stored_upload_replay_response(
     db: Session,
     image_record: ImageModel,
     *,
-    dicom_metadata: dict | None,
-    raw_filename: str | None,
+    du_lieu_mo_ta_dicom: dict | None,
+    ten_tep_tho: str | None,
 ) -> dict:
     """Rebuild the successful upload response from the committed image row."""
     upload_root = os.path.realpath(UPLOAD_DIR)
@@ -252,8 +252,8 @@ def _stored_upload_replay_response(
         "filename": image_record.filename,
         "dimensions": [image_record.width, image_record.height],
         "size_kb": round(os.path.getsize(stored_path) / 1024, 1),
-        "dicom_metadata": dicom_metadata,
-        "autofill_metadata": extract_file_metadata(stored_path, raw_filename),
+        "dicom_metadata": du_lieu_mo_ta_dicom,
+        "autofill_metadata": extract_file_metadata(stored_path, ten_tep_tho),
         "calibration": get_automatic_calibration(stored_path, image_np),
         "quality_status": image_record.quality_status,
         "quality_reason": image_record.quality_reason,
@@ -267,9 +267,9 @@ def _stored_upload_replay_response(
 def _stored_prediction_replay_response(
     prediction: PredictionModel,
     image_record: ImageModel,
-    generate_overlay: bool = False,
-    include_original_image: bool = True,
-    review_revision: int | None = None,
+    sinh_lop_phu: bool = False,
+    bao_gom_anh_goc: bool = True,
+    ban_sua_doi_ban_xem_xet: int | None = None,
 ) -> dict:
     """Rebuild a committed inference response without running the model a second time."""
     extras = prediction.response_extras_json if isinstance(prediction.response_extras_json, dict) else {}
@@ -277,8 +277,8 @@ def _stored_prediction_replay_response(
         committed_revision = extras.get("case_review_revision")
         if (
             type(committed_revision) is not int
-            or type(review_revision) is not int
-            or committed_revision != review_revision
+            or type(ban_sua_doi_ban_xem_xet) is not int
+            or committed_revision != ban_sua_doi_ban_xem_xet
         ):
             raise HTTPException(
                 status_code=409,
@@ -299,7 +299,7 @@ def _stored_prediction_replay_response(
     stored_provenance = prediction.provenance_json
     trusted_measurements = prediction_measurements_match_calibration(
         stored_measurements,
-        get_image_calibration(image_record),
+        lay_hieu_chuan_anh(image_record),
         stored_provenance,
     )
     safe_measurements = (
@@ -310,9 +310,9 @@ def _stored_prediction_replay_response(
     )
     try:
         _, padded_gray, _, iqa_report = preprocessor.preprocess_for_inference(img_np)
-        if generate_overlay:
+        if sinh_lop_phu:
             mat_na_nhi_phan = InferenceEngine.rle_to_mask(prediction.raw_mask_rle)
-            overlay = InferenceEngine.generate_overlay_base64(padded_gray, mat_na_nhi_phan, safe_measurements)
+            overlay = InferenceEngine.sinh_base64_lop_phu(padded_gray, mat_na_nhi_phan, safe_measurements)
         else:
             overlay = None
     except (KeyError, TypeError, ValueError, cv2.error) as exc:
@@ -321,7 +321,7 @@ def _stored_prediction_replay_response(
             detail="Dự đoán đã được lưu nhưng bản ghi không thể dựng lại an toàn.",
         ) from exc
 
-    if include_original_image:
+    if bao_gom_anh_goc:
         original_encoded, original_buffer = cv2.imencode(".png", padded_gray)
         if not original_encoded:
             raise HTTPException(status_code=503, detail="Không thể dựng lại ảnh nguồn đã lưu.")
@@ -338,7 +338,7 @@ def _stored_prediction_replay_response(
         "image_id": image_record.id,
         "prediction_id": prediction.id,
         "study_id": image_record.study_id,
-        "review_revision": review_revision,
+        "review_revision": ban_sua_doi_ban_xem_xet,
         "filename": image_record.filename,
         "confidence_score": prediction.confidence_score,
         "inference_time_ms": prediction.inference_time_ms,
@@ -373,7 +373,7 @@ async def upload_image(
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     replaces_image_id: str | None = Header(None, alias="X-Replaces-Image-Id"),
     expected_revision: int | None = Header(None, alias="X-Case-Expected-Revision", ge=0),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """
@@ -383,7 +383,7 @@ async def upload_image(
         anonymized_pid = anonymized_pid.strip()
         if not anonymized_pid:
             raise HTTPException(status_code=422, detail="PID must not be blank.")
-    validate_pixel_spacing(pixel_spacing_mm)
+    kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
     if laterality is not None and laterality not in {"R", "L"}:
         raise HTTPException(status_code=422, detail="Bên khảo sát phải là R hoặc L.")
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first() if study_id else None
@@ -404,12 +404,12 @@ async def upload_image(
         else False
     )
     if existing_study_id:
-        require_case_read_access(db, current_user, study)
+        yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     first_pending_upload = bool(
         study and (study.status or "").upper() == "PENDING" and not initial_image_exists and not replacement_upload
     )
     active_lease_exists = bool(
-        first_pending_upload and existing_study_id and has_active_case_lease(db, existing_study_id)
+        first_pending_upload and existing_study_id and co_quyen_giu_ca_benh_dang_hoat_dong(db, existing_study_id)
     )
     requires_lease = bool(
         existing_study_id
@@ -439,8 +439,8 @@ async def upload_image(
             status_code=400, detail="Định dạng file không hợp lệ. Vui lòng chọn ảnh PNG, JPG, JPEG hoặc DICOM (.dcm)."
         )
 
-    contents = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(contents) > MAX_UPLOAD_BYTES:
+    contents = await file.read(BYTE_TAI_LEN_TOI_DA + 1)
+    if len(contents) > BYTE_TAI_LEN_TOI_DA:
         raise HTTPException(
             status_code=413, detail="Dung lượng file quá lớn (> 20MB). Vui lòng nén hoặc chọn file nhỏ hơn."
         )
@@ -480,7 +480,7 @@ async def upload_image(
             import pydicom
 
             dicom_dataset = await run_in_threadpool(pydicom.dcmread, BytesIO(contents))
-            supported_dicom = is_single_frame_ultrasound_dicom(dicom_dataset)
+            supported_dicom = la_dicom_sieu_am_khung_don(dicom_dataset)
         except Exception:
             supported_dicom = False
         if not supported_dicom:
@@ -510,7 +510,7 @@ async def upload_image(
         except Exception as exc:
             raise HTTPException(status_code=400, detail="DICOM cannot be safely normalized.") from exc
         contents = sanitized.getvalue()
-        if len(contents) > MAX_UPLOAD_BYTES:
+        if len(contents) > BYTE_TAI_LEN_TOI_DA:
             raise HTTPException(status_code=413, detail="Processed DICOM exceeds the upload size limit.")
         uploaded_hash = hashlib.sha256(contents).hexdigest()
         dicom_metadata = {
@@ -539,8 +539,8 @@ async def upload_image(
             return _stored_upload_replay_response(
                 db,
                 previous_upload,
-                dicom_metadata=dicom_metadata,
-                raw_filename=file.filename,
+                du_lieu_mo_ta_dicom=dicom_metadata,
+                ten_tep_tho=file.filename,
             )
 
     if replacement_upload:
@@ -603,7 +603,7 @@ async def upload_image(
             f.write(contents)
 
         # Extract DICOM calibration spacing if available
-        calibrated_spacing = await run_in_threadpool(extract_dicom_calibration_spacing, staged_path)
+        calibrated_spacing = await run_in_threadpool(trich_xuat_khoang_cach_hieu_chuan_dicom, staged_path)
         if dicom_metadata is not None:
             dicom_metadata["calibrated_spacing_mm"] = calibrated_spacing
 
@@ -644,8 +644,8 @@ async def upload_image(
                 return _stored_upload_replay_response(
                     db,
                     concurrent_upload,
-                    dicom_metadata=dicom_metadata,
-                    raw_filename=file.filename,
+                    du_lieu_mo_ta_dicom=dicom_metadata,
+                    ten_tep_tho=file.filename,
                 )
 
         if existing_study_id:
@@ -653,10 +653,10 @@ async def upload_image(
             # this checkpoint returns 423; after renewal, the lease update and
             # image/audit writes remain held together through commit or rollback.
             if first_pending_upload and not requires_lease:
-                lock_case_study_write(db, existing_study_id)
+                khoa_ca_benh_de_ghi(db, existing_study_id)
             if requires_lease:
                 try:
-                    require_active_case_lease(
+                    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
                         db,
                         existing_study_id,
                         current_user,
@@ -688,8 +688,8 @@ async def upload_image(
                             return _stored_upload_replay_response(
                                 db,
                                 committed_upload,
-                                dicom_metadata=dicom_metadata,
-                                raw_filename=file.filename,
+                                du_lieu_mo_ta_dicom=dicom_metadata,
+                                ten_tep_tho=file.filename,
                             )
                     if replacement_upload and exc.status_code == 423:
                         raise HTTPException(
@@ -700,7 +700,7 @@ async def upload_image(
             study = db.query(StudyModel).filter(StudyModel.id == existing_study_id).first()
             if not study:
                 raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.")
-            require_case_read_access(db, current_user, study)
+            yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
             if first_pending_upload and not requires_lease:
                 has_images = (
                     db.query(ImageModel.id).filter(ImageModel.study_id == study.id).first() is not None
@@ -708,7 +708,7 @@ async def upload_image(
                 if (
                     (study.status or "").upper() != "PENDING"
                     or has_images
-                    or has_active_case_lease(db, study.id)
+                    or co_quyen_giu_ca_benh_dang_hoat_dong(db, study.id)
                 ):
                     raise HTTPException(
                         status_code=409,
@@ -755,7 +755,7 @@ async def upload_image(
                     db,
                     clean_pid,
                     patient_age,
-                    facility_id=assigned_facility_id,
+                    ma_co_so=assigned_facility_id,
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
@@ -861,8 +861,8 @@ async def upload_image(
                     return _stored_upload_replay_response(
                         db,
                         committed_upload,
-                        dicom_metadata=dicom_metadata,
-                        raw_filename=file.filename,
+                        du_lieu_mo_ta_dicom=dicom_metadata,
+                        ten_tep_tho=file.filename,
                     )
             orig_str = str(getattr(exc, "orig", exc))
             if (
@@ -910,7 +910,7 @@ async def upload_image(
                 },
             )
 
-        commit_state = _verify_upload_commit(bind, ma_anh, duong_dan_tep, uploaded_hash)
+        commit_state = _xac_minh_commit_tai_len(bind, ma_anh, duong_dan_tep, uploaded_hash)
         if commit_state is True and response_payload is not None:
             logger.critical(
                 "Upload commit raised after the image and audit record were persisted; returning verified result.",
@@ -991,8 +991,8 @@ async def extract_intake_metadata(file: UploadFile = File(...), validate_quality
     Extracts intake metadata, laterality, and calibration preview from an ultrasound file
     before committing to a study.
     """
-    contents = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(contents) > MAX_UPLOAD_BYTES:
+    contents = await file.read(BYTE_TAI_LEN_TOI_DA + 1)
+    if len(contents) > BYTE_TAI_LEN_TOI_DA:
         raise HTTPException(status_code=413, detail="File quá lớn (> 20MB).")
     if len(contents) < 64:
         raise HTTPException(status_code=400, detail="File rỗng hoặc quá nhỏ (< 64 bytes).")
@@ -1056,7 +1056,7 @@ def get_viewer_source(
     image_id: str,
     enable_caliper_removal: bool = False,
     denoise_method: Literal["none", "lee", "srad", "median"] = "none",
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """Return the same preprocessed pixels used for inference when reopening a case."""
@@ -1066,7 +1066,7 @@ def get_viewer_source(
     study = (
         db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
     )
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     if not os.path.isfile(ban_ghi_anh.raw_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh gốc trên máy chủ.")
     decoded = decode_ultrasound_image(ban_ghi_anh.raw_path, grayscale=True)
@@ -1086,10 +1086,10 @@ def get_viewer_source(
     record_clinical_access(
         db,
         current_user,
-        action_type="CLINICAL_IMAGE_READ",
-        entity_name="image",
-        entity_id=ban_ghi_anh.id,
-        study_id=ban_ghi_anh.study_id,
+        loai_hanh_dong="CLINICAL_IMAGE_READ",
+        ten_thuc_the="image",
+        ma_thuc_the=ban_ghi_anh.id,
+        ma_ca_chup=ban_ghi_anh.study_id,
     )
     return {
         "image_id": image_id,
@@ -1107,7 +1107,7 @@ def export_source_mask(
     kind: Literal["ai", "reviewed"] = "reviewed",
     review_id: str | None = None,
     prediction_id: str | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """Export the selected binary mask in the decoded source image's pixel space."""
@@ -1123,7 +1123,7 @@ def export_source_mask(
     study = (
         db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
     )
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
     if kind == "reviewed":
         if review_id is not None:
@@ -1168,10 +1168,10 @@ def export_source_mask(
     record_clinical_access(
         db,
         current_user,
-        action_type="CLINICAL_MASK_READ",
-        entity_name="image",
-        entity_id=ban_ghi_anh.id,
-        study_id=ban_ghi_anh.study_id,
+        loai_hanh_dong="CLINICAL_MASK_READ",
+        ten_thuc_the="image",
+        ma_thuc_the=ban_ghi_anh.id,
+        ma_ca_chup=ban_ghi_anh.study_id,
     )
     return Response(
         content=buffer.tobytes(),
@@ -1183,7 +1183,7 @@ def export_source_mask(
     )
 
 
-def load_decoded_source(image_record):
+def tai_nguon_da_giai_ma(image_record):
     if image_record is None or not os.path.isfile(image_record.raw_path):
         raise HTTPException(status_code=404, detail="Source image unavailable.")
     try:
@@ -1198,7 +1198,7 @@ def load_decoded_source(image_record):
 @router.get("/api/images/{image_id}/source.png")
 def export_decoded_source(
     image_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """Return the full decoded raster, without CLAHE, letterboxing or viewer filters."""
@@ -1206,18 +1206,18 @@ def export_decoded_source(
     if not ban_ghi:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nguồn.")
     study = db.query(StudyModel).filter(StudyModel.id == ban_ghi.study_id).first() if ban_ghi.study_id else None
-    require_case_read_access(db, current_user, study)
-    decoded = load_decoded_source(ban_ghi)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    decoded = tai_nguon_da_giai_ma(ban_ghi)
     encoded, buffer = cv2.imencode(".png", decoded)
     if not encoded:
         raise HTTPException(status_code=500, detail="Source export failed.")
     record_clinical_access(
         db,
         current_user,
-        action_type="CLINICAL_IMAGE_READ",
-        entity_name="image",
-        entity_id=ban_ghi.id,
-        study_id=ban_ghi.study_id,
+        loai_hanh_dong="CLINICAL_IMAGE_READ",
+        ten_thuc_the="image",
+        ma_thuc_the=ban_ghi.id,
+        ma_ca_chup=ban_ghi.study_id,
     )
     return Response(
         content=buffer.tobytes(),
@@ -1234,7 +1234,7 @@ def export_decoded_source(
 def source_mask_measurements(
     image_id: str,
     req: MaskMeasurementsRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """Measure the supplied editable mask in actual source pixels; do not persist it."""
@@ -1242,14 +1242,14 @@ def source_mask_measurements(
     if not ban_ghi:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh.")
     study = db.query(StudyModel).filter(StudyModel.id == ban_ghi.study_id).first() if ban_ghi.study_id else None
-    require_case_read_access(db, current_user, study)
-    decoded = load_decoded_source(ban_ghi)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    decoded = tai_nguon_da_giai_ma(ban_ghi)
     return measure_source_mask(
         decoded,
         req.rle_mask,
         preprocessor,
-        model_registry.get_primary_adapter().engine,
-        get_image_calibration(ban_ghi),
+        model_registry.lay_bo_chuyen_doi_chinh().engine,
+        lay_hieu_chuan_anh(ban_ghi),
     )
 
 
@@ -1265,7 +1265,7 @@ def validate_image_quality(
     expected_revision: int | None = Query(None, ge=0),
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     """
@@ -1286,8 +1286,8 @@ def validate_image_quality(
     if not img_record.study_id:
         raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first()
-    require_case_read_access(db, current_user, study)
-    require_active_case_lease(
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         img_record.study_id,
         current_user,
@@ -1376,11 +1376,11 @@ def run_ai_prediction(
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     idempotency_key: UUID | None = Header(None, alias="Idempotency-Key"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     """
-    Executes end-to-end preprocessing and manifest-selected model inference via ModelRegistry,
+    Executes end-to-end preprocessing and manifest-selected model inference via SoDangKyMoHinh,
     uncertainty estimation, and automated caliper measurement.
     Rejects unsuitable images with HTTP 422.
     """
@@ -1389,14 +1389,14 @@ def run_ai_prediction(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     duong_dan_tep = img_record.raw_path
     filename = img_record.filename
     study_id = img_record.study_id
 
     if study_id:
         study_status = db.query(StudyModel.status).filter(StudyModel.id == study_id).scalar()
-        if (study_status or "").upper() in _FINAL_STATUSES:
+        if (study_status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
             raise HTTPException(
                 status_code=409,
                 detail="Ca khám đã hoàn tất rà soát hoặc đã khóa, không thể chạy lại dự đoán AI.",
@@ -1405,7 +1405,7 @@ def run_ai_prediction(
     if not image_id.startswith("sample_"):
         if not study_id:
             raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
-        require_active_case_lease(
+        yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
             db,
             study_id,
             current_user,
@@ -1417,8 +1417,8 @@ def run_ai_prediction(
             db.rollback()
             raise HTTPException(status_code=422, detail="An expected review revision is required.")
 
-    validate_pixel_spacing(pixel_spacing_mm)
-    stored_calibration = get_image_calibration(img_record)
+    kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
+    stored_calibration = lay_hieu_chuan_anh(img_record)
     pixel_spacing = pixel_spacing_mm if pixel_spacing_mm is not None else stored_calibration["pixel_spacing_mm"]
     nguon_hieu_chuan = "MANUAL" if pixel_spacing_mm is not None else stored_calibration["calibration_source"]
     prediction_key_digest = None
@@ -1448,13 +1448,13 @@ def run_ai_prediction(
             return _stored_prediction_replay_response(
                 previous_prediction,
                 img_record,
-                generate_overlay=should_generate_overlay,
-                include_original_image=include_original_image,
-                review_revision=study.review_revision or 0 if study else None,
+                sinh_lop_phu=should_generate_overlay,
+                bao_gom_anh_goc=include_original_image,
+                ban_sua_doi_ban_xem_xet=study.review_revision or 0 if study else None,
             )
 
     if not image_id.startswith("sample_"):
-        require_active_case_lease(
+        yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
             db,
             study_id,
             current_user,
@@ -1464,7 +1464,7 @@ def run_ai_prediction(
             expected_revision=expected_revision,
         )
 
-    if not model_registry.get_primary_adapter().is_loaded:
+    if not model_registry.lay_bo_chuyen_doi_chinh().is_loaded:
         raise HTTPException(status_code=503, detail="Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn.")
 
     if model_key is not None:
@@ -1508,7 +1508,7 @@ def run_ai_prediction(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
-    # 2. Run Pure Neural Network Inference via ModelRegistry
+    # 2. Run Pure Neural Network Inference via SoDangKyMoHinh
     scale = float(transform_params.get("scale", 1.0))
     inference_result = model_registry.predict(
         tensor,
@@ -1549,7 +1549,7 @@ def run_ai_prediction(
     serving_config_bytes = json.dumps(model_sel, sort_keys=True).encode("utf-8")
     serving_config_sha256 = hashlib.sha256(serving_config_bytes).hexdigest()
 
-    primary_ad = model_registry.get_primary_adapter()
+    primary_ad = model_registry.lay_bo_chuyen_doi_chinh()
     engine_obj = getattr(primary_ad, "engine", None)
 
     chk_sum = inference_result.get("provenance", {}).get("model_checksum") or getattr(
@@ -1599,7 +1599,7 @@ def run_ai_prediction(
     response_review_revision = None
     # If real DB record, save prediction and update study status
     if not image_id.startswith("sample_"):
-        require_active_case_lease(
+        yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
             db,
             study_id,
             current_user,
@@ -1679,9 +1679,9 @@ def run_ai_prediction(
                     return _stored_prediction_replay_response(
                         committed_prediction,
                         img_record,
-                        generate_overlay=should_generate_overlay,
-                        include_original_image=include_original_image,
-                        review_revision=(
+                        sinh_lop_phu=should_generate_overlay,
+                        bao_gom_anh_goc=include_original_image,
+                        ban_sua_doi_ban_xem_xet=(
                             (committed_study.review_revision or 0)
                             if committed_study
                             else None
@@ -1736,7 +1736,7 @@ def calibrate_image_spacing(
     expected_revision: int | None = Header(None, ge=0, alias="X-Case-Expected-Revision"),
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """
@@ -1750,19 +1750,19 @@ def calibrate_image_spacing(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
     source_tag = calibration_source or "manual_caliper"
     spacing = None
     if point1_x is not None and point1_y is not None and point2_x is not None and point2_y is not None:
         eff_dist_mm = known_distance_mm if known_distance_mm is not None else distance_mm
         if eff_dist_mm is not None and eff_dist_mm > 0:
-            from backend.core.calibration import derive_pixel_spacing_from_caliper
+            from backend.core.calibration import suy_ra_khoang_cach_diem_anh_tu_caliper
 
-            spacing = derive_pixel_spacing_from_caliper((point1_x, point1_y), (point2_x, point2_y), eff_dist_mm)
+            spacing = suy_ra_khoang_cach_diem_anh_tu_caliper((point1_x, point1_y), (point2_x, point2_y), eff_dist_mm)
             source_tag = "manual_caliper"
     if spacing is None and pixel_spacing_mm is not None:
-        spacing = validate_pixel_spacing(pixel_spacing_mm)
+        spacing = kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
     elif spacing is None and distance_mm is not None and distance_pixels is not None and distance_pixels > 0:
         spacing = float(distance_mm) / float(distance_pixels)
 
@@ -1771,8 +1771,8 @@ def calibrate_image_spacing(
             status_code=422,
             detail="Vui lòng cung cấp pixel_spacing_mm hợp lệ (> 0) hoặc thông số khoảng cách chuẩn.",
         )
-    spacing = validate_pixel_spacing(round(spacing, 4))
-    require_active_case_lease(
+    spacing = kiem_tra_hop_le_khoang_cach_diem_anh(round(spacing, 4))
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         img_record.study_id,
         current_user,
@@ -1805,15 +1805,15 @@ def calibrate_image_spacing(
                     "hãy chạy lại phân tích ảnh trước."
                 ),
             )
-        engine = model_registry.get_primary_adapter().engine
+        engine = model_registry.lay_bo_chuyen_doi_chinh().engine
         mat_na = engine.rle_to_mask(du_doan.raw_mask_rle)
         if mat_na.shape != (512, 512):
             raise HTTPException(
                 status_code=409,
                 detail="Không thể cập nhật số đo vì kích thước mặt nạ dự đoán không hợp lệ; hãy chạy lại phân tích ảnh.",
             )
-        effective_spacing = validate_pixel_spacing(spacing / calib_scale)
-        updated_measurements = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=effective_spacing)
+        effective_spacing = kiem_tra_hop_le_khoang_cach_diem_anh(spacing / calib_scale)
+        updated_measurements = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=effective_spacing)
         if updated_measurements.get("calibrated") is not True:
             raise HTTPException(
                 status_code=422,
@@ -1893,7 +1893,7 @@ class ClassifyLesionRequest(BaseModel):
 def classify_lesion(
     image_id: str,
     payload: ClassifyLesionRequest | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """
@@ -1904,14 +1904,14 @@ def classify_lesion(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
-    image_np = load_decoded_source(img_record)
+    image_np = tai_nguon_da_giai_ma(img_record)
 
     mask_np = None
     pixel_spacing = None
     if payload:
-        pixel_spacing = validate_pixel_spacing(payload.pixel_spacing_mm)
+        pixel_spacing = kiem_tra_hop_le_khoang_cach_diem_anh(payload.pixel_spacing_mm)
         if payload.mask_rle is not None:
             try:
                 from backend.services.inference_engine import InferenceEngine
@@ -1925,13 +1925,13 @@ def classify_lesion(
                 raise HTTPException(status_code=422, detail=f"Dữ liệu mask RLE không hợp lệ: {exc}")
 
     if pixel_spacing is None:
-        pixel_spacing = get_image_calibration(img_record)["pixel_spacing_mm"]
+        pixel_spacing = lay_hieu_chuan_anh(img_record)["pixel_spacing_mm"]
 
     from backend.services.disease_classifier import DiseaseClassifierService
 
     classifier = DiseaseClassifierService()
     try:
-        result = classifier.predict_disease(image_np, mask=mask_np, pixel_spacing_mm=pixel_spacing)
+        result = classifier.predict_disease(image_np, mask=mask_np, khoang_cach_diem_anh_mm=pixel_spacing)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return result
@@ -1957,14 +1957,14 @@ def evaluate_ovarian_volume_and_pcom(
     Evaluates prolate ellipsoid ovarian volume (V = 0.5233 * D1 * D2 * D3) and PCOM morphological criteria.
     Requires doctor authorization.
     """
-    from backend.services.ovarian_volume_service import evaluate_ovary_morphology
+    from backend.services.ovarian_volume_service import danh_gia_hinh_thai_buong_trung
 
-    return evaluate_ovary_morphology(
+    return danh_gia_hinh_thai_buong_trung(
         laterality=payload.laterality,
         d1_mm=payload.d1_mm,
         d2_mm=payload.d2_mm,
         d3_mm=payload.d3_mm,
-        follicle_count_2_9mm=payload.follicle_count_2_9mm,
-        pixel_spacing_mm=payload.pixel_spacing_mm,
+        so_luong_nang_noan_2_9mm=payload.follicle_count_2_9mm,
+        khoang_cach_diem_anh_mm=payload.pixel_spacing_mm,
         guideline=payload.guideline,
     )

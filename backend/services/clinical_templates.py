@@ -168,18 +168,18 @@ def get_clinical_templates_list() -> list[dict[str, Any]]:
 
 
 def apply_clinical_template(
-    template_id: str,
-    max_diameter_mm: float | None = None,
-    patient_context: dict[str, Any] | None = None,
+    ma_mau: str,
+    duong_kinh_toi_da_mm: float | None = None,
+    ngu_canh_benh_nhan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Trả mẫu gợi ý chưa xác nhận. Mẫu không tự xác lập quan sát lâm sàng,
     kích thước, tình trạng mãn kinh, phân tầng hoặc khuyến nghị xử trí.
     """
-    if template_id not in CLINICAL_MACRO_TEMPLATES:
-        raise ValueError(f"Không tìm thấy template với ID '{template_id}'.")
+    if ma_mau not in CLINICAL_MACRO_TEMPLATES:
+        raise ValueError(f"Không tìm thấy template với ID '{ma_mau}'.")
 
-    template = CLINICAL_MACRO_TEMPLATES[template_id]
+    template = CLINICAL_MACRO_TEMPLATES[ma_mau]
     findings = dict(template["findings_template"])
 
     # Suggested descriptors are not a clinician-confirmed examination.
@@ -189,18 +189,18 @@ def apply_clinical_template(
         findings["physiologic_morphology_confirmed"] = None
     if "classic_benign_morphology_confirmed" in findings:
         findings["classic_benign_morphology_confirmed"] = None
-    findings["max_diameter_mm"] = max_diameter_mm
+    findings["max_diameter_mm"] = duong_kinh_toi_da_mm
 
     # Chạy CDSS suy luận ngay lập tức
-    context = patient_context or {}
+    context = ngu_canh_benh_nhan or {}
     cdss_engine = CDSSReasoningEngine()
-    cdss_result = cdss_engine.evaluate_case(
+    cdss_result = cdss_engine.danh_gia_ca_benh(
         vision_findings=findings,
-        patient_context=context,
+        ngu_canh_benh_nhan=context,
     )
 
     return {
-        "template_id": template_id,
+        "template_id": ma_mau,
         "label": template["label"],
         "badge": "Mẫu tham khảo RUO",
         "recommendation": None,

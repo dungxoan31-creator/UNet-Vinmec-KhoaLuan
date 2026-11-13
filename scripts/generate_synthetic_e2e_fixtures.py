@@ -20,13 +20,13 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES_DIR = ROOT / "artifacts" / "synthetic_fixtures"
-FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
+THU_MUC_FIXTURES = ROOT / "artifacts" / "synthetic_fixtures"
+THU_MUC_FIXTURES.mkdir(parents=True, exist_ok=True)
 
 
-def generate_fixtures(fixtures_dir: Path | str | None = None, seed: int = 20261025) -> Path:
+def sinh_fixtures(thu_muc_fixtures: Path | str | None = None, seed: int = 20261025) -> Path:
     """Generate deterministic synthetic-only browser fixtures in a caller-selected directory."""
-    output_dir = Path(fixtures_dir) if fixtures_dir is not None else FIXTURES_DIR
+    output_dir = Path(thu_muc_fixtures) if thu_muc_fixtures is not None else THU_MUC_FIXTURES
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Synthetic 512x512 ultrasound-like images with a fan field and cyst-like shapes.
@@ -138,4 +138,4 @@ def generate_fixtures(fixtures_dir: Path | str | None = None, seed: int = 202610
 
 
 if __name__ == "__main__":
-    generate_fixtures()
+    sinh_fixtures()

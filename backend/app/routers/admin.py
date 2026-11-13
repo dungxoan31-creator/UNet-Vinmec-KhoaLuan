@@ -31,7 +31,7 @@ from backend.db.database import (
     UserModel,
     UserRoleGrantModel,
     VisitModel,
-    get_db,
+    lay_db,
 )
 from backend.schemas.schemas import (
     AdminAnalyticsSummary,
@@ -48,26 +48,26 @@ from backend.schemas.schemas import (
     DoctorProductivityItem,
 )
 from backend.services.facility_service import is_global_admin
-from backend.services.model_service import CandidateModelAdapter
-from backend.services.user_roles import has_role
+from backend.services.model_service import BoChuyenDoiMoHinhUngVien
+from backend.services.user_roles import co_vai_tro
 
 router = APIRouter(tags=["Admin Governance"], dependencies=[Depends(require_admin)])
 
 
-def _facility_scoped_study_query(db: Session, current_user: UserModel):
+def _truy_van_ca_chup_co_so_co_pham_vi(db: Session, nguoi_dung_hien_tai: UserModel):
     query = db.query(StudyModel)
-    ma_co_so = getattr(current_user, "facility_id", None)
-    if is_global_admin(current_user):
+    ma_co_so = getattr(nguoi_dung_hien_tai, "facility_id", None)
+    if is_global_admin(nguoi_dung_hien_tai):
         return query
     if not ma_co_so:
         return query.filter(false())
     return query.filter(StudyModel.facility_id == ma_co_so)
 
 
-def _facility_scoped_review_query(db: Session, current_user: UserModel):
+def _truy_van_ban_xem_xet_co_so_co_pham_vi(db: Session, nguoi_dung_hien_tai: UserModel):
     query = db.query(ReviewModel)
-    ma_co_so = getattr(current_user, "facility_id", None)
-    if is_global_admin(current_user):
+    ma_co_so = getattr(nguoi_dung_hien_tai, "facility_id", None)
+    if is_global_admin(nguoi_dung_hien_tai):
         return query
     if not ma_co_so:
         return query.filter(false())
@@ -78,11 +78,11 @@ def _facility_scoped_review_query(db: Session, current_user: UserModel):
     )
 
 
-def _facility_scoped_audit_query(db: Session, current_user: UserModel):
+def _truy_van_kiem_toan_co_so_co_pham_vi(db: Session, nguoi_dung_hien_tai: UserModel):
     """Filter audit rows to resolvable records in the admin's facility."""
     query = db.query(AuditLogModel)
-    ma_co_so = getattr(current_user, "facility_id", None)
-    if is_global_admin(current_user):
+    ma_co_so = getattr(nguoi_dung_hien_tai, "facility_id", None)
+    if is_global_admin(nguoi_dung_hien_tai):
         return query
     if not ma_co_so:
         return query.filter(false())
@@ -112,7 +112,7 @@ def _facility_scoped_audit_query(db: Session, current_user: UserModel):
 
 
 @router.get("/api/admin/models")
-def get_admin_model_info(db: Session = Depends(get_db)):
+def get_admin_model_info(db: Session = Depends(lay_db)):
     """
     Returns Admin-only model configurations and telemetry.
     """
@@ -135,13 +135,13 @@ def get_admin_model_info(db: Session = Depends(get_db)):
 @router.get("/api/admin/audit-logs", response_model=list[AuditLogItem])
 def get_audit_logs(
     limit: int = Query(50, ge=1, le=500),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """
     Returns detailed audit logs of doctor actions for quality assurance and compliance.
     """
-    query = _facility_scoped_audit_query(db, current_user)
+    query = _truy_van_kiem_toan_co_so_co_pham_vi(db, current_user)
 
     logs = query.order_by(desc(AuditLogModel.timestamp)).limit(limit).all()
 
@@ -164,7 +164,7 @@ def get_audit_logs(
 
 @router.get("/api/admin/doctor-stats", response_model=list[DoctorProductivityItem])
 def get_doctor_productivity_stats(
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Returns aggregated productivity and AI consensus metrics per clinician."""
@@ -187,7 +187,7 @@ def get_doctor_productivity_stats(
     for d in danh_sach_bac_si:
         doctor_map[d.id] = d
 
-    review_query = _facility_scoped_review_query(db, current_user)
+    review_query = _truy_van_ban_xem_xet_co_so_co_pham_vi(db, current_user)
     reviewed_ids = [row[0] for row in review_query.with_entities(ReviewModel.doctor_id).distinct().all() if row[0]]
 
     results: list[DoctorProductivityItem] = []
@@ -275,11 +275,11 @@ def get_doctor_productivity_stats(
     return sorted(results, key=lambda x: x.signed_count, reverse=True)
 
 
-def _classify_lesion_category(lesion_text: str | None) -> str:
+def _phan_loai_nhom_ton_thuong(van_ban_ton_thuong: str | None) -> str:
     """Normalize free-text and code-based morphology/histology labels into canonical clinical pathology types."""
-    if not lesion_text or not isinstance(lesion_text, str):
+    if not van_ban_ton_thuong or not isinstance(van_ban_ton_thuong, str):
         return "Khác / Chưa ghi nhận"
-    txt = lesion_text.casefold()
+    txt = van_ban_ton_thuong.casefold()
     if any(k in txt for k in ["dermoid", "teratoma", "u quái", "u bì"]):
         return "U quái (Dermoid cyst)"
     if any(k in txt for k in ["chocolate", "endometrioma", "lạc nội mạc"]):
@@ -301,30 +301,30 @@ def _classify_lesion_category(lesion_text: str | None) -> str:
     return "Khác / Chưa ghi nhận"
 
 
-def _latest_review_for_study(study: StudyModel) -> ReviewModel | None:
+def _ban_xem_xet_moi_nhat_cho_ca_chup(study: StudyModel) -> ReviewModel | None:
     danh_sach_ban_xem_xet = [review for image in study.images for review in image.reviews]
     return max(danh_sach_ban_xem_xet, key=lambda review: (review.created_at, review.id), default=None)
 
 
-def _doctor_filter_keys(db: Session, doctor_id: str) -> tuple[set[str], str]:
+def _danh_sach_khoa_loc_bac_si(db: Session, ma_bac_si: str) -> tuple[set[str], str]:
     """Resolve the UI's user ID to persisted review and assignment identifiers."""
-    bac_si = db.query(UserModel).filter(UserModel.id == doctor_id).first()
+    bac_si = db.query(UserModel).filter(UserModel.id == ma_bac_si).first()
     if bac_si is None:
-        bac_si = db.query(UserModel).filter(UserModel.username == doctor_id).first()
+        bac_si = db.query(UserModel).filter(UserModel.username == ma_bac_si).first()
     if bac_si is None:
-        return {doctor_id}, doctor_id
+        return {ma_bac_si}, ma_bac_si
     return {bac_si.id, bac_si.username}, bac_si.id
 
 
 def _study_matches_doctor(
     study: StudyModel,
-    latest_review: ReviewModel | None,
-    review_doctor_ids: set[str],
-    assignee_id: str,
+    ban_xem_xet_moi_nhat: ReviewModel | None,
+    danh_sach_ma_bac_si_ban_xem_xet: set[str],
+    ma_nguoi_duoc_giao: str,
 ) -> bool:
-    if latest_review:
-        return latest_review.doctor_id in review_doctor_ids
-    return (study.assignee_id or "Chưa phân công") == assignee_id
+    if ban_xem_xet_moi_nhat:
+        return ban_xem_xet_moi_nhat.doctor_id in danh_sach_ma_bac_si_ban_xem_xet
+    return (study.assignee_id or "Chưa phân công") == ma_nguoi_duoc_giao
 
 
 @router.get("/api/admin/analytics/summary", response_model=AdminAnalyticsSummary)
@@ -332,11 +332,11 @@ def get_admin_analytics_summary(
     days: int | None = Query(None, ge=1, le=365),
     doctor_id: str | None = None,
     status: str | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Returns executive-level MIS metrics across operational, clinical, and AI performance."""
-    study_query = _facility_scoped_study_query(db, current_user)
+    study_query = _truy_van_ca_chup_co_so_co_pham_vi(db, current_user)
 
     # Filter by days
     if days:
@@ -356,9 +356,9 @@ def get_admin_analytics_summary(
             study_query = study_query.filter(StudyModel.status == status)
 
     study_list = study_query.options(selectinload(StudyModel.images).selectinload(ImageModel.reviews)).all()
-    latest_reviews_by_study = {study.id: _latest_review_for_study(study) for study in study_list}
+    latest_reviews_by_study = {study.id: _ban_xem_xet_moi_nhat_cho_ca_chup(study) for study in study_list}
     if doctor_id:
-        danh_sach_ma_bac_si_ban_xem_xet, assignee_id = _doctor_filter_keys(db, doctor_id)
+        danh_sach_ma_bac_si_ban_xem_xet, assignee_id = _danh_sach_khoa_loc_bac_si(db, doctor_id)
         study_list = [
             study
             for study in study_list
@@ -482,7 +482,7 @@ def get_admin_analytics_summary(
         raw_val = ban_xem_xet_moi_nhat.lesion_type if ban_xem_xet_moi_nhat else None
         if (not raw_val or raw_val == "UNSPECIFIED") and isinstance(fb, dict):
             raw_val = fb.get("lesion_type") or fb.get("morphology_description")
-        category = _classify_lesion_category(raw_val)
+        category = _phan_loai_nhom_ton_thuong(raw_val)
         if category in lesion_distribution:
             lesion_distribution[category] += 1
         else:
@@ -557,7 +557,7 @@ def get_admin_drilldown_cases(
     status: str | None = None,
     limit: int | None = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """
@@ -565,7 +565,7 @@ def get_admin_drilldown_cases(
     """
     raise HTTPException(status_code=403, detail="Báo cáo quản trị chỉ cung cấp số liệu tổng hợp.")
 
-    query = _facility_scoped_study_query(db, current_user)
+    query = _truy_van_ca_chup_co_so_co_pham_vi(db, current_user)
 
     if days:
         cutoff = datetime.now(UTC) - timedelta(days=days)
@@ -592,9 +592,9 @@ def get_admin_drilldown_cases(
 
     items: list[AdminDrilldownCaseItem] = []
     matched_before_offset = 0
-    doctor_filter_keys = _doctor_filter_keys(db, doctor_id) if doctor_id else None
+    doctor_filter_keys = _danh_sach_khoa_loc_bac_si(db, doctor_id) if doctor_id else None
     for s in studies:
-        latest_rev = _latest_review_for_study(s)
+        latest_rev = _ban_xem_xet_moi_nhat_cho_ca_chup(s)
 
         fb = latest_rev.hitl_feedback if (latest_rev and isinstance(latest_rev.hitl_feedback, dict)) else {}
         extracted_orads = "Chưa ghi nhận"
@@ -606,7 +606,7 @@ def get_admin_drilldown_cases(
         raw_lt = latest_rev.lesion_type if latest_rev else None
         if (not raw_lt or raw_lt == "UNSPECIFIED") and fb:
             raw_lt = fb.get("lesion_type") or fb.get("morphology_description")
-        extracted_category = _classify_lesion_category(raw_lt)
+        extracted_category = _phan_loai_nhom_ton_thuong(raw_lt)
 
         doc_key = latest_rev.doctor_id if latest_rev else (s.assignee_id or "Chưa phân công")
         doc_display = doctor_names.get(doc_key, doc_key)
@@ -669,7 +669,7 @@ def export_admin_drilldown_cases_csv(
     doctor_id: str | None = None,
     days: int | None = Query(None, ge=1, le=365),
     status: str | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Disabled because admin reports are limited to aggregate operational data."""
@@ -723,7 +723,7 @@ def export_admin_drilldown_cases_csv(
 
 @router.get("/api/admin/reports/doctor-productivity/export-csv")
 def export_doctor_productivity_csv(
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Export doctor productivity report as a UTF-8 with BOM CSV file for Excel."""
@@ -769,12 +769,12 @@ def export_doctor_productivity_csv(
 
 @router.get("/api/admin/export-dataset")
 def export_ground_truth_dataset(
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Export observed review counts without inferring historical clinical approval."""
-    studies = _facility_scoped_study_query(db, current_user)
-    danh_sach_ban_xem_xet = _facility_scoped_review_query(db, current_user)
+    studies = _truy_van_ca_chup_co_so_co_pham_vi(db, current_user)
+    danh_sach_ban_xem_xet = _truy_van_ban_xem_xet_co_so_co_pham_vi(db, current_user)
     data_export = {
         "export_date": datetime.now(UTC).isoformat(),
         "dataset_name": "observed_reviews",
@@ -802,17 +802,17 @@ def export_ground_truth_masks():
 
 @router.post("/api/admin/backups/create")
 def trigger_backup(
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """
     Creates a database-only backup; admin routes do not package patient images.
     """
-    _require_global_admin(current_user)
+    _yeu_cau_quan_tri_vien_toan_cuc(current_user)
     from backend.services.backup_service import BackupService
 
     backup_service = BackupService()
-    result = backup_service.create_backup(include_images=False)
+    result = backup_service.tao_sao_luu(include_images=False)
     db.add(
         AuditLogModel(
             entity_name="backup",
@@ -852,7 +852,7 @@ def list_backups(current_user: UserModel = Depends(require_admin)):
     """
     Returns list of all available system backups.
     """
-    _require_global_admin(current_user)
+    _yeu_cau_quan_tri_vien_toan_cuc(current_user)
     from backend.services.backup_service import BackupService
 
     backup_service = BackupService()
@@ -860,46 +860,46 @@ def list_backups(current_user: UserModel = Depends(require_admin)):
     return [{key: backup[key] for key in ("filename", "size_mb", "created_at") if key in backup} for backup in backups]
 
 
-_DEFAULT_ADMIN_SETTINGS = {
+_DANH_SACH_CAI_DAT_QUAN_TRI_VIEN_MAC_DINH = {
     "hospital_name": "Chưa cấu hình",
     "report_header": "BẢN NGHIÊN CỨU RUO · CHƯA CẤU HÌNH CƠ SỞ",
     "unit": "auto",
 }
 
 
-def _require_global_admin(current_user: UserModel) -> None:
-    if not is_global_admin(current_user):
+def _yeu_cau_quan_tri_vien_toan_cuc(nguoi_dung_hien_tai: UserModel) -> None:
+    if not is_global_admin(nguoi_dung_hien_tai):
         raise HTTPException(status_code=403, detail="Thao tác này chỉ dành cho quản trị viên toàn hệ thống.")
 
 
-def _settings_facility(db: Session, current_user: UserModel, requested_id: str | None) -> FacilityModel:
-    is_global = is_global_admin(current_user)
+def _settings_facility(db: Session, nguoi_dung_hien_tai: UserModel, requested_id: str | None) -> FacilityModel:
+    is_global = is_global_admin(nguoi_dung_hien_tai)
     if is_global:
         if not requested_id:
             raise HTTPException(status_code=422, detail="Quản trị viên toàn hệ thống cần chọn cơ sở.")
         ma_co_so = requested_id
     else:
-        if not current_user.facility_id:
+        if not nguoi_dung_hien_tai.facility_id:
             raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
-        if requested_id and requested_id != current_user.facility_id:
+        if requested_id and requested_id != nguoi_dung_hien_tai.facility_id:
             raise HTTPException(status_code=403, detail="Không có quyền cấu hình cơ sở khác.")
-        ma_co_so = current_user.facility_id
+        ma_co_so = nguoi_dung_hien_tai.facility_id
     co_so = db.get(FacilityModel, ma_co_so)
     if co_so is None or not co_so.is_active:
         raise HTTPException(status_code=404, detail="Cơ sở không tồn tại hoặc đã ngừng hoạt động.")
     return co_so
 
 
-def _facility_settings(facility: FacilityModel) -> dict:
+def _danh_sach_cai_dat_co_so(facility: FacilityModel) -> dict:
     config = facility.config if isinstance(facility.config, dict) else {}
     saved = config.get("admin_settings", {})
-    settings = {**_DEFAULT_ADMIN_SETTINGS, "hospital_name": facility.name, "report_header": facility.name}
+    settings = {**_DANH_SACH_CAI_DAT_QUAN_TRI_VIEN_MAC_DINH, "hospital_name": facility.name, "report_header": facility.name}
     if isinstance(saved, dict):
-        settings.update({key: value for key, value in saved.items() if key in _DEFAULT_ADMIN_SETTINGS})
+        settings.update({key: value for key, value in saved.items() if key in _DANH_SACH_CAI_DAT_QUAN_TRI_VIEN_MAC_DINH})
     return {**settings, "facility_id": facility.id, "facility_name": facility.name}
 
 
-_DEFAULT_DEPARTMENTS = [
+_DANH_SACH_KHOA_PHONG_MAC_DINH = [
     {"id": "dep-cdha", "name": "Trung tâm Chẩn đoán hình ảnh", "code": "CDHA", "members": 0},
     {"id": "dep-ps", "name": "Khoa Phụ sản", "code": "PS", "members": 0},
 ]
@@ -908,10 +908,10 @@ _DEFAULT_DEPARTMENTS = [
 def _get_admin_departments_file() -> str:
     env_dir = os.environ.get("APP_DATA_DIR")
     if env_dir:
-        from backend.app.config import PROJECT_ROOT
+        from backend.app.config import GOC_DU_AN
 
         data_dir = (
-            os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(PROJECT_ROOT, env_dir))
+            os.path.abspath(env_dir) if os.path.isabs(env_dir) else os.path.abspath(os.path.join(GOC_DU_AN, env_dir))
         )
     else:
         from backend.app.config import DATA_DIR
@@ -920,7 +920,7 @@ def _get_admin_departments_file() -> str:
     return os.path.join(data_dir, "admin_departments.json")
 
 
-def _load_admin_departments() -> list[dict]:
+def _tai_danh_sach_khoa_phong_quan_tri_vien() -> list[dict]:
     filepath = _get_admin_departments_file()
     if os.path.isfile(filepath):
         try:
@@ -930,10 +930,10 @@ def _load_admin_departments() -> list[dict]:
                     return saved
         except Exception:
             pass
-    return [dict(d) for d in _DEFAULT_DEPARTMENTS]
+    return [dict(d) for d in _DANH_SACH_KHOA_PHONG_MAC_DINH]
 
 
-def _save_admin_departments(departments: list[dict]) -> None:
+def _luu_danh_sach_khoa_phong_quan_tri_vien(departments: list[dict]) -> None:
     filepath = _get_admin_departments_file()
     _save_json_atomically(filepath, departments)
 
@@ -960,7 +960,7 @@ def _save_json_atomically(filepath: str, value) -> None:
         raise
 
 
-_DEPARTMENTS = _load_admin_departments()
+_DEPARTMENTS = _tai_danh_sach_khoa_phong_quan_tri_vien()
 
 
 def parse_date_boundary(date_str: str | None, is_end_of_day: bool = False) -> datetime | None:
@@ -999,10 +999,10 @@ def get_audit_events(
     limit: int | None = Query(None, ge=1, le=10_000),
     offset: int | None = Query(None, ge=0, le=10_000_000),
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Return paginated audit logs conforming to frontend contract."""
-    query = _facility_scoped_audit_query(db, current_user)
+    query = _truy_van_kiem_toan_co_so_co_pham_vi(db, current_user)
     if actor:
         query = query.filter(AuditLogModel.actor_id.ilike(f"%{actor}%"))
     if action:
@@ -1064,10 +1064,10 @@ def export_audit_events(
     end_date: str | None = Query(None, alias="end_date"),
     limit: int = Query(5000, ge=1, le=10_000),
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Export audit events filtered by query criteria for admin compliance review (BE-11)."""
-    query = _facility_scoped_audit_query(db, current_user)
+    query = _truy_van_kiem_toan_co_so_co_pham_vi(db, current_user)
     if actor:
         query = query.filter(AuditLogModel.actor_id.ilike(f"%{actor}%"))
     if action:
@@ -1108,10 +1108,10 @@ def export_audit_events(
 
 
 @router.get("/api/admin/departments")
-def get_admin_departments(db: Session = Depends(get_db)):
+def get_admin_departments(db: Session = Depends(lay_db)):
     """Return clinical ultrasound and ob/gyn departments with real membership count."""
     global _DEPARTMENTS
-    _DEPARTMENTS = _load_admin_departments()
+    _DEPARTMENTS = _tai_danh_sach_khoa_phong_quan_tri_vien()
     res = []
     for d in _DEPARTMENTS:
         item = dict(d)
@@ -1142,7 +1142,7 @@ def create_admin_department(dept: AdminDepartmentCreateRequest):
         raise HTTPException(status_code=409, detail="Mã hoặc code khoa đã tồn tại.")
     updated_departments = [dict(d) for d in _DEPARTMENTS] + [new_dept]
     try:
-        _save_admin_departments(updated_departments)
+        _luu_danh_sach_khoa_phong_quan_tri_vien(updated_departments)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="Không thể lưu danh mục khoa.") from exc
     _DEPARTMENTS = updated_departments
@@ -1168,7 +1168,7 @@ def update_admin_department(dept_id: str, dept: AdminDepartmentUpdateRequest):
             if "name" in dept.model_fields_set:
                 d["name"] = dept.name
             try:
-                _save_admin_departments(updated_departments)
+                _luu_danh_sach_khoa_phong_quan_tri_vien(updated_departments)
             except OSError as exc:
                 raise HTTPException(status_code=500, detail="Không thể lưu danh mục khoa.") from exc
             _DEPARTMENTS = updated_departments
@@ -1184,7 +1184,7 @@ def delete_admin_department(dept_id: str):
     if len(updated_departments) == len(_DEPARTMENTS):
         raise HTTPException(status_code=404, detail="Không tìm thấy khoa.")
     try:
-        _save_admin_departments(updated_departments)
+        _luu_danh_sach_khoa_phong_quan_tri_vien(updated_departments)
     except OSError as exc:
         raise HTTPException(status_code=500, detail="Không thể lưu danh mục khoa.") from exc
     _DEPARTMENTS = updated_departments
@@ -1201,12 +1201,12 @@ def get_admin_cases(
     page_size: int = Query(20, ge=1, le=100),
     limit: int | None = Query(None, ge=1, le=100),
     offset: int | None = Query(None, ge=0),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Return a minimal operational summary without patient or image metadata."""
     search_query = q or search
-    query = _facility_scoped_study_query(db, current_user)
+    query = _truy_van_ca_chup_co_so_co_pham_vi(db, current_user)
     if search_query:
         query = query.filter(StudyModel.study_code.ilike(f"%{search_query.strip()}%"))
     if status and status.upper() != "ALL":
@@ -1239,7 +1239,7 @@ def get_admin_cases(
     }
 
 
-CANONICAL_ROLE_MAP = {
+ANH_XA_VAI_TRO_CHUAN_TAC = {
     "DOCTOR": "DOCTOR",
     "ADMIN": "ADMIN",
 }
@@ -1249,7 +1249,7 @@ def canonicalize_user_role(role_val: str | None) -> str:
     if not role_val:
         return "DOCTOR"
     raw_str = str(role_val).strip().upper()
-    canonical_role = CANONICAL_ROLE_MAP.get(raw_str)
+    canonical_role = ANH_XA_VAI_TRO_CHUAN_TAC.get(raw_str)
     if canonical_role is None:
         raise HTTPException(status_code=422, detail="Vai trò phải là DOCTOR hoặc ADMIN.")
     return canonical_role
@@ -1259,7 +1259,7 @@ def canonicalize_user_role(role_val: str | None) -> str:
 def create_admin_user(
     user_data: AdminCreateUserRequest,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     is_global = is_global_admin(current_user)
     if not is_global and not current_user.facility_id:
@@ -1325,7 +1325,7 @@ def create_admin_user(
 @router.get("/api/admin/google/links")
 def list_pending_google_links(
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     query = (
         db.query(PendingGoogleIdentityLinkModel, UserModel)
@@ -1352,7 +1352,7 @@ def approve_google_identity_link(
     link_id: str,
     payload: AdminApproveGoogleLinkRequest,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     pending = db.get(PendingGoogleIdentityLinkModel, link_id)
     if pending is None:
@@ -1407,7 +1407,7 @@ def update_admin_user(
     user_id: str,
     payload: AdminUpdateUserRequest,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Update user account attributes."""
     is_global = is_global_admin(current_user)
@@ -1421,7 +1421,7 @@ def update_admin_user(
         raise HTTPException(status_code=422, detail="Tên đăng nhập không thể thay đổi.")
     if "role" in payload_data:
         requested_role = canonicalize_user_role(payload_data["role"])
-        if nguoi_dung.id == current_user.id and has_role(nguoi_dung, "ADMIN") and requested_role != "ADMIN":
+        if nguoi_dung.id == current_user.id and co_vai_tro(nguoi_dung, "ADMIN") and requested_role != "ADMIN":
             raise HTTPException(status_code=400, detail="Không thể tự hạ cấp tài khoản của chính mình.")
     if "role" in payload_data or "facility_id" in payload_data:
         raise HTTPException(
@@ -1502,7 +1502,7 @@ def update_admin_user(
 def delete_admin_user(
     user_id: str,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Delete a user account administratively."""
     is_global = is_global_admin(current_user)
@@ -1526,7 +1526,7 @@ def delete_admin_user(
 def register_admin_model(
     model_data: AdminModelRegistrationRequest,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Register candidate checkpoint metadata for RUO review; this does not load or serve it."""
     name = model_data.name or model_data.model_id or "candidate_model"
@@ -1540,10 +1540,10 @@ def register_admin_model(
             detail=f"Mã mô hình '{key}' đã tồn tại hoặc thuộc danh mục phục vụ được bảo vệ.",
         )
 
-    adapter = CandidateModelAdapter(name=name, version=version, architecture=arch, checkpoint=ckpt)
+    adapter = BoChuyenDoiMoHinhUngVien(name=name, version=version, architecture=arch, checkpoint=ckpt)
     try:
         model_registry.register_adapter(key, adapter)
-        model_registry.save_persisted_candidates()
+        model_registry.luu_danh_sach_ung_vien_da_luu_ben_vung()
     except Exception as exc:
         model_registry.adapters.pop(key, None)
         raise HTTPException(status_code=500, detail="Không thể lưu metadata mô hình.") from exc
@@ -1564,7 +1564,7 @@ def register_admin_model(
         db.rollback()
         model_registry.adapters.pop(key, None)
         try:
-            model_registry.save_persisted_candidates()
+            model_registry.luu_danh_sach_ung_vien_da_luu_ben_vung()
         except Exception:
             pass
         raise HTTPException(status_code=500, detail="Không thể ghi nhật ký đăng ký mô hình.") from exc
@@ -1576,18 +1576,18 @@ def register_admin_model(
 def remove_admin_candidate_model(
     model_id: str,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Remove a metadata-only candidate; built-in serving adapters are protected."""
     adapter = model_registry.adapters.get(model_id)
     if adapter is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy mô hình.")
-    if not isinstance(adapter, CandidateModelAdapter):
+    if not isinstance(adapter, BoChuyenDoiMoHinhUngVien):
         raise HTTPException(status_code=409, detail="Không thể gỡ mô hình phục vụ được bảo vệ.")
 
     model_registry.adapters.pop(model_id)
     try:
-        model_registry.save_persisted_candidates()
+        model_registry.luu_danh_sach_ung_vien_da_luu_ben_vung()
         db.add(
             AuditLogModel(
                 entity_name="model_candidate",
@@ -1603,7 +1603,7 @@ def remove_admin_candidate_model(
         db.rollback()
         model_registry.adapters[model_id] = adapter
         try:
-            model_registry.save_persisted_candidates()
+            model_registry.luu_danh_sach_ung_vien_da_luu_ben_vung()
         except Exception:
             pass
         raise HTTPException(status_code=500, detail="Không thể lưu thay đổi danh mục mô hình.") from exc
@@ -1615,18 +1615,18 @@ def remove_admin_candidate_model(
 def get_admin_settings(
     facility_id: str | None = Query(None, min_length=1, max_length=36),
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Return report settings for the administrator's facility."""
     co_so = _settings_facility(db, current_user, facility_id)
-    return _facility_settings(co_so)
+    return _danh_sach_cai_dat_co_so(co_so)
 
 
 @router.put("/api/admin/settings")
 def update_admin_settings(
     settings: AdminSettingsRequest,
     current_user: UserModel = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Update settings only for the administrator's assigned facility."""
     co_so = _settings_facility(db, current_user, settings.facility_id)
@@ -1656,14 +1656,14 @@ def update_admin_settings(
     return {
         "status": "SUCCESS",
         "message": "Đã lưu cấu hình.",
-        "settings": _facility_settings(co_so),
+        "settings": _danh_sach_cai_dat_co_so(co_so),
     }
 
 
 @router.get("/api/admin/metadata")
 def get_admin_metadata(
     facility_id: str | None = Query(None, min_length=1, max_length=36),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
     """Return administrative metadata for one authorized facility."""
@@ -1671,7 +1671,7 @@ def get_admin_metadata(
     study_ids = db.query(StudyModel.id).filter(StudyModel.facility_id == co_so.id)
     danh_sach_ma_anh = db.query(ImageModel.id).filter(ImageModel.study_id.in_(study_ids))
     return {
-        "hospital_name": _facility_settings(co_so)["hospital_name"],
+        "hospital_name": _danh_sach_cai_dat_co_so(co_so)["hospital_name"],
         "facility_id": co_so.id,
         "system_version": "2.0.0",
         "total_cases": db.query(StudyModel).filter(StudyModel.facility_id == co_so.id).count(),

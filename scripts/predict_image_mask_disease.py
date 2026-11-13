@@ -29,7 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
 import cv2
 import numpy as np
 
-from backend.core.calibration import normalize_pixel_spacing
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
 from backend.core.image_utils import cv2_imread_unicode, cv2_imwrite_unicode
 from backend.services.disease_classifier import DiseaseClassifierService
 from backend.services.image_service import decode_ultrasound_image
@@ -41,64 +41,64 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("predict_image_mask_disease")
 
 
-def load_image(image_path: Path) -> np.ndarray:
-    if not image_path.is_file():
-        raise FileNotFoundError(f"Không tìm thấy file ảnh: {image_path}")
-    anh = decode_ultrasound_image(str(image_path))
+def load_image(duong_dan_anh: Path) -> np.ndarray:
+    if not duong_dan_anh.is_file():
+        raise FileNotFoundError(f"Không tìm thấy file ảnh: {duong_dan_anh}")
+    anh = decode_ultrasound_image(str(duong_dan_anh))
     if anh is None:
-        raise ValueError(f"Không thể giải mã file ảnh: {image_path}")
+        raise ValueError(f"Không thể giải mã file ảnh: {duong_dan_anh}")
     return anh
 
 
 def load_or_generate_mask(
     image: np.ndarray,
-    mask_path: Path | None,
+    duong_dan_mat_na: Path | None,
     preprocessor: UltrasoundPreprocessor,
-    inference_engine: InferenceEngine,
-    pixel_spacing_mm: float | None,
+    engine_suy_luan: InferenceEngine,
+    khoang_cach_diem_anh_mm: float | None,
 ) -> tuple[np.ndarray, dict]:
     """Returns (mask_512x512, segmentation_measurements)."""
-    if mask_path:
-        if not mask_path.is_file():
-            raise FileNotFoundError(f"Không tìm thấy mask: {mask_path}")
-        logger.info(f"Đọc mask có sẵn từ: {mask_path}")
-        if mask_path.suffix.lower() == ".npy":
-            mat_na_tho = np.load(str(mask_path))
+    if duong_dan_mat_na:
+        if not duong_dan_mat_na.is_file():
+            raise FileNotFoundError(f"Không tìm thấy mask: {duong_dan_mat_na}")
+        logger.info(f"Đọc mask có sẵn từ: {duong_dan_mat_na}")
+        if duong_dan_mat_na.suffix.lower() == ".npy":
+            mat_na_tho = np.load(str(duong_dan_mat_na))
         else:
-            mat_na_tho = cv2_imread_unicode(str(mask_path), cv2.IMREAD_GRAYSCALE)
+            mat_na_tho = cv2_imread_unicode(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
         if (mat_na_tho is None or mat_na_tho.ndim != 2 or mat_na_tho.shape != image.shape[:2]
                 or not np.isfinite(mat_na_tho).all()):
             raise ValueError("Provided mask must match source image dimensions.")
-        mat_na_nhi_phan, _ = preprocessor.letterbox_resize((mat_na_tho > 0).astype(np.uint8), is_mask=True)
+        mat_na_nhi_phan, _ = preprocessor.letterbox_resize((mat_na_tho > 0).astype(np.uint8), la_mat_na=True)
         danh_sach_phep_do = measure_source_mask(
-            image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, inference_engine,
-            {"pixel_spacing_mm": pixel_spacing_mm, "calibrated": pixel_spacing_mm is not None,
-             "calibration_source": "MANUAL" if pixel_spacing_mm is not None else "NONE"},
+            image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, engine_suy_luan,
+            {"pixel_spacing_mm": khoang_cach_diem_anh_mm, "calibrated": khoang_cach_diem_anh_mm is not None,
+             "calibration_source": "MANUAL" if khoang_cach_diem_anh_mm is not None else "NONE"},
         )
         return mat_na_nhi_phan, danh_sach_phep_do
 
     logger.info("Chạy mô hình phân đoạn U-Net để sinh Mask tự động...")
-    if not inference_engine.is_model_ready:
+    if not engine_suy_luan.is_model_ready:
         raise RuntimeError("A verified segmentation checkpoint is required to generate a mask.")
     tensor_512, padded_gray, params, iqa = preprocessor.preprocess_for_inference(image, enable_caliper_removal=False)
-    seg_result = inference_engine.predict(tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm,
+    seg_result = engine_suy_luan.predict(tensor_512, padded_gray, pixel_spacing_mm=khoang_cach_diem_anh_mm,
                                           scale=params["scale"], generate_overlay=False)
     mat_na_nhi_phan = seg_result.get("binary_mask_np")
     if mat_na_nhi_phan is None:
         mat_na_nhi_phan = np.zeros((512, 512), dtype=np.uint8)
     danh_sach_phep_do = measure_source_mask(
-        image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, inference_engine,
-        {"pixel_spacing_mm": pixel_spacing_mm, "calibrated": pixel_spacing_mm is not None,
-         "calibration_source": "MANUAL" if pixel_spacing_mm is not None else "NONE"},
+        image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, engine_suy_luan,
+        {"pixel_spacing_mm": khoang_cach_diem_anh_mm, "calibrated": khoang_cach_diem_anh_mm is not None,
+         "calibration_source": "MANUAL" if khoang_cach_diem_anh_mm is not None else "NONE"},
     )
     return mat_na_nhi_phan, danh_sach_phep_do
 
 
 def render_visualization(
     image: np.ndarray,
-    mask_512: np.ndarray,
+    mat_na_512: np.ndarray,
     diagnosis: dict,
-    output_path: Path,
+    duong_dan_dau_ra: Path,
 ):
     """Generates a 3-panel clinical visualization image."""
     # 1. Base image (Letterboxed to 512x512)
@@ -106,11 +106,11 @@ def render_visualization(
 
     # 2. Overlay panel
     panel_overlay = panel_orig.copy()
-    contours, _ = cv2.findContours(mask_512, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(mat_na_512, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(panel_overlay, contours, -1, (0, 255, 255), 2)  # Yellow contour
     # Add cyan fill
     fill_mask = np.zeros_like(panel_orig)
-    fill_mask[mask_512 > 0] = (255, 128, 0)
+    fill_mask[mat_na_512 > 0] = (255, 128, 0)
     panel_overlay = cv2.addWeighted(panel_overlay, 0.75, fill_mask, 0.25, 0)
 
     # 3. Chart/Info panel
@@ -174,9 +174,9 @@ def render_visualization(
 
     # Stitch 3 panels horizontally
     composite = np.hstack([panel_orig, panel_overlay, panel_info])
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    cv2_imwrite_unicode(str(output_path), composite)
-    logger.info(f"Đã lưu ảnh trực quan hóa: {output_path}")
+    duong_dan_dau_ra.parent.mkdir(parents=True, exist_ok=True)
+    cv2_imwrite_unicode(str(duong_dan_dau_ra), composite)
+    logger.info(f"Đã lưu ảnh trực quan hóa: {duong_dan_dau_ra}")
 
 
 def main():
@@ -187,7 +187,7 @@ def main():
     parser.add_argument("--output-json", type=Path, default=None, help="Đường dẫn lưu file JSON kết quả.")
     parser.add_argument("--output-vis", type=Path, default=None, help="Đường dẫn lưu ảnh minh họa trực quan 3 khung.")
     args = parser.parse_args()
-    if args.pixel_spacing is not None and normalize_pixel_spacing(args.pixel_spacing) is None:
+    if args.pixel_spacing is not None and chuan_hoa_khoang_cach_diem_anh(args.pixel_spacing) is None:
         parser.error("--pixel-spacing must be positive and finite.")
 
     # 1. Ingest image
@@ -197,7 +197,7 @@ def main():
     # 2. Get or generate segmentation mask
     from backend.app.config import model_registry
     preprocessor = UltrasoundPreprocessor()
-    inference_engine = model_registry.get_primary_adapter().engine
+    inference_engine = model_registry.lay_bo_chuyen_doi_chinh().engine
     mask_512, danh_sach_phep_do = load_or_generate_mask(anh, args.mask, preprocessor, inference_engine, args.pixel_spacing)
 
     # 3. Classify disease pathology
@@ -205,7 +205,7 @@ def main():
     classifier = DiseaseClassifierService()
     _, transform = preprocessor.letterbox_resize(anh)
     mat_na_nguon = preprocessor.inverse_letterbox_mask(mask_512, transform)
-    chan_doan = classifier.predict_disease(anh, mask=mat_na_nguon, pixel_spacing_mm=args.pixel_spacing)
+    chan_doan = classifier.predict_disease(anh, mask=mat_na_nguon, khoang_cach_diem_anh_mm=args.pixel_spacing)
 
     # Display results
     print("\n" + "=" * 65)

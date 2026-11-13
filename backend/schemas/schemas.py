@@ -21,11 +21,11 @@ from pydantic import (
     model_validator,
 )
 
-from backend.core.hitl_event_types import CLIENT_HITL_EVENT_TYPES
+from backend.core.hitl_event_types import DANH_SACH_LOAI_SU_KIEN_HITL_MAY_KHACH
 
-VisitNumber = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)]
+SoLuotKham = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)]
 
-ORADS_REVIEW_VALUE = Literal[
+GIA_TRI_BAN_XEM_XET_ORADS = Literal[
     "",
     "O-RADS 0",
     "O-RADS 1",
@@ -34,7 +34,7 @@ ORADS_REVIEW_VALUE = Literal[
     "O-RADS 4",
     "O-RADS 5",
 ]
-ReviewRequestId = Annotated[
+MaYeuCauBanXemXet = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=36, strict=True),
 ]
@@ -53,7 +53,7 @@ class UserFeedbackRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000, strict=True)
 
 
-AdminRole = Literal["DOCTOR", "ADMIN"]
+VaiTroQuanTriVien = Literal["DOCTOR", "ADMIN"]
 
 
 class AdminCreateUserRequest(BaseModel):
@@ -86,7 +86,7 @@ class AdminUpdateUserRequest(BaseModel):
 
     username: StrictStr | None = Field(default=None, max_length=50)
     full_name: StrictStr | None = Field(default=None, max_length=100)
-    role: AdminRole | None = None
+    role: VaiTroQuanTriVien | None = None
     department: StrictStr | None = Field(default=None, max_length=100)
     is_active: StrictBool | StrictStr | None = None
     facility_id: StrictStr | None = Field(default=None, max_length=36)
@@ -104,7 +104,7 @@ class AdminCreateUserResponse(BaseModel):
     user_id: str
     username: str
     email: str
-    roles: list[AdminRole]
+    roles: list[VaiTroQuanTriVien]
 
 
 class AdminDepartmentCreateRequest(BaseModel):
@@ -294,7 +294,7 @@ class PredictionResponse(BaseModel):
     )
 
 
-InferenceResponse = PredictionResponse
+PhanHoiSuyLuan = PredictionResponse
 
 
 
@@ -390,8 +390,8 @@ class DoctorReviewRequest(BaseModel):
         return value
     lesion_type: str = Field(default="UNSPECIFIED", max_length=100)
     clinical_notes: str = ""
-    orads: ORADS_REVIEW_VALUE | None = None
-    orads_score: ORADS_REVIEW_VALUE | None = None
+    orads: GIA_TRI_BAN_XEM_XET_ORADS | None = None
+    orads_score: GIA_TRI_BAN_XEM_XET_ORADS | None = None
     morphology_description: str | None = None
     time_spent_seconds: int | None = Field(default=None, ge=0)
     hitl_feedback: HITLFeedback | None = None
@@ -409,7 +409,7 @@ class DoctorReviewRequest(BaseModel):
         pattern=r"^[A-Za-z0-9_-]+$",
     )
     expected_revision: int | None = None
-    request_id: ReviewRequestId | None = None
+    request_id: MaYeuCauBanXemXet | None = None
     clinician_overrides: dict[str, Any] | None = None
 
     @field_validator("orads", "orads_score", mode="before")
@@ -442,7 +442,7 @@ class BatchReviewRequest(BaseModel):
 
     study_id: str
     expected_revision: int
-    request_id: ReviewRequestId
+    request_id: MaYeuCauBanXemXet
     reviews: list[DoctorReviewRequest]
     hitl_session_id: str | None = None
     telemetry_tasks: list[dict[str, Any]] | None = None
@@ -506,7 +506,7 @@ class HITLEventItem(BaseModel):
     @field_validator("event_type")
     @classmethod
     def validate_client_event_type(cls, value: str) -> str:
-        if value not in CLIENT_HITL_EVENT_TYPES:
+        if value not in DANH_SACH_LOAI_SU_KIEN_HITL_MAY_KHACH:
             raise ValueError(f"Sự kiện client không hợp lệ hoặc bị cấm: {value}")
         return value
 
@@ -687,7 +687,7 @@ class DoctorProductivityItem(BaseModel):
 class AdminDrilldownCaseItem(BaseModel):
     study_id: str
     study_code: str
-    visit_no: VisitNumber | None = None
+    visit_no: SoLuotKham | None = None
     study_date: str
     status: str
     doctor_id: str
@@ -851,7 +851,7 @@ class CaseItem(BaseModel):
     id: str
     study_id: str | None = None
     study_code: str
-    visit_no: VisitNumber | None = None
+    visit_no: SoLuotKham | None = None
     patient_id: str | None = None
     patient_linked: bool = False
     patient_directory_id: str | None = None
@@ -875,14 +875,14 @@ class WorkspaceCaseSearchResponse(BaseModel):
     total: int
 
 
-WorkspaceCaseSearchResult = WorkspaceCaseSearchResponse
+KetQuaTimKiemCaBenhKhongGianLamViec = WorkspaceCaseSearchResponse
 
 
 class CaseCreateResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
     study_id: str
     study_code: str
-    visit_no: VisitNumber | None = None
+    visit_no: SoLuotKham | None = None
     patient_id: str | None = None
     patient_linked: bool = False
     patient_directory_id: str | None = None
@@ -951,7 +951,7 @@ class CaseDetailResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
     study_id: str
     study_code: str | None = None
-    visit_no: VisitNumber | None = None
+    visit_no: SoLuotKham | None = None
     patient_id: str | None = None
     patient_linked: bool = False
     patient_directory_id: str | None = None

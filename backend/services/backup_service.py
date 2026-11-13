@@ -49,7 +49,7 @@ class BackupService:
             self.backup_dir = os.path.join(self.data_dir, "backups")
         os.makedirs(self.backup_dir, exist_ok=True)
 
-    def create_backup(self, include_images: bool = True) -> dict[str, Any]:
+    def tao_sao_luu(self, include_images: bool = True) -> dict[str, Any]:
         """
         Creates a timestamped snapshot of the SQLite database and uploaded clinical media files.
         """

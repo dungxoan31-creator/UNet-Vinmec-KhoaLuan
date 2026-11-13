@@ -17,7 +17,7 @@ def test_split_audit_resolves_relocated_image_paths(tmp_path):
         writer.writerow({"image_path": "dataset/Vinmec/Vinmec_2d/images/frame.JPG"})
     assignments, details = defaultdict(set), defaultdict(list)
 
-    validator._read_csv_assignments(tmp_path, split_csv, "train", assignments, details)
+    validator._doc_danh_sach_phan_cong_csv(tmp_path, split_csv, "train", assignments, details)
 
     digest = hashlib.sha256(b"image-bytes").hexdigest()
     assert assignments[digest] == {("train", split_csv.as_posix())}
@@ -34,14 +34,14 @@ def test_split_audit_includes_the_active_unified_manifest(tmp_path):
         writer = csv.DictWriter(stream, fieldnames=("image_path",))
         writer.writeheader()
         writer.writerow({"image_path": "dataset/Vinmec/Vinmec_2d/images/active.JPG"})
-    assignments, _ = validator._split_assignments(tmp_path)
+    assignments, _ = validator._chia_danh_sach_phan_cong(tmp_path)
 
     digest = hashlib.sha256(b"active-split-image").hexdigest()
     assert ("unified_train", (split_dir / "train.csv").as_posix()) in assignments[digest]
 
 
 def test_active_split_summary_checks_files_and_actual_image_bytes(tmp_path):
-    summary_builder = getattr(validator, "_active_split_integrity", None)
+    summary_builder = getattr(validator, "_toan_ven_tap_chia_dang_hoat_dong", None)
     assert callable(summary_builder)
 
     split_dir = tmp_path / "ai_training/splits/unified_vinmec_clean_2026-10-06"
@@ -112,7 +112,7 @@ def test_active_split_summary_rejects_verified_manifest_without_patient_ids(tmp_
             encoding="utf-8",
         )
 
-    summary = validator._active_split_integrity(tmp_path)
+    summary = validator._toan_ven_tap_chia_dang_hoat_dong(tmp_path)
 
     assert summary["patient_level_verified"] is False
     assert summary["patient_ids_present"] == 0
@@ -136,14 +136,14 @@ def test_active_split_summary_does_not_verify_missing_partition_csv(tmp_path):
             encoding="utf-8",
         )
 
-    summary = validator._active_split_integrity(tmp_path)
+    summary = validator._toan_ven_tap_chia_dang_hoat_dong(tmp_path)
 
     assert summary["manifest_counts_match_csv"] is False
     assert summary["patient_level_verified"] is False
 
 
 def test_legacy_split_evidence_uses_manifest_and_csv_contents(tmp_path):
-    evidence_builder = getattr(validator, "_read_legacy_vinmec_2d_split_evidence", None)
+    evidence_builder = getattr(validator, "_doc_bang_chung_tap_chia_vinmec_cu_2d", None)
     assert callable(evidence_builder)
 
     split_dir = tmp_path / "ai_training/splits/full_dataset_2026-10-03/vinmec_split_2d"
@@ -172,7 +172,7 @@ def test_legacy_split_evidence_uses_manifest_and_csv_contents(tmp_path):
 
 
 def test_m1_summary_does_not_count_missing_referenced_native_labels(tmp_path):
-    summarizer = getattr(validator, "_summarize_m1_empty_masks", None)
+    summarizer = getattr(validator, "_tom_tat_danh_sach_mat_na_m1_rong", None)
     assert callable(summarizer)
 
     summary = summarizer(

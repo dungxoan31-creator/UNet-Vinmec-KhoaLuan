@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from ai_training.train_baseline_unet import train_baseline, validate_training_split_integrity
+from ai_training.train_baseline_unet import huan_luyen_baseline, kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
 
 LEARNING_RATES = (1e-4, 3e-4)
 EPOCHS = 20
@@ -16,7 +16,7 @@ BATCH_SIZE = 2
 SEED = 42
 
 
-def file_sha256(path: Path) -> str:
+def sha256_tep(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -24,8 +24,8 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_split_hashes(split_dir: Path, expected: dict[str, str]) -> dict[str, str]:
-    actual = {split: file_sha256(split_dir / f"{split}.csv") for split in ("train", "val", "test")}
+def verify_split_hashes(thu_muc_tap_chia: Path, expected: dict[str, str]) -> dict[str, str]:
+    actual = {split: sha256_tep(thu_muc_tap_chia / f"{split}.csv") for split in ("train", "val", "test")}
     if actual != expected:
         differences = {key: {"expected": expected.get(key), "actual": actual.get(key)} for key in actual if expected.get(key) != actual[key]}
         raise ValueError(f"split SHA-256 mismatch: {differences}")
@@ -67,25 +67,25 @@ def select_best_candidate(incumbent: dict, runs: list[dict]) -> dict:
 def run_refinement(root: Path) -> dict:
     root = root.resolve()
     split_dir = root / "ai_training/splits/unified_vinmec_clean_2026-10-06"
-    split_integrity = validate_training_split_integrity(split_dir)
+    split_integrity = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(split_dir)
     baseline_dir = root / "checkpoints/unified_vinmec_2026-10-06"
     baseline_config = json.loads((baseline_dir / "run_config.json").read_text(encoding="utf-8"))
     verified_hashes = verify_split_hashes(split_dir, baseline_config["split_sha256"])
     initial_checkpoint = root / baseline_config["checkpoint_best"]
     if not initial_checkpoint.is_file():
         raise FileNotFoundError(initial_checkpoint)
-    baseline_config["checkpoint_best_sha256"] = file_sha256(initial_checkpoint)
+    baseline_config["checkpoint_best_sha256"] = sha256_tep(initial_checkpoint)
 
     output_dir = root / "checkpoints/unified_vinmec_refine_2026-10-06"
     run_configs = []
     for learning_rate in LEARNING_RATES:
         run_name = f"lr_{learning_rate:.0e}"
         run_dir = output_dir / run_name
-        train_baseline(
+        huan_luyen_baseline(
             epochs=EPOCHS,
-            batch_size=BATCH_SIZE,
+            kich_thuoc_batch=BATCH_SIZE,
             lr=learning_rate,
-            checkpoint_dir=str(run_dir),
+            thu_muc_checkpoint=str(run_dir),
             splits_dir=str(split_dir),
             seed=SEED,
             patience=PATIENCE,
@@ -106,7 +106,7 @@ def run_refinement(root: Path) -> dict:
             "status": "completed",
             "split_sha256": verified_hashes,
             "starting_checkpoint": baseline_config["checkpoint_best"],
-            "starting_checkpoint_sha256": file_sha256(initial_checkpoint),
+            "starting_checkpoint_sha256": sha256_tep(initial_checkpoint),
             "hyperparameters": {
                 "learning_rates": list(LEARNING_RATES),
                 "epochs": EPOCHS,

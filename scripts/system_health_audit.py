@@ -117,7 +117,7 @@ print("4. CHECKING MODEL REGISTRY & ADAPTER STATUS")
 print("=" * 60)
 try:
     from backend.app.config import model_registry
-    primary = model_registry.get_primary_adapter()
+    primary = model_registry.lay_bo_chuyen_doi_chinh()
     print(f"Primary Adapter: {primary.name} ({primary.architecture})")
     print(f"  Loaded: {primary.is_loaded}")
     print(f"  Checksum: {getattr(primary.engine, 'model_checksum', None)}")
@@ -155,8 +155,8 @@ try:
             "has_ascites": False,
             "has_peritoneal_nodules": False,
         }
-    res_99 = engine.evaluate_case(vision_findings=_test_findings(99.9))
-    res_100 = engine.evaluate_case(vision_findings=_test_findings(100.0))
+    res_99 = engine.danh_gia_ca_benh(vision_findings=_test_findings(99.9))
+    res_100 = engine.danh_gia_ca_benh(vision_findings=_test_findings(100.0))
     cat_99 = res_99.get("orads_stratification", {}).get("category")
     cat_100 = res_100.get("orads_stratification", {}).get("category")
 

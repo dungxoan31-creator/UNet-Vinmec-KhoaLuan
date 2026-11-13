@@ -21,8 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from backend.core.synthetic_demo import _TRUSTED_SYNTHETIC_FIXTURE_SHA256_BY_NAME
 
-FIXTURE_NAMES = (
+DANH_SACH_TEN_FIXTURE = (
     "synthetic_left.png",
     "synthetic_right.png",
     "synthetic_letterbox_640x480.png",
@@ -59,7 +60,22 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _safe_paths(data_dir: Path) -> tuple[Path, Path]:
+def _fixtures_da_xac_minh(thu_muc_fixture: Path | None = None) -> tuple[tuple[Path, str], ...]:
+    """Resolve every required fixture and reject bytes outside the trusted allowlist."""
+    thu_muc_fixture = thu_muc_fixture or ROOT / "artifacts" / "synthetic_fixtures"
+    fixtures = []
+    for name in DANH_SACH_TEN_FIXTURE:
+        source = thu_muc_fixture / name
+        if not source.is_file():
+            raise SystemExit(f"Required synthetic fixture is missing: {source}")
+        digest = _sha256(source)
+        if digest != _TRUSTED_SYNTHETIC_FIXTURE_SHA256_BY_NAME.get(name):
+            raise SystemExit(f"Synthetic fixture SHA-256 hash does not match trusted fixture identity: {name}")
+        fixtures.append((source, digest))
+    return tuple(fixtures)
+
+
+def _danh_sach_duong_dan_an_toan(data_dir: Path) -> tuple[Path, Path]:
     resolved = data_dir.resolve()
     project_data = (ROOT / "data").resolve()
     project_root_db = (ROOT / "ovarian_ai.db").resolve()
@@ -73,10 +89,10 @@ def _safe_paths(data_dir: Path) -> tuple[Path, Path]:
     return resolved, db_path
 
 
-def _is_resumable_empty_seed(data_dir: Path, db_path: Path) -> bool:
+def _is_resumable_empty_seed(data_dir: Path, duong_dan_db: Path) -> bool:
     """Accept only this script's exact pre-insert layout after an interrupted run."""
     allowed_files = {"ovarian_ai.db", ".patient_pid_hmac_secret", ".app_jwt_secret"}
-    allowed_files.update(f"uploads/synthetic-demo/{name}" for name in FIXTURE_NAMES)
+    allowed_files.update(f"uploads/synthetic-demo/{name}" for name in DANH_SACH_TEN_FIXTURE)
     allowed_dirs = {"uploads", "uploads/synthetic-demo"}
     for duong_dan in data_dir.rglob("*"):
         relative = duong_dan.relative_to(data_dir).as_posix()
@@ -85,10 +101,10 @@ def _is_resumable_empty_seed(data_dir: Path, db_path: Path) -> bool:
                 return False
         elif relative not in allowed_files:
             return False
-    if not db_path.exists() or db_path.stat().st_size == 0:
+    if not duong_dan_db.exists() or duong_dan_db.stat().st_size == 0:
         return True
     try:
-        connection = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(f"file:{duong_dan_db.as_posix()}?mode=ro", uri=True)
         try:
             tables = [row[0] for row in connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
@@ -100,8 +116,11 @@ def _is_resumable_empty_seed(data_dir: Path, db_path: Path) -> bool:
         return False
 
 
-def seed(data_dir: Path, case_count: int) -> dict:
-    data_dir, db_path = _safe_paths(data_dir)
+def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) -> dict:
+    data_dir, db_path = _danh_sach_duong_dan_an_toan(data_dir)
+    # Verify the complete fixture set before any manifest, secret, database, or
+    # upload-directory writes, including the already-seeded/resume paths below.
+    fixtures = _fixtures_da_xac_minh(fixture_dir)
     manifest_path = data_dir / "DEMO_DATA_MANIFEST.json"
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -118,31 +137,22 @@ def seed(data_dir: Path, case_count: int) -> dict:
     if case_count < 4 or case_count > 500 or case_count % 4:
         raise SystemExit("case-count must be divisible by four and between 4 and 500.")
 
-    fixture_dir = ROOT / "artifacts" / "synthetic_fixtures"
-    fixtures = []
-    for name in FIXTURE_NAMES:
-        nguon = fixture_dir / name
-        if not nguon.is_file():
-            raise SystemExit(f"Required synthetic fixture is missing: {nguon}")
-        fixtures.append((nguon, _sha256(nguon)))
-
     os.environ.pop("DATABASE_URL", None)
     os.environ["APP_DATA_DIR"] = str(data_dir)
     os.environ["APP_DB_PATH"] = str(db_path)
     os.environ["APP_SYNTHETIC_DEMO_MODE"] = "0"
     data_dir.mkdir(parents=True, exist_ok=True)
-    pid_secret_path = data_dir / ".patient_pid_hmac_secret"
-    if not pid_secret_path.exists():
-        pid_secret_path.write_text(secrets.token_urlsafe(48), encoding="ascii")
-    os.environ["APP_PATIENT_PID_HMAC_SECRET"] = pid_secret_path.read_text(encoding="ascii").strip()
-    jwt_secret_path = data_dir / ".app_jwt_secret"
-    if not jwt_secret_path.exists():
-        jwt_secret_path.write_text(secrets.token_urlsafe(48), encoding="ascii")
-    os.environ["APP_JWT_SECRET"] = jwt_secret_path.read_text(encoding="ascii").strip()
+    duong_dan_bi_mat_pid = data_dir / ".patient_pid_hmac_secret"
+    if not duong_dan_bi_mat_pid.exists():
+        duong_dan_bi_mat_pid.write_text(secrets.token_urlsafe(48), encoding="ascii")
+    os.environ["APP_PATIENT_PID_HMAC_SECRET"] = duong_dan_bi_mat_pid.read_text(encoding="ascii").strip()
+    duong_dan_bi_mat_jwt = data_dir / ".app_jwt_secret"
+    if not duong_dan_bi_mat_jwt.exists():
+        duong_dan_bi_mat_jwt.write_text(secrets.token_urlsafe(48), encoding="ascii")
+    os.environ["APP_JWT_SECRET"] = duong_dan_bi_mat_jwt.read_text(encoding="ascii").strip()
 
     from backend.db.database import (
         AuditLogModel,
-        CorrectionRequestModel,
         FacilityModel,
         ImageModel,
         NotificationModel,
@@ -150,7 +160,7 @@ def seed(data_dir: Path, case_count: int) -> dict:
         StudyModel,
         UserModel,
         VisitModel,
-        generate_visit_code,
+        sinh_ma_luot_kham,
         init_db,
     )
 
@@ -168,7 +178,6 @@ def seed(data_dir: Path, case_count: int) -> dict:
     now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
     danh_sach_ma_co_so = [str(uuid.uuid4()) for _ in range(4)]
     doctors_by_facility: list[list[UserModel]] = [[] for _ in danh_sach_ma_co_so]
-    technicians_by_facility: list[UserModel] = []
     ids_by_username: dict[str, str] = {}
 
     with SessionLocal() as db:
@@ -186,18 +195,6 @@ def seed(data_dir: Path, case_count: int) -> dict:
         db.add_all(danh_sach_co_so)
         db.flush()
 
-        for facility_index, ma_co_so in enumerate(danh_sach_ma_co_so):
-            technician = UserModel(
-                id=str(uuid.uuid4()), username=f"demo.tk{facility_index + 1:02d}",
-                full_name=f"DEMO · Bác sĩ rà soát {facility_index + 1:02d}",
-                role="DOCTOR", department="Khoa Chẩn đoán Hình ảnh", facility_id=ma_co_so,
-                password_hash=None, is_active=False,
-                must_change_password=False,
-            )
-            db.add(technician)
-            technicians_by_facility.append(technician)
-            ids_by_username[technician.username] = technician.id
-
         for index, (full_name, ten_dang_nhap) in enumerate(STAFF):
             facility_index = index % 4
             nguoi_dung = UserModel(
@@ -213,17 +210,15 @@ def seed(data_dir: Path, case_count: int) -> dict:
         db.flush()
 
         cases_created = 0
-        correction_count = 0
         image_count = 0
         for index in range(case_count):
             facility_index = index % 4
             ma_co_so = danh_sach_ma_co_so[facility_index]
             bac_si = doctors_by_facility[facility_index][(index // 4) % len(doctors_by_facility[facility_index])]
-            technician = technicians_by_facility[facility_index]
             ma_luot_kham = str(uuid.uuid4())
             luot_kham = VisitModel(
                 id=ma_luot_kham,
-                visit_code=generate_visit_code(),
+                visit_code=sinh_ma_luot_kham(),
                 facility_id=ma_co_so,
                 patient_id=None,
                 status="ACTIVE",
@@ -291,26 +286,6 @@ def seed(data_dir: Path, case_count: int) -> dict:
                 )
             )
 
-            if index % 5 == 0:
-                correction = CorrectionRequestModel(
-                    id=str(uuid.uuid4()), study_id=study_id, review_revision=0,
-                    reason="DEMO · rà soát mask trên ảnh tổng hợp trước khi chuyển bác sĩ.",
-                    doctor_id=bac_si.id, technician_id=technician.id,
-                    status="PENDING", created_at=case_created, updated_at=case_created,
-                )
-                db.add(correction)
-                db.add(
-                    NotificationModel(
-                        id=str(uuid.uuid4()), recipient_id=technician.id,
-                        facility_id=ma_co_so, study_id=study_id,
-                        event_type="CORRECTION_REQUESTED",
-                        title="Yêu cầu rà soát demo",
-                        message=f"Ca tổng hợp {study.study_code} được gửi để minh họa luồng correction.",
-                        is_read=False, created_at=case_created,
-                        dedup_key=f"DEMO:CORRECTION:{correction.id}",
-                    )
-                )
-                correction_count += 1
             cases_created += 1
 
         db.commit()
@@ -319,11 +294,9 @@ def seed(data_dir: Path, case_count: int) -> dict:
         "facilities": 4,
         "users": len(ids_by_username),
         "doctors": len(STAFF),
-        "reviewer_profiles": len(technicians_by_facility),
         "cases": cases_created,
         "visits": cases_created,
         "images": image_count,
-        "pending_corrections": correction_count,
         "patient_records": 0,
         "prediction_records": 0,
         "review_records": 0,

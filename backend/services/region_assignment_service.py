@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt
 from sqlalchemy.exc import IntegrityError
 
 from backend.db.database import AuditLogModel, ImageModel, RegionAssignmentBatchModel, ReviewModel, StudyModel
-from backend.services.case_lease_service import require_active_case_lease
+from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.inference_engine import InferenceEngine
-from backend.services.lesion_reconciliation import MAX_TRACKS, propose_component_links, review_component_candidates
-from backend.services.user_roles import has_role
+from backend.services.lesion_reconciliation import MAX_TRACKS, propose_component_links, danh_sach_ung_vien_thanh_phan_ban_xem_xet
+from backend.services.user_roles import co_vai_tro
 
 
 class RegionAssignment(BaseModel):
@@ -31,19 +31,19 @@ class RegionAssignmentRequest(BaseModel):
     page_instance_id: str | None = None
 
 
-def verified_previous_regions(db, batch, image_id):
-    previous_review = db.query(ReviewModel).filter_by(id=batch.review_id, image_id=image_id).first()
+def verified_previous_regions(db, batch, ma_anh):
+    previous_review = db.query(ReviewModel).filter_by(id=batch.review_id, image_id=ma_anh).first()
     snapshot = batch.response_json
     try:
         if previous_review is None or not isinstance(snapshot, dict):
             raise ValueError("Missing source review or snapshot")
-        if (batch.image_id != image_id or snapshot.get("study_id") != batch.study_id
-                or snapshot.get("image_id") != image_id or snapshot.get("review_id") != batch.review_id
+        if (batch.image_id != ma_anh or snapshot.get("study_id") != batch.study_id
+                or snapshot.get("image_id") != ma_anh or snapshot.get("review_id") != batch.review_id
                 or type(snapshot.get("review_revision")) is not int
                 or snapshot["review_revision"] != batch.review_revision):
             raise ValueError("Snapshot scope mismatch")
         previous_mask = InferenceEngine.rle_to_mask(previous_review.verified_mask_rle)
-        previous = review_component_candidates(previous_mask)
+        previous = danh_sach_ung_vien_thanh_phan_ban_xem_xet(previous_mask)
         if (snapshot.get("algorithm") != previous["algorithm"]
                 or snapshot.get("mask_sha256") != previous["mask_sha256"]
                 or snapshot.get("components") != previous["components"]):
@@ -67,13 +67,13 @@ def verified_previous_regions(db, batch, image_id):
         raise HTTPException(409, "Không thể xác minh snapshot vùng trước đó; cần rà soát lại.") from exc
 
 
-def confirm_regions(db, study_id, image_id, review_id, request, user):
-    if not has_role(user, "DOCTOR"):
+def xac_nhan_danh_sach_vung(db, ma_ca_chup, ma_anh, ma_ban_xem_xet, request, user):
+    if not co_vai_tro(user, "DOCTOR"):
         raise HTTPException(403, "Chỉ bác sĩ được xác nhận vùng.")
     content = request.model_dump(mode="json", exclude={"lease_token", "page_instance_id"})
     if not content["retired_region_ids"]:
         content.pop("retired_region_ids")  # Preserve idempotent retries created before this field existed.
-    content.update(study_id=study_id, image_id=image_id, review_id=review_id)
+    content.update(study_id=ma_ca_chup, image_id=ma_anh, review_id=ma_ban_xem_xet)
     digest = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def replay(batch):
@@ -93,20 +93,20 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
         return replay(existing)
     if not request.confirmed:
         raise HTTPException(422, "Cần xác nhận của bác sĩ.")
-    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    ban_xem_xet = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if anh else None
+    anh = db.query(ImageModel).filter_by(id=ma_anh, study_id=ma_ca_chup).first()
+    ban_xem_xet = db.query(ReviewModel).filter_by(id=ma_ban_xem_xet, image_id=ma_anh).first() if anh else None
     if ban_xem_xet is None:
         raise HTTPException(404, "Không tìm thấy bản rà soát của ảnh trong ca.")
-    require_active_case_lease(db, study_id, user, request.lease_token, request.page_instance_id, allow_reviewed=True)
-    study = db.get(StudyModel, study_id)
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(db, ma_ca_chup, user, request.lease_token, request.page_instance_id, allow_reviewed=True)
+    study = db.get(StudyModel, ma_ca_chup)
     if study.review_revision != request.expected_revision:
         return revision_conflict()
-    ban_xem_xet_moi_nhat = (db.query(ReviewModel).filter_by(image_id=image_id)
+    ban_xem_xet_moi_nhat = (db.query(ReviewModel).filter_by(image_id=ma_anh)
                      .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc()).first())
-    if ban_xem_xet_moi_nhat.id != review_id:
+    if ban_xem_xet_moi_nhat.id != ma_ban_xem_xet:
         raise HTTPException(409, "Bản rà soát của ảnh đã thay đổi.")
     try:
-        candidates = review_component_candidates(InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle))
+        candidates = danh_sach_ung_vien_thanh_phan_ban_xem_xet(InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle))
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(422, "Không thể phân tích mask của bản rà soát.") from exc
     if candidates["mask_sha256"] != request.mask_sha256:
@@ -114,10 +114,10 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
     indices = [row.component_index for row in request.assignments]
     if len(indices) != len(set(indices)) or set(indices) != {row["component_index"] for row in candidates["components"]}:
         raise HTTPException(422, "Phải xác nhận mỗi vùng đúng một lần.")
-    previous = (db.query(RegionAssignmentBatchModel).filter_by(image_id=image_id, study_id=study_id)
+    previous = (db.query(RegionAssignmentBatchModel).filter_by(image_id=ma_anh, study_id=ma_ca_chup)
                 .order_by(RegionAssignmentBatchModel.review_revision.desc()).first())
     selected = [str(row.previous_region_id) for row in request.assignments if row.previous_region_id]
-    previous_ids = set(verified_previous_regions(db, previous, image_id)) if previous else set()
+    previous_ids = set(verified_previous_regions(db, previous, ma_anh)) if previous else set()
     if len(selected) != len(set(selected)) or not set(selected).issubset(previous_ids):
         raise HTTPException(422, "ID vùng trước đó không hợp lệ hoặc bị lặp.")
     retired = [str(region_id) for region_id in request.retired_region_ids]
@@ -125,20 +125,20 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
         raise HTTPException(422, "Cần xác nhận rõ từng vùng cũ không còn được liên kết.")
     rows = [{"component_index": row.component_index, "region_id": str(row.previous_region_id or uuid.uuid4())}
             for row in sorted(request.assignments, key=lambda item: item.component_index)]
-    updated = db.query(StudyModel).filter_by(id=study_id, review_revision=request.expected_revision).update(
+    updated = db.query(StudyModel).filter_by(id=ma_ca_chup, review_revision=request.expected_revision).update(
         {StudyModel.review_revision: request.expected_revision + 1}, synchronize_session=False)
     if updated != 1:
         return revision_conflict()
-    result = {"study_id": study_id, "image_id": image_id, "review_id": review_id,
+    result = {"study_id": ma_ca_chup, "image_id": ma_anh, "review_id": ma_ban_xem_xet,
               "mask_sha256": candidates["mask_sha256"], "review_revision": request.expected_revision + 1,
               "algorithm": candidates["algorithm"], "components": candidates["components"], "assignments": rows,
               "retired_region_ids": sorted(retired),
               "assignment_request_id": str(request.request_id)}
-    db.add(RegionAssignmentBatchModel(request_id=str(request.request_id), study_id=study_id, image_id=image_id,
-           review_id=review_id, actor_id=user.id, request_hash=digest, review_revision=result["review_revision"],
+    db.add(RegionAssignmentBatchModel(request_id=str(request.request_id), study_id=ma_ca_chup, image_id=ma_anh,
+           review_id=ma_ban_xem_xet, actor_id=user.id, request_hash=digest, review_revision=result["review_revision"],
            response_json=result))
-    db.add(AuditLogModel(entity_name="region_assignment", entity_id=image_id, action_type="CONFIRM",
-                         actor_id=user.id, details={"review_id": review_id, "request_id": str(request.request_id)}))
+    db.add(AuditLogModel(entity_name="region_assignment", entity_id=ma_anh, action_type="CONFIRM",
+                         actor_id=user.id, details={"review_id": ma_ban_xem_xet, "request_id": str(request.request_id)}))
     try:
         db.commit()
     except IntegrityError:
@@ -150,27 +150,27 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
     return result
 
 
-def region_proposals(db, study_id, image_id, review_id):
+def region_proposals(db, ma_ca_chup, ma_anh, ma_ban_xem_xet):
     """Compare the latest confirmed snapshot to the latest review; never persist links."""
-    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    ban_xem_xet = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if anh else None
+    anh = db.query(ImageModel).filter_by(id=ma_anh, study_id=ma_ca_chup).first()
+    ban_xem_xet = db.query(ReviewModel).filter_by(id=ma_ban_xem_xet, image_id=ma_anh).first() if anh else None
     if ban_xem_xet is None:
         raise HTTPException(404, "Không tìm thấy bản rà soát của ảnh trong ca.")
-    latest = (db.query(ReviewModel).filter_by(image_id=image_id)
+    latest = (db.query(ReviewModel).filter_by(image_id=ma_anh)
               .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc()).first())
-    if latest.id != review_id:
+    if latest.id != ma_ban_xem_xet:
         raise HTTPException(409, "Bản rà soát của ảnh đã thay đổi.")
     try:
         current_mask = InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle)
-        current = review_component_candidates(current_mask)
+        current = danh_sach_ung_vien_thanh_phan_ban_xem_xet(current_mask)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(422, "Không thể phân tích mask của bản rà soát.") from exc
-    batch = (db.query(RegionAssignmentBatchModel).filter_by(study_id=study_id, image_id=image_id)
+    batch = (db.query(RegionAssignmentBatchModel).filter_by(study_id=ma_ca_chup, image_id=ma_anh)
              .order_by(RegionAssignmentBatchModel.review_revision.desc()).first())
-    danh_sach_vung_cu = verified_previous_regions(db, batch, image_id) if batch else {}
+    danh_sach_vung_cu = verified_previous_regions(db, batch, ma_anh) if batch else {}
     result = propose_component_links(danh_sach_vung_cu, current_mask)
-    return {"study_id": study_id, "image_id": image_id, "review_id": review_id,
+    return {"study_id": ma_ca_chup, "image_id": ma_anh, "review_id": ma_ban_xem_xet,
             "mask_sha256": current["mask_sha256"], "algorithm": current["algorithm"],
             "previous_review_id": batch.review_id if batch else None,
             "previous_revision": batch.review_revision if batch else None,
-            "review_revision": db.get(StudyModel, study_id).review_revision, **result}
+            "review_revision": db.get(StudyModel, ma_ca_chup).review_revision, **result}

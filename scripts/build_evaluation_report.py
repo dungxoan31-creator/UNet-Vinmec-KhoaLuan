@@ -25,10 +25,10 @@ from pathlib import Path
 from typing import Any
 
 
-def derive_release_status(
+def suy_ra_trang_thai_phat_hanh(
     checks: dict[str, Any] | None = None,
-    independent_gate: dict[str, Any] | None = None,
-    user_study: dict[str, Any] | None = None,
+    cong_chan_doc_lap: dict[str, Any] | None = None,
+    ca_chup_nguoi_dung: dict[str, Any] | None = None,
     hitl: dict[str, Any] | None = None,
     runs: list[dict[str, Any]] | None = None,
     prototype_checks_passed: bool = False,
@@ -90,11 +90,11 @@ def derive_release_status(
 
     # 2. Clinician Validation
     clinician_validation = False
-    if user_study is not None:
-        has_clin = user_study.get("has_clinician_validation")
-        provenance_verified = user_study.get("clinician_provenance_verified")
-        status_str = user_study.get("study_status", "UNKNOWN")
-        clin_count = user_study.get("clinician_count", 0)
+    if ca_chup_nguoi_dung is not None:
+        has_clin = ca_chup_nguoi_dung.get("has_clinician_validation")
+        provenance_verified = ca_chup_nguoi_dung.get("clinician_provenance_verified")
+        status_str = ca_chup_nguoi_dung.get("study_status", "UNKNOWN")
+        clin_count = ca_chup_nguoi_dung.get("clinician_count", 0)
         if (
             has_clin is True
             and provenance_verified is True
@@ -106,8 +106,8 @@ def derive_release_status(
 
     # 3. Independent Gate
     gate_status = "UNKNOWN"
-    if independent_gate is not None:
-        gate_status = independent_gate.get("status", "UNKNOWN")
+    if cong_chan_doc_lap is not None:
+        gate_status = cong_chan_doc_lap.get("status", "UNKNOWN")
 
     gate_passed = (gate_status == "PASS")
     if not gate_passed:
@@ -118,13 +118,13 @@ def derive_release_status(
 
     # 4. User Study / Technical Fallback
     user_study_ok = False
-    if user_study is not None:
+    if ca_chup_nguoi_dung is not None:
         if clinician_validation:
             user_study_ok = True
         else:
-            study_status = user_study.get("study_status", "UNKNOWN")
-            tech_acc = user_study.get("technical_acceptance")
-            tech_fallback = user_study.get("technical_fallback_verified")
+            study_status = ca_chup_nguoi_dung.get("study_status", "UNKNOWN")
+            tech_acc = ca_chup_nguoi_dung.get("technical_acceptance")
+            tech_fallback = ca_chup_nguoi_dung.get("technical_fallback_verified")
 
             if tech_fallback is True and tech_acc == "PASS":
                 user_study_ok = True
@@ -161,19 +161,19 @@ def derive_release_status(
     }
 
 
-def audit_run_summary(summary_path: Path) -> dict[str, Any]:
+def kiem_toan_tom_tat_chay(duong_dan_tom_tat: Path) -> dict[str, Any]:
     """
     Reads and validates a run summary.json file.
     Ensures that retrospective replays are correctly tagged and all primary/secondary metrics
     are faithfully extracted.
     """
-    if not summary_path.exists():
-        raise FileNotFoundError(f"Run summary not found: {summary_path}")
+    if not duong_dan_tom_tat.exists():
+        raise FileNotFoundError(f"Run summary not found: {duong_dan_tom_tat}")
 
-    with open(summary_path, encoding="utf-8") as f:
+    with open(duong_dan_tom_tat, encoding="utf-8") as f:
         data = json.load(f)
 
-    run_id = data.get("run_id", summary_path.parent.name)
+    run_id = data.get("run_id", duong_dan_tom_tat.parent.name)
     run_kind = data.get("run_kind", "unknown")
     status = data.get("status", "UNKNOWN")
 
@@ -206,7 +206,7 @@ def audit_run_summary(summary_path: Path) -> dict[str, Any]:
         "primary": primary,
         "secondary": secondary,
         "patient_macro": patient_macro,
-        "summary_path": str(summary_path),
+        "summary_path": str(duong_dan_tom_tat),
     }
 
 
@@ -500,10 +500,10 @@ Tài liệu này xác định các giới hạn kỹ thuật và lâm sàng củ
 
 def build_report(
     root: Path,
-    run_dirs: list[Path],
-    hitl_dir: Path | None,
-    user_dir: Path | None,
-    independent_gate_path: Path | None,
+    danh_sach_thu_muc_chay: list[Path],
+    thu_muc_hitl: Path | None,
+    thu_muc_nguoi_dung: Path | None,
+    duong_dan_cong_chan_doc_lap: Path | None,
     output: Path,
     prototype_checks_passed: bool = False,
     checks: dict[str, Any] | None = None,
@@ -519,10 +519,10 @@ def build_report(
     # 1. Audit Runs
     audited_runs = []
     checkpoint_sha = None
-    for rdir in run_dirs:
+    for rdir in danh_sach_thu_muc_chay:
         summary_path = rdir / "summary.json"
         if summary_path.exists():
-            run_data = audit_run_summary(summary_path)
+            run_data = kiem_toan_tom_tat_chay(summary_path)
             audited_runs.append(run_data)
             if not checkpoint_sha and run_data.get("checkpoint_sha256"):
                 checkpoint_sha = run_data.get("checkpoint_sha256")
@@ -533,8 +533,8 @@ def build_report(
 
     # 2. Audit HITL Telemetry
     hitl_data = {}
-    if hitl_dir and (hitl_dir / "summary.json").exists():
-        with open(hitl_dir / "summary.json", encoding="utf-8") as f:
+    if thu_muc_hitl and (thu_muc_hitl / "summary.json").exists():
+        with open(thu_muc_hitl / "summary.json", encoding="utf-8") as f:
             hitl_data = json.load(f)
 
     # 3. Audit User Study
@@ -544,15 +544,15 @@ def build_report(
         "technical_count": None,
         "has_clinician_validation": False,
     }
-    if user_dir and (user_dir / "study_status.json").exists():
-        with open(user_dir / "study_status.json", encoding="utf-8") as f:
+    if thu_muc_nguoi_dung and (thu_muc_nguoi_dung / "study_status.json").exists():
+        with open(thu_muc_nguoi_dung / "study_status.json", encoding="utf-8") as f:
             user_study_data = json.load(f)
 
     # 4. Check Independent Gate
     gate_json = None
     independent_gate_status = "UNKNOWN"
-    if independent_gate_path and independent_gate_path.exists():
-        with open(independent_gate_path, encoding="utf-8") as f:
+    if duong_dan_cong_chan_doc_lap and duong_dan_cong_chan_doc_lap.exists():
+        with open(duong_dan_cong_chan_doc_lap, encoding="utf-8") as f:
             gate_json = json.load(f)
             independent_gate_status = gate_json.get("status", "UNKNOWN")
     else:
@@ -563,12 +563,12 @@ def build_report(
                 gate_json = json.load(f)
                 independent_gate_status = gate_json.get("status", "UNKNOWN")
 
-    # 5. Determine release status via derive_release_status
-    status_result = derive_release_status(
+    # 5. Determine release status via suy_ra_trang_thai_phat_hanh
+    status_result = suy_ra_trang_thai_phat_hanh(
         checks=checks,
-        independent_gate=gate_json,
-        user_study=user_study_data if (user_dir and (user_dir / "study_status.json").exists()) else (user_study_data if user_dir else None),
-        hitl=hitl_data if hitl_dir else None,
+        cong_chan_doc_lap=gate_json,
+        ca_chup_nguoi_dung=user_study_data if (thu_muc_nguoi_dung and (thu_muc_nguoi_dung / "study_status.json").exists()) else (user_study_data if thu_muc_nguoi_dung else None),
+        hitl=hitl_data if thu_muc_hitl else None,
         runs=audited_runs,
         prototype_checks_passed=prototype_checks_passed,
     )
@@ -673,8 +673,8 @@ def build_report(
         results=checks_input,
         independent_gate_status=independent_gate_status,
         output_dir=output,
-        user_study=user_study_data if (user_dir and (user_dir / "study_status.json").exists()) else (user_study_data if user_dir else None),
-        hitl=hitl_data if hitl_dir else None,
+        user_study=user_study_data if (thu_muc_nguoi_dung and (thu_muc_nguoi_dung / "study_status.json").exists()) else (user_study_data if thu_muc_nguoi_dung else None),
+        hitl=hitl_data if thu_muc_hitl else None,
         runs=audited_runs,
         independent_gate=gate_json,
     )
@@ -685,8 +685,8 @@ def build_report(
     return report_payload
 
 
-def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) -> None:
-    runs = report_payload.get("runs", [])
+def _write_evidence_matrix(duong_dan_muc_tieu: Path, payload_bao_cao: dict[str, Any]) -> None:
+    runs = payload_bao_cao.get("runs", [])
     legacy_run = next((run for run in runs if run.get("is_historical_replay") is True), None)
     legacy_status = "VERIFIED (RETROSPECTIVE REPLAY)" if legacy_run else "NOT PROVIDED"
     if legacy_run:
@@ -695,7 +695,7 @@ def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) ->
     else:
         legacy_note = "No legacy replay summary was supplied to this report."
 
-    hitl = report_payload.get("hitl", {})
+    hitl = payload_bao_cao.get("hitl", {})
     hitl_sessions = hitl.get("total_sessions") if isinstance(hitl, dict) else None
     hitl_status = "VERIFIED (TECHNICAL TELEMETRY)" if type(hitl_sessions) is int and hitl_sessions > 0 else "NOT PROVIDED"
     hitl_note = (
@@ -704,23 +704,23 @@ def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) ->
         else "No HITL telemetry summary was supplied to this report."
     )
 
-    checks = report_payload.get("checks", {})
+    checks = payload_bao_cao.get("checks", {})
     checks_pass = isinstance(checks, dict) and checks.get("overall_exit_code") == 0
-    browser_verified = report_payload.get("prototype_ready") is True
+    browser_verified = payload_bao_cao.get("prototype_ready") is True
     runtime_verified = checks_pass and checks.get("runtime_workflow_verified") is True
     packaging_verified = checks_pass and checks.get("packaging_verified") is True
     independent_gate_note = (
         "Provided independent patient-level gate passed."
-        if report_payload.get("independent_gate_status") == "PASS"
+        if payload_bao_cao.get("independent_gate_status") == "PASS"
         else "Independent patient-level mapping is unverified; holdout remains blocked."
     )
 
-    user_study = report_payload.get("user_study", {})
+    user_study = payload_bao_cao.get("user_study", {})
     technical_fallback_verified = (
         user_study.get("technical_acceptance") == "PASS"
         and user_study.get("technical_fallback_verified") is True
     )
-    clinician_validation = report_payload.get("clinician_validation") is True
+    clinician_validation = payload_bao_cao.get("clinician_validation") is True
     user_study_evidence_status = (
         "VERIFIED" if clinician_validation or technical_fallback_verified else "NOT_CONDUCTED / NOT VERIFIED"
     )
@@ -738,7 +738,7 @@ def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) ->
             "Quantitative test on independent cohort without leakage",
             "Lead Researcher",
             "evaluation/milestone_3_final/data_audit/independent_gate/audit.json",
-            "BLOCKED" if not report_data_gate_passed(report_payload) else "VERIFIED",
+            "BLOCKED" if not report_data_gate_passed(payload_bao_cao) else "VERIFIED",
             independent_gate_note,
         ],
         [
@@ -815,7 +815,7 @@ def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) ->
         ],
     ]
 
-    with open(target_path, "w", newline="", encoding="utf-8") as f:
+    with open(duong_dan_muc_tieu, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow([
             "requirement_id",
@@ -829,11 +829,11 @@ def _write_evidence_matrix(target_path: Path, report_payload: dict[str, Any]) ->
         writer.writerows(rows)
 
 
-def report_data_gate_passed(report_payload: dict[str, Any]) -> bool:
-    return report_payload.get("independent_gate_status") == "PASS"
+def report_data_gate_passed(payload_bao_cao: dict[str, Any]) -> bool:
+    return payload_bao_cao.get("independent_gate_status") == "PASS"
 
 
-def generate_open_issues_csv(output_path: Path) -> None:
+def generate_open_issues_csv(duong_dan_dau_ra: Path) -> None:
     rows = [
         [
             "ISS-01",
@@ -876,13 +876,13 @@ def generate_open_issues_csv(output_path: Path) -> None:
             "Tài liệu hóa giới hạn trong release runbook và limitations.md",
         ],
     ]
-    with open(output_path, "w", newline="", encoding="utf-8") as f:
+    with open(duong_dan_dau_ra, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["issue_id", "severity", "title", "status", "impact", "mitigation"])
         writer.writerows(rows)
 
 
-def generate_checksums_csv(root: Path, output_path: Path) -> None:
+def generate_checksums_csv(root: Path, duong_dan_dau_ra: Path) -> None:
     import hashlib
 
     target_files = [
@@ -909,13 +909,13 @@ def generate_checksums_csv(root: Path, output_path: Path) -> None:
         else:
             rows.append([rel_path.replace("\\", "/"), "NOT_FOUND", 0, "Artifact pending or missing"])
 
-    with open(output_path, "w", newline="", encoding="utf-8") as f:
+    with open(duong_dan_dau_ra, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["file_path", "sha256", "bytes", "description"])
         writer.writerows(rows)
 
 
-def generate_demo_script_md(output_path: Path) -> None:
+def generate_demo_script_md(duong_dan_dau_ra: Path) -> None:
     content = """# Kịch bản Thực nghiệm Trực tiếp (5-7 Phút Rehearsal Demo Script)
 
 Tài liệu này dùng để điều hành buổi thử nghiệm/bảo vệ nguyên mẫu Hệ thống Hỗ trợ Chẩn đoán Siêu âm Buồng trứng Human-in-the-Loop.
@@ -987,7 +987,7 @@ Tài liệu này dùng để điều hành buổi thử nghiệm/bảo vệ nguy
    - Mở panel phân tích lỗi đối chiếu 5 cột (Original, GT, Prediction, Overlay, Difference).
 2. Kết thúc buổi demo: Tắt máy chủ bằng `Ctrl+C`. Khởi động lại máy chủ và mở lại `CASE-DEMO-01` để chứng minh toàn bộ dữ liệu đã lưu trữ bền vững.
 """
-    output_path.write_text(content, encoding="utf-8")
+    duong_dan_dau_ra.write_text(content, encoding="utf-8")
 
 
 def generate_final_checks(
@@ -1003,10 +1003,10 @@ def generate_final_checks(
     if independent_gate is None:
         independent_gate = {"status": independent_gate_status}
 
-    status_res = derive_release_status(
+    status_res = suy_ra_trang_thai_phat_hanh(
         checks=results,
-        independent_gate=independent_gate,
-        user_study=user_study,
+        cong_chan_doc_lap=independent_gate,
+        ca_chup_nguoi_dung=user_study,
         hitl=hitl,
         runs=runs,
     )
@@ -1045,9 +1045,9 @@ def generate_final_checks(
     return checks
 
 
-def validate_release_package(
-    report_dir: Path,
-    expected_checkpoint_sha: str = "417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d",
+def kiem_tra_hop_le_goi_phat_hanh(
+    thu_muc_bao_cao: Path,
+    ma_bam_checkpoint_ky_vong: str = "417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d",
 ) -> tuple[bool, list[str]]:
     required_files = [
         "results.md",
@@ -1061,19 +1061,19 @@ def validate_release_package(
     ]
     errors = []
     for fname in required_files:
-        p = report_dir / fname
+        p = thu_muc_bao_cao / fname
         if not p.exists():
             errors.append(f"Missing required release artifact: {fname}")
 
-    status_file = report_dir / "release_status.json"
+    status_file = thu_muc_bao_cao / "release_status.json"
     if status_file.exists():
         try:
             with open(status_file, encoding="utf-8") as f:
                 data = json.load(f)
             actual_sha = data.get("checkpoint_sha256", "")
-            if expected_checkpoint_sha and actual_sha != expected_checkpoint_sha:
+            if ma_bam_checkpoint_ky_vong and actual_sha != ma_bam_checkpoint_ky_vong:
                 errors.append(
-                    f"Checkpoint hash mismatch in release_status.json: expected {expected_checkpoint_sha}, got {actual_sha}"
+                    f"Checkpoint hash mismatch in release_status.json: expected {ma_bam_checkpoint_ky_vong}, got {actual_sha}"
                 )
         except Exception as e:
             errors.append(f"Failed to read release_status.json: {e}")
@@ -1110,10 +1110,10 @@ def main():
 
     bao_cao = build_report(
         root=root,
-        run_dirs=run_dirs,
-        hitl_dir=hitl_dir,
-        user_dir=thu_muc_nguoi_dung,
-        independent_gate_path=gate_path,
+        danh_sach_thu_muc_chay=run_dirs,
+        thu_muc_hitl=hitl_dir,
+        thu_muc_nguoi_dung=thu_muc_nguoi_dung,
+        duong_dan_cong_chan_doc_lap=gate_path,
         output=output,
         prototype_checks_passed=False,
         checks=checks_data,

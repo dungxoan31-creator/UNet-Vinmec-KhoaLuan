@@ -56,7 +56,7 @@ def mask_is_binary(mask: np.ndarray) -> bool:
     return False
 
 
-def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, allow_equivalent_variants: bool):
+def kiem_toan_tap_du_lieu(root: Path, name: str, image_rel: str, annotation_rel: str, allow_equivalent_variants: bool):
     thu_muc_anh, annotation_dir = root / image_rel, root / annotation_rel
     danh_sach_anh: dict[str, list[Path]] = defaultdict(list)
     annotations: dict[str, list[Path]] = defaultdict(list)
@@ -164,7 +164,7 @@ def main() -> None:
     issues_all: list[dict[str, str]] = []
     summaries = {}
     for name, (image_rel, annotation_rel, variants) in DATASETS.items():
-        rows, issues, counters = audit_dataset(root, name, image_rel, annotation_rel, variants)
+        rows, issues, counters = kiem_toan_tap_du_lieu(root, name, image_rel, annotation_rel, variants)
         with (output / f"{name.lower()}_mapping.csv").open("w", newline="", encoding="utf-8-sig") as stream:
             writer = csv.DictWriter(stream, fieldnames=("sample_id", "image", "annotation", "status"))
             writer.writeheader()

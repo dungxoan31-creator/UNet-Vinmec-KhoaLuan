@@ -35,16 +35,16 @@ config.REPORTS_DIR = str(RUNTIME / "reports")
 Path(config.UPLOAD_DIR).mkdir(exist_ok=True)
 Path(config.REPORTS_DIR).mkdir(exist_ok=True)
 
-from backend.services.google_identity import GoogleIdentityError, VerifiedGoogleIdentity
+from backend.services.google_identity import GoogleIdentityError, DinhDanhGoogleDaXacMinh
 
 _TEST_GOOGLE_IDENTITIES = {
-    "e2e-fixture:doctor": VerifiedGoogleIdentity(
+    "e2e-fixture:doctor": DinhDanhGoogleDaXacMinh(
         subject="e2e-doctor-subject",
         email="doctor@example.test",
         email_verified=True,
         hosted_domain=None,
     ),
-    "e2e-fixture:admin": VerifiedGoogleIdentity(
+    "e2e-fixture:admin": DinhDanhGoogleDaXacMinh(
         subject="e2e-admin-subject",
         email="admin@example.test",
         email_verified=True,
@@ -83,7 +83,7 @@ def _verify_isolated_google_identity(credential, client_id):
 
 from backend.app.routers import auth as auth_router
 
-auth_router.verify_google_id_token = _verify_isolated_google_identity
+auth_router.xac_minh_token_ma_google = _verify_isolated_google_identity
 
 from backend.app.main import app
 

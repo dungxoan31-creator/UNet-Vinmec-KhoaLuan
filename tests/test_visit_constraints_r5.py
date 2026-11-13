@@ -112,7 +112,7 @@ def test_create_visit_with_nonexistent_study_id_returns_404(r5_setup):
     assert resp.json()["detail"] == "Không tìm thấy ca khám để liên kết lượt khám."
 
 
-def test_create_visit_with_cross_facility_study_returns_403(r5_setup):
+def test_create_visit_with_cross_facility_study_returns_generic_404(r5_setup):
     client = r5_setup["client"]
     token_a = r5_setup["token_a"]
     study_b = r5_setup["study_b"]
@@ -122,8 +122,8 @@ def test_create_visit_with_cross_facility_study_returns_403(r5_setup):
         json={"status": "ACTIVE", "study_id": study_b.id},
         headers={"Authorization": f"Bearer {token_a}"},
     )
-    assert resp.status_code == 403
-    assert "Không có quyền truy cập dữ liệu của cơ sở khác." in resp.json()["detail"]
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Không tìm thấy ca khám."
 
 
 def test_create_visit_status_locked_synchronizes_is_locked(r5_setup):

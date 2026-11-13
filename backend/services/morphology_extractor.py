@@ -9,7 +9,7 @@ from scipy import ndimage as ndi
 from skimage.feature import peak_local_max
 from skimage.segmentation import watershed
 
-from backend.core.calibration import normalize_pixel_spacing
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
 
 
 def separate_and_count_follicles(
@@ -28,7 +28,7 @@ def separate_and_count_follicles(
     if fm.sum() == 0:
         return {
             "count": 0,
-            "count_in_range": 0 if normalize_pixel_spacing(pixel_spacing_mm) is not None else None,
+            "count_in_range": 0 if chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm) is not None else None,
             "diameters_px": [],
             "diameters_mm": None,
             "items": [],
@@ -117,7 +117,7 @@ def separate_and_count_follicles(
     # Sort items spatially in top-to-bottom, left-to-right order for readable 1..N labeling
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
 
-    spacing = normalize_pixel_spacing(pixel_spacing_mm)
+    spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
     items: list[dict] = []
     for idx, raw in enumerate(raw_items):
         item_id = idx + 1
@@ -150,7 +150,7 @@ def separate_and_count_follicles(
         "diameter_method": "equivalent_area_diameter",
     }
 
-    spacing = normalize_pixel_spacing(pixel_spacing_mm)
+    spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
     if spacing is not None and spacing > 0:
         d_mm = [float(d * spacing) for d in diameters_px]
         out["diameters_mm"] = d_mm
@@ -202,7 +202,7 @@ def separate_and_count_follicles_gradient(
     if fm.sum() == 0:
         return {
             "count": 0,
-            "count_in_range": 0 if normalize_pixel_spacing(pixel_spacing_mm) is not None else None,
+            "count_in_range": 0 if chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm) is not None else None,
             "diameters_px": [],
             "diameters_mm": None,
             "items": [],
@@ -315,7 +315,7 @@ def separate_and_count_follicles_gradient(
                     })
 
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
-    spacing = normalize_pixel_spacing(pixel_spacing_mm)
+    spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
     items: list[dict] = []
     for idx, raw in enumerate(raw_items):
         item_id = idx + 1
@@ -364,7 +364,7 @@ def separate_and_count_follicles_gradient(
 class MorphologicalFeatureExtractor:
     @staticmethod
     def _normalize_spacing(value):
-        return normalize_pixel_spacing(value)
+        return chuan_hoa_khoang_cach_diem_anh(value)
 
     def extract_features(self, img_gray: np.ndarray, binary_mask: np.ndarray, pixel_spacing_mm: float | None = None) -> dict:
         """
@@ -425,13 +425,13 @@ class MorphologicalFeatureExtractor:
         # Find contours
         contours, _ = cv2.findContours(mat_na, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
-            return self._empty_response()
+            return self._phan_hoi_rong()
 
         # Primary lesion contour
         main_cnt = max(contours, key=cv2.contourArea)
         area_px = float(cv2.contourArea(main_cnt))
         if area_px == 0:
-            return self._empty_response()
+            return self._phan_hoi_rong()
 
         # Calipers & Geometry
         rect = cv2.minAreaRect(main_cnt)
@@ -528,7 +528,7 @@ class MorphologicalFeatureExtractor:
             "requires_clinician_confirmation": True,
         }
 
-    def _empty_response(self):
+    def _phan_hoi_rong(self):
         return {
             "has_lesion": False,
             "lesion_count": 0,

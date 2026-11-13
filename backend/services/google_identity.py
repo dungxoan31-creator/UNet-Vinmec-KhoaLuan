@@ -11,14 +11,14 @@ class GoogleIdentityError(ValueError):
 
 
 @dataclass(frozen=True)
-class VerifiedGoogleIdentity:
+class DinhDanhGoogleDaXacMinh:
     subject: str
     email: str
     email_verified: bool
     hosted_domain: str | None
 
 
-def verify_google_id_token(credential: str, client_id: str) -> VerifiedGoogleIdentity:
+def xac_minh_token_ma_google(credential: str, client_id: str) -> DinhDanhGoogleDaXacMinh:
     """Verify a Google ID token signature, audience, issuer, and lifetime."""
     if not isinstance(credential, str) or not credential.strip() or not client_id.strip():
         raise GoogleIdentityError("Invalid Google credential.")
@@ -52,7 +52,7 @@ def verify_google_id_token(credential: str, client_id: str) -> VerifiedGoogleIde
         raise GoogleIdentityError("Invalid Google credential.")
 
     normalized_hosted_domain = hosted_domain.strip().lower() if isinstance(hosted_domain, str) and hosted_domain.strip() else None
-    return VerifiedGoogleIdentity(
+    return DinhDanhGoogleDaXacMinh(
         subject=subject.strip(),
         email=email.strip().lower(),
         email_verified=True,

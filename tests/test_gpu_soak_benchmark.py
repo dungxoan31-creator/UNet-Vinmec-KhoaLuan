@@ -6,12 +6,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-BENCHMARK_PATH = (
+DUONG_DAN_BENCHMARK = (
     Path(__file__).resolve().parents[1]
     / "scripts"
     / "gpu_soak.py"
 )
-SPEC = importlib.util.spec_from_file_location("synthetic_gpu_soak", BENCHMARK_PATH)
+SPEC = importlib.util.spec_from_file_location("synthetic_gpu_soak", DUONG_DAN_BENCHMARK)
 assert SPEC is not None and SPEC.loader is not None
 BENCHMARK = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BENCHMARK)

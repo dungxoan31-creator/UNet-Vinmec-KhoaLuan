@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 
-def extract_filename_laterality(filename: str) -> tuple[str | None, float]:
+def trich_xuat_ben_ten_tep(filename: str) -> tuple[str | None, float]:
     """Detects laterality (L/R) from filename tokens."""
     fn = os.path.splitext(os.path.basename(filename))[0].upper()
     tokens = re.split(r"[\s_\-\.\(\)\[\]]+", fn)
@@ -121,7 +121,7 @@ def extract_file_metadata(file_path: str, raw_filename: str | None = None) -> di
 
     # Fallback to filename token extraction for laterality if not from DICOM
     if result["laterality"]["value"] is None:
-        lat_fn, conf = extract_filename_laterality(fn)
+        lat_fn, conf = trich_xuat_ben_ten_tep(fn)
         if lat_fn:
             result["laterality"] = {
                 "value": lat_fn,

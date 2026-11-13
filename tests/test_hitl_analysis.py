@@ -167,7 +167,7 @@ def test_demo_and_technical_not_clinician():
         {"participant_code": "QA_ENGINEER", "role_verified": "verified_technical", "consent_status": "EXEMPT", "data_origin": "live"},
         {"participant_code": "DEMO_USER", "role_verified": "technical_fixture", "consent_status": "EXEMPT", "data_origin": "demo"},
     ]
-    res = analyze_hitl(sessions, references=None, participant_registry=registry)
+    res = analyze_hitl(sessions, references=None, so_dang_ky_nguoi_tham_gia=registry)
     assert res["summary"]["total_sessions"] == 3
     assert res["summary"]["clinician_sessions"] == 1
     assert res["summary"]["technical_sessions"] == 1
@@ -196,7 +196,7 @@ def test_self_declared_clinician_is_not_verified_participant():
             "disposition": "quarantine",
         }
     ]
-    res = analyze_hitl(sessions, references=None, participant_registry=registry)
+    res = analyze_hitl(sessions, references=None, so_dang_ky_nguoi_tham_gia=registry)
     assert res["summary"]["clinician_sessions"] == 0
     assert res["summary"]["verified_clinician_sessions"] == 0
     assert res["summary"]["unverified_sessions"] == 1
@@ -218,7 +218,7 @@ def test_missing_registry_quarantines_clinician_sessions():
             "tasks": [],
         }
     ]
-    res = analyze_hitl(sessions, references=None, participant_registry=None)
+    res = analyze_hitl(sessions, references=None, so_dang_ky_nguoi_tham_gia=None)
     assert res["summary"]["clinician_sessions"] == 0
     assert res["summary"]["verified_clinician_sessions"] == 0
     assert res["summary"]["unverified_sessions"] == 1
@@ -243,7 +243,7 @@ def test_repeated_sessions_count_one_participant():
             "disposition": "included",
         }
     ]
-    res = analyze_hitl(sessions, references=None, participant_registry=registry)
+    res = analyze_hitl(sessions, references=None, so_dang_ky_nguoi_tham_gia=registry)
     assert res["summary"]["total_sessions"] == 5
     assert res["summary"]["clinician_sessions"] == 5
     assert res["summary"]["verified_clinician_sessions"] == 5

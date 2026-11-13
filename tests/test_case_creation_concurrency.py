@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.core.case_idempotency import case_create_idempotency_digest
-from backend.core.patient_identity import patient_id_digest
-from backend.db.database import Base, PatientModel, StudyModel, get_db
+from backend.core.patient_identity import ma_bam_ma_benh_nhan
+from backend.db.database import Base, PatientModel, StudyModel, lay_db
 
 
 def test_simultaneous_case_creation_for_same_pid_creates_both_studies(
@@ -25,7 +25,7 @@ def test_simultaneous_case_creation_for_same_pid_creates_both_studies(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     patient_insert_barrier = Barrier(2)
 
     def synchronize_patient_inserts(_connection, _cursor, statement, _params, _context, _executemany):
@@ -56,13 +56,13 @@ def test_simultaneous_case_creation_for_same_pid_creates_both_studies(
         assert all(value.isascii() and value.isdigit() and len(value) == 6 for value in visit_numbers)
         with Session(engine) as db:
             assert db.query(PatientModel).filter_by(
-                source_pid_hmac=patient_id_digest(payload["patient_id"], facility_id="FAC-DEFAULT-TEST")
+                source_pid_hmac=ma_bam_ma_benh_nhan(payload["patient_id"], ma_co_so="FAC-DEFAULT-TEST")
             ).count() == 1
             assert db.query(StudyModel).count() == 2
             assert {study.visit_no for study in db.query(StudyModel).all()} == set(visit_numbers)
     finally:
         event.remove(engine, "before_cursor_execute", synchronize_patient_inserts)
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -79,7 +79,7 @@ def test_simultaneous_case_creation_with_same_idempotency_key_replays_one_study(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     patient_insert_barrier = Barrier(2)
 
     def synchronize_patient_inserts(_connection, _cursor, statement, _params, _context, _executemany):
@@ -115,5 +115,5 @@ def test_simultaneous_case_creation_with_same_idempotency_key_replays_one_study(
             assert db.query(StudyModel).filter_by(idempotency_key_digest=digest).count() == 1
     finally:
         event.remove(engine, "before_cursor_execute", synchronize_patient_inserts)
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

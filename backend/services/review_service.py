@@ -38,26 +38,26 @@ from backend.db.database import (
     UserModel,
 )
 from backend.schemas.schemas import BatchReviewRequest, DoctorReviewRequest
-from backend.services.case_lease_service import require_active_case_lease
-from backend.services.correction_access import require_case_read_access
-from backend.services.image_service import decode_ultrasound_image, get_image_calibration
+from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
+from backend.services.image_service import decode_ultrasound_image, lay_hieu_chuan_anh
 from backend.services.review_validation import validate_review_mask
 from backend.services.source_measurements import measure_source_mask
-from backend.services.user_roles import has_role
+from backend.services.user_roles import co_vai_tro
 
-_FINAL_REVIEW_STATUSES = {"SIGNED_PRELIM", "APPROVED", "LOCKED"}
+_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG = {"SIGNED_PRELIM", "APPROVED", "LOCKED"}
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_GOC_DU_AN = Path(__file__).resolve().parents[2]
 _LEGACY_ACTIVE_LEARNING_QUEUE_PATH = (
-    _PROJECT_ROOT / "metadata" / "active_learning_queue.jsonl"
+    _GOC_DU_AN / "metadata" / "active_learning_queue.jsonl"
 )
 
 
 def _resolve_active_learning_queue_path(
-    *, project_root: Path | str | None = None, data_dir: Path | str | None = None
+    *, goc_du_an: Path | str | None = None, data_dir: Path | str | None = None
 ) -> Path:
     """Place legacy review exports with runtime data, never in source metadata."""
-    root = Path(project_root) if project_root is not None else _PROJECT_ROOT
+    root = Path(goc_du_an) if goc_du_an is not None else _GOC_DU_AN
     configured_data_dir = data_dir if data_dir is not None else os.environ.get("APP_DATA_DIR")
     if configured_data_dir is None:
         runtime_dir = root / "data"
@@ -69,7 +69,7 @@ def _resolve_active_learning_queue_path(
 
 
 ACTIVE_LEARNING_QUEUE_PATH = _resolve_active_learning_queue_path()
-_LEGACY_QUEUE_LOCK = RLock()
+_KHOA_CHAN_HANG_DOI_CU = RLock()
 logger = logging.getLogger(__name__)
 
 
@@ -149,11 +149,11 @@ class LegacyActiveLearningCleanupTransaction:
             ),
             complete=False,
         )
-        self._remove_temporary_files(preserve_applied_backups=True)
+        self._go_danh_sach_tep_tam_thoi(preserve_applied_backups=True)
         self._close()
         return rollback_complete
 
-    def _remove_temporary_files(self, *, preserve_applied_backups):
+    def _go_danh_sach_tep_tam_thoi(self, *, preserve_applied_backups):
         for update in self._updates:
             temporary_paths = [update.get("replacement_path")]
             if not (preserve_applied_backups and update.get("applied")):
@@ -182,11 +182,11 @@ class LegacyActiveLearningCleanupTransaction:
 
 
 @contextmanager
-def _legacy_queue_file_lock(queue_path: Path):
+def _khoa_chan_tep_hang_doi_cu(duong_dan_hang_doi: Path):
     """Coordinate legacy JSONL append/rewrite operations across worker processes."""
-    lock_path = queue_path.with_name(f"{queue_path.name}.lock")
+    lock_path = duong_dan_hang_doi.with_name(f"{duong_dan_hang_doi.name}.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _LEGACY_QUEUE_LOCK, open(lock_path, "a+b") as lock_file:
+    with _KHOA_CHAN_HANG_DOI_CU, open(lock_path, "a+b") as lock_file:
         if os.name == "nt":
             import msvcrt
 
@@ -217,11 +217,11 @@ def _legacy_queue_file_lock(queue_path: Path):
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
-def _review_diagnosis_overrides(db: Session, review_request: DoctorReviewRequest) -> dict[str, Any]:
+def _review_diagnosis_overrides(db: Session, yeu_cau_ban_xem_xet: DoctorReviewRequest) -> dict[str, Any]:
     """Capture new or changed clinician descriptors relative to the prior saved review."""
     previous = (
         db.query(ReviewModel)
-        .filter(ReviewModel.image_id == review_request.image_id)
+        .filter(ReviewModel.image_id == yeu_cau_ban_xem_xet.image_id)
         .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc())
         .first()
     )
@@ -238,9 +238,9 @@ def _review_diagnosis_overrides(db: Session, review_request: DoctorReviewRequest
 
     previous_feedback = previous.hitl_feedback if previous and isinstance(previous.hitl_feedback, dict) else {}
     current_values = {
-        "lesion_type": clinical_value(review_request.lesion_type, lesion_type=True),
-        "orads": clinical_value(review_request.orads or review_request.orads_score),
-        "morphology_description": clinical_value(review_request.morphology_description),
+        "lesion_type": clinical_value(yeu_cau_ban_xem_xet.lesion_type, lesion_type=True),
+        "orads": clinical_value(yeu_cau_ban_xem_xet.orads or yeu_cau_ban_xem_xet.orads_score),
+        "morphology_description": clinical_value(yeu_cau_ban_xem_xet.morphology_description),
     }
     previous_values = {
         "lesion_type": clinical_value(previous.lesion_type, lesion_type=True) if previous else None,
@@ -258,32 +258,32 @@ def _review_diagnosis_overrides(db: Session, review_request: DoctorReviewRequest
         for key, value in current_values.items()
         if value != previous_values[key] and (value is not None or previous_values[key] is not None)
     }
-    changed.update(getattr(review_request, "clinician_overrides", None) or {})
+    changed.update(getattr(yeu_cau_ban_xem_xet, "clinician_overrides", None) or {})
     return changed
 
 
 def log_active_learning_sample(
-    image_id: str,
-    prediction_id: str,
-    doctor_action: str,
-    verified_mask_rle: dict[str, Any],
-    lesion_type: str,
+    ma_anh: str,
+    ma_du_doan: str,
+    hanh_dong_bac_si: str,
+    rle_mat_na_da_xac_minh: dict[str, Any],
+    loai_ton_thuong: str,
     clinician_overrides: dict[str, Any] | None = None,
-    actor_id: str = "UNVERIFIED_REVIEWER",
+    ma_tac_nhan: str = "UNVERIFIED_REVIEWER",
 ) -> dict[str, Any]:
     """Write a legacy JSONL export; review persistence uses the transactional DB queue."""
     ban_ghi = {
         "timestamp": datetime.now(UTC).isoformat(),
-        "image_id": image_id,
-        "prediction_id": prediction_id,
-        "doctor_action": doctor_action,
-        "lesion_type": lesion_type,
+        "image_id": ma_anh,
+        "prediction_id": ma_du_doan,
+        "doctor_action": hanh_dong_bac_si,
+        "lesion_type": loai_ton_thuong,
         "clinician_overrides": clinician_overrides or {},
-        "verified_mask_rle": verified_mask_rle,
-        "actor_id": actor_id,
+        "verified_mask_rle": rle_mat_na_da_xac_minh,
+        "actor_id": ma_tac_nhan,
     }
     queue_path = Path(ACTIVE_LEARNING_QUEUE_PATH)
-    with _legacy_queue_file_lock(queue_path):
+    with _khoa_chan_tep_hang_doi_cu(queue_path):
         queue_path.parent.mkdir(parents=True, exist_ok=True)
         with open(queue_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(ban_ghi, ensure_ascii=False) + "\n")
@@ -293,10 +293,10 @@ def log_active_learning_sample(
 
 
 def prepare_legacy_active_learning_cleanup(
-    image_ids: list[str],
+    danh_sach_ma_anh: list[str],
 ) -> LegacyActiveLearningCleanupTransaction:
     """Stage JSONL cleanup and retain backups/locks until DB commit or rollback."""
-    target_image_ids = set(image_ids)
+    target_image_ids = set(danh_sach_ma_anh)
     if not target_image_ids:
         return LegacyActiveLearningCleanupTransaction(
             LegacyActiveLearningCleanupResult(removed_count=0, complete=True),
@@ -321,7 +321,7 @@ def prepare_legacy_active_learning_cleanup(
     cleanup_complete = True
     try:
         for queue_path in sorted(unique_paths, key=lambda item: os.path.normcase(str(item.resolve(strict=False)))):
-            lock_stack.enter_context(_legacy_queue_file_lock(queue_path))
+            lock_stack.enter_context(_khoa_chan_tep_hang_doi_cu(queue_path))
 
         for queue_path in unique_paths:
             if not _active_learning_queue_file_exists(queue_path):
@@ -418,10 +418,10 @@ def prepare_legacy_active_learning_cleanup(
 
 
 def remove_legacy_active_learning_samples(
-    image_ids: list[str],
+    danh_sach_ma_anh: list[str],
 ) -> LegacyActiveLearningCleanupResult:
     """Remove samples immediately, rolling back every export if any file fails."""
-    transaction = prepare_legacy_active_learning_cleanup(image_ids)
+    transaction = prepare_legacy_active_learning_cleanup(danh_sach_ma_anh)
     if not transaction.complete:
         transaction.rollback()
         return transaction.result
@@ -433,9 +433,9 @@ def remove_legacy_active_learning_samples(
     return transaction.result
 
 
-def _active_learning_queue_file_exists(queue_path: Path) -> bool:
+def _active_learning_queue_file_exists(duong_dan_hang_doi: Path) -> bool:
     try:
-        queue_stat = os.stat(queue_path)
+        queue_stat = os.stat(duong_dan_hang_doi)
     except FileNotFoundError:
         return False
     if not stat.S_ISREG(queue_stat.st_mode):
@@ -444,7 +444,7 @@ def _active_learning_queue_file_exists(queue_path: Path) -> bool:
 
 
 
-def compute_request_hash(request: BatchReviewRequest) -> str:
+def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
     reviews_data = []
     for r in request.reviews:
         fb = r.hitl_feedback.model_dump() if r.hitl_feedback else {}
@@ -482,7 +482,7 @@ def compute_request_hash(request: BatchReviewRequest) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _claim_hitl_session_for_review(db: Session, sess: HITLSessionModel, review_batch_id: str) -> None:
+def _claim_hitl_session_for_review(db: Session, sess: HITLSessionModel, ma_batch_ban_xem_xet: str) -> None:
     rows_updated = (
         db.query(HITLSessionModel)
         .filter(
@@ -492,7 +492,7 @@ def _claim_hitl_session_for_review(db: Session, sess: HITLSessionModel, review_b
         )
         .update(
             {
-                HITLSessionModel.review_batch_id: review_batch_id,
+                HITLSessionModel.review_batch_id: ma_batch_ban_xem_xet,
                 HITLSessionModel.status: "INCOMPLETE",
             },
             synchronize_session=False,
@@ -508,8 +508,8 @@ def persist_single_review(
     review_req: DoctorReviewRequest,
     user: UserModel,
     *,
-    inference_engine,
-    image_preprocessor,
+    engine_suy_luan,
+    bo_tien_xu_ly_anh,
 ) -> dict[str, Any]:
     """Adapt the single-review contract to the same atomic persistence service."""
     if review_req.expected_revision is None:
@@ -536,9 +536,9 @@ def persist_single_review(
         db,
         batch_request,
         user,
-        allow_partial=True,
-        inference_engine=inference_engine,
-        image_preprocessor=image_preprocessor,
+        cho_phep_mot_phan=True,
+        engine_suy_luan=engine_suy_luan,
+        bo_tien_xu_ly_anh=bo_tien_xu_ly_anh,
     )
     first_review = result["reviews"][0]
     return {
@@ -556,15 +556,15 @@ def persist_review_batch(
     db: Session,
     request: BatchReviewRequest,
     user: UserModel,
-    allow_partial: bool = False,
+    cho_phep_mot_phan: bool = False,
     *,
-    inference_engine,
-    image_preprocessor,
+    engine_suy_luan,
+    bo_tien_xu_ly_anh,
 ) -> dict[str, Any]:
-    if not has_role(user, "DOCTOR"):
+    if not co_vai_tro(user, "DOCTOR"):
         raise HTTPException(status_code=403, detail="Chỉ bác sĩ (DOCTOR) mới có quyền lưu rà soát.")
 
-    current_hash = compute_request_hash(request)
+    current_hash = tinh_ma_bam_yeu_cau(request)
     req_id_str = str(request.request_id)
 
     # 1. Idempotency Check
@@ -580,11 +580,11 @@ def persist_review_batch(
     study = db.query(StudyModel).filter(StudyModel.id == request.study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
-    require_case_read_access(db, user, study)
-    if study.status in _FINAL_REVIEW_STATUSES:
+    yeu_cau_truy_cap_doc_ca_benh(db, user, study)
+    if study.status in _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG:
         raise HTTPException(status_code=409, detail="Ca đã ký hoặc khóa, không thể thay đổi rà soát.")
 
-    require_active_case_lease(
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         request.study_id,
         user,
@@ -608,7 +608,7 @@ def persist_review_batch(
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
         if hitl_sess.study_id != request.study_id:
             raise HTTPException(status_code=422, detail="Phiên HITL không thuộc ca khảo sát.")
-        if hitl_sess.actor_id != user.username and not has_role(user, "ADMIN"):
+        if hitl_sess.actor_id != user.username and not co_vai_tro(user, "ADMIN"):
             raise HTTPException(status_code=403, detail="Chỉ người tạo phiên HITL mới có quyền liên kết rà soát.")
 
     if hitl_sess and hitl_sess.status in {"COMPLETED", "ABORTED"}:
@@ -635,16 +635,16 @@ def persist_review_batch(
         if None in study_lateralities or len(study_lateralities) > 1:
             raise HTTPException(status_code=422, detail="Không thể xác nhận hai bên cho ca có vị trí buồng trứng không xác định.")
 
-    if not allow_partial and set(danh_sach_ma_anh) != set(study_images):
+    if not cho_phep_mot_phan and set(danh_sach_ma_anh) != set(study_images):
         raise HTTPException(status_code=422, detail="Cần rà soát từng ảnh của ca trước khi xác nhận toàn bộ khảo sát.")
 
-    if study.ovary_side == "BOTH" and not allow_partial:
+    if study.ovary_side == "BOTH" and not cho_phep_mot_phan:
         reviewed_lateralities = {study_images[r.image_id].laterality for r in request.reviews}
         if not {"L", "R"}.issubset(reviewed_lateralities):
             raise HTTPException(status_code=422, detail="Ca hai bên yêu cầu rà soát đầy đủ cả hai ảnh (trái và phải).")
 
     # 6. Predictions & Mask Validation
-    engine_inst = inference_engine
+    engine_inst = engine_suy_luan
     validated_items = []
     for r in request.reviews:
         pred = db.query(PredictionModel).filter(PredictionModel.id == r.prediction_id).first()
@@ -674,13 +674,13 @@ def persist_review_batch(
         review_summaries = []
 
         for r, img_rec, pred in validated_items:
-            hieu_chuan = get_image_calibration(img_rec)
+            hieu_chuan = lay_hieu_chuan_anh(img_rec)
             decoded = decode_ultrasound_image(img_rec.raw_path) if (img_rec.raw_path and os.path.isfile(img_rec.raw_path)) else None
             if decoded is not None:
                 meas = measure_source_mask(
                     decoded,
                     r.verified_mask_rle,
-                    image_preprocessor,
+                    bo_tien_xu_ly_anh,
                     engine_inst,
                     hieu_chuan,
                 )
@@ -816,7 +816,7 @@ def persist_review_batch(
         rows_updated = db.query(StudyModel).filter(
             StudyModel.id == study.id,
             StudyModel.review_revision == request.expected_revision,
-            StudyModel.status.notin_(_FINAL_REVIEW_STATUSES),
+            StudyModel.status.notin_(_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG),
         ).update(
             {
                 StudyModel.review_revision: new_revision,

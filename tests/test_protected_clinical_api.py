@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.db.database import Base, UserModel, UserRoleGrantModel, get_db
+from backend.db.database import Base, UserModel, UserRoleGrantModel, lay_db
 
 
 def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeypatch):
@@ -24,7 +24,7 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             prompt_payload = {"image_id": "any-image-id", "box": [0, 0, 8, 8]}
@@ -250,7 +250,7 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
                 assert phan_hoi.status_code == 403, (duong_dan, phan_hoi.status_code, phan_hoi.text)
             assert client.get("/api/evaluation/samples", headers=admin_headers).status_code == 503
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -346,8 +346,8 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
         with Session(engine) as db:
             yield db
 
-    previous_override = app.dependency_overrides.get(get_db)
-    app.dependency_overrides[get_db] = temporary_db
+    previous_override = app.dependency_overrides.get(lay_db)
+    app.dependency_overrides[lay_db] = temporary_db
     token_a = create_access_token({"sub": "synthetic_doctor_a", "uid": "synthetic-doctor-a", "token_version": 1})
     token_b = create_access_token({"sub": "synthetic_doctor_b", "uid": "synthetic-doctor-b", "token_version": 1})
     admin_token = create_access_token({"sub": "synthetic_admin_only", "uid": "synthetic-admin-only", "token_version": 1})
@@ -370,9 +370,9 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
             assert phan_hoi_quan_tri_vien.status_code == 403, phan_hoi_quan_tri_vien.text
     finally:
         if previous_override is None:
-            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(lay_db, None)
         else:
-            app.dependency_overrides[get_db] = previous_override
+            app.dependency_overrides[lay_db] = previous_override
         engine.dispose()
 
     with Session(engine) as db:

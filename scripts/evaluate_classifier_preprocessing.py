@@ -20,12 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 def evaluate():
-    from ai_training.mmotu_label_schema import MMOTU_8_CLASSES
-    from ai_training.train_classifier_8class import parse_class_labels, validate_image_level_partitions
+    from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8
+    from ai_training.train_classifier_8class import phan_tich_danh_sach_nhan_lop, validate_image_level_partitions
     from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier
 
-    train = parse_class_labels(ROOT / "metadata/mmotu_2d_train_cls.txt", ROOT / "dataset/2d/images")
-    val = parse_class_labels(ROOT / "metadata/mmotu_2d_val_cls.txt", ROOT / "dataset/2d/images")
+    train = phan_tich_danh_sach_nhan_lop(ROOT / "metadata/mmotu_2d_train_cls.txt", ROOT / "dataset/2d/images")
+    val = phan_tich_danh_sach_nhan_lop(ROOT / "metadata/mmotu_2d_val_cls.txt", ROOT / "dataset/2d/images")
     split_audit = validate_image_level_partitions(train, val)
     hashes = [record["image_sha256"] for record in val]
     if len(hashes) != len(set(hashes)):
@@ -44,7 +44,7 @@ def evaluate():
                 raise RuntimeError(f"Classifier unavailable: {result}")
             scores = result["probabilities"]
             du_doan = max(scores, key=scores.get)
-            results[key].append((MMOTU_8_CLASSES.index(du_doan), result["status"] == "PREDICTED"))
+            results[key].append((DANH_SACH_LOP_MMOTU_8.index(du_doan), result["status"] == "PREDICTED"))
         if (index + 1) % 100 == 0:
             print(f"Evaluated {index + 1}/{len(val)} image-level validation samples", flush=True)
     metrics = {}

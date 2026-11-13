@@ -6,7 +6,7 @@ import numpy as np
 from scipy import ndimage
 
 
-def score_masks(pred: np.ndarray, gt: np.ndarray) -> dict[str, Any]:
+def cham_diem_danh_sach_mat_na(pred: np.ndarray, gt: np.ndarray) -> dict[str, Any]:
     """Score a pair of predicted and ground truth 2D binary masks."""
     if pred.ndim != 2 or gt.ndim != 2:
         raise ValueError(f"Both masks must be 2D, got pred {pred.shape} and gt {gt.shape}")
@@ -161,7 +161,7 @@ def _calc_stats(values: list[float | None]) -> dict[str, Any]:
     }
 
 
-def aggregate_metrics(rows: list[dict[str, Any]], bootstrap_seed: int = 42) -> dict[str, Any]:
+def aggregate_metrics(rows: list[dict[str, Any]], hat_giong_khoi_dong: int = 42) -> dict[str, Any]:
     """Aggregate per-image metric rows into primary, secondary and patient-level statistics."""
     # 1. Primary: macro on non-empty GT
     nonempty_rows = [r for r in rows if not r.get("gt_empty", False)]
@@ -202,7 +202,7 @@ def aggregate_metrics(rows: list[dict[str, Any]], bootstrap_seed: int = 42) -> d
         # Bootstrap CI
         unique_patients = list(patient_groups.keys())
         if len(unique_patients) >= 2:
-            rng = np.random.RandomState(bootstrap_seed)
+            rng = np.random.RandomState(hat_giong_khoi_dong)
             boot_means = []
             for _ in range(2000):
                 boot_pids = rng.choice(unique_patients, size=len(unique_patients), replace=True)

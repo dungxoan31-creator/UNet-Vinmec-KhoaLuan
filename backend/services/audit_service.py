@@ -11,24 +11,24 @@ def record_clinical_access(
     db: Session,
     user: UserModel,
     *,
-    action_type: str,
-    entity_name: str,
-    entity_id: str,
+    loai_hanh_dong: str,
+    ten_thuc_the: str,
+    ma_thuc_the: str,
     outcome: str = "ALLOWED",
-    study_id: str | None = None,
+    ma_ca_chup: str | None = None,
     route_template: str | None = None,
 ) -> None:
     """Persist a read decision without patient values, image bytes, or client claims."""
     details = {"outcome": outcome}
-    if study_id and study_id != entity_id:
-        details["study_id"] = study_id
+    if ma_ca_chup and ma_ca_chup != ma_thuc_the:
+        details["study_id"] = ma_ca_chup
     if route_template:
         details["route_template"] = route_template
     db.add(
         AuditLogModel(
-            entity_name=entity_name,
-            entity_id=entity_id,
-            action_type=action_type,
+            entity_name=ten_thuc_the,
+            entity_id=ma_thuc_the,
+            action_type=loai_hanh_dong,
             actor_id=user.username,
             details=details,
             timestamp=datetime.now(UTC),

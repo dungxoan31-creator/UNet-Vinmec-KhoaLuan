@@ -7,24 +7,24 @@ import os
 import cv2
 from PIL import Image
 
-from backend.core.calibration import normalize_pixel_spacing
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
 from backend.core.image_utils import cv2_imread_unicode, is_within_decoded_image_limit
-from backend.services.source_measurements import calibration_metadata
+from backend.services.source_measurements import du_lieu_mo_ta_hieu_chuan
 
 logger = logging.getLogger(__name__)
 
 
-def validate_pixel_spacing(spacing: float | None) -> float | None:
+def kiem_tra_hop_le_khoang_cach_diem_anh(spacing: float | None) -> float | None:
     """Return a usable millimeter scale, rejecting invalid supplied values."""
     if spacing is None:
         return None
-    normalized = normalize_pixel_spacing(spacing)
+    normalized = chuan_hoa_khoang_cach_diem_anh(spacing)
     if normalized is None:
         raise ValueError("pixel_spacing_mm must be positive, finite, and within the safe measurement range.")
     return normalized
 
 
-def is_single_frame_ultrasound_dicom(dicom) -> bool:
+def la_dicom_sieu_am_khung_don(dicom) -> bool:
     """The 2D model accepts a single ultrasound still image, not cine or other modalities."""
     try:
         return str(dicom.get("Modality", "")).upper() == "US" and int(dicom.get("NumberOfFrames", 1)) == 1
@@ -59,7 +59,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
         import pydicom
 
         dicom = pydicom.dcmread(file_path)
-        if not is_single_frame_ultrasound_dicom(dicom):
+        if not la_dicom_sieu_am_khung_don(dicom):
             return None
         if not is_within_decoded_image_limit(
             getattr(dicom, "Columns", None), getattr(dicom, "Rows", None)
@@ -156,7 +156,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
         return None
 
 
-def extract_dicom_calibration_spacing(file_path: str) -> float | None:
+def trich_xuat_khoang_cach_hieu_chuan_dicom(file_path: str) -> float | None:
     """Extract isotropic millimeters per pixel from validated DICOM distance tags."""
     if not file_path.lower().endswith(".dcm"):
         return None
@@ -213,7 +213,7 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
             ):
                 # Apply the same arithmetic bound used at every other calibration
                 # boundary after rounding; tiny values may round to zero.
-                return normalize_pixel_spacing(round(spacing_x, 4))
+                return chuan_hoa_khoang_cach_diem_anh(round(spacing_x, 4))
             return None
 
         pixel_spacing = dcm.get("PixelSpacing")
@@ -226,21 +226,21 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
                 and column_spacing > 0
                 and math.isclose(row_spacing, column_spacing, rel_tol=0.001)
             ):
-                return normalize_pixel_spacing(round(row_spacing, 4))
+                return chuan_hoa_khoang_cach_diem_anh(round(row_spacing, 4))
     except Exception as exc:
         logger.info("DICOM calibration tags could not be read: %s", exc)
     return None
 
 
-def get_image_calibration(image_record) -> dict:
+def lay_hieu_chuan_anh(image_record) -> dict:
     """Return stored scale metadata without guessing legacy provenance."""
     duong_dan_tho = getattr(image_record, "raw_path", None)
     dicom_spacing = (
-        extract_dicom_calibration_spacing(duong_dan_tho)
+        trich_xuat_khoang_cach_hieu_chuan_dicom(duong_dan_tho)
         if isinstance(duong_dan_tho, (str, os.PathLike)) and os.path.isfile(duong_dan_tho)
         else None
     )
-    return calibration_metadata(
+    return du_lieu_mo_ta_hieu_chuan(
         getattr(image_record, "pixel_spacing_mm", None), dicom_spacing,
         getattr(image_record, "calibration_source", None),
     )

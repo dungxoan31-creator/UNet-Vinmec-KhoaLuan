@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import create_access_token
-from backend.db.database import Base, FacilityModel, PatientDirectoryModel, StudyModel, UserModel, get_db
+from backend.db.database import Base, FacilityModel, PatientDirectoryModel, StudyModel, UserModel, lay_db
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def patient_directory_env(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app)
     try:
         yield {
@@ -53,7 +53,7 @@ def patient_directory_env(tmp_path, monkeypatch):
             "token_unassigned": create_access_token({"sub": "dir-doctor-unassigned", "uid": "dir-doctor-unassigned"}),
         }
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         client.close()
         engine.dispose()
 

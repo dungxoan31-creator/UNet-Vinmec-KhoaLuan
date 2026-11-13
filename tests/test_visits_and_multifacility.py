@@ -210,12 +210,12 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
     verified_patient = get_or_create_patient(
         db,
         f"VALID-SOURCE-PID-{suffix}",
-        facility_id=facility_a.id,
+        ma_co_so=facility_a.id,
     )
     foreign_patient = get_or_create_patient(
         db,
         f"FOREIGN-SOURCE-PID-{suffix}",
-        facility_id=facility_b.id,
+        ma_co_so=facility_b.id,
     )
     danh_sach_benh_nhan = {
         "legacy": legacy_patient,

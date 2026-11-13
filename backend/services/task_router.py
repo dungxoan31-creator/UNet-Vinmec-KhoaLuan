@@ -29,7 +29,7 @@ class TaskType(StrEnum):
 
 
 @dataclass(frozen=True)
-class TaskCapability:
+class NangLucTacVu:
     task_id: str
     name: str
     name_vi: str
@@ -46,8 +46,8 @@ class TaskCapability:
     supported_modalities: list[str]
 
 
-SYSTEM_CAPABILITIES: list[TaskCapability] = [
-    TaskCapability(
+SYSTEM_CAPABILITIES: list[NangLucTacVu] = [
+    NangLucTacVu(
         task_id=TaskType.LESION_SEGMENTATION.value,
         name="Ovarian Lesion / Cyst / Tumor Segmentation",
         name_vi="Phân đoạn tổn thương U / Nang buồng trứng",
@@ -70,7 +70,7 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
         requires_multimodal_data=False,
         supported_modalities=["2D Ultrasound B-mode", "Color Doppler", "DICOM 2D (.dcm)"],
     ),
-    TaskCapability(
+    NangLucTacVu(
         task_id=TaskType.CALIPER_CDSS.value,
         name="Automated Caliper & Deterministic CDSS (O-RADS / IOTA)",
         name_vi="Đo Caliper tự động & Động cơ CDSS (O-RADS / IOTA)",
@@ -92,7 +92,7 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
         requires_multimodal_data=False,
         supported_modalities=["DICOM 2D (.dcm)", "Calibrated 2D Raster (JPG, PNG)"],
     ),
-    TaskCapability(
+    NangLucTacVu(
         task_id=TaskType.LESION_MORPHOLOGY_8CLASS.value,
         name="Ovarian Lesion Morphology 8-Class Classifier (Research)",
         name_vi="Phân loại 8 nhóm hình thái tổn thương buồng trứng (Nghiên cứu)",
@@ -114,7 +114,7 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
         requires_multimodal_data=False,
         supported_modalities=["2D Ultrasound B-mode", "Color Doppler"],
     ),
-    TaskCapability(
+    NangLucTacVu(
         task_id=TaskType.PCOS_PCOM_ANALYSIS.value,
         name="PCOS / PCOM Multimodal Clinical Analysis",
         name_vi="Phân tích đa phương thức Buồng trứng đa nang (PCOS / PCOM)",
@@ -140,7 +140,7 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
         requires_multimodal_data=True,
         supported_modalities=["Transvaginal 2D Ultrasound", "Clinical Lab Values (Serum Androgens, LH/FSH)"],
     ),
-    TaskCapability(
+    NangLucTacVu(
         task_id=TaskType.FOLLICLE_DETECTION_COUNTING.value,
         name="Automated Ovarian Follicle Detection & Counting",
         name_vi="Tự động phát hiện và đếm nang noãn buồng trứng",
@@ -162,7 +162,7 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
         requires_multimodal_data=False,
         supported_modalities=["High-resolution Transvaginal Ultrasound (2D/3D)", "Cine Loop"],
     ),
-    TaskCapability(
+    NangLucTacVu(
         task_id=TaskType.OVARIAN_TORSION_ALERT.value,
         name="Emergency Ovarian / Adnexal Torsion Clinical Decision Support",
         name_vi="Hỗ trợ nhận diện dấu hiệu cấp cứu Xoắn buồng trứng / Phần phụ",
@@ -194,15 +194,15 @@ SYSTEM_CAPABILITIES: list[TaskCapability] = [
 class TaskRouterService:
     """Service providing queryable capabilities and multi-task routing metadata."""
 
-    def __init__(self, capabilities: list[TaskCapability] | None = None) -> None:
+    def __init__(self, capabilities: list[NangLucTacVu] | None = None) -> None:
         self._capabilities = capabilities or SYSTEM_CAPABILITIES
 
     def list_capabilities(self) -> list[dict[str, Any]]:
         return [asdict(cap) for cap in self._capabilities]
 
-    def get_capability_by_id(self, task_id: str) -> dict[str, Any] | None:
+    def lay_nang_luc_theo_ma(self, ma_tac_vu: str) -> dict[str, Any] | None:
         for cap in self._capabilities:
-            if cap.task_id == task_id:
+            if cap.task_id == ma_tac_vu:
                 return asdict(cap)
         return None
 

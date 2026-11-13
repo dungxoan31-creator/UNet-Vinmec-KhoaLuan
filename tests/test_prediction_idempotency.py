@@ -4,7 +4,7 @@ import sqlite3
 from uuid import uuid4
 
 from backend.core.prediction_idempotency import prediction_idempotency_digests
-from backend.db.database import _migrate_prediction_idempotency_on_connection
+from backend.db.database import _migrate_idempotency_du_doan_tren_ket_noi
 
 
 def test_prediction_idempotency_digest_is_actor_and_payload_scoped():
@@ -22,7 +22,7 @@ def test_legacy_prediction_table_migrates_idempotency_and_response_fields():
     connection = sqlite3.connect(":memory:")
     try:
         connection.execute("CREATE TABLE predictions (id VARCHAR(36) PRIMARY KEY, image_id VARCHAR(36))")
-        _migrate_prediction_idempotency_on_connection(connection.cursor())
+        _migrate_idempotency_du_doan_tren_ket_noi(connection.cursor())
         columns = {row[1] for row in connection.execute("PRAGMA table_info(predictions)")}
         assert {
             "idempotency_key_digest",

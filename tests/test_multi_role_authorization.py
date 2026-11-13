@@ -19,8 +19,8 @@ from backend.db.database import (
     UserRoleGrantModel,
 )
 from backend.schemas.schemas import UserProfile
-from backend.services.facility_service import check_facility_access, is_global_admin
-from backend.services.correction_access import require_case_read_access
+from backend.services.facility_service import kiem_tra_truy_cap_co_so, is_global_admin
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.user_roles import roles_for
 
 
@@ -98,13 +98,13 @@ def test_dual_role_global_admin_and_scoped_doctor(role_engine):
         assert require_clinical(admin) is admin
         assert require_case_reader(admin) is admin
         assert is_global_admin(admin) is True
-        check_facility_access(admin, role_engine["facility_a_id"])
-        check_facility_access(admin, role_engine["facility_b_id"])
+        kiem_tra_truy_cap_co_so(admin, role_engine["facility_a_id"])
+        kiem_tra_truy_cap_co_so(admin, role_engine["facility_b_id"])
 
         assert require_clinical(doctor) is doctor
-        check_facility_access(doctor, role_engine["facility_a_id"])
+        kiem_tra_truy_cap_co_so(doctor, role_engine["facility_a_id"])
         with pytest.raises(HTTPException) as denied:
-            check_facility_access(doctor, role_engine["facility_b_id"])
+            kiem_tra_truy_cap_co_so(doctor, role_engine["facility_b_id"])
         assert denied.value.status_code == 403
         with pytest.raises(HTTPException) as not_admin:
             require_admin(doctor)
@@ -162,7 +162,7 @@ def test_global_admin_dual_role_does_not_inherit_global_clinical_scope(role_engi
         )
 
         with pytest.raises(HTTPException) as denied:
-            require_case_read_access(db, admin, study)
+            yeu_cau_truy_cap_doc_ca_benh(db, admin, study)
 
         assert denied.value.status_code == 404
 
@@ -177,6 +177,6 @@ def test_doctor_cannot_read_case_assigned_to_another_doctor(role_engine):
         )
 
         with pytest.raises(HTTPException) as denied:
-            require_case_read_access(db, doctor, study)
+            yeu_cau_truy_cap_doc_ca_benh(db, doctor, study)
 
         assert denied.value.status_code == 404

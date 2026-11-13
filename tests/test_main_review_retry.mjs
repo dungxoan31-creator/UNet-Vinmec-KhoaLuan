@@ -71,8 +71,8 @@ async function bootMainWithIsolatedImports() {
   globalThis.__onlineRetryViewer = null;
   const stubs = new Map([
     ['./branding.js', 'export function applyBrandIdentity() {}'],
-    ['./auth.js?v=20261108-v5-remediated', 'export async function restoreSession() {} export function sessionMonitor() {}'],
-    ['./navigation.js?v=20261108-v5-remediated', 'export function bindGlobal() {} export async function navigate() {}'],
+    ['./auth.js?v=20261113-google-button', 'export async function restoreSession() {} export function sessionMonitor() {}'],
+    ['./navigation.js?v=20261113-menu-cleanup', 'export function bindGlobal() {} export async function navigate() {}'],
     ['./workflow.js', 'export function nextCase() {}'],
     ['./viewer.js', 'export function currentViewer() { return globalThis.__onlineRetryViewer; }'],
     ['./state.js', 'export const state = globalThis.__onlineRetryState;'],

@@ -87,9 +87,9 @@ def test_baseline_threshold_keeps_small_regions():
 
 
 def test_admin_overview_has_no_fabricated_benchmark():
-    from backend.services.model_service import ModelRegistry
+    from backend.services.model_service import SoDangKyMoHinh
 
-    registry = ModelRegistry.__new__(ModelRegistry)
+    registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {}
     registry.primary_model_key = "attention_unet"
     registry.ensemble_enabled = False
@@ -104,7 +104,7 @@ def test_admin_overview_has_no_fabricated_benchmark():
 def test_admin_overview_reports_loaded_architecture_not_internal_key(monkeypatch):
     from backend.app.config import model_registry
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     monkeypatch.setattr(adapter, "is_loaded", True)
     assert adapter.is_loaded
     overview = model_registry.get_admin_overview()
@@ -139,9 +139,9 @@ def test_deployed_baseline_uses_one_forward_pass_without_prediction_overrides():
     engine.model = ConstantModel()
     engine.morph_extractor = EmptyMorphology()
     engine.model_checksum = "test"
-    engine.calculate_uncertainty = lambda *_args: {"is_uncertain": False, "uncertainty_level": "LOW"}
-    engine.extract_calipers_and_measurements = lambda *_args, **_kwargs: {}
-    engine.generate_overlay_base64 = lambda *_args: ""
+    engine.tinh_do_bat_dinh = lambda *_args: {"is_uncertain": False, "uncertainty_level": "LOW"}
+    engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do = lambda *_args, **_kwargs: {}
+    engine.sinh_base64_lop_phu = lambda *_args: ""
 
     result = engine.run_inference(torch.zeros((1, 1, 8, 8)), np.zeros((8, 8), dtype=np.uint8))
     assert engine.model.calls == 1
@@ -219,9 +219,9 @@ def test_predict_rejects_missing_checkpoint(monkeypatch):
     from backend.app.config import model_registry
     from backend.app.routers import inference
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     monkeypatch.setattr(adapter, "is_loaded", False)
-    monkeypatch.setattr(inference, "require_active_case_lease", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(inference, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
 
     class Query:
         def filter(self, *_args, **_kwargs):
@@ -257,7 +257,7 @@ def test_review_stores_final_mask_and_prediction_link():
 
     from backend.app.routers.reviews import submit_doctor_review
     from backend.db.database import Base, ImageModel, PatientModel, PredictionModel, ReviewModel, StudyModel, UserModel
-    from backend.services.case_lease_service import acquire_case_lease
+    from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -272,7 +272,7 @@ def test_review_stores_final_mask_and_prediction_link():
         db.commit()
 
         page_instance_id = "test-page-hitl-0123456789abcdef"
-        lease = acquire_case_lease(
+        lease = chiem_giu_quyen_giu_ca_benh(
             db,
             "study-1",
             nguoi_xem_xet,

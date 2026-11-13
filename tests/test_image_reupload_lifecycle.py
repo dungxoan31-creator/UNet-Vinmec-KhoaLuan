@@ -19,8 +19,8 @@ from backend.db.database import (
     ImageModel,
     StudyModel,
     UserModel,
-    _migrate_image_quality_lifecycle_on_connection,
-    get_db,
+    _migrate_vong_doi_chat_luong_anh_tren_ket_noi,
+    lay_db,
 )
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
@@ -72,16 +72,16 @@ def image_lifecycle_env(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    previous_db_override = app.dependency_overrides.get(get_db)
-    app.dependency_overrides[get_db] = temporary_db
+    previous_db_override = app.dependency_overrides.get(lay_db)
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(upload_root))
     client = TestClient(app, raise_server_exceptions=False)
     try:
         yield {"app": app, "client": client, "engine": engine, "upload_root": upload_root}
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         if previous_db_override is not None:
-            app.dependency_overrides[get_db] = previous_db_override
+            app.dependency_overrides[lay_db] = previous_db_override
         client.close()
         engine.dispose()
 
@@ -95,8 +95,8 @@ def _png(seed: int = 90) -> bytes:
     return buffer.tobytes()
 
 
-def _lease_headers(client, active_case_lease):
-    lease = active_case_lease(client, "study")
+def _headers_quyen_giu(client, quyen_giu_ca_benh_dang_hoat_dong):
+    lease = quyen_giu_ca_benh_dang_hoat_dong(client, "study")
     return {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": lease["page_instance_id"],
@@ -108,17 +108,17 @@ def _upload(
     contents: bytes,
     *,
     headers=None,
-    idempotency_key=None,
+    khoa_idempotency=None,
     replaces_image_id=None,
-    expected_revision=None,
+    ban_sua_doi_ky_vong=None,
 ):
     request_headers = dict(headers or {})
-    if idempotency_key:
-        request_headers["Idempotency-Key"] = str(idempotency_key)
+    if khoa_idempotency:
+        request_headers["Idempotency-Key"] = str(khoa_idempotency)
     if replaces_image_id is not None:
         request_headers["X-Replaces-Image-Id"] = replaces_image_id
-    if expected_revision is not None:
-        request_headers["X-Case-Expected-Revision"] = str(expected_revision)
+    if ban_sua_doi_ky_vong is not None:
+        request_headers["X-Case-Expected-Revision"] = str(ban_sua_doi_ky_vong)
     return client.post(
         "/api/upload",
         headers=request_headers,
@@ -127,14 +127,14 @@ def _upload(
     )
 
 
-def _mark_for_reupload(client, image_id, headers, expected_revision, reason="blurred edge"):
+def _mark_for_reupload(client, ma_anh, headers, ban_sua_doi_ky_vong, reason="blurred edge"):
     return client.post(
         "/api/validate-image",
         params={
-            "image_id": image_id,
+            "image_id": ma_anh,
             "quality_status": "NEEDS_REUPLOAD",
             "quality_reason": reason,
-            "expected_revision": expected_revision,
+            "expected_revision": ban_sua_doi_ky_vong,
         },
         headers=headers,
     )
@@ -145,8 +145,8 @@ def test_first_pending_upload_is_lease_free_and_retry_replays_same_image(image_l
     key = uuid4()
     contents = _png()
 
-    first = _upload(client, contents, idempotency_key=key)
-    replay = _upload(client, contents, idempotency_key=key)
+    first = _upload(client, contents, khoa_idempotency=key)
+    replay = _upload(client, contents, khoa_idempotency=key)
     case_detail = client.get("/api/cases/study")
 
     assert first.status_code == 200, first.text
@@ -174,7 +174,7 @@ def test_first_pending_upload_without_lease_is_rejected_when_workstation_lease_e
     client = image_lifecycle_env["client"]
     active_case_lease(client, "study")
 
-    response = _upload(client, _png(), idempotency_key=uuid4())
+    response = _upload(client, _png(), khoa_idempotency=uuid4())
 
     assert response.status_code == 409, response.text
     with Session(image_lifecycle_env["engine"]) as db:
@@ -192,7 +192,7 @@ def test_existing_case_additional_upload_uses_case_revision_cas(image_lifecycle_
     with Session(engine) as db:
         db.get(StudyModel, "study").status = "ANALYZED"
         db.commit()
-    headers = _lease_headers(client, active_case_lease)
+    headers = _headers_quyen_giu(client, active_case_lease)
 
     missing_revision = _upload(client, _png(101), headers=headers)
     assert missing_revision.status_code == 422, missing_revision.text
@@ -203,11 +203,11 @@ def test_existing_case_additional_upload_uses_case_revision_cas(image_lifecycle_
         assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 0
     assert list(image_lifecycle_env["upload_root"].iterdir()) == []
 
-    current = _upload(client, _png(102), headers=headers, idempotency_key=uuid4(), expected_revision=0)
+    current = _upload(client, _png(102), headers=headers, khoa_idempotency=uuid4(), ban_sua_doi_ky_vong=0)
     assert current.status_code == 200, current.text
     assert current.json()["review_revision"] == 1
 
-    stale = _upload(client, _png(103), headers=headers, idempotency_key=uuid4(), expected_revision=0)
+    stale = _upload(client, _png(103), headers=headers, khoa_idempotency=uuid4(), ban_sua_doi_ky_vong=0)
     assert stale.status_code == 409, stale.text
     with Session(engine) as db:
         study = db.get(StudyModel, "study")
@@ -254,7 +254,7 @@ def test_first_upload_serializes_with_concurrent_lease_acquisition(
     from threading import Event
 
     from backend.app.routers import inference
-    from backend.services.case_lease_service import acquire_case_lease
+    from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 
     engine = image_lifecycle_env["engine"]
     lease_attempt_started = Event()
@@ -268,13 +268,13 @@ def test_first_upload_serializes_with_concurrent_lease_acquisition(
             user = lease_db.get(UserModel, "test-doctor")
             assert user is not None
             lease_attempt_started.set()
-            result = acquire_case_lease(
+            result = chiem_giu_quyen_giu_ca_benh(
                 lease_db,
                 "study",
                 user,
                 tab_id="race-tab",
                 page_instance_id="race-page-instance-12345678",
-                lease_token=None,
+                token_quyen_giu=None,
             )
             if result["granted"]:
                 lease_granted.set()
@@ -321,7 +321,7 @@ def test_needs_reupload_requires_reason_and_compare_and_swap_revision(
     client = image_lifecycle_env["client"]
     first = _upload(client, _png())
     assert first.status_code == 200, first.text
-    headers = _lease_headers(client, active_case_lease)
+    headers = _headers_quyen_giu(client, active_case_lease)
     image_id = first.json()["image_id"]
 
     missing_reason = client.post(
@@ -335,7 +335,7 @@ def test_needs_reupload_requires_reason_and_compare_and_swap_revision(
     )
     assert missing_reason.status_code == 422, missing_reason.text
 
-    marked = _mark_for_reupload(client, image_id, headers, expected_revision=0)
+    marked = _mark_for_reupload(client, image_id, headers, ban_sua_doi_ky_vong=0)
     assert marked.status_code == 200, marked.text
     assert marked.json()["quality_status"] == "NEEDS_REUPLOAD"
     assert marked.json()["quality_reason"] == "blurred edge"
@@ -345,7 +345,7 @@ def test_needs_reupload_requires_reason_and_compare_and_swap_revision(
     assert case_detail.json()["images"][0]["quality_status"] == "NEEDS_REUPLOAD"
     assert case_detail.json()["images"][0]["quality_reason"] == "blurred edge"
 
-    stale = _mark_for_reupload(client, image_id, headers, expected_revision=0)
+    stale = _mark_for_reupload(client, image_id, headers, ban_sua_doi_ky_vong=0)
     assert stale.status_code == 409, stale.text
     with Session(image_lifecycle_env["engine"]) as db:
         study = db.get(StudyModel, "study")
@@ -362,8 +362,8 @@ def test_replacement_keeps_old_image_and_replays_with_quality_history(
     first = _upload(client, _png())
     assert first.status_code == 200, first.text
     old_id = first.json()["image_id"]
-    headers = _lease_headers(client, active_case_lease)
-    marked = _mark_for_reupload(client, old_id, headers, expected_revision=0)
+    headers = _headers_quyen_giu(client, active_case_lease)
+    marked = _mark_for_reupload(client, old_id, headers, ban_sua_doi_ky_vong=0)
     assert marked.status_code == 200, marked.text
     replacement_key = uuid4()
 
@@ -371,17 +371,17 @@ def test_replacement_keeps_old_image_and_replays_with_quality_history(
         client,
         _png(110),
         headers=headers,
-        idempotency_key=replacement_key,
+        khoa_idempotency=replacement_key,
         replaces_image_id=old_id,
-        expected_revision=1,
+        ban_sua_doi_ky_vong=1,
     )
     replay = _upload(
         client,
         _png(110),
         headers=headers,
-        idempotency_key=replacement_key,
+        khoa_idempotency=replacement_key,
         replaces_image_id=old_id,
-        expected_revision=1,
+        ban_sua_doi_ky_vong=1,
     )
 
     assert replacement.status_code == 200, replacement.text
@@ -420,8 +420,8 @@ def test_concurrent_replacement_with_same_idempotency_key_replays_committed_imag
     initial = _upload(client, _png())
     assert initial.status_code == 200, initial.text
     old_image_id = initial.json()["image_id"]
-    lease_headers = _lease_headers(client, active_case_lease)
-    marked = _mark_for_reupload(client, old_image_id, lease_headers, expected_revision=0)
+    headers_quyen_giu = _headers_quyen_giu(client, active_case_lease)
+    marked = _mark_for_reupload(client, old_image_id, headers_quyen_giu, ban_sua_doi_ky_vong=0)
     assert marked.status_code == 200, marked.text
 
     key = uuid4()
@@ -457,7 +457,7 @@ def test_concurrent_replacement_with_same_idempotency_key_replays_committed_imag
 
     monkeypatch.setattr(inference, "decode_ultrasound_image", synchronized_decode)
     event.listen(image_lifecycle_env["engine"], "after_cursor_execute", synchronize_idempotency_lookups)
-    request_headers = {**lease_headers, "Idempotency-Key": str(key)}
+    request_headers = {**headers_quyen_giu, "Idempotency-Key": str(key)}
 
     def replace_once(_index):
         with TestClient(app, raise_server_exceptions=False) as concurrent_client:
@@ -466,7 +466,7 @@ def test_concurrent_replacement_with_same_idempotency_key_replays_committed_imag
                 contents,
                 headers=request_headers,
                 replaces_image_id=old_image_id,
-                expected_revision=1,
+                ban_sua_doi_ky_vong=1,
             )
 
     try:
@@ -493,15 +493,15 @@ def test_stale_replacement_has_no_row_audit_or_final_file(image_lifecycle_env, a
     first = _upload(client, _png())
     assert first.status_code == 200, first.text
     old_id = first.json()["image_id"]
-    headers = _lease_headers(client, active_case_lease)
-    marked = _mark_for_reupload(client, old_id, headers, expected_revision=0)
+    headers = _headers_quyen_giu(client, active_case_lease)
+    marked = _mark_for_reupload(client, old_id, headers, ban_sua_doi_ky_vong=0)
     assert marked.status_code == 200, marked.text
 
     missing_lease = _upload(
         client,
         _png(115),
         replaces_image_id=old_id,
-        expected_revision=1,
+        ban_sua_doi_ky_vong=1,
     )
     assert missing_lease.status_code == 409, missing_lease.text
 
@@ -509,9 +509,9 @@ def test_stale_replacement_has_no_row_audit_or_final_file(image_lifecycle_env, a
         client,
         _png(120),
         headers=headers,
-        idempotency_key=uuid4(),
+        khoa_idempotency=uuid4(),
         replaces_image_id=old_id,
-        expected_revision=0,
+        ban_sua_doi_ky_vong=0,
     )
 
     assert stale.status_code == 409, stale.text
@@ -529,7 +529,7 @@ def test_legacy_images_table_migrates_quality_and_replacement_fields():
         connection.execute("CREATE TABLE images (id VARCHAR(36) PRIMARY KEY)")
         connection.execute("INSERT INTO images (id) VALUES ('legacy-image')")
 
-        _migrate_image_quality_lifecycle_on_connection(connection.cursor())
+        _migrate_vong_doi_chat_luong_anh_tren_ket_noi(connection.cursor())
 
         columns = {row[1] for row in connection.execute("PRAGMA table_info(images)")}
         assert {"quality_status", "quality_reason", "replaces_image_id"} <= columns
@@ -576,7 +576,7 @@ def test_active_upload_rename_failure_rolls_back_case_revision(
     with Session(engine) as db:
         db.get(StudyModel, "study").status = "ANALYZED"
         db.commit()
-    headers = _lease_headers(image_lifecycle_env["client"], active_case_lease)
+    headers = _headers_quyen_giu(image_lifecycle_env["client"], active_case_lease)
     headers["X-Case-Expected-Revision"] = "0"
 
     def fail_atomic_rename(_source, _destination):
@@ -584,7 +584,7 @@ def test_active_upload_rename_failure_rolls_back_case_revision(
 
     monkeypatch.setattr(inference.os, "replace", fail_atomic_rename)
     response = _upload(
-        image_lifecycle_env["client"], _png(130), headers=headers, idempotency_key=uuid4(),
+        image_lifecycle_env["client"], _png(130), headers=headers, khoa_idempotency=uuid4(),
     )
 
     assert response.status_code == 500, response.text

@@ -3,12 +3,12 @@ import hashlib
 import pytest
 
 from backend.core.synthetic_demo import is_loopback_client, load_synthetic_demo_configuration
-from scripts.generate_synthetic_e2e_fixtures import generate_fixtures
+from scripts.generate_synthetic_e2e_fixtures import sinh_fixtures
 
 
 @pytest.fixture(scope="session")
 def verified_synthetic_fixture(tmp_path_factory):
-    generated = generate_fixtures(tmp_path_factory.mktemp("verified-synthetic-fixtures"))
+    generated = sinh_fixtures(tmp_path_factory.mktemp("verified-synthetic-fixtures"))
     return generated / "synthetic_left.png"
 
 

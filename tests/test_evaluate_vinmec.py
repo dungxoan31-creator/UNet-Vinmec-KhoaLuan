@@ -36,7 +36,7 @@ def test_evaluation_restores_original_size_and_writes_review_artifacts(tmp_path,
     if split == "test":
         monkeypatch.setattr(
             evaluator,
-            "validate_training_split_identity",
+            "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen",
             lambda _path: "patient_level_verified",
             raising=False,
         )
@@ -75,7 +75,7 @@ def test_pair_reader_rejects_mismatched_image_and_mask(tmp_path):
         f"case_id,image_path,mask_path\ncase_1,{duong_dan_anh},{duong_dan_mat_na}\n", encoding="utf-8"
     )
     with pytest.raises(ValueError, match="shape"):
-        evaluator._read_pairs(splits, "test")
+        evaluator._doc_danh_sach_cap(splits, "test")
 
 
 def test_test_evaluation_rejects_checkpoint_outside_locked_selection(tmp_path, monkeypatch):
@@ -92,11 +92,11 @@ def test_test_evaluation_rejects_checkpoint_outside_locked_selection(tmp_path, m
     torch.save(StandardUNet(in_channels=1, num_classes=1, base_filters=32).state_dict(), checkpoint)
     monkeypatch.setattr(
         evaluator,
-        "_read_pairs",
+        "_doc_danh_sach_cap",
         lambda *_args: pytest.fail("Test data read before checkpoint hash verification"),
     )
     with pytest.raises(ValueError, match="checksum"):
-        monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "patient_level_verified", raising=False)
+        monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
         evaluator.evaluate(splits, checkpoint, tmp_path / "out", split="test", expected_sha256="0" * 64)
     assert not (tmp_path / "out").exists()
 
@@ -104,8 +104,8 @@ def test_test_evaluation_rejects_checkpoint_outside_locked_selection(tmp_path, m
 def test_test_evaluation_blocks_unverified_patient_split_before_reading_data(tmp_path, monkeypatch):
     checkpoint = tmp_path / "model.pth"
     checkpoint.write_bytes(b"locked checkpoint")
-    monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "image_level_only", raising=False)
-    monkeypatch.setattr(evaluator, "_read_pairs", lambda *_args: pytest.fail("Test data read before identity gate"))
+    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
+    monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Test data read before identity gate"))
 
     with pytest.raises(ValueError, match="(?i)patient-level"):
         evaluator.evaluate(
@@ -120,8 +120,8 @@ def test_test_evaluation_blocks_unverified_patient_split_before_reading_data(tmp
 
 
 def test_test_evaluation_requires_locked_checkpoint_hash_before_reading_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "patient_level_verified", raising=False)
-    monkeypatch.setattr(evaluator, "_read_pairs", lambda *_args: pytest.fail("Test data read without a locked checkpoint hash"))
+    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
+    monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Test data read without a locked checkpoint hash"))
 
     with pytest.raises(ValueError, match="(?i)locked checkpoint hash"):
         evaluator.evaluate(tmp_path / "splits", tmp_path / "model.pth", tmp_path / "out", split="test")
@@ -129,7 +129,7 @@ def test_test_evaluation_requires_locked_checkpoint_hash_before_reading_data(tmp
 
 @pytest.mark.parametrize("threshold", [None, "bad", float("nan"), float("inf"), -0.1, 0.0, 1.0, 1.1, True])
 def test_evaluator_rejects_invalid_threshold_before_reading_data(tmp_path, monkeypatch, threshold):
-    monkeypatch.setattr(evaluator, "_read_pairs", lambda *_args: pytest.fail("Data read before threshold validation"))
+    monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Data read before threshold validation"))
 
     with pytest.raises(ValueError, match="(?i)threshold"):
         evaluator.evaluate(tmp_path / "splits", tmp_path / "model.pth", tmp_path / "out", threshold=threshold)
@@ -142,7 +142,7 @@ def test_evaluator_refuses_to_overwrite_existing_artifacts(tmp_path, monkeypatch
     output.mkdir()
     artifact = output / "summary.json"
     artifact.write_text("preserve", encoding="utf-8")
-    monkeypatch.setattr(evaluator, "_read_pairs", lambda *_args: pytest.fail("Data read before overwrite guard"))
+    monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Data read before overwrite guard"))
 
     with pytest.raises(FileExistsError, match="Refusing to overwrite"):
         evaluator.evaluate(tmp_path / "splits", checkpoint, output)

@@ -21,8 +21,8 @@ def test_clinical_templates_registry():
 def test_apply_physiologic_follicle_template():
     applied = apply_clinical_template(
         "PHYSIOLOGIC_FOLLICLE",
-        max_diameter_mm=22.0,
-        patient_context={"is_premenopausal": True},
+        duong_kinh_toi_da_mm=22.0,
+        ngu_canh_benh_nhan={"is_premenopausal": True},
     )
     assert applied["template_id"] == "PHYSIOLOGIC_FOLLICLE"
     findings = applied["findings"]
@@ -41,8 +41,8 @@ def test_apply_physiologic_follicle_template():
 def test_apply_classic_dermoid_template():
     applied = apply_clinical_template(
         "CLASSIC_DERMOID",
-        max_diameter_mm=45.0,
-        patient_context={"is_premenopausal": True},
+        duong_kinh_toi_da_mm=45.0,
+        ngu_canh_benh_nhan={"is_premenopausal": True},
     )
     findings = applied["findings"]
     assert findings["max_diameter_mm"] == 45.0
@@ -57,8 +57,8 @@ def test_apply_classic_dermoid_template():
 def test_apply_endometrioma_template():
     applied = apply_clinical_template(
         "ENDOMETRIOMA",
-        max_diameter_mm=38.0,
-        patient_context={"is_premenopausal": True},
+        duong_kinh_toi_da_mm=38.0,
+        ngu_canh_benh_nhan={"is_premenopausal": True},
     )
     findings = applied["findings"]
     assert findings["classic_benign_lesion_type"] == "endometrioma"
@@ -72,8 +72,8 @@ def test_apply_endometrioma_template():
 def test_apply_multilocular_template():
     applied = apply_clinical_template(
         "SMOOTH_MULTILOCULAR_BENIGN",
-        max_diameter_mm=60.0,
-        patient_context={"is_premenopausal": True},
+        duong_kinh_toi_da_mm=60.0,
+        ngu_canh_benh_nhan={"is_premenopausal": True},
     )
     findings = applied["findings"]
     assert findings["locules_count"] >= 2

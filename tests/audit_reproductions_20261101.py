@@ -83,7 +83,7 @@ def test_audit_live_srad_keyword_mismatch():
 def test_audit_simple_cyst_100mm_underclassified():
     from backend.services.cdss_engine import CDSSReasoningEngine
     findings = dict(assessment_source='clinician', modality='ultrasound_2d', ultrasound_exam_complete=True, max_diameter_mm=100, locules_count=1, has_solid_component=False, papillary_projections_count=0, fluid_echogenicity='anechoic', acoustic_shadowing=False, wall_irregular=False, color_score=1, has_ascites=False, has_peritoneal_nodules=False)
-    result = CDSSReasoningEngine().evaluate_case(findings)
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings)
     assert result['orads_stratification']['category'] == 'O-RADS 2', result
     print('REPRODUCED: 100 mm simple cyst returns O-RADS 2 instead of category 3')
 

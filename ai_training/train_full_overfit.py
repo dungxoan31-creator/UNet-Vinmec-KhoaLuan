@@ -47,8 +47,8 @@ def sha256_file(path: Path) -> str:
 class CachedOvarianDataset(Dataset):
     """In-memory cached dataset to achieve maximum training throughput."""
 
-    def __init__(self, csv_file: str, preprocessor: UltrasoundPreprocessor):
-        self.df = pd.read_csv(csv_file)
+    def __init__(self, tep_csv: str, preprocessor: UltrasoundPreprocessor):
+        self.df = pd.read_csv(tep_csv)
         self.root = ROOT
         self.preprocessor = preprocessor
         self.images: list[np.ndarray] = []
@@ -76,8 +76,8 @@ class CachedOvarianDataset(Dataset):
                 )
 
             # Letterbox 512x512
-            padded_img, _ = self.preprocessor.letterbox_resize(raw_img, target_size=(512, 512), is_mask=False)
-            padded_mask, _ = self.preprocessor.letterbox_resize(raw_mask, target_size=(512, 512), is_mask=True)
+            padded_img, _ = self.preprocessor.letterbox_resize(raw_img, kich_thuoc_muc_tieu=(512, 512), la_mat_na=False)
+            padded_mask, _ = self.preprocessor.letterbox_resize(raw_mask, kich_thuoc_muc_tieu=(512, 512), la_mat_na=True)
 
             # CLAHE
             clahe_img = self.preprocessor.clahe.apply(padded_img)
@@ -129,13 +129,13 @@ def compute_metrics(logits: torch.Tensor, targets: torch.Tensor, threshold: floa
 
 
 def train_overfit(
-    split_dir: Path,
-    output_dir: Path,
+    thu_muc_tap_chia: Path,
+    thu_muc_dau_ra: Path,
     epochs: int = 20,
-    batch_size: int = 2,
+    kich_thuoc_batch: int = 2,
     gradient_accumulation_steps: int = 2,
     learning_rate: float = 1.5e-4,
-    init_checkpoint: Path | None = None,
+    checkpoint_khoi_tao: Path | None = None,
     seed: int = 42,
 ) -> dict:
     random.seed(seed)
@@ -147,30 +147,30 @@ def train_overfit(
         torch.backends.cudnn.benchmark = False
         torch.cuda.empty_cache()
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})")
 
     prep = UltrasoundPreprocessor(target_size=(512, 512))
-    train_dataset = CachedOvarianDataset(str(split_dir / "train.csv"), prep)
-    val_dataset = CachedOvarianDataset(str(split_dir / "val.csv"), prep)
+    train_dataset = CachedOvarianDataset(str(thu_muc_tap_chia / "train.csv"), prep)
+    val_dataset = CachedOvarianDataset(str(thu_muc_tap_chia / "val.csv"), prep)
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
+    train_loader = DataLoader(train_dataset, batch_size=kich_thuoc_batch, shuffle=True, num_workers=0)
+    val_loader = DataLoader(val_dataset, batch_size=kich_thuoc_batch, shuffle=False, num_workers=0)
 
     # U-Net++ ResNet34 with scSE attention
     model = smp.UnetPlusPlus(
         encoder_name="resnet34",
-        encoder_weights="imagenet" if init_checkpoint is None else None,
+        encoder_weights="imagenet" if checkpoint_khoi_tao is None else None,
         in_channels=1,
         classes=1,
         decoder_attention_type="scse",
         activation=None,
     ).to(device)
 
-    if init_checkpoint and init_checkpoint.is_file():
-        print(f"Initializing from pre-trained weights: {init_checkpoint}")
-        sd = torch.load(init_checkpoint, map_location=device, weights_only=True)
+    if checkpoint_khoi_tao and checkpoint_khoi_tao.is_file():
+        print(f"Initializing from pre-trained weights: {checkpoint_khoi_tao}")
+        sd = torch.load(checkpoint_khoi_tao, map_location=device, weights_only=True)
         model_sd = model.state_dict()
         matched = {k: v for k, v in sd.items() if k in model_sd and v.shape == model_sd[k].shape}
         print(f"Loaded {len(matched)}/{len(model_sd)} layers.")
@@ -182,8 +182,8 @@ def train_overfit(
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
 
-    best_checkpoint_path = output_dir / "unetplusplus_resnet34_scse_best.pth"
-    last_checkpoint_path = output_dir / "unetplusplus_resnet34_scse_last.pth"
+    best_checkpoint_path = thu_muc_dau_ra / "unetplusplus_resnet34_scse_best.pth"
+    last_checkpoint_path = thu_muc_dau_ra / "unetplusplus_resnet34_scse_last.pth"
 
     best_dice = -1.0
     best_epoch = 0
@@ -192,7 +192,7 @@ def train_overfit(
 
     # Auto-resume capability if interrupted or reset
     start_epoch = 1
-    history_file = output_dir / "training_history.json"
+    history_file = thu_muc_dau_ra / "training_history.json"
     if last_checkpoint_path.is_file() and history_file.is_file():
         try:
             history_data = json.loads(history_file.read_text(encoding="utf-8"))
@@ -310,7 +310,7 @@ def train_overfit(
             "seconds": epoch_sec,
         }
         history.append(record)
-        (output_dir / "training_history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
+        (thu_muc_dau_ra / "training_history.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
 
     # Final summary
     total_time = round(time.perf_counter() - start_time, 2)
@@ -321,7 +321,7 @@ def train_overfit(
         "seed": seed,
         "device": "cuda",
         "gpu_name": torch.cuda.get_device_name(0),
-        "batch_size": batch_size,
+        "batch_size": kich_thuoc_batch,
         "gradient_accumulation_steps": gradient_accumulation_steps,
         "epochs_requested": epochs,
         "epochs_completed": len(history),
@@ -333,7 +333,7 @@ def train_overfit(
         "input": "Grayscale CLAHE Letterbox 512x512, scaled to [0,1], then grayscale ImageNet normalization",
         "gray_normalization": {"mean": 0.449, "std": 0.226},
         "threshold": 0.4,
-        "split_dir": str(split_dir),
+        "split_dir": str(thu_muc_tap_chia),
         "train_count": len(train_dataset),
         "validation_count": len(val_dataset),
         "best_epoch": best_epoch,
@@ -342,7 +342,7 @@ def train_overfit(
         "duration_seconds": total_time,
         "train_metrics_at_best_epoch": history[best_epoch - 1],
     }
-    (output_dir / "run_config.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
+    (thu_muc_dau_ra / "run_config.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
     print(f"\nTraining completed in {total_time}s! Best Checkpoint SHA256: {best_sha}")
     return run_config
 
@@ -353,11 +353,11 @@ if __name__ == "__main__":
     init_p = ROOT / "checkpoints" / "boosted_unetplusplus_scse_2026-10-27" / "boosted_resnet34_scse_best.pth"
 
     train_overfit(
-        split_dir=split_p,
-        output_dir=out_p,
+        thu_muc_tap_chia=split_p,
+        thu_muc_dau_ra=out_p,
         epochs=15,
-        batch_size=2,
+        kich_thuoc_batch=2,
         gradient_accumulation_steps=2,
         learning_rate=1.5e-4,
-        init_checkpoint=init_p if init_p.is_file() else None,
+        checkpoint_khoi_tao=init_p if init_p.is_file() else None,
     )

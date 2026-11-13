@@ -43,11 +43,11 @@ from backend.db.database import (
     init_db,
 )
 from backend.services.inference_engine import InferenceEngine
-from tests.helpers.synthetic_inference import enable_synthetic_inference
+from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
 
 def run_e2e_workflow(*, real_model: bool = False) -> bool:
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     if real_model and not adapter.is_loaded:
         print(
             "Real-model E2E not run: no serving-eligible checkpoint is loaded "
@@ -70,7 +70,7 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
             setattr(target, name, value)
 
     if not real_model:
-        enable_synthetic_inference(SimpleMonkeyPatch(), model_registry)
+        bat_suy_luan_tong_hop(SimpleMonkeyPatch(), model_registry)
     client = TestClient(app)
 
     db = SessionLocal()

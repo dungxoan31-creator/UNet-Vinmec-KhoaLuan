@@ -99,10 +99,10 @@ def test_missing_independent_test_blocks_complete(tmp_path):
     out_dir = tmp_path / "report_out"
     bao_cao = build_report(
         root=tmp_path,
-        run_dirs=[],
-        hitl_dir=None,
-        user_dir=None,
-        independent_gate_path=gate_file,
+        danh_sach_thu_muc_chay=[],
+        thu_muc_hitl=None,
+        thu_muc_nguoi_dung=None,
+        duong_dan_cong_chan_doc_lap=gate_file,
         checks={
             "overall_exit_code": 0,
             "live_browser_verified": True,
@@ -118,12 +118,12 @@ def test_missing_independent_test_blocks_complete(tmp_path):
 
 def test_release_rejects_missing_artifact_or_stale_hash(tmp_path):
     """Release package validation must fail if required report artifacts are missing or checkpoint SHA is stale."""
-    from scripts.build_evaluation_report import validate_release_package
+    from scripts.build_evaluation_report import kiem_tra_hop_le_goi_phat_hanh
 
     thu_muc_bao_cao = tmp_path / "incomplete_report"
     thu_muc_bao_cao.mkdir()
     # Missing required files
-    valid, errors = validate_release_package(thu_muc_bao_cao)
+    valid, errors = kiem_tra_hop_le_goi_phat_hanh(thu_muc_bao_cao)
     assert valid is False
     assert any("missing" in err.lower() for err in errors)
 
@@ -139,7 +139,7 @@ def test_release_rejects_missing_artifact_or_stale_hash(tmp_path):
         }),
         encoding="utf-8",
     )
-    valid, errors = validate_release_package(thu_muc_bao_cao, expected_checkpoint_sha="417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d")
+    valid, errors = kiem_tra_hop_le_goi_phat_hanh(thu_muc_bao_cao, ma_bam_checkpoint_ky_vong="417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d")
     assert valid is False
     assert any("hash mismatch" in err.lower() or "checkpoint" in err.lower() for err in errors)
 

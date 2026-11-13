@@ -78,7 +78,7 @@ def test_fuse_and_evaluate_ood_abstain():
         "serous_cystadenoma": 0.10,
         "normal_ovary": 0.05,
     }
-    res = engine.fuse_and_evaluate(lesion_probs, {}, ood_score=1.5, ood_threshold=1.0)
+    res = engine.fuse_and_evaluate(lesion_probs, {}, ood_score=1.5, nguong_ood=1.0)
     assert res["abstain"] is True
     assert "out-of-distribution" in res["abstain_reason"].lower()
 
@@ -132,7 +132,7 @@ def test_missing_follicle_data_does_not_create_negative_pcos_result():
 
 def test_empty_mask_does_not_estimate_lesion_descriptors_or_confidence():
     engine = DiagnosticReasoningEngine()
-    features = engine.estimate_orads_features(
+    features = engine.uoc_tinh_danh_sach_dac_trung_orads(
         np.zeros((32, 32), dtype=np.uint8), np.zeros((32, 32), dtype=np.uint8)
     )
 
@@ -145,31 +145,31 @@ def test_empty_mask_does_not_estimate_lesion_descriptors_or_confidence():
 def test_evaluate_pcos_rules():
     engine = DiagnosticReasoningEngine()
     # Rotterdam threshold >= 12
-    res_rot = engine.evaluate_pcos(follicle_count_in_range=14, criterion="rotterdam_2003")
+    res_rot = engine.danh_gia_pcos(so_luong_nang_noan_trong_khoang=14, criterion="rotterdam_2003")
     assert res_rot["suggested"] is True
     assert res_rot["criterion"] == "rotterdam_2003"
 
     # ESHRE threshold >= 20
-    res_eshre_below = engine.evaluate_pcos(follicle_count_in_range=14, criterion="eshre_asrm_2018_2023")
+    res_eshre_below = engine.danh_gia_pcos(so_luong_nang_noan_trong_khoang=14, criterion="eshre_asrm_2018_2023")
     assert res_eshre_below["suggested"] is None
     assert res_eshre_below["label"] == "INCOMPLETE_DATA"
 
-    res_eshre_confirmed_below = engine.evaluate_pcos(
-        follicle_count_in_range=14,
+    res_eshre_confirmed_below = engine.danh_gia_pcos(
+        so_luong_nang_noan_trong_khoang=14,
         ovarian_volume_ml=8.0,
         criterion="eshre_asrm_2018_2023",
     )
     assert res_eshre_confirmed_below["suggested"] is False
 
-    res_eshre_above = engine.evaluate_pcos(follicle_count_in_range=22, criterion="eshre_asrm_2018_2023")
+    res_eshre_above = engine.danh_gia_pcos(so_luong_nang_noan_trong_khoang=22, criterion="eshre_asrm_2018_2023")
     assert res_eshre_above["suggested"] is True
 
 
 def test_invalid_or_missing_pcos_measurements_do_not_become_negative():
     engine = DiagnosticReasoningEngine()
 
-    invalid_count = engine.evaluate_pcos(follicle_count_in_range=-1, ovarian_volume_ml=5.0)
-    invalid_volume = engine.evaluate_pcos(follicle_count_in_range=10, ovarian_volume_ml=float("nan"))
+    invalid_count = engine.danh_gia_pcos(so_luong_nang_noan_trong_khoang=-1, ovarian_volume_ml=5.0)
+    invalid_volume = engine.danh_gia_pcos(so_luong_nang_noan_trong_khoang=10, ovarian_volume_ml=float("nan"))
 
     assert invalid_count["suggested"] is None
     assert invalid_count["count_in_range"] is None
@@ -185,7 +185,7 @@ def test_estimate_orads_features_grayscale_synthetic():
     img[200:300, 200:300] = 5
     mat_na[200:300, 200:300] = 1
 
-    features = engine.estimate_orads_features(img, mat_na)
+    features = engine.uoc_tinh_danh_sach_dac_trung_orads(img, mat_na)
     for name in ("locules", "solid_component", "papillary_projections", "acoustic_shadowing", "fluid_echogenicity"):
         assert features[name]["value"] is None
         assert features[name]["source"] == "unavailable"

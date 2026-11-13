@@ -55,7 +55,7 @@ def test_manifest_presence_alone_does_not_unlock_legacy_archives(tmp_path, monke
         '{"counts":{"train":697,"val":123,"test":382},"split_level":"image"}',
         encoding="utf-8",
     )
-    monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(manifest))
+    monkeypatch.setattr(evaluation, "DUONG_DAN_MANIFEST_TAP_CHIA", str(manifest))
 
     phan_hoi = client.get("/api/evaluation/metrics")
     assert phan_hoi.status_code == 200

@@ -4,12 +4,12 @@ import hashlib
 import hmac
 import os
 
-_PATIENT_PID_CONTEXT = b"ovarian-ultrasound:patient-id:v1\0"
-_FACILITY_PATIENT_PID_CONTEXT = b"ovarian-ultrasound:patient-id:facility-v2\0"
-_KEY_ID_CONTEXT = b"ovarian-ultrasound:patient-id-key-id:v1"
+_NGU_CANH_PID_BENH_NHAN = b"ovarian-ultrasound:patient-id:v1\0"
+_NGU_CANH_PID_BENH_NHAN_CO_SO = b"ovarian-ultrasound:patient-id:facility-v2\0"
+_NGU_CANH_MA_KHOA = b"ovarian-ultrasound:patient-id-key-id:v1"
 
 
-def patient_pid_secret(*, create_if_missing: bool = True) -> bytes:
+def bi_mat_pid_benh_nhan(*, create_if_missing: bool = True) -> bytes:
     """Return the dedicated HMAC key; do not reuse the JWT signing secret."""
     value = os.environ.get("APP_PATIENT_PID_HMAC_SECRET", "")
     if len(value) < 32:
@@ -38,12 +38,12 @@ def patient_pid_secret(*, create_if_missing: bool = True) -> bytes:
     return key
 
 
-def patient_pid_key_id(secret: bytes | None = None, *, create_if_missing: bool = True) -> str:
-    key = secret if secret is not None else patient_pid_secret(create_if_missing=create_if_missing)
-    return hmac.new(key, _KEY_ID_CONTEXT, hashlib.sha256).hexdigest()
+def ma_khoa_pid_benh_nhan(secret: bytes | None = None, *, create_if_missing: bool = True) -> str:
+    key = secret if secret is not None else bi_mat_pid_benh_nhan(create_if_missing=create_if_missing)
+    return hmac.new(key, _NGU_CANH_MA_KHOA, hashlib.sha256).hexdigest()
 
 
-def normalize_source_patient_id(value: str) -> str:
+def chuan_hoa_ma_benh_nhan_nguon(value: str) -> str:
     if not isinstance(value, str):
         raise ValueError("Source patient ID must be text.")
     normalized = value.strip()
@@ -54,23 +54,23 @@ def normalize_source_patient_id(value: str) -> str:
     return normalized
 
 
-def patient_id_digest(
+def ma_bam_ma_benh_nhan(
     value: str,
     secret: bytes | None = None,
     *,
-    facility_id: str | None = None,
+    ma_co_so: str | None = None,
 ) -> str:
-    key = secret if secret is not None else patient_pid_secret()
-    ma_nguon = normalize_source_patient_id(value)
-    if facility_id is None:
-        payload = _PATIENT_PID_CONTEXT + ma_nguon.encode("utf-8")
+    key = secret if secret is not None else bi_mat_pid_benh_nhan()
+    ma_nguon = chuan_hoa_ma_benh_nhan_nguon(value)
+    if ma_co_so is None:
+        payload = _NGU_CANH_PID_BENH_NHAN + ma_nguon.encode("utf-8")
     else:
-        co_so = str(facility_id).strip()
+        co_so = str(ma_co_so).strip()
         if not co_so:
             raise ValueError("Facility ID must not be blank.")
-        payload = _FACILITY_PATIENT_PID_CONTEXT + co_so.encode("utf-8") + b":" + ma_nguon.encode("utf-8")
+        payload = _NGU_CANH_PID_BENH_NHAN_CO_SO + co_so.encode("utf-8") + b":" + ma_nguon.encode("utf-8")
     return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
 
-def is_synthetic_patient_id(value: str | None) -> bool:
+def la_ma_benh_nhan_tong_hop(value: str | None) -> bool:
     return isinstance(value, str) and value.strip().upper().startswith("SYN-")

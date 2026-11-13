@@ -181,7 +181,7 @@ def test_email_migration_rolls_back_all_changes_on_unique_index_failure(tmp_path
     ]
 
 
-class _FakeResult:
+class _KetQuaGia:
     def __init__(self, value=None):
         self.value = value
 
@@ -193,8 +193,8 @@ class _FakeResult:
 
 
 class _RecordingPostgresConnection:
-    def __init__(self, index_sql=None, duplicate_email=None):
-        self.index_sql = index_sql
+    def __init__(self, sql_chi_muc=None, duplicate_email=None):
+        self.index_sql = sql_chi_muc
         self.duplicate_email = duplicate_email
         self.statements = []
 
@@ -202,10 +202,10 @@ class _RecordingPostgresConnection:
         sql = str(statement)
         self.statements.append((sql, parameters))
         if "pg_get_indexdef" in sql:
-            return _FakeResult(self.index_sql)
+            return _KetQuaGia(self.index_sql)
         if "GROUP BY lower(email)" in sql:
-            return _FakeResult(self.duplicate_email)
-        return _FakeResult()
+            return _KetQuaGia(self.duplicate_email)
+        return _KetQuaGia()
 
 
 def test_postgresql_auth_email_migration_adds_legacy_columns_and_unique_index():
@@ -222,7 +222,7 @@ def test_postgresql_auth_email_migration_adds_legacy_columns_and_unique_index():
 
 def test_postgresql_auth_email_migration_repairs_malformed_index():
     connection = _RecordingPostgresConnection(
-        index_sql=(
+        sql_chi_muc=(
             "CREATE UNIQUE INDEX uq_users_email_lower ON public.users "
             "USING btree (lower('email')) WHERE (email IS NOT NULL)"
         )
@@ -237,7 +237,7 @@ def test_postgresql_auth_email_migration_repairs_malformed_index():
 
 def test_postgresql_auth_email_migration_keeps_correct_index():
     connection = _RecordingPostgresConnection(
-        index_sql=(
+        sql_chi_muc=(
             "CREATE UNIQUE INDEX uq_users_email_lower ON public.users "
             "USING btree (lower((email)::text)) WHERE (email IS NOT NULL)"
         )

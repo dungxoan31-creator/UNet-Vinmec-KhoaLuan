@@ -24,7 +24,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def compute_file_sha256(path: Path) -> str:
+def tinh_sha256_tep(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -32,11 +32,11 @@ def compute_file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def compute_dhash_64(image_path: Path) -> int | None:
+def compute_dhash_64(duong_dan_anh: Path) -> int | None:
     """Computes a 64-bit gradient difference hash (dHash)."""
     try:
         # Unicode-safe read
-        with image_path.open("rb") as f:
+        with duong_dan_anh.open("rb") as f:
             data = f.read()
         buf = np.frombuffer(data, dtype=np.uint8)
         img = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
@@ -62,14 +62,14 @@ sys.path.insert(0, str(ROOT))
 from backend.core.dataset_paths import resolve_dataset_path  # noqa: E402
 
 
-def resolve_split_path(root: Path, split_dir: Path, raw_path: str) -> Path:
-    p = Path(raw_path)
+def xac_dinh_duong_dan_tap_chia(root: Path, thu_muc_tap_chia: Path, duong_dan_tho: str) -> Path:
+    p = Path(duong_dan_tho)
     if p.is_absolute() and p.is_file():
         return p
-    resolved = resolve_dataset_path(root, raw_path)
+    resolved = resolve_dataset_path(root, duong_dan_tho)
     if resolved.is_file():
         return resolved
-    for base in (root, split_dir):
+    for base in (root, thu_muc_tap_chia):
         cand = base / p
         if cand.is_file():
             return cand.resolve()
@@ -95,10 +95,10 @@ def audit_splits(
         items = []
         for r in rows:
             img_rel = r.get("image_path", "")
-            img_abs = resolve_split_path(root, split_dir, img_rel)
+            img_abs = xac_dinh_duong_dan_tap_chia(root, split_dir, img_rel)
             if not img_abs.is_file():
                 continue
-            ma_bam = compute_file_sha256(img_abs)
+            ma_bam = tinh_sha256_tep(img_abs)
             dh = compute_dhash_64(img_abs)
             items.append({
                 "raw_path": img_rel,

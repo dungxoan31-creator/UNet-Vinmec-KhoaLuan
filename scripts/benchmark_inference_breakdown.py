@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.app.config import SELECTION_MANIFEST_PATH, model_registry, preprocessor  # noqa: E402
+from backend.app.config import DUONG_DAN_MANIFEST_LUA_CHON, model_registry, preprocessor  # noqa: E402
 from backend.core.dataset_paths import resolve_dataset_path  # noqa: E402
 from backend.core.image_utils import cv2_imread_unicode  # noqa: E402
 
@@ -49,10 +49,10 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
     print(f"CPU Threads: {os.cpu_count()}")
 
     # 2. Check Model Adapter
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     if not adapter.is_loaded:
         raise RuntimeError("Selected checkpoint could not be loaded or SHA-256 mismatch.")
-    manifest_meta = json.loads(SELECTION_MANIFEST_PATH.read_text(encoding="utf-8"))
+    manifest_meta = json.loads(DUONG_DAN_MANIFEST_LUA_CHON.read_text(encoding="utf-8"))
     print(f"Model: {manifest_meta.get('model', 'U-Net++')}")
     print(f"Architecture: {manifest_meta.get('architecture')}")
     print(f"Checkpoint SHA-256: {manifest_meta.get('checkpoint_sha256')[:16]}...")
@@ -132,13 +132,13 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
 
             # Stage 5: Caliper & Morphology Extraction
             t0 = time.perf_counter()
-            danh_sach_phep_do = engine.extract_calipers_and_measurements(mat_na_sach, pixel_spacing_mm=0.2)
+            danh_sach_phep_do = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na_sach, pixel_spacing_mm=0.2)
             t_calipers = (time.perf_counter() - t0) * 1000
 
             # Stage 6: RLE & Overlay Base64 Encoding
             t0 = time.perf_counter()
             _ = engine.mask_to_rle(mat_na_sach)
-            _ = engine.generate_overlay_base64(img_gray, mat_na_sach, danh_sach_phep_do)
+            _ = engine.sinh_base64_lop_phu(img_gray, mat_na_sach, danh_sach_phep_do)
             t_rle = (time.perf_counter() - t0) * 1000
 
             t_total = (time.perf_counter() - t_total_start) * 1000

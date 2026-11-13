@@ -23,7 +23,7 @@ from backend.db.database import (
 )
 
 
-def _case_database(tmp_path, image_paths, monkeypatch):
+def _co_so_du_lieu_ca_benh(tmp_path, danh_sach_duong_dan_anh, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir(exist_ok=True)
     monkeypatch.setattr(cases, "UPLOAD_DIR", str(upload_dir), raising=False)
@@ -48,7 +48,7 @@ def _case_database(tmp_path, image_paths, monkeypatch):
         study = StudyModel(id="study-1", patient=benh_nhan, study_date="2026-10-18")
         db.add(study)
         db.flush()
-        for index, duong_dan in enumerate(image_paths):
+        for index, duong_dan in enumerate(danh_sach_duong_dan_anh):
             db.add(
                 ImageModel(
                     id=f"image-{index}",
@@ -61,9 +61,9 @@ def _case_database(tmp_path, image_paths, monkeypatch):
     return engine, sessions, "study-1"
 
 
-def _delete_case(study_id, db):
+def _xoa_ca_benh(ma_ca_chup, db):
     return cases.delete_case(
-        study_id,
+        ma_ca_chup,
         current_user=SimpleNamespace(username="test-admin", role="ADMIN", is_global_admin=True, facility_id=None),
         db=db,
     )
@@ -74,7 +74,7 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
     upload_dir.mkdir()
     anh = upload_dir / "image.png"
     anh.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -91,7 +91,7 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
 
             monkeypatch.setattr(db, "commit", fail_commit)
             with pytest.raises(RuntimeError, match="commit failure"):
-                _delete_case(study_id, db)
+                _xoa_ca_benh(study_id, db)
             db.rollback()
 
         with sessions() as db:
@@ -115,7 +115,7 @@ def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path
     upload_dir.mkdir()
     anh = upload_dir / "image.png"
     anh.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     try:
         with sessions() as db:
             def fail_commit():
@@ -127,7 +127,7 @@ def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path
             monkeypatch.setattr(db, "commit", fail_commit)
             monkeypatch.setattr(db, "rollback", fail_rollback)
             with pytest.raises(RuntimeError, match="simulated commit failure"):
-                _delete_case(study_id, db)
+                _xoa_ca_benh(study_id, db)
 
         with sessions() as db:
             assert db.get(StudyModel, study_id) is not None
@@ -143,7 +143,7 @@ def test_delete_commit_acknowledgement_failure_reconciles_persisted_delete(tmp_p
     upload_dir.mkdir()
     anh = upload_dir / "image.png"
     anh.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -166,7 +166,7 @@ def test_delete_commit_acknowledgement_failure_reconciles_persisted_delete(tmp_p
 
             monkeypatch.setattr(db, "commit", commit_then_lose_acknowledgement)
             monkeypatch.setattr(db, "rollback", fail_rollback)
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
 
         assert result["status"] == "SUCCESS"
         assert result["active_learning_cleanup"] == "COMPLETE"
@@ -191,10 +191,10 @@ def test_delete_never_removes_file_outside_upload_directory(tmp_path, monkeypatc
     upload_dir.mkdir()
     external = tmp_path / "source.png"
     external.write_bytes(b"source")
-    engine, sessions, study_id = _case_database(tmp_path, [external], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [external], monkeypatch)
     try:
         with sessions() as db:
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
         assert result["status"] == "SUCCESS"
         assert external.exists()
         with sessions() as db:
@@ -209,10 +209,10 @@ def test_delete_removes_owned_upload_after_database_commit(tmp_path, monkeypatch
     upload_dir.mkdir()
     anh = upload_dir / "image.png"
     anh.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     try:
         with sessions() as db:
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
         assert result["status"] == "SUCCESS"
         assert result["file_cleanup"] == "COMPLETE"
         assert not anh.exists()
@@ -228,7 +228,7 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
     upload_dir.mkdir()
     anh = upload_dir / "reviewed.png"
     anh.write_bytes(b"reviewed image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -273,7 +273,7 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
             assert db.query(ActiveLearningQueueModel).count() == 1
 
         with sessions() as db:
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
             assert result["status"] == "SUCCESS"
             assert result["active_learning_cleanup"] == "COMPLETE"
 
@@ -296,7 +296,7 @@ def test_delete_rolls_back_if_active_learning_export_cleanup_fails(tmp_path, mon
     upload_dir.mkdir()
     anh = upload_dir / "reviewed.png"
     anh.write_bytes(b"reviewed image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -321,7 +321,7 @@ def test_delete_rolls_back_if_active_learning_export_cleanup_fails(tmp_path, mon
         monkeypatch.setattr(review_service.os, "replace", fail_legacy_replace)
         with sessions() as db:
             with pytest.raises(HTTPException) as error:
-                _delete_case(study_id, db)
+                _xoa_ca_benh(study_id, db)
             assert error.value.status_code == 503
             assert "linked review export cleanup" in error.value.detail
 
@@ -341,7 +341,7 @@ def test_delete_records_retry_when_owned_upload_cannot_be_removed(tmp_path, monk
     upload_dir.mkdir()
     anh = upload_dir / "locked-image.png"
     anh.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     real_unlink = Path.unlink
 
     def deny_image_unlink(path, *args, **kwargs):
@@ -352,7 +352,7 @@ def test_delete_records_retry_when_owned_upload_cannot_be_removed(tmp_path, monk
     try:
         monkeypatch.setattr(Path, "unlink", deny_image_unlink)
         with sessions() as db:
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
 
         assert result["status"] == "SUCCESS"
         assert result["file_cleanup"] == "PENDING"
@@ -439,7 +439,7 @@ def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path
 
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    engine, sessions, study_id = _case_database(tmp_path, [], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [], monkeypatch)
     try:
         with sessions() as db:
             batch = ReviewBatchModel(
@@ -465,7 +465,7 @@ def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path
             db.commit()
             session_id, batch_id = session.id, batch.id
 
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
 
             assert result["status"] == "SUCCESS"
             assert db.get(StudyModel, study_id) is None
@@ -478,7 +478,7 @@ def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path
 def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     duong_dan_anh = upload_dir / "image.png"
-    engine, sessions, study_id = _case_database(tmp_path, [duong_dan_anh], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [duong_dan_anh], monkeypatch)
     duong_dan_anh.write_bytes(b"test image")
     try:
         with sessions() as db:
@@ -501,7 +501,7 @@ def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, mon
             ma_du_doan = du_doan.id
             ma_ban_xem_xet = ban_xem_xet.id
 
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
 
             assert result["status"] == "SUCCESS"
             assert db.get(StudyModel, study_id) is None
@@ -514,7 +514,7 @@ def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, mon
 
 
 def test_delete_case_removes_case_linked_ui_telemetry_before_study(tmp_path, monkeypatch):
-    engine, sessions, study_id = _case_database(tmp_path, [], monkeypatch)
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [], monkeypatch)
     try:
         with sessions() as db:
             db.add(
@@ -529,7 +529,7 @@ def test_delete_case_removes_case_linked_ui_telemetry_before_study(tmp_path, mon
             )
             db.commit()
 
-            result = _delete_case(study_id, db)
+            result = _xoa_ca_benh(study_id, db)
 
             assert result["status"] == "SUCCESS"
             assert db.get(StudyModel, study_id) is None

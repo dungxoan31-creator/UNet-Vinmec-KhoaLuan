@@ -18,8 +18,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE = ROOT / "metadata/kltn_ground_truth_307.csv"
-SPLIT_NAMES = ("TRAIN", "VAL", "TEST")
+NGUON_MAC_DINH = ROOT / "metadata/kltn_ground_truth_307.csv"
+DANH_SACH_TEN_TAP_CHIA = ("TRAIN", "VAL", "TEST")
 
 
 def _sha256_file(path: Path) -> str:
@@ -35,7 +35,7 @@ def _resolve_source_path(value: str, root: Path) -> Path:
     return duong_dan.resolve() if duong_dan.is_absolute() else (root / duong_dan).resolve()
 
 
-def validate_image_split_metadata(df: pd.DataFrame, root: Path = ROOT) -> tuple[pd.DataFrame, dict]:
+def kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(df: pd.DataFrame, root: Path = ROOT) -> tuple[pd.DataFrame, dict]:
     """Check image/mask pairs and discard any synthetic patient grouping."""
     required = {"case_id", "image_path", "mask_path"}
     if not required.issubset(df.columns):
@@ -117,12 +117,12 @@ def validate_image_split_metadata(df: pd.DataFrame, root: Path = ROOT) -> tuple[
 
 def create_image_level_splits(
     df: pd.DataFrame,
-    val_fraction: float = 0.15,
+    ty_le_kiem_dinh: float = 0.15,
     test_fraction: float = 0.15,
     seed: int = 42,
 ) -> tuple[pd.DataFrame, dict]:
     df = df.reset_index(drop=True)
-    if val_fraction <= 0 or test_fraction <= 0 or val_fraction + test_fraction >= 1:
+    if ty_le_kiem_dinh <= 0 or test_fraction <= 0 or ty_le_kiem_dinh + test_fraction >= 1:
         raise ValueError("val_fraction and test_fraction must be positive and sum to less than 1")
     rng = np.random.default_rng(seed)
     split_by_index: dict[int, str] = {}
@@ -134,7 +134,7 @@ def create_image_level_splits(
         if count < 3:
             raise ValueError("Each mask-presence stratum needs at least three images for 3-way splitting")
         test_count = max(1, int(round(count * test_fraction)))
-        val_count = max(1, int(round(count * val_fraction)))
+        val_count = max(1, int(round(count * ty_le_kiem_dinh)))
         if test_count + val_count >= count:
             raise ValueError("Not enough samples in a mask-presence stratum for train/validation/test")
         for index in indices[:test_count]:
@@ -146,7 +146,7 @@ def create_image_level_splits(
 
     result = df.copy()
     result["split"] = [split_by_index[int(index)] for index in result.index]
-    counts = {split.lower(): int((result["split"] == split).sum()) for split in SPLIT_NAMES}
+    counts = {split.lower(): int((result["split"] == split).sum()) for split in DANH_SACH_TEN_TAP_CHIA}
     if any(count == 0 for count in counts.values()):
         raise ValueError("Generated image-level split contains an empty partition")
     class_counts = {
@@ -154,13 +154,13 @@ def create_image_level_splits(
             "empty_mask": int(((result["split"] == split) & result["is_empty_mask"]).sum()),
             "lesion_mask": int(((result["split"] == split) & ~result["is_empty_mask"]).sum()),
         }
-        for split in SPLIT_NAMES
+        for split in DANH_SACH_TEN_TAP_CHIA
     }
     return result, {"split_counts": counts, "mask_presence_counts": class_counts, "seed": seed}
 
 
 def main(
-    source_csv: Path = DEFAULT_SOURCE,
+    source_csv: Path = NGUON_MAC_DINH,
     output_dir: Path = ROOT / "ai_training/splits/vinmec_307_image_level",
     val_fraction: float = 0.15,
     test_fraction: float = 0.15,
@@ -170,12 +170,12 @@ def main(
     if not source_csv.is_file():
         raise FileNotFoundError(f"Ground truth metadata not found: {source_csv}")
     data = pd.read_csv(source_csv)
-    data, evidence = validate_image_split_metadata(data, root=ROOT)
+    data, evidence = kiem_tra_hop_le_du_lieu_mo_ta_tap_chia_anh(data, root=ROOT)
     data, split_evidence = create_image_level_splits(data, val_fraction, test_fraction, seed)
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for split in SPLIT_NAMES:
+    for split in DANH_SACH_TEN_TAP_CHIA:
         data.loc[data["split"] == split].to_csv(out_dir / f"{split.lower()}.csv", index=False)
     data.to_csv(out_dir / "all_samples_image_split.csv", index=False)
     manifest = {
@@ -199,7 +199,7 @@ def main(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-csv", type=Path, default=DEFAULT_SOURCE)
+    parser.add_argument("--source-csv", type=Path, default=NGUON_MAC_DINH)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "ai_training/splits/vinmec_307_image_level")
     parser.add_argument("--val-fraction", type=float, default=0.15)
     parser.add_argument("--test-fraction", type=float, default=0.15)

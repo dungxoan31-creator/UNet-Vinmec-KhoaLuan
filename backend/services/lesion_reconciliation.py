@@ -24,7 +24,7 @@ def _binary_mask(value, shape=None):
     return value.astype(np.uint8, copy=False)
 
 
-def review_component_candidates(mask: np.ndarray) -> dict:
+def danh_sach_ung_vien_thanh_phan_ban_xem_xet(mask: np.ndarray) -> dict:
     """Expose ephemeral 8-connected candidates in the reviewed 512 mask."""
     current = _binary_mask(mask, (512, 512))
     count, danh_sach_nhan, stats, _centroids = cv2.connectedComponentsWithStats(current, connectivity=8)
@@ -52,14 +52,14 @@ def review_component_candidates(mask: np.ndarray) -> dict:
     }
 
 
-def propose_component_links(previous_masks: dict[str, np.ndarray], current_mask: np.ndarray) -> dict:
+def propose_component_links(previous_masks: dict[str, np.ndarray], mat_na_hien_tai: np.ndarray) -> dict:
     """Compare one image's previous regions with its current 8-connected mask.
 
     A one-to-one overlap is only a graph property, not proof of clinical identity.
     Split and merge edges are ambiguous even when one overlap is much larger.
     No IDs are generated, assigned, or persisted by this function.
     """
-    current = _binary_mask(current_mask)
+    current = _binary_mask(mat_na_hien_tai)
     if not isinstance(previous_masks, dict) or len(previous_masks) > MAX_TRACKS:
         raise ValueError("Previous region collection is invalid or too large")
     if any(not isinstance(key, str) or not key or len(key) > 128 for key in previous_masks):

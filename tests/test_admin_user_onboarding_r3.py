@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import create_access_token
-from backend.db.database import AuditLogModel, Base, FacilityModel, UserModel, UserRoleGrantModel, get_db
+from backend.db.database import AuditLogModel, Base, FacilityModel, UserModel, UserRoleGrantModel, lay_db
 from backend.schemas.schemas import AdminCreateUserRequest, AdminCreateUserResponse
 
 
@@ -60,7 +60,7 @@ def test_env(tmp_path, monkeypatch):
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app, raise_server_exceptions=False)
 
     admin_headers = {
@@ -82,7 +82,7 @@ def test_env(tmp_path, monkeypatch):
             "doctor_id": ma_bac_si,
         }
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         client.close()
         engine.dispose()
 

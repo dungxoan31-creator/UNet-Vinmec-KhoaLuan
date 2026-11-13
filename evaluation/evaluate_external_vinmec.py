@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
-from ai_training.train_baseline_unet import validate_checkpoint_provenance, validate_training_split_identity
+from ai_training.train_baseline_unet import kiem_tra_hop_le_nguon_goc_checkpoint, kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
 from backend.core.dataset_paths import resolve_dataset_path
 from backend.models.unet import StandardUNet
 from backend.services.preprocessor import UltrasoundPreprocessor
@@ -26,7 +26,7 @@ def image_fingerprint(path: Path) -> str:
     return hashlib.sha256(str(anh.shape).encode() + anh.tobytes()).hexdigest()
 
 
-def binary_prediction(probability: np.ndarray, threshold: float) -> np.ndarray:
+def du_doan_nhi_phan(probability: np.ndarray, threshold: float) -> np.ndarray:
     try:
         threshold = float(threshold)
     except (TypeError, ValueError) as exc:
@@ -37,17 +37,17 @@ def binary_prediction(probability: np.ndarray, threshold: float) -> np.ndarray:
 
 
 def select_unseen_pairs(
-    source_images: Path, source_masks: Path, training_dirs: list[Path]
+    danh_sach_anh_nguon: Path, danh_sach_mat_na_nguon: Path, danh_sach_thu_muc_huan_luyen: list[Path]
 ) -> list[tuple[Path, Path]]:
     seen = {
         image_fingerprint(path)
-        for folder in training_dirs
+        for folder in danh_sach_thu_muc_huan_luyen
         for path in folder.iterdir()
         if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}
     }
     pairs = []
-    for anh in sorted(source_images.glob("*.JPG")):
-        mat_na = source_masks / f"{anh.stem}.PNG"
+    for anh in sorted(danh_sach_anh_nguon.glob("*.JPG")):
+        mat_na = danh_sach_mat_na_nguon / f"{anh.stem}.PNG"
         if not mat_na.is_file():
             raise ValueError(f"Missing mask: {mat_na}")
         if image_fingerprint(anh) not in seen:
@@ -55,10 +55,10 @@ def select_unseen_pairs(
     return pairs
 
 
-def _development_image_dirs(root: Path, split_dir: Path) -> list[Path]:
+def _development_image_dirs(root: Path, thu_muc_tap_chia: Path) -> list[Path]:
     directories = set()
     for split in ("train", "val", "test"):
-        csv_path = split_dir / f"{split}.csv"
+        csv_path = thu_muc_tap_chia / f"{split}.csv"
         with csv_path.open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
             if "image_path" not in (reader.fieldnames or []):
@@ -91,10 +91,10 @@ def evaluate(source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs
     if not manifest_path.is_file():
         raise ValueError("Checkpoint training split manifest is missing")
     split_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-    checkpoint_hash = validate_checkpoint_provenance(checkpoint, expected_split_manifest_sha256=split_hash)
+    checkpoint_hash = kiem_tra_hop_le_nguon_goc_checkpoint(checkpoint, manifest_sha256_tap_chia_ky_vong=split_hash)
     if run_config.get("architecture") != "Standard U-Net (base_filters=32)":
         raise ValueError("Checkpoint architecture does not match the external evaluator")
-    if validate_training_split_identity(split_dir) != "patient_level_verified":
+    if kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(split_dir) != "patient_level_verified":
         raise ValueError("Checkpoint training split is not patient-level verified")
     all_training_dirs = list({Path(path).resolve() for path in training_dirs})
     all_training_dirs.extend(_development_image_dirs(ROOT, split_dir))
@@ -128,12 +128,12 @@ def evaluate(source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs
         invalid_mask_values = set(np.unique(mat_na).tolist()) - {0, 1, 255}
         if invalid_mask_values:
             raise ValueError(f"Invalid reference mask values for {duong_dan_anh.name}: {invalid_mask_values}")
-        padded, transform = preprocessor.letterbox_resize(anh, is_mask=False)
+        padded, transform = preprocessor.letterbox_resize(anh, la_mat_na=False)
         enhanced = preprocessor.clahe.apply(padded)
         tensor = torch.from_numpy(enhanced).unsqueeze(0).unsqueeze(0).float().to(device) / 255.0
         with torch.inference_mode():
             probability = torch.sigmoid(mo_hinh(tensor)).squeeze().cpu().numpy()
-            du_doan = binary_prediction(probability, threshold)
+            du_doan = du_doan_nhi_phan(probability, threshold)
         restored = preprocessor.inverse_letterbox_mask(du_doan, transform)
         metrics = compute_sample_clinical_metrics(restored, (mat_na > 0).astype(np.uint8))
         if restored.shape != mat_na.shape:

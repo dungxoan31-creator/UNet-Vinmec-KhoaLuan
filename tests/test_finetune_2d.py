@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import pytest
 
-from ai_training.finetune_2d_unet import finetune, validate_checkpoint_provenance
-from tests.patient_split_fixture import attach_source_identity_evidence
+from ai_training.finetune_2d_unet import finetune, kiem_tra_hop_le_nguon_goc_checkpoint
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
 def test_finetune_rejects_incomplete_image_level_split_before_loading_checkpoint(tmp_path):
@@ -61,7 +61,7 @@ def test_finetune_rejects_checkpoint_without_verified_training_provenance(tmp_pa
         ),
         encoding="utf-8",
     )
-    attach_source_identity_evidence(split_dir)
+    gan_kem_bang_chung_dinh_danh_nguon(split_dir)
     output_dir = tmp_path / "finetune-output"
 
     with pytest.raises(ValueError, match="(?i)checkpoint provenance"):
@@ -88,7 +88,7 @@ def test_checkpoint_provenance_rejects_sha256_mismatch(tmp_path):
     (tmp_path / "full_unet_run_config.json").write_text(json.dumps(provenance), encoding="utf-8")
 
     with pytest.raises(ValueError, match="(?i)checkpoint provenance"):
-        validate_checkpoint_provenance(checkpoint)
+        kiem_tra_hop_le_nguon_goc_checkpoint(checkpoint)
 
 
 def test_checkpoint_provenance_rejects_different_split_manifest(tmp_path):
@@ -104,4 +104,4 @@ def test_checkpoint_provenance_rejects_different_split_manifest(tmp_path):
     (tmp_path / "full_unet_run_config.json").write_text(json.dumps(provenance), encoding="utf-8")
 
     with pytest.raises(ValueError, match="(?i)checkpoint provenance"):
-        validate_checkpoint_provenance(checkpoint, expected_split_manifest_sha256="2" * 64)
+        kiem_tra_hop_le_nguon_goc_checkpoint(checkpoint, manifest_sha256_tap_chia_ky_vong="2" * 64)

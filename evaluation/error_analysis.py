@@ -10,10 +10,10 @@ from typing import Any
 import cv2
 import numpy as np
 
-from evaluation.protocol import normalize_reference, resolve_dataset_path
+from evaluation.protocol import chuan_hoa_tham_chieu, resolve_dataset_path
 
 
-def rank_cases(rows: list[dict[str, Any]], k: int = 5) -> dict[str, list[str]]:
+def xep_hang_danh_sach_ca_benh(rows: list[dict[str, Any]], k: int = 5) -> dict[str, list[str]]:
     """Rank cases into characteristic error and performance groups."""
     valid_fg = [r for r in rows if not r.get("gt_empty", False) and r.get("dice") is not None]
     if not valid_fg:
@@ -66,26 +66,26 @@ def rank_cases(rows: list[dict[str, Any]], k: int = 5) -> dict[str, list[str]]:
     }
 
 
-def render_case(
-    image_path: Path,
-    gt_mask: np.ndarray,
-    pred_mask: np.ndarray,
-    output_path: Path,
-    sample_id: str = ""
+def hien_thi_ca_benh(
+    duong_dan_anh: Path,
+    mat_na_nhan_chuan: np.ndarray,
+    mat_na_du_doan: np.ndarray,
+    duong_dan_dau_ra: Path,
+    ma_mau: str = ""
 ) -> Path:
     """Render 5-column case panel: Original, GT, Prediction, Overlay, Difference."""
-    orig_gray = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+    orig_gray = cv2.imread(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
     if orig_gray is None:
-        raise ValueError(f"Could not read image from {image_path}")
+        raise ValueError(f"Could not read image from {duong_dan_anh}")
 
-    if orig_gray.shape != gt_mask.shape or orig_gray.shape != pred_mask.shape:
+    if orig_gray.shape != mat_na_nhan_chuan.shape or orig_gray.shape != mat_na_du_doan.shape:
         raise ValueError(
-            f"Image and mask shape mismatch for sample '{sample_id}': "
-            f"orig {orig_gray.shape}, gt {gt_mask.shape}, pred {pred_mask.shape}"
+            f"Image and mask shape mismatch for sample '{ma_mau}': "
+            f"orig {orig_gray.shape}, gt {mat_na_nhan_chuan.shape}, pred {mat_na_du_doan.shape}"
         )
 
-    g = (gt_mask > 0).astype(np.uint8)
-    p = (pred_mask > 0).astype(np.uint8)
+    g = (mat_na_nhan_chuan > 0).astype(np.uint8)
+    p = (mat_na_du_doan > 0).astype(np.uint8)
 
     h, w = orig_gray.shape
     header_h = 35
@@ -143,12 +143,12 @@ def render_case(
         # Image
         panel_img[header_h : header_h + h, x_offset : x_offset + w] = col
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(output_path), panel_img)
-    return output_path
+    duong_dan_dau_ra.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(duong_dan_dau_ra), panel_img)
+    return duong_dan_dau_ra
 
 
-def _generate_html_report(annotations: list[dict[str, Any]], panel_dir: Path) -> str:
+def _sinh_bao_cao_html(annotations: list[dict[str, Any]], thu_muc_bang: Path) -> str:
     """Generate self-contained offline HTML viewer for error analysis panels."""
     rows_html = []
     for ann in annotations:
@@ -212,11 +212,11 @@ def _generate_html_report(annotations: list[dict[str, Any]], panel_dir: Path) ->
 """
 
 
-def _find_project_root(run_dir: Path) -> Path:
-    for candidate in (run_dir, *run_dir.parents):
+def _tim_goc_du_an(thu_muc_chay: Path) -> Path:
+    for candidate in (thu_muc_chay, *thu_muc_chay.parents):
         if (candidate / "evaluation" / "manifests").is_dir() and (candidate / "dataset").is_dir():
             return candidate
-    raise FileNotFoundError(f"Could not locate project root above evaluation run: {run_dir}")
+    raise FileNotFoundError(f"Could not locate project root above evaluation run: {thu_muc_chay}")
 
 
 def _load_matching_manifest(root: Path, sample_ids: set[str]) -> dict[str, dict[str, str]]:
@@ -234,21 +234,21 @@ def _load_matching_manifest(root: Path, sample_ids: set[str]) -> dict[str, dict[
 
 
 def build_error_analysis(
-    run_dir: Path,
-    output_dir: Path | None = None,
+    thu_muc_chay: Path,
+    thu_muc_dau_ra: Path | None = None,
     k: int = 5,
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Build full error analysis package from an existing evaluation run directory."""
-    run_dir = run_dir.resolve()
-    output_dir = (output_dir or (run_dir / "error_analysis")).resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    panels_dir = output_dir / "panels"
+    thu_muc_chay = thu_muc_chay.resolve()
+    thu_muc_dau_ra = (thu_muc_dau_ra or (thu_muc_chay / "error_analysis")).resolve()
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
+    panels_dir = thu_muc_dau_ra / "panels"
     panels_dir.mkdir(parents=True, exist_ok=True)
 
-    metrics_csv = run_dir / "per_image_metrics.csv"
+    metrics_csv = thu_muc_chay / "per_image_metrics.csv"
     if not metrics_csv.is_file():
-        raise FileNotFoundError(f"Missing per_image_metrics.csv in {run_dir}")
+        raise FileNotFoundError(f"Missing per_image_metrics.csv in {thu_muc_chay}")
 
     rows = []
     with open(metrics_csv, encoding="utf-8-sig") as f:
@@ -266,14 +266,14 @@ def build_error_analysis(
             rows.append(parsed)
 
     # Load protocol and manifest
-    _protocol_json = run_dir / "protocol.json"
-    _audit_json = run_dir / "input_audit.json"
-    root = root.resolve() if root is not None else _find_project_root(run_dir)
+    _protocol_json = thu_muc_chay / "protocol.json"
+    _audit_json = thu_muc_chay / "input_audit.json"
+    root = root.resolve() if root is not None else _tim_goc_du_an(thu_muc_chay)
 
-    groups = rank_cases(rows, k=k)
+    groups = xep_hang_danh_sach_ca_benh(rows, k=k)
 
     # Write groups.csv
-    groups_csv = output_dir / "groups.csv"
+    groups_csv = thu_muc_dau_ra / "groups.csv"
     with open(groups_csv, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["sample_id", "group"])
@@ -289,7 +289,7 @@ def build_error_analysis(
 
     # Render panels and build annotations
     annotations = []
-    preds_dir = run_dir / "predictions"
+    preds_dir = thu_muc_chay / "predictions"
     rows_by_id = {r["sample_id"]: r for r in rows}
 
     # Find original dataset images using audit or resolve_dataset_path
@@ -307,16 +307,16 @@ def build_error_analysis(
             pred_arr = cv2.imread(str(pred_png), cv2.IMREAD_GRAYSCALE)
 
             if gt_arr is not None and pred_arr is not None:
-                gt_norm = normalize_reference(gt_arr)
+                gt_norm = chuan_hoa_tham_chieu(gt_arr)
                 pred_norm = (pred_arr > 0).astype(np.uint8)
 
                 panel_out = panels_dir / f"{sid}.png"
-                render_case(
-                    image_path=img_path,
-                    gt_mask=gt_norm,
-                    pred_mask=pred_norm,
-                    output_path=panel_out,
-                    sample_id=sid
+                hien_thi_ca_benh(
+                    duong_dan_anh=img_path,
+                    mat_na_nhan_chuan=gt_norm,
+                    mat_na_du_doan=pred_norm,
+                    duong_dan_dau_ra=panel_out,
+                    ma_mau=sid
                 )
 
         # Formulate observation & hypothesis
@@ -351,7 +351,7 @@ def build_error_analysis(
         })
 
     # Write error_annotations.csv
-    ann_csv = output_dir / "error_annotations.csv"
+    ann_csv = thu_muc_dau_ra / "error_annotations.csv"
     with open(ann_csv, "w", encoding="utf-8", newline="") as af:
         fieldnames = [
             "sample_id", "groups", "observed_error", "evidence_path",
@@ -363,9 +363,9 @@ def build_error_analysis(
         writer.writerows(annotations)
 
     # Write analysis.json
-    analysis_json = output_dir / "analysis.json"
+    analysis_json = thu_muc_dau_ra / "analysis.json"
     analysis_data = {
-        "run_id": run_dir.name,
+        "run_id": thu_muc_chay.name,
         "k_per_group": k,
         "groups": groups,
         "total_analyzed_cases": len(sample_to_groups),
@@ -374,8 +374,8 @@ def build_error_analysis(
     analysis_json.write_text(json.dumps(analysis_data, indent=2), encoding="utf-8")
 
     # Generate index.html
-    html_content = _generate_html_report(annotations, panel_dir=panels_dir)
-    (output_dir / "index.html").write_text(html_content, encoding="utf-8")
+    html_content = _sinh_bao_cao_html(annotations, thu_muc_bang=panels_dir)
+    (thu_muc_dau_ra / "index.html").write_text(html_content, encoding="utf-8")
 
     return analysis_data
 
@@ -388,7 +388,7 @@ def main():
     parser.add_argument("--root", type=Path, default=None, help="Project root (auto-detected when omitted)")
 
     args = parser.parse_args()
-    data = build_error_analysis(run_dir=args.run, output_dir=args.output, k=args.k, root=args.root)
+    data = build_error_analysis(thu_muc_chay=args.run, thu_muc_dau_ra=args.output, k=args.k, root=args.root)
     print(f"Error analysis built for {data['run_id']}. Analyzed {data['total_analyzed_cases']} cases across groups.")
 
 

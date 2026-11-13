@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ai_training.dataset_loader import cv2_imread_unicode
-from scripts.prepare_external_datasets import load_global_category_labels
+from scripts.prepare_external_datasets import tai_danh_sach_nhan_nhom_toan_cuc
 
 
 def sha256_file(path: Path) -> str:
@@ -33,7 +33,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _file_index(directory: Path, suffix: str) -> dict[str, Path]:
+def _chi_muc_tep(directory: Path, suffix: str) -> dict[str, Path]:
     danh_sach_tep = [path for path in directory.iterdir() if path.is_file() and path.suffix.lower() == suffix]
     index: dict[str, Path] = {}
     for path in danh_sach_tep:
@@ -79,21 +79,21 @@ def _mask_for_image(image: Path, masks: dict[str, Path]) -> Path:
 def build_splits(
     images_dir: Path,
     masks_dir: Path,
-    train_labels: Path,
-    val_labels: Path,
-    output_dir: Path,
+    danh_sach_nhan_huan_luyen: Path,
+    danh_sach_nhan_kiem_dinh: Path,
+    thu_muc_dau_ra: Path,
 ) -> dict:
     images_dir = images_dir.resolve()
     masks_dir = masks_dir.resolve()
-    train_labels = train_labels.resolve()
-    val_labels = val_labels.resolve()
-    output_dir = output_dir.resolve()
-    danh_sach_anh = _file_index(images_dir, ".jpg")
+    danh_sach_nhan_huan_luyen = danh_sach_nhan_huan_luyen.resolve()
+    danh_sach_nhan_kiem_dinh = danh_sach_nhan_kiem_dinh.resolve()
+    thu_muc_dau_ra = thu_muc_dau_ra.resolve()
+    danh_sach_anh = _chi_muc_tep(images_dir, ".jpg")
     if not danh_sach_anh:
         raise ValueError(f"No JPG images found in {images_dir}")
-    danh_sach_mat_na = _file_index(masks_dir, ".png")
-    train = load_global_category_labels(train_labels)
-    val = load_global_category_labels(val_labels)
+    danh_sach_mat_na = _chi_muc_tep(masks_dir, ".png")
+    train = tai_danh_sach_nhan_nhom_toan_cuc(danh_sach_nhan_huan_luyen)
+    val = tai_danh_sach_nhan_nhom_toan_cuc(danh_sach_nhan_kiem_dinh)
     if set(train) & set(val):
         raise ValueError("Official MMOTU train and validation label files overlap")
     if (set(train) | set(val)) != set(danh_sach_anh):
@@ -141,9 +141,9 @@ def build_splits(
     if overlap:
         raise ValueError(f"SHA-256 image overlap between official train and validation: {len(overlap)}")
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
     for split, records in split_records.items():
-        with (output_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
+        with (thu_muc_dau_ra / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(records[0]))
             writer.writeheader()
             writer.writerows(records)
@@ -158,8 +158,8 @@ def build_splits(
         "split_policy": "official upstream train_cls.txt and val_cls.txt lists",
         "split_counts": {key: len(records) for key, records in split_records.items()},
         "source_label_files": {
-            "train": {"path": train_labels.relative_to(ROOT).as_posix(), "sha256": sha256_file(train_labels)},
-            "val": {"path": val_labels.relative_to(ROOT).as_posix(), "sha256": sha256_file(val_labels)},
+            "train": {"path": danh_sach_nhan_huan_luyen.relative_to(ROOT).as_posix(), "sha256": sha256_file(danh_sach_nhan_huan_luyen)},
+            "val": {"path": danh_sach_nhan_kiem_dinh.relative_to(ROOT).as_posix(), "sha256": sha256_file(danh_sach_nhan_kiem_dinh)},
         },
         "mask_policy": "prefer *_binary.PNG; where both variants exist, require exact binary-equivalence",
         "image_sha256_cross_split_overlap": 0,
@@ -167,7 +167,7 @@ def build_splits(
         "vinmec_data_used": False,
         "dataset_terms": "Upstream code license does not establish image/mask dataset redistribution rights.",
     }
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (thu_muc_dau_ra / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 

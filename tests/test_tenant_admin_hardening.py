@@ -144,7 +144,7 @@ def test_hitl_session_detail_tenant_forbidden(tenant_hardening_env):
         f"/api/hitl/sessions/{session_a.id}",
         headers={"Authorization": f"Bearer {token_doc_b}"},
     )
-    assert resp.status_code == 403, resp.text
+    assert resp.status_code == 404, resp.text
 
 
 def test_facility_admin_settings_do_not_leak_between_facilities(tenant_hardening_env):
@@ -182,7 +182,7 @@ def test_facility_admin_cannot_trigger_or_list_global_backups(tenant_hardening_e
 
     calls = []
     monkeypatch.setattr(BackupService, "__init__", lambda self, *args, **kwargs: setattr(self, "backup_dir", str(tmp_path)))
-    monkeypatch.setattr(BackupService, "create_backup", lambda self, **kwargs: calls.append("create") or {"status": "SUCCESS"})
+    monkeypatch.setattr(BackupService, "tao_sao_luu", lambda self, **kwargs: calls.append("create") or {"status": "SUCCESS"})
     monkeypatch.setattr(BackupService, "list_backups", lambda self: calls.append("list") or [])
     headers = {"Authorization": f"Bearer {tenant_hardening_env['token_admin_a']}"}
 
@@ -299,7 +299,7 @@ def test_backup_archive_is_removed_when_audit_commit_fails(
 
 
 def test_ui_events_batch_cross_facility_rejected_entirely(tenant_hardening_env):
-    """If UI events batch contains any event for a study outside the user's facility, reject entirely with 403."""
+    """If UI events batch includes a hidden study, return the generic not-found response."""
     client = tenant_hardening_env["client"]
     db = tenant_hardening_env["db"]
     fac_a = tenant_hardening_env["fac_a"]
@@ -334,7 +334,7 @@ def test_ui_events_batch_cross_facility_rejected_entirely(tenant_hardening_env):
         headers={"Authorization": f"Bearer {token_doc_a}"},
         json=events_payload,
     )
-    assert resp.status_code == 403, f"Expected 403, got {resp.status_code}: {resp.text}"
+    assert resp.status_code == 404, f"Expected 404, got {resp.status_code}: {resp.text}"
 
     # Verify fail-closed: NO events were saved for either case
     saved_events = db.query(UIEventModel).filter(UIEventModel.case_id.in_([study_a.id, study_b.id])).all()

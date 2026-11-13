@@ -8,9 +8,9 @@ from backend.db.database import UserModel
 
 def build_research_bundle(
     db: Session,
-    study_id: str,
-    review_ids: list[str],
-    expected_revision: int,
+    ma_ca_chup: str,
+    danh_sach_ma_ban_xem_xet: list[str],
+    ban_sua_doi_ky_vong: int,
     actor: UserModel,
     ethics_approval_code: str,
     patient_consent_confirmed: bool = False,

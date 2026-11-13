@@ -7,7 +7,7 @@ import os
 import cv2
 import numpy as np
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+BYTE_TAI_LEN_TOI_DA = 20 * 1024 * 1024
 MAX_DECODED_IMAGE_PIXELS = 25_000_000
 
 

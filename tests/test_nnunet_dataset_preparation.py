@@ -21,10 +21,10 @@ import pytest
 import scripts.prepare_mmotu_for_nnunet as nnunet_prep
 from scripts.prepare_mmotu_for_nnunet import (
     ROOT,
-    convert_single_case,
-    generate_nnunet_dataset_json,
+    chuyen_doi_ca_benh_don,
+    sinh_json_tap_du_lieu_nnunet,
     generate_splits_final_json,
-    prepare_mmotu_dataset,
+    chuan_bi_tap_du_lieu_mmotu,
 )
 
 
@@ -42,10 +42,10 @@ def test_dataset_json_specification(tmp_path: Path):
     thu_muc_tap_du_lieu = tmp_path / "Dataset101_MMOTU"
     thu_muc_tap_du_lieu.mkdir(parents=True, exist_ok=True)
 
-    dataset_json = generate_nnunet_dataset_json(
+    dataset_json = sinh_json_tap_du_lieu_nnunet(
         output_folder=thu_muc_tap_du_lieu,
-        num_training_cases=1000,
-        dataset_name="MMOTU",
+        so_luong_ca_benh_huan_luyen=1000,
+        ten_tap_du_lieu="MMOTU",
         channel_name="US",
         file_ending=".png",
     )
@@ -81,8 +81,8 @@ def test_splits_final_json_structure(tmp_path: Path):
     danh_sach_ma_kiem_dinh = [f"case_{i}" for i in range(10, 15)]
 
     generate_splits_final_json(
-        train_ids=danh_sach_ma_huan_luyen,
-        val_ids=danh_sach_ma_kiem_dinh,
+        danh_sach_ma_huan_luyen=danh_sach_ma_huan_luyen,
+        danh_sach_ma_kiem_dinh=danh_sach_ma_kiem_dinh,
         output_folder=tmp_path,
         num_folds=5,
     )
@@ -113,10 +113,10 @@ def test_dry_run_manifest(sample_splits: tuple[Path, Path], tmp_path: Path):
     train_csv, val_csv = sample_splits
     output_dir = tmp_path / "Dataset101_MMOTU"
 
-    manifest = prepare_mmotu_dataset(
-        train_csv=train_csv,
-        val_csv=val_csv,
-        output_dir=output_dir,
+    manifest = chuan_bi_tap_du_lieu_mmotu(
+        csv_huan_luyen=train_csv,
+        csv_kiem_dinh=val_csv,
+        thu_muc_dau_ra=output_dir,
         dry_run=True,
     )
 
@@ -140,12 +140,12 @@ def test_sample_dataset_conversion_and_nnunet_integrity(
     train_csv, val_csv = sample_splits
     output_dir = tmp_path / "Dataset101_MMOTU"
 
-    prepare_mmotu_dataset(
-        train_csv=train_csv,
-        val_csv=val_csv,
-        output_dir=output_dir,
+    chuan_bi_tap_du_lieu_mmotu(
+        csv_huan_luyen=train_csv,
+        csv_kiem_dinh=val_csv,
+        thu_muc_dau_ra=output_dir,
         limit=8,
-        file_mode="copy",
+        che_do_tep="copy",
         dry_run=False,
     )
 
@@ -188,13 +188,13 @@ def test_val_as_test_mode(sample_splits: tuple[Path, Path], tmp_path: Path):
     train_csv, val_csv = sample_splits
     output_dir = tmp_path / "Dataset101_MMOTU_TestMode"
 
-    manifest = prepare_mmotu_dataset(
-        train_csv=train_csv,
-        val_csv=val_csv,
-        output_dir=output_dir,
+    manifest = chuan_bi_tap_du_lieu_mmotu(
+        csv_huan_luyen=train_csv,
+        csv_kiem_dinh=val_csv,
+        thu_muc_dau_ra=output_dir,
         limit=8,
-        val_mode="test",
-        file_mode="copy",
+        che_do_kiem_dinh="test",
+        che_do_tep="copy",
         dry_run=False,
     )
 
@@ -235,7 +235,7 @@ def test_partial_hardlink_fallback_does_not_modify_source_image(tmp_path: Path, 
     output_image = tmp_path / "output" / "case_001_0000.png"
     output_mask = tmp_path / "output" / "case_001.png"
 
-    result = convert_single_case(
+    result = chuyen_doi_ca_benh_don(
         "case_001", anh_nguon, mat_na_nguon, output_image, output_mask, file_mode="hardlink"
     )
 
@@ -267,7 +267,7 @@ def test_failed_cv2_write_is_reported_as_conversion_failure(
     output_image = tmp_path / "output" / "case_002_0000.png"
     output_mask = tmp_path / "output" / "case_002.png"
 
-    result = convert_single_case("case_002", anh_nguon, mat_na_nguon, output_image, output_mask)
+    result = chuyen_doi_ca_benh_don("case_002", anh_nguon, mat_na_nguon, output_image, output_mask)
 
     assert result[0] == "case_002"
     assert result[1] is False

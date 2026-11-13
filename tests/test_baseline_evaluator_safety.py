@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from evaluation import evaluate_baseline_testset as evaluator
-from tests.patient_split_fixture import attach_source_identity_evidence
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
 class EmptyModel(torch.nn.Module):
@@ -19,7 +19,7 @@ class EmptyModel(torch.nn.Module):
         )
 
 
-def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, mask_kind="valid", image_exists=True):
+def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, loai_mat_na="valid", image_exists=True):
     root = tmp_path
     split_dir = root / "splits"
     split_dir.mkdir()
@@ -35,11 +35,11 @@ def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, mask_kind="vali
     mat_na = np.zeros_like(anh)
     duong_dan_anh = root / "image.png"
     duong_dan_mat_na = root / "mask.png"
-    if mask_kind == "valid":
+    if loai_mat_na == "valid":
         assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
-    elif mask_kind == "mismatch":
+    elif loai_mat_na == "mismatch":
         assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 31), dtype=np.uint8))
-    elif mask_kind == "invalid_values":
+    elif loai_mat_na == "invalid_values":
         assert cv2.imwrite(str(duong_dan_mat_na), np.full_like(anh, 42))
 
     for index, name in enumerate(("train", "val", "test")):
@@ -69,7 +69,7 @@ def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, mask_kind="vali
     checkpoint = checkpoint_dir / "baseline_unet_best.pth"
     torch.save({}, checkpoint)
     if verified:
-        attach_source_identity_evidence(split_dir)
+        gan_kem_bang_chung_dinh_danh_nguon(split_dir)
     run_config = {
         "split_identity_status": "patient_level_verified" if verified else "image_level_only",
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
@@ -158,7 +158,7 @@ def test_baseline_evaluator_rejects_checkpoint_hash_mismatch(tmp_path, monkeypat
 
 @pytest.mark.parametrize("mask_kind", ["missing", "mismatch", "invalid_values"])
 def test_baseline_evaluator_rejects_missing_or_invalid_reference_mask(tmp_path, monkeypatch, mask_kind):
-    args = _prepare_evaluation(tmp_path, monkeypatch, mask_kind=mask_kind)
+    args = _prepare_evaluation(tmp_path, monkeypatch, loai_mat_na=mask_kind)
 
     with pytest.raises(ValueError, match="mask"):
         evaluator.evaluate_test_set(**args)

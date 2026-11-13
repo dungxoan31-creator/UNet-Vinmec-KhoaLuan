@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-from ai_training.mmotu_label_schema import MMOTU_8_CLASSES
+from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8
 
 
 def test_disease_classifier_service_initialization():
@@ -20,7 +20,7 @@ def test_disease_classifier_service_initialization():
     assert service.is_loaded is True
     assert service.device is not None
     assert len(service.class_names) == 8
-    assert service.class_names == list(MMOTU_8_CLASSES)
+    assert service.class_names == list(DANH_SACH_LOP_MMOTU_8)
 
 
 def test_predict_disease_with_dummy_image():
@@ -36,7 +36,7 @@ def test_predict_disease_with_dummy_image():
     assert "status" in result
     assert result["status"] in ("PREDICTED", "ABSTAIN")
     assert "suggested_label" in result
-    assert result["suggested_label"] in MMOTU_8_CLASSES if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
     assert "probabilities" in result
     assert len(result["probabilities"]) == 8
 
@@ -47,7 +47,7 @@ def test_predict_disease_with_dummy_image():
     # Top 3 rankings
     assert "top3" in result
     assert len(result["top3"]) == 3
-    assert result["top3"][0][0] in MMOTU_8_CLASSES
+    assert result["top3"][0][0] in DANH_SACH_LOP_MMOTU_8
     if result["status"] == "PREDICTED":
         assert result["top3"][0][0] == result["suggested_label"]
 
@@ -69,10 +69,10 @@ def test_predict_disease_with_mask():
     dummy_mask[100:200, 150:250] = 1
     dummy_img[100:200, 150:250] = 180
 
-    result = service.predict_disease(dummy_img, mask=dummy_mask, pixel_spacing_mm=0.1)
+    result = service.predict_disease(dummy_img, mask=dummy_mask, khoang_cach_diem_anh_mm=0.1)
 
     assert result["status"] in ("PREDICTED", "ABSTAIN")
-    assert result["suggested_label"] in MMOTU_8_CLASSES if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
     assert "mask_measurements" in result
     assert result["mask_measurements"] is not None
     assert result["mask_measurements"]["lesion_detected"] is True
@@ -101,7 +101,7 @@ def test_predict_disease_grayscale_input():
 
     result = service.predict_disease(gray_img)
     assert result["status"] in ("PREDICTED", "ABSTAIN")
-    assert result["suggested_label"] in MMOTU_8_CLASSES if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
 
 
 def test_predict_disease_invalid_input_raises_value_error():
@@ -128,7 +128,7 @@ def test_segmentation_does_not_classify_enhanced_letterboxed_input(monkeypatch):
 
     monkeypatch.setattr(image_classifier, "predict", forbidden)
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     engine = adapter.engine
     engine.forward_probabilities = lambda _tensor: np.zeros((512, 512), dtype=np.float32)
     prep = UltrasoundPreprocessor()
@@ -154,9 +154,9 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
     from backend.app.main import app
     from backend.app.security import create_access_token
     from backend.db.database import FacilityModel, ImageModel, SessionLocal, StudyModel, UserModel
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     monkeypatch.setenv("APP_JWT_SECRET", "synthetic-audit-key-20261101-at-least-32-characters")
     suffix = uuid.uuid4().hex[:8]
@@ -215,7 +215,7 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
         assert "ai_diagnosis" in data
         assert data["ai_diagnosis"] is not None
         phan_loai = data["ai_diagnosis"]
-        assert phan_loai["suggested_label"] in MMOTU_8_CLASSES if phan_loai["status"] == "PREDICTED" else phan_loai["suggested_label"] is None
+        assert phan_loai["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if phan_loai["status"] == "PREDICTED" else phan_loai["suggested_label"] is None
         assert data["ai_diagnosis"]["status"] in ("PREDICTED", "ABSTAIN")
 
 
@@ -271,7 +271,7 @@ def test_api_classify_image_endpoint(monkeypatch):
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert data["status"] in ("PREDICTED", "ABSTAIN")
-        assert data["suggested_label"] in MMOTU_8_CLASSES if data["status"] == "PREDICTED" else data["suggested_label"] is None
+        assert data["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if data["status"] == "PREDICTED" else data["suggested_label"] is None
 
         # 2. Classify with custom RLE mask
         custom_rle = {"shape": [512, 512], "first_val": 0, "counts": [1000, 500, 260644]}

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+GOC_DU_AN = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 
 
@@ -42,22 +42,22 @@ def case_with_multiple_predictions(tmp_path):
     # Mask 1 (P1 - reviewed)
     mask1_source = np.zeros((300, 400), dtype=np.uint8)
     mask1_source[60:120, 60:120] = 1
-    m1_512, _ = prep.letterbox_resize(mask1_source, is_mask=True)
+    m1_512, _ = prep.letterbox_resize(mask1_source, la_mat_na=True)
     rle1 = InferenceEngine.mask_to_rle(m1_512)
 
     # Mask 2 (P2 - newer prediction generated later)
     mask2_source = np.zeros((300, 400), dtype=np.uint8)
     mask2_source[150:220, 150:220] = 1
-    m2_512, _ = prep.letterbox_resize(mask2_source, is_mask=True)
+    m2_512, _ = prep.letterbox_resize(mask2_source, la_mat_na=True)
     rle2 = InferenceEngine.mask_to_rle(m2_512)
 
     # Reviewed mask (modified P1)
     mask_rev_source = np.zeros((300, 400), dtype=np.uint8)
     mask_rev_source[60:130, 60:130] = 1
-    mrev_512, _ = prep.letterbox_resize(mask_rev_source, is_mask=True)
+    mrev_512, _ = prep.letterbox_resize(mask_rev_source, la_mat_na=True)
     rle_rev = InferenceEngine.mask_to_rle(mrev_512)
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
@@ -186,7 +186,7 @@ def test_disabled_export_ignores_caller_supplied_case_ids(auth_tokens, case_with
     c = case_with_multiple_predictions
 
     # Create another study
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         other_patient = database.PatientModel(id=str(uuid.uuid4()), anonymized_pid=f"OTHER_PID_{uuid.uuid4().hex[:8]}")
         db.add(other_patient)

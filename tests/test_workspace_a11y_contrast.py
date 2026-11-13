@@ -3,10 +3,10 @@
 import re
 from pathlib import Path
 
-CSS_ROOT = Path(__file__).resolve().parents[1] / "frontend" / "css"
+GOC_CSS = Path(__file__).resolve().parents[1] / "frontend" / "css"
 FRONTEND_ROOT = Path(__file__).resolve().parents[1] / "frontend"
-TOKENS = (CSS_ROOT / "workspace-tokens.css").read_text(encoding="utf-8")
-WORKSPACE = (CSS_ROOT / "workspace.css").read_text(encoding="utf-8")
+TOKENS = (GOC_CSS / "workspace-tokens.css").read_text(encoding="utf-8")
+WORKSPACE = (GOC_CSS / "workspace.css").read_text(encoding="utf-8")
 INTAKE = (FRONTEND_ROOT / "app" / "intake.js").read_text(encoding="utf-8")
 
 

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 
-def _compute_file_sha256(path: Path) -> str:
+def _tinh_sha256_tep(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -28,28 +28,28 @@ def _compute_file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def validate_and_load_input(input_csv: Path) -> list[dict[str, str]]:
-    if not input_csv.is_file():
-        raise FileNotFoundError(f"Input CSV not found: {input_csv}")
+def validate_and_load_input(csv_dau_vao: Path) -> list[dict[str, str]]:
+    if not csv_dau_vao.is_file():
+        raise FileNotFoundError(f"Input CSV not found: {csv_dau_vao}")
 
-    with input_csv.open("r", encoding="utf-8-sig", newline="") as f:
+    with csv_dau_vao.open("r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
-            raise ValueError(f"Input CSV has no header: {input_csv}")
+            raise ValueError(f"Input CSV has no header: {csv_dau_vao}")
         fieldnames = [c.strip() for c in reader.fieldnames]
 
         if "patient_id" not in fieldnames:
             raise ValueError(
-                f"Missing mandatory 'patient_id' column in {input_csv}. "
+                f"Missing mandatory 'patient_id' column in {csv_dau_vao}. "
                 "Patient-level isolation requires verified patient identifiers."
             )
         if "image_path" not in fieldnames:
-            raise ValueError(f"Missing mandatory 'image_path' column in {input_csv}.")
+            raise ValueError(f"Missing mandatory 'image_path' column in {csv_dau_vao}.")
 
         rows = list(reader)
 
     if not rows:
-        raise ValueError(f"Input CSV is empty: {input_csv}")
+        raise ValueError(f"Input CSV is empty: {csv_dau_vao}")
 
     for idx, row in enumerate(rows, start=1):
         pid = (row.get("patient_id") or "").strip()
@@ -65,7 +65,7 @@ def validate_and_load_input(input_csv: Path) -> list[dict[str, str]]:
     return rows
 
 
-def group_split_patients(
+def nhom_danh_sach_benh_nhan_tap_chia(
     rows: list[dict[str, str]],
     train_ratio: float = 0.70,
     val_ratio: float = 0.15,
@@ -148,11 +148,11 @@ def group_split_patients(
 
 def write_split_manifests(
     splits: dict[str, list[dict[str, str]]],
-    output_dir: Path,
+    thu_muc_dau_ra: Path,
     seed: int = 42,
-    root_dir: Path | None = None,
+    thu_muc_goc: Path | None = None,
 ) -> dict[str, Any]:
-    output_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
 
     fieldnames = list(splits["train"][0].keys())
     if "split" not in fieldnames:
@@ -164,7 +164,7 @@ def write_split_manifests(
 
     for split_name in ("train", "val", "test"):
         split_rows = splits[split_name]
-        out_csv = output_dir / f"{split_name}.csv"
+        out_csv = thu_muc_dau_ra / f"{split_name}.csv"
         patient_sets[split_name] = {r["patient_id"].strip() for r in split_rows}
         row_counts[split_name] = len(split_rows)
 
@@ -176,7 +176,7 @@ def write_split_manifests(
                 r_copy["split"] = split_name
                 writer.writerow(r_copy)
 
-        split_hashes[split_name] = _compute_file_sha256(out_csv)
+        split_hashes[split_name] = _tinh_sha256_tep(out_csv)
 
     manifest_payload = {
         "schema_version": "2.0-patient-level",
@@ -193,7 +193,7 @@ def write_split_manifests(
         "split_sha256": split_hashes,
     }
 
-    manifest_path = output_dir / "manifest.json"
+    manifest_path = thu_muc_dau_ra / "manifest.json"
     with manifest_path.open("w", encoding="utf-8") as f:
         json.dump(manifest_payload, f, indent=2)
         f.write("\n")
@@ -206,11 +206,11 @@ def write_split_manifests(
             "train_test": list(patient_sets["train"] & patient_sets["test"]),
             "val_test": list(patient_sets["val"] & patient_sets["test"]),
         },
-        "manifest_sha256": _compute_file_sha256(manifest_path),
+        "manifest_sha256": _tinh_sha256_tep(manifest_path),
         "split_sha256": split_hashes,
     }
 
-    duong_dan_bao_cao = output_dir / "split_verification_report.json"
+    duong_dan_bao_cao = thu_muc_dau_ra / "split_verification_report.json"
     with duong_dan_bao_cao.open("w", encoding="utf-8") as f:
         json.dump(verification_report, f, indent=2)
         f.write("\n")
@@ -229,7 +229,7 @@ def main() -> int:
     args = parser.parse_args()
 
     rows = validate_and_load_input(args.input_csv)
-    splits = group_split_patients(
+    splits = nhom_danh_sach_benh_nhan_tap_chia(
         rows,
         train_ratio=args.train_ratio,
         val_ratio=args.val_ratio,

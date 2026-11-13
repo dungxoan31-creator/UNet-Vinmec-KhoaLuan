@@ -8,12 +8,12 @@ from backend.services.inference_engine import InferenceEngine
 from backend.services.report_generator import MedicalReportGenerator, build_structured_findings_report
 
 
-def _follicle_case(diameter_mm: float) -> dict:
+def _ca_benh_nang_noan(duong_kinh_mm: float) -> dict:
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
         "ultrasound_exam_complete": True,
-        "max_diameter_mm": diameter_mm,
+        "max_diameter_mm": duong_kinh_mm,
         "locules_count": 1,
         "has_solid_component": False,
         "papillary_projections_count": 0,
@@ -28,12 +28,12 @@ def _follicle_case(diameter_mm: float) -> dict:
     }
 
 
-def _simple_cyst_case(diameter_mm: float) -> dict:
+def _ca_benh_nang_don_gian(duong_kinh_mm: float) -> dict:
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
         "ultrasound_exam_complete": True,
-        "max_diameter_mm": diameter_mm,
+        "max_diameter_mm": duong_kinh_mm,
         "locules_count": 1,
         "has_solid_component": False,
         "papillary_projections_count": 0,
@@ -48,14 +48,14 @@ def _simple_cyst_case(diameter_mm: float) -> dict:
 
 def test_follicle_boundary_29_9mm_matches_orads_1():
     engine = CDSSReasoningEngine()
-    result = engine.evaluate_case(_follicle_case(29.9), {"is_premenopausal": True})
+    result = engine.danh_gia_ca_benh(_ca_benh_nang_noan(29.9), {"is_premenopausal": True})
     assert result["status"] == "RULE_MATCHED"
     assert result["orads_stratification"]["category"] == "O-RADS 1"
 
 
 def test_follicle_boundary_30_0mm_is_unclassified():
     engine = CDSSReasoningEngine()
-    result = engine.evaluate_case(_follicle_case(30.0), {"is_premenopausal": True})
+    result = engine.danh_gia_ca_benh(_ca_benh_nang_noan(30.0), {"is_premenopausal": True})
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
     assert result["implementation_policy"]["version"] == "project-follicle-lt30-v3"
@@ -65,14 +65,14 @@ def test_follicle_boundary_30_0mm_is_unclassified():
 def test_boundary_30_1mm_evaluates_simple_cyst_without_dead_zone():
     engine = CDSSReasoningEngine()
     # At 30.1 mm, simple cyst descriptors should match O-RADS 2
-    result = engine.evaluate_case(_simple_cyst_case(30.1), {"is_premenopausal": True})
+    result = engine.danh_gia_ca_benh(_ca_benh_nang_don_gian(30.1), {"is_premenopausal": True})
     assert result["status"] == "RULE_MATCHED"
     assert result["orads_stratification"]["category"] == "O-RADS 2"
 
 
 def test_simple_cyst_at_exactly_30mm_is_unclassified_under_project_policy():
     engine = CDSSReasoningEngine()
-    result = engine.evaluate_case(_simple_cyst_case(30.0), {"is_premenopausal": True})
+    result = engine.danh_gia_ca_benh(_ca_benh_nang_don_gian(30.0), {"is_premenopausal": True})
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
 

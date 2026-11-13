@@ -3,7 +3,7 @@
 
 from backend.services.ovarian_volume_service import (
     calculate_prolate_ellipsoid_volume_ml,
-    evaluate_ovary_morphology,
+    danh_gia_hinh_thai_buong_trung,
 )
 
 
@@ -30,12 +30,12 @@ def test_prolate_ellipsoid_invalid_dimensions():
 
 def test_evaluate_ovary_morphology_uncalibrated():
     """When pixel_spacing_mm is None, calculation is refused with UNCALIBRATED status."""
-    res = evaluate_ovary_morphology(
+    res = danh_gia_hinh_thai_buong_trung(
         laterality="LEFT",
         d1_mm=40.0,
         d2_mm=30.0,
         d3_mm=25.0,
-        pixel_spacing_mm=None,
+        khoang_cach_diem_anh_mm=None,
     )
     assert res["calibrated"] is False
     assert res["calculation_status"] == "UNCALIBRATED"
@@ -45,39 +45,39 @@ def test_evaluate_ovary_morphology_uncalibrated():
 
 def test_evaluate_ovary_morphology_laterality():
     """Requires laterality tagging and normalizes correctly."""
-    res_left = evaluate_ovary_morphology("left", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, pixel_spacing_mm=0.1)
+    res_left = danh_gia_hinh_thai_buong_trung("left", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, khoang_cach_diem_anh_mm=0.1)
     assert res_left["laterality"] == "LEFT"
 
-    res_right = evaluate_ovary_morphology("RIGHT", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, pixel_spacing_mm=0.1)
+    res_right = danh_gia_hinh_thai_buong_trung("RIGHT", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, khoang_cach_diem_anh_mm=0.1)
     assert res_right["laterality"] == "RIGHT"
 
-    res_unk = evaluate_ovary_morphology("", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, pixel_spacing_mm=0.1)
+    res_unk = danh_gia_hinh_thai_buong_trung("", d1_mm=30.0, d2_mm=20.0, d3_mm=20.0, khoang_cach_diem_anh_mm=0.1)
     assert res_unk["laterality"] == "UNKNOWN"
 
 
 def test_evaluate_ovary_pcom_criteria_monash():
     """Monash 2018/2023: volume >= 10 mL or >= 20 follicles."""
     # Case 1: Normal volume (6.28 mL) and 8 follicles -> Not met
-    res_normal = evaluate_ovary_morphology(
+    res_normal = danh_gia_hinh_thai_buong_trung(
         laterality="RIGHT",
         d1_mm=30.0,
         d2_mm=20.0,
         d3_mm=20.0,
-        follicle_count_2_9mm=8,
-        pixel_spacing_mm=0.1,
+        so_luong_nang_noan_2_9mm=8,
+        khoang_cach_diem_anh_mm=0.1,
         guideline="monash_2018_2023",
     )
     assert res_normal["volume_ml"] == 6.28
     assert res_normal["pcom_morphology"]["status"] == "PCOM_CRITERIA_NOT_MET"
 
     # Case 2: Enlarged volume (15.70 mL >= 10.0 mL) -> Met
-    res_large = evaluate_ovary_morphology(
+    res_large = danh_gia_hinh_thai_buong_trung(
         laterality="LEFT",
         d1_mm=40.0,
         d2_mm=30.0,
         d3_mm=25.0,
-        follicle_count_2_9mm=5,
-        pixel_spacing_mm=0.1,
+        so_luong_nang_noan_2_9mm=5,
+        khoang_cach_diem_anh_mm=0.1,
         guideline="monash_2018_2023",
     )
     assert res_large["volume_ml"] == 15.70
@@ -85,13 +85,13 @@ def test_evaluate_ovary_pcom_criteria_monash():
     assert res_large["pcom_morphology"]["criteria_met"]["volume_threshold_met"] is True
 
     # Case 3: High follicle count (22 >= 20) -> Met
-    res_follicles = evaluate_ovary_morphology(
+    res_follicles = danh_gia_hinh_thai_buong_trung(
         laterality="LEFT",
         d1_mm=30.0,
         d2_mm=20.0,
         d3_mm=20.0,
-        follicle_count_2_9mm=22,
-        pixel_spacing_mm=0.1,
+        so_luong_nang_noan_2_9mm=22,
+        khoang_cach_diem_anh_mm=0.1,
         guideline="monash_2018_2023",
     )
     assert res_follicles["pcom_morphology"]["status"] == "PCOM_CRITERIA_MET"
@@ -100,12 +100,12 @@ def test_evaluate_ovary_pcom_criteria_monash():
 
 def test_evaluate_ovary_clinical_disclaimer_present():
     """Strict clinical safety: Output must contain disclaimer emphasizing PCOM != confirmed PCOS."""
-    res = evaluate_ovary_morphology(
+    res = danh_gia_hinh_thai_buong_trung(
         laterality="RIGHT",
         d1_mm=40.0,
         d2_mm=30.0,
         d3_mm=25.0,
-        pixel_spacing_mm=0.1,
+        khoang_cach_diem_anh_mm=0.1,
     )
     disclaimer = res["pcom_morphology"]["clinical_disclaimer"]
     assert "PCOM" in disclaimer

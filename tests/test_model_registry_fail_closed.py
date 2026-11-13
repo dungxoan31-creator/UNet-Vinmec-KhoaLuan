@@ -2,9 +2,9 @@ import pytest
 from fastapi import HTTPException
 
 from backend.services.model_service import (
-    CandidateModelAdapter,
+    BoChuyenDoiMoHinhUngVien,
     DS2NetAdapter,
-    ModelRegistry,
+    SoDangKyMoHinh,
     S4MAdapter,
     SovaSegAdapter,
     UltraSAMAdapter,
@@ -18,7 +18,7 @@ from backend.services.model_service import (
         lambda: UltraSAMAdapter(fallback_engine=object()),
         lambda: DS2NetAdapter(fallback_engine=object()),
         lambda: SovaSegAdapter(fallback_engine=object()),
-        lambda: CandidateModelAdapter(name="Research candidate", checkpoint="candidate.pth"),
+        lambda: BoChuyenDoiMoHinhUngVien(name="Research candidate", checkpoint="candidate.pth"),
     ],
 )
 def test_unimplemented_adapter_does_not_claim_existing_file_is_loaded(tmp_path, adapter_factory):
@@ -26,7 +26,7 @@ def test_unimplemented_adapter_does_not_claim_existing_file_is_loaded(tmp_path, 
     checkpoint.write_bytes(b"not a loaded model")
     adapter = adapter_factory()
 
-    assert adapter.load_weights(str(checkpoint)) is False
+    assert adapter.tai_trong_so(str(checkpoint)) is False
     assert adapter.is_loaded is False
     assert adapter.get_info()["is_loaded"] is False
 
@@ -43,7 +43,7 @@ def test_registry_rejects_unknown_explicit_model_key_without_running_primary():
             return {"provenance": {"model_name": "selected primary"}}
 
     primary = PrimaryAdapter()
-    registry = ModelRegistry.__new__(ModelRegistry)
+    registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {"attention_unet": primary}
     registry.primary_model_key = "attention_unet"
 
@@ -65,8 +65,8 @@ def test_registry_rejects_metadata_only_candidate_without_running_primary():
             return {"provenance": {"model_name": "selected primary"}}
 
     primary = PrimaryAdapter()
-    candidate = CandidateModelAdapter(name="Research candidate", checkpoint="candidate.pth")
-    registry = ModelRegistry.__new__(ModelRegistry)
+    candidate = BoChuyenDoiMoHinhUngVien(name="Research candidate", checkpoint="candidate.pth")
+    registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {"attention_unet": primary, "candidate": candidate}
     registry.primary_model_key = "attention_unet"
     from backend.services.model_service import InferenceAdmission
@@ -89,7 +89,7 @@ def test_v1_segment_returns_503_when_selected_checkpoint_is_unavailable(monkeypa
     class UnloadedAdapter:
         is_loaded = False
 
-    monkeypatch.setattr(v1_endpoints.model_registry, "get_primary_adapter", lambda: UnloadedAdapter())
+    monkeypatch.setattr(v1_endpoints.model_registry, "lay_bo_chuyen_doi_chinh", lambda: UnloadedAdapter())
     monkeypatch.setattr(
         v1_endpoints.preprocessor,
         "validate_ultrasound_suitability",

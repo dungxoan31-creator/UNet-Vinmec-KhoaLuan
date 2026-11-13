@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.core.patient_identity import patient_id_digest
+from backend.core.patient_identity import ma_bam_ma_benh_nhan
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
@@ -23,7 +23,7 @@ def test_create_case_with_ovary_laterality():
     phan_hoi = client.post("/api/cases", json=payload, headers={"Idempotency-Key": str(uuid4())})
     assert phan_hoi.status_code == 200
     data = phan_hoi.json()
-    assert data["patient_id"] == patient_id_digest(payload["patient_id"], facility_id="FAC-DEFAULT-TEST")
+    assert data["patient_id"] == ma_bam_ma_benh_nhan(payload["patient_id"], ma_co_so="FAC-DEFAULT-TEST")
     assert data["patient_id"] != payload["patient_id"]
     assert data.get("ovary_side") == "RIGHT"
     assert data.get("contralateral_status") == "NOT_VISUALIZED"

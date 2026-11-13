@@ -64,9 +64,9 @@ def calculate_icc_2_1(data: np.ndarray) -> float:
     return float(np.clip(icc, -1.0, 1.0))
 
 
-def calculate_bland_altman(measured: np.ndarray, ground_truth: np.ndarray) -> dict[str, float]:
+def calculate_bland_altman(measured: np.ndarray, nhan_chuan: np.ndarray) -> dict[str, float]:
     """Compute Bland-Altman bias, limits of agreement, and confidence intervals."""
-    diff = measured - ground_truth
+    diff = measured - nhan_chuan
     mean_bias = float(np.mean(diff))
     sd_diff = float(np.std(diff, ddof=1))
     loa_upper = float(mean_bias + 1.96 * sd_diff)
@@ -277,7 +277,7 @@ def run_phantom_validation(n_phantoms: int = 50, n_iterations: int = 5) -> dict[
 
         for rep in range(n_iterations):
             pert_mask = perturb_mask(base_mask, rep, rng)
-            res = engine.extract_calipers_and_measurements(pert_mask, pixel_spacing_mm=spacing)
+            res = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(pert_mask, pixel_spacing_mm=spacing)
 
             if res.get("lesions"):
                 m_max = res["lesions"][0]["max_diameter_mm"] or 0.0

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GOC_DU_AN = Path(__file__).resolve().parents[1]
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 
 
@@ -27,7 +27,7 @@ def auth_tokens():
 @pytest.fixture
 def bilateral_case():
     from backend.db import database
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
@@ -331,7 +331,7 @@ def test_rollback_on_second_image_failure(auth_tokens, bilateral_case, active_ca
     assert resp.status_code in (404, 422)
 
     # Verify that image L was NOT saved to reviews (clean rollback!)
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         revs = db.query(database.ReviewModel).filter(database.ReviewModel.image_id == bilateral_case["img_l_id"]).all()
         assert len(revs) == 0, f"Expected 0 reviews due to transaction rollback, found {len(revs)}"
@@ -380,7 +380,7 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
     assert len(data1["reviews"]) == 2
 
     # Check database state
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         study = db.query(database.StudyModel).filter(database.StudyModel.id == bilateral_case["study_id"]).one()
         assert study.review_revision == 1
@@ -489,7 +489,7 @@ def test_diagnosis_only_edit_is_queued_without_mask_change(
     updated = client.post("/api/reviews/batch", json=second, headers=auth_tokens["doctor"])
     assert updated.status_code == 200, updated.text
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         queue = db.query(database.ActiveLearningQueueModel).filter_by(
             study_id=bilateral_case["study_id"], image_id=bilateral_case["img_l_id"]
@@ -511,7 +511,7 @@ def test_manual_calipers_are_saved_as_source_image_measurements(
     from backend.app.main import app
     from backend.db import database
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         db.get(database.ImageModel, bilateral_case["img_l_id"]).pixel_spacing_mm = 0.1
         db.get(database.ImageModel, bilateral_case["img_l_id"]).calibration_source = "MANUAL"
@@ -622,7 +622,7 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
     duong_dan_nguon = tmp_path / "legacy-unverified-spacing.png"
     nguon = np.full((480, 640), 96, dtype=np.uint8)
     assert cv2.imwrite(str(duong_dan_nguon), nguon)
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         anh = db.get(database.ImageModel, bilateral_case["img_l_id"])
         anh.raw_path = str(duong_dan_nguon)
@@ -730,7 +730,7 @@ def test_concurrent_batches_with_same_revision_commit_only_once(
     left_path.touch()
     right_path.touch()
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         db.get(database.ImageModel, bilateral_case["img_l_id"]).raw_path = str(left_path)
         db.get(database.ImageModel, bilateral_case["img_r_id"]).raw_path = str(right_path)
@@ -786,7 +786,7 @@ def test_concurrent_batches_with_same_revision_commit_only_once(
 
     assert sorted(response.status_code for response in responses) == [200, 409]
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         assert study.review_revision == 1
@@ -816,7 +816,7 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
     right_path = tmp_path / "queue-right.png"
     left_path.touch()
     right_path.touch()
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         db.get(database.ImageModel, bilateral_case["img_l_id"]).raw_path = str(left_path)
         db.get(database.ImageModel, bilateral_case["img_r_id"]).raw_path = str(right_path)
@@ -873,7 +873,7 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
 
     assert phan_hoi.status_code == 500
     assert len(calls) == 2
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         danh_sach_ma_anh = [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
         assert db.query(database.ReviewModel).filter(
@@ -941,7 +941,7 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
     from backend.app.main import app
     from backend.db import database
 
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         study.status = final_status
@@ -973,7 +973,7 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
     )
 
     assert phan_hoi.status_code == 409
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         assert study.status == final_status

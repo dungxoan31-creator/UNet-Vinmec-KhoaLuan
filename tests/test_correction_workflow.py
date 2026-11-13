@@ -140,7 +140,7 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     )
     db.add(study)
     db.commit()
-    anh = create_test_image(db, study_id=study.id)
+    anh = create_test_image(db, ma_ca_chup=study.id)
     existing_correction = CorrectionRequestModel(
         id=f"correction-preserved-{prefix}",
         study_id=study.id,

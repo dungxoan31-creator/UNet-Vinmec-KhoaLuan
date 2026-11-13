@@ -14,7 +14,7 @@ UPLOAD_TEST_SOURCES = (
     "tests/test_vinmec_api_smoke.py",
     "tests/validation_files.cjs",
 )
-FORBIDDEN_SOURCE_PATHS = (
+DANH_SACH_DUONG_DAN_NGUON_BI_CAM = (
     "ai_training/splits",
     "SMOKE_VALIDATION_CSV",
     "dataset/Vinmec/Vinmec_2d/images",
@@ -32,7 +32,7 @@ def test_upload_e2e_sources_use_synthetic_fixtures_only():
         duong_dan_nguon = ROOT / relative_path
         assert duong_dan_nguon.is_file(), f"Upload test source is missing: {relative_path}"
         nguon = duong_dan_nguon.read_text(encoding="utf-8")
-        for forbidden in FORBIDDEN_SOURCE_PATHS:
+        for forbidden in DANH_SACH_DUONG_DAN_NGUON_BI_CAM:
             assert forbidden not in nguon, (
                 f"{relative_path} must not load source patient images via {forbidden!r}"
             )

@@ -69,7 +69,7 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
     init_db,
 )
 from backend.schemas.schemas import NotificationReadRequest, UserFeedbackRequest
@@ -95,7 +95,7 @@ app = FastAPI(
 )
 app.add_middleware(RequestBodyLimitMiddleware)
 
-SECURITY_HEADERS = {
+HEADERS_BAO_MAT = {
     "Content-Security-Policy": (
         "default-src 'self'; "
         "script-src 'self' https://accounts.google.com/gsi/client; "
@@ -114,8 +114,8 @@ SECURITY_HEADERS = {
 }
 
 
-def apply_security_headers(response, *, no_store=False):
-    response.headers.update(SECURITY_HEADERS)
+def ap_dung_headers_bao_mat(response, *, no_store=False):
+    response.headers.update(HEADERS_BAO_MAT)
     if no_store:
         response.headers.update({
             "Cache-Control": "no-store",
@@ -140,12 +140,12 @@ async def add_security_headers(request: Request, call_next):
     if SYNTHETIC_DEMO_MODE:
         remote_host = request.client.host if request.client else ""
         if not is_loopback_client(remote_host):
-            return apply_security_headers(
+            return ap_dung_headers_bao_mat(
                 JSONResponse(status_code=403, content={"detail": "Synthetic demo accepts loopback clients only."}),
                 no_store=request.url.path.startswith("/api/"),
             )
     phan_hoi = await call_next(request)
-    return apply_security_headers(phan_hoi, no_store=request.url.path.startswith("/api/"))
+    return ap_dung_headers_bao_mat(phan_hoi, no_store=request.url.path.startswith("/api/"))
 
 
 @app.exception_handler(InferenceBusyError)
@@ -166,7 +166,7 @@ async def unhandled_error_security_headers(request: Request, exc: Exception):
         status_code=500,
         content={"detail": "Lỗi hệ thống nội bộ.", "request_id": request_id},
     )
-    return apply_security_headers(phan_hoi, no_store=request.url.path.startswith("/api/"))
+    return ap_dung_headers_bao_mat(phan_hoi, no_store=request.url.path.startswith("/api/"))
 
 # Register API Routers
 clinical_access = [Depends(get_current_user)]
@@ -238,7 +238,7 @@ def serve_slides_ui():
 @app.get("/api/notifications")
 def get_notifications(
     user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Return clinical workstation notifications for the current user."""
     ma_co_so = require_clinical_facility_scope(user)
@@ -286,7 +286,7 @@ def get_notifications(
 def read_notifications(
     payload: NotificationReadRequest = Body(default_factory=NotificationReadRequest),
     user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Acknowledge notification read receipts persistently for the caller's notifications."""
     ma_co_so = require_clinical_facility_scope(user)
@@ -329,7 +329,7 @@ def read_notifications(
 def submit_feedback(
     payload: UserFeedbackRequest,
     user: UserModel = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Acknowledge doctor feedback and suggestions with durable audit logging."""
     audit_entry = AuditLogModel(

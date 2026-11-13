@@ -2,7 +2,7 @@
 
 from starlette.responses import PlainTextResponse
 
-MAX_REQUEST_BODY_BYTES = 25 * 1024 * 1024
+BYTE_THAN_YEU_CAU_TOI_DA = 25 * 1024 * 1024
 
 
 class _RequestBodyTooLarge(Exception):
@@ -10,7 +10,7 @@ class _RequestBodyTooLarge(Exception):
 
 
 class RequestBodyLimitMiddleware:
-    def __init__(self, app, max_bytes: int = MAX_REQUEST_BODY_BYTES):
+    def __init__(self, app, max_bytes: int = BYTE_THAN_YEU_CAU_TOI_DA):
         if max_bytes < 0:
             raise ValueError("max_bytes must be non-negative")
         self.app = app

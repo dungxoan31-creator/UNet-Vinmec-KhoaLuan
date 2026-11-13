@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.db.database import Base, UserModel, UserRoleGrantModel, get_db
+from backend.db.database import Base, UserModel, UserRoleGrantModel, lay_db
 
 
 @pytest.mark.parametrize("token_kind", ["missing_exp", "missing_iat", "expired"])
@@ -48,13 +48,13 @@ def test_access_tokens_require_valid_lifetime_claims(tmp_path, monkeypatch, toke
             claims["exp"] = now + timedelta(minutes=5)
         token = jwt.encode(claims, "test-only-long-random-signing-secret-123456", algorithm=JWT_ALGORITHM)
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             phan_hoi = client.get("/api/auth/current-user", headers={"Authorization": f"Bearer {token}"})
             assert phan_hoi.status_code == 401
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -78,7 +78,7 @@ def test_admin_and_clinical_api_boundaries_use_google_session_tokens(tmp_path, m
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     doctor_headers = {
         "Authorization": "Bearer " + create_access_token(
             {"sub": "doctor", "uid": "doctor-id", "token_version": 1}
@@ -108,5 +108,5 @@ def test_admin_and_clinical_api_boundaries_use_google_session_tokens(tmp_path, m
                 assert phan_hoi.status_code == 403, (method, duong_dan, phan_hoi.status_code, phan_hoi.text)
             assert client.get("/api/admin/models", headers=admin_headers).status_code == 200
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

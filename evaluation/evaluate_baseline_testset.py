@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics  # noqa: E402
-from ai_training.train_baseline_unet import validate_training_split_identity  # noqa: E402
+from ai_training.train_baseline_unet import kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen  # noqa: E402
 from backend.core.dataset_paths import resolve_dataset_path  # noqa: E402
 from backend.models.unet import StandardUNet  # noqa: E402
 from backend.services.preprocessor import UltrasoundPreprocessor  # noqa: E402
 
-DEFAULT_SPLIT_DIR = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10-06"
+THU_MUC_TAP_CHIA_MAC_DINH = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10-06"
 
 
 def cv2_imread_unicode(file_path, flags=cv2.IMREAD_GRAYSCALE):
@@ -35,14 +35,14 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validate_checkpoint_provenance(checkpoint_path: Path, split_dir: Path) -> tuple[str, str]:
+def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint: Path, thu_muc_tap_chia: Path) -> tuple[str, str]:
     """Require a patient-verified split and a checkpoint tied to that exact split."""
-    checkpoint_path = Path(checkpoint_path).resolve()
-    split_dir = Path(split_dir).resolve()
-    identity_status = validate_training_split_identity(split_dir)
-    manifest_path = split_dir / "manifest.json"
-    config_path = checkpoint_path.parent / "run_config.json"
-    if not checkpoint_path.is_file() or not config_path.is_file():
+    duong_dan_checkpoint = Path(duong_dan_checkpoint).resolve()
+    thu_muc_tap_chia = Path(thu_muc_tap_chia).resolve()
+    identity_status = kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(thu_muc_tap_chia)
+    manifest_path = thu_muc_tap_chia / "manifest.json"
+    config_path = duong_dan_checkpoint.parent / "run_config.json"
+    if not duong_dan_checkpoint.is_file() or not config_path.is_file():
         raise ValueError("Baseline checkpoint provenance is missing or unverifiable")
 
     try:
@@ -57,7 +57,7 @@ def validate_checkpoint_provenance(checkpoint_path: Path, split_dir: Path) -> tu
     if recorded_checkpoint is not None and not recorded_checkpoint.is_absolute():
         recorded_checkpoint = ROOT / recorded_checkpoint
 
-    checkpoint_hash = _sha256(checkpoint_path)
+    checkpoint_hash = _sha256(duong_dan_checkpoint)
     split_hash = _sha256(manifest_path)
     if (
         identity_status != "patient_level_verified"
@@ -66,27 +66,27 @@ def validate_checkpoint_provenance(checkpoint_path: Path, split_dir: Path) -> tu
         or config.get("split_manifest_sha256") != split_hash
         or config.get("checkpoint_best_sha256") != checkpoint_hash
         or recorded_checkpoint is None
-        or recorded_checkpoint.resolve() != checkpoint_path
+        or recorded_checkpoint.resolve() != duong_dan_checkpoint
     ):
         raise ValueError("Baseline checkpoint provenance does not verify a patient-isolated run")
     return checkpoint_hash, split_hash
 
 
-def _resolve_sample_path(root: Path, raw_path: str, *, case_id: str, role: str) -> Path:
-    duong_dan = resolve_dataset_path(root, raw_path)
+def _xac_dinh_duong_dan_mau(root: Path, duong_dan_tho: str, *, ma_ca_benh: str, role: str) -> Path:
+    duong_dan = resolve_dataset_path(root, duong_dan_tho)
     resolved_root = root.resolve()
     resolved_path = duong_dan.resolve()
     try:
         resolved_path.relative_to(resolved_root)
     except ValueError as exc:
-        raise ValueError(f"Sample {case_id} {role} path escapes the project dataset root") from exc
+        raise ValueError(f"Sample {ma_ca_benh} {role} path escapes the project dataset root") from exc
     return resolved_path
 
 
-def _load_reference_pair(root: Path, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+def _tai_cap_tham_chieu(root: Path, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     ma_ca_benh = str(row["case_id"])
-    duong_dan_anh = _resolve_sample_path(root, str(row["image_path"]), case_id=ma_ca_benh, role="image")
-    duong_dan_mat_na = _resolve_sample_path(root, str(row["mask_path"]), case_id=ma_ca_benh, role="mask")
+    duong_dan_anh = _xac_dinh_duong_dan_mau(root, str(row["image_path"]), ma_ca_benh=ma_ca_benh, role="image")
+    duong_dan_mat_na = _xac_dinh_duong_dan_mau(root, str(row["mask_path"]), ma_ca_benh=ma_ca_benh, role="mask")
     anh = cv2_imread_unicode(duong_dan_anh)
     if anh is None:
         raise ValueError(f"Sample {ma_ca_benh} has a missing or unreadable image: {duong_dan_anh}")
@@ -101,7 +101,7 @@ def _load_reference_pair(root: Path, row: pd.Series) -> tuple[np.ndarray, np.nda
     return anh, (mat_na > 0).astype(np.uint8)
 
 
-def _save_grid(cases: list[dict], output_path: Path, title: str) -> None:
+def _save_grid(cases: list[dict], duong_dan_dau_ra: Path, title: str) -> None:
     fig, axes = plt.subplots(len(cases), 3, figsize=(12, 4 * len(cases)))
     for index, ca_benh in enumerate(cases):
         axes[index, 0].imshow(ca_benh["image"], cmap="gray")
@@ -120,13 +120,13 @@ def _save_grid(cases: list[dict], output_path: Path, title: str) -> None:
 
     fig.suptitle(title, fontsize=14, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    fig.savefig(duong_dan_dau_ra, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
 def evaluate_test_set(
     checkpoint_path=ROOT / "checkpoints/baseline_unet_best.pth",
-    test_csv=DEFAULT_SPLIT_DIR / "test.csv",
+    test_csv=THU_MUC_TAP_CHIA_MAC_DINH / "test.csv",
     output_metrics=ROOT / "evaluation/baseline_test_metrics.json",
     vis_dir=ROOT / "evaluation/baseline_visualizations",
 ):
@@ -135,7 +135,7 @@ def evaluate_test_set(
     split_dir = test_csv.parent
     if test_csv != (split_dir / "test.csv").resolve():
         raise ValueError("Evaluation must use the test.csv inside the provenance-checked split directory")
-    checkpoint_hash, split_hash = validate_checkpoint_provenance(checkpoint_path, split_dir)
+    checkpoint_hash, split_hash = kiem_tra_hop_le_nguon_goc_checkpoint(checkpoint_path, split_dir)
 
     df = pd.read_csv(test_csv)
     required_columns = {"case_id", "image_path", "mask_path"}
@@ -158,8 +158,8 @@ def evaluate_test_set(
     sample_results = []
     danh_sach_du_doan_ca_benh = []
     for index, (_, row) in enumerate(df.iterrows(), start=1):
-        anh_tho, mat_na_tho = _load_reference_pair(ROOT, row)
-        anh_da_dem, transform = preprocessor.letterbox_resize(anh_tho, is_mask=False)
+        anh_tho, mat_na_tho = _tai_cap_tham_chieu(ROOT, row)
+        anh_da_dem, transform = preprocessor.letterbox_resize(anh_tho, la_mat_na=False)
         enhanced_image = preprocessor.clahe.apply(anh_da_dem)
         tensor_image = torch.from_numpy(enhanced_image).unsqueeze(0).unsqueeze(0).float().to(device) / 255.0
 

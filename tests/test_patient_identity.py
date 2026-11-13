@@ -11,7 +11,7 @@ from PIL import Image
 
 from backend.app.config import UPLOAD_DIR
 from backend.app.main import app
-from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
+from backend.core.patient_identity import ma_bam_ma_benh_nhan, ma_khoa_pid_benh_nhan
 from backend.db.database import PatientModel, SessionLocal, StudyModel
 from backend.services.patient_identity import get_or_create_patient
 from tests.helpers.fixture_factory import create_test_facility
@@ -23,16 +23,16 @@ def test_same_source_id_in_two_facilities_has_distinct_patient_records():
         facility_a = create_test_facility(db, f"fac-a-{uuid4().hex[:8]}")
         facility_b = create_test_facility(db, f"fac-b-{uuid4().hex[:8]}")
 
-        patient_a = get_or_create_patient(db, source_pid, facility_id=facility_a.id)
-        patient_b = get_or_create_patient(db, source_pid, facility_id=facility_b.id)
-        same_facility_patient = get_or_create_patient(db, source_pid, facility_id=facility_a.id)
+        patient_a = get_or_create_patient(db, source_pid, ma_co_so=facility_a.id)
+        patient_b = get_or_create_patient(db, source_pid, ma_co_so=facility_b.id)
+        same_facility_patient = get_or_create_patient(db, source_pid, ma_co_so=facility_a.id)
 
         assert patient_a.id != patient_b.id
         assert patient_a.id == same_facility_patient.id
         assert patient_a.facility_id == facility_a.id
         assert patient_b.facility_id == facility_b.id
-        assert patient_a.source_pid_hmac == patient_id_digest(source_pid, facility_id=facility_a.id)
-        assert patient_b.source_pid_hmac == patient_id_digest(source_pid, facility_id=facility_b.id)
+        assert patient_a.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so=facility_a.id)
+        assert patient_b.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so=facility_b.id)
 
 
 def test_hmac_key_rotation_fails_closed_before_creating_duplicate_patient(monkeypatch, tmp_path):
@@ -52,14 +52,14 @@ def test_hmac_key_rotation_fails_closed_before_creating_duplicate_patient(monkey
     try:
         with Session(engine) as db:
             co_so = create_test_facility(db, ma_co_so)
-            original = get_or_create_patient(db, source_pid, facility_id=co_so.id)
+            original = get_or_create_patient(db, source_pid, ma_co_so=co_so.id)
             original_id = original.id
             db.commit()
 
         monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", new_secret)
         with Session(engine) as db:
             with pytest.raises(RuntimeError, match="existing patient identity"):
-                get_or_create_patient(db, source_pid, facility_id=ma_co_so)
+                get_or_create_patient(db, source_pid, ma_co_so=ma_co_so)
             db.rollback()
             danh_sach_benh_nhan = db.query(PatientModel).filter_by(facility_id=ma_co_so).all()
             assert len(danh_sach_benh_nhan) == 1
@@ -73,7 +73,7 @@ def test_missing_source_patient_id_does_not_create_patient_row():
         co_so = create_test_facility(db, f"fac-no-pid-{uuid4().hex[:8]}")
         danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
 
-        benh_nhan = get_or_create_patient(db, None, facility_id=co_so.id)
+        benh_nhan = get_or_create_patient(db, None, ma_co_so=co_so.id)
 
         assert benh_nhan is None
         assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
@@ -91,9 +91,9 @@ def test_synthetic_source_id_only_resolves_an_existing_legacy_patient():
         db.commit()
         danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
 
-        assert get_or_create_patient(db, legacy.anonymized_pid, facility_id=co_so.id).id == legacy.id
+        assert get_or_create_patient(db, legacy.anonymized_pid, ma_co_so=co_so.id).id == legacy.id
         with pytest.raises(ValueError, match="synthetic patient ID"):
-            get_or_create_patient(db, "SYN-NOT-STORED", facility_id=co_so.id)
+            get_or_create_patient(db, "SYN-NOT-STORED", ma_co_so=co_so.id)
         assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
 
 
@@ -104,8 +104,8 @@ def test_source_id_resolution_does_not_rekey_existing_legacy_patient():
         legacy = PatientModel(
             id=str(uuid4()),
             anonymized_pid="LEGACY-ANONYMIZED-VALUE",
-            legacy_source_pid_hmac=patient_id_digest(source_pid),
-            pid_hmac_key_id=patient_pid_key_id(),
+            legacy_source_pid_hmac=ma_bam_ma_benh_nhan(source_pid),
+            pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
             pid_hmac_scope_version=0,
             facility_id=co_so.id,
             age_bucket="40-49",
@@ -118,30 +118,30 @@ def test_source_id_resolution_does_not_rekey_existing_legacy_patient():
             db,
             source_pid,
             age_bucket="50-59",
-            facility_id=co_so.id,
+            ma_co_so=co_so.id,
         )
 
         assert resolved is not None and resolved.id == legacy_id
         assert legacy.anonymized_pid == "LEGACY-ANONYMIZED-VALUE"
         assert legacy.source_pid_hmac is None
-        assert legacy.legacy_source_pid_hmac == patient_id_digest(source_pid)
+        assert legacy.legacy_source_pid_hmac == ma_bam_ma_benh_nhan(source_pid)
         assert legacy.pid_hmac_scope_version == 0
         assert legacy.age_bucket == "40-49"
 
 
 def test_patient_display_id_requires_current_hmac_and_matching_facility():
-    from backend.services.patient_identity import patient_display_id
+    from backend.services.patient_identity import ma_hien_thi_benh_nhan
 
     digest = "a" * 64
     valid = SimpleNamespace(
         anonymized_pid=digest,
         source_pid_hmac=digest,
-        pid_hmac_key_id=patient_pid_key_id(),
+        pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
         pid_hmac_scope_version=1,
         facility_id="FAC-001",
     )
-    assert patient_display_id(valid, facility_id="FAC-001") == digest
-    assert patient_display_id(valid, facility_id="FAC-002") is None
+    assert ma_hien_thi_benh_nhan(valid, ma_co_so="FAC-001") == digest
+    assert ma_hien_thi_benh_nhan(valid, ma_co_so="FAC-002") is None
 
     invalid_records = [
         SimpleNamespace(**{**vars(valid), "pid_hmac_scope_version": 0}),
@@ -150,12 +150,12 @@ def test_patient_display_id_requires_current_hmac_and_matching_facility():
         SimpleNamespace(**{**vars(valid), "anonymized_pid": "SYN-LEGACY-001"}),
         SimpleNamespace(**{**vars(valid), "source_pid_hmac": "not-a-digest"}),
     ]
-    assert all(patient_display_id(record, facility_id="FAC-001") is None for record in invalid_records)
+    assert all(ma_hien_thi_benh_nhan(record, ma_co_so="FAC-001") is None for record in invalid_records)
 
 
 def test_patient_display_id_does_not_create_hmac_secret_on_read(monkeypatch, tmp_path):
     from backend.app import config
-    from backend.services.patient_identity import patient_display_id
+    from backend.services.patient_identity import ma_hien_thi_benh_nhan
 
     monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APP_ENVIRONMENT", "LOCAL")
@@ -168,7 +168,7 @@ def test_patient_display_id_does_not_create_hmac_secret_on_read(monkeypatch, tmp
         facility_id="FAC-001",
     )
 
-    assert patient_display_id(benh_nhan, facility_id="FAC-001") is None
+    assert ma_hien_thi_benh_nhan(benh_nhan, ma_co_so="FAC-001") is None
     assert not (tmp_path / ".patient_pid_hmac_secret").exists()
 
 
@@ -208,8 +208,8 @@ def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, c
 
     with SessionLocal() as db:
         patient = db.query(PatientModel).filter_by(anonymized_pid=first_data["patient_id"]).one()
-        assert patient.anonymized_pid == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
-        assert patient.source_pid_hmac == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
+        assert patient.anonymized_pid == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
+        assert patient.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
         assert patient.pid_hmac_key_id
         persisted_values = " ".join(str(value) for value in vars(patient).values())
         assert source_pid not in persisted_values
@@ -235,8 +235,8 @@ def test_legacy_upload_path_pseudonymizes_source_patient_id(doctor_access):
         assert study is not None
         patient = db.get(PatientModel, study.patient_id)
         assert patient is not None
-        assert patient.anonymized_pid == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
-        assert patient.source_pid_hmac == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
+        assert patient.anonymized_pid == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
+        assert patient.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
         assert source_pid not in " ".join(str(value) for value in vars(patient).values())
 
 
@@ -286,13 +286,13 @@ def test_legacy_upload_rejects_whitespace_only_pid_without_side_effects(doctor_a
 
 def test_patient_pid_key_requires_a_separate_strong_secret(monkeypatch, tmp_path):
     from backend.app import config
-    from backend.core.patient_identity import patient_pid_secret
+    from backend.core.patient_identity import bi_mat_pid_benh_nhan
 
     monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APP_ENVIRONMENT", "PRODUCTION")
     monkeypatch.delenv("APP_PATIENT_PID_HMAC_SECRET", raising=False)
     try:
-        patient_pid_secret()
+        bi_mat_pid_benh_nhan()
     except RuntimeError as exc:
         assert "APP_PATIENT_PID_HMAC_SECRET" in str(exc)
     else:

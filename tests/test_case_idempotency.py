@@ -11,7 +11,7 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
-    _migrate_case_idempotency_on_connection,
+    _migrate_idempotency_ca_benh_tren_ket_noi,
 )
 
 
@@ -98,7 +98,7 @@ def test_legacy_studies_table_migrates_case_idempotency_columns_and_unique_key()
     connection = sqlite3.connect(":memory:")
     try:
         connection.execute("CREATE TABLE studies (id VARCHAR(36) PRIMARY KEY)")
-        _migrate_case_idempotency_on_connection(connection.cursor())
+        _migrate_idempotency_ca_benh_tren_ket_noi(connection.cursor())
         columns = {row[1] for row in connection.execute("PRAGMA table_info(studies)")}
         assert {"idempotency_key_digest", "idempotency_request_digest"} <= columns
 

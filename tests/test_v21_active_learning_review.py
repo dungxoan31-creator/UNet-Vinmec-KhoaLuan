@@ -19,7 +19,7 @@ def test_active_learning_export_uses_runtime_data_directory(monkeypatch, tmp_pat
 
 def test_active_learning_export_resolves_relative_data_directory_from_project_root(tmp_path):
     assert _resolve_active_learning_queue_path(
-        project_root=tmp_path,
+        goc_du_an=tmp_path,
         data_dir="isolated-runtime",
     ) == tmp_path / "isolated-runtime" / "active_learning_queue.jsonl"
 
@@ -27,7 +27,7 @@ def test_active_learning_export_resolves_relative_data_directory_from_project_ro
 def test_active_learning_export_defaults_outside_source_metadata(monkeypatch, tmp_path):
     monkeypatch.delenv("APP_DATA_DIR", raising=False)
 
-    assert _resolve_active_learning_queue_path(project_root=tmp_path) == (
+    assert _resolve_active_learning_queue_path(goc_du_an=tmp_path) == (
         tmp_path / "data" / "active_learning_queue.jsonl"
     )
 
@@ -39,11 +39,11 @@ def _write_active_learning_batch(args):
     review_service.ACTIVE_LEARNING_QUEUE_PATH = Path(queue_path)
     for sample_index in range(sample_count):
         review_service.log_active_learning_sample(
-            image_id=f"image-{process_index}-{sample_index}",
-            prediction_id=f"prediction-{process_index}-{sample_index}",
-            doctor_action="MODIFIED",
-            verified_mask_rle={"shape": [512, 512], "counts": [262144], "first_val": 0},
-            lesion_type="",
+            ma_anh=f"image-{process_index}-{sample_index}",
+            ma_du_doan=f"prediction-{process_index}-{sample_index}",
+            hanh_dong_bac_si="MODIFIED",
+            rle_mat_na_da_xac_minh={"shape": [512, 512], "counts": [262144], "first_val": 0},
+            loai_ton_thuong="",
         )
     return sample_count
 
@@ -56,13 +56,13 @@ def test_log_active_learning_sample(tmp_path, monkeypatch):
     )
 
     sample = log_active_learning_sample(
-        image_id="img-test-123",
-        prediction_id="pred-test-456",
-        doctor_action="MODIFIED",
-        verified_mask_rle={"shape": [512, 512], "counts": [262144], "first_val": 0},
-        lesion_type="serous_cystadenoma",
+        ma_anh="img-test-123",
+        ma_du_doan="pred-test-456",
+        hanh_dong_bac_si="MODIFIED",
+        rle_mat_na_da_xac_minh={"shape": [512, 512], "counts": [262144], "first_val": 0},
+        loai_ton_thuong="serous_cystadenoma",
         clinician_overrides={"lesion_type": "mucinous_cystadenoma", "locules": 2},
-        actor_id="dr_dung",
+        ma_tac_nhan="dr_dung",
     )
 
     assert sample["image_id"] == "img-test-123"

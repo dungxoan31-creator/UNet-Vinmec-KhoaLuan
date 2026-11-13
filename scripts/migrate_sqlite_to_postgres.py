@@ -67,7 +67,7 @@ TABLE_ORDER = [
 ]
 
 
-def canonical_row_hash(row: dict[str, Any]) -> str:
+def ma_bam_hang_chuan_tac(row: dict[str, Any]) -> str:
     """Generate deterministic canonical sha256 hash for a row across SQLite and PostgreSQL."""
     normalized: dict[str, Any] = {}
     for k, v in sorted(row.items()):
@@ -85,16 +85,16 @@ def canonical_row_hash(row: dict[str, Any]) -> str:
     return hashlib.sha256(data_str.encode("utf-8")).hexdigest()
 
 
-def checksum_rows(rows) -> str:
+def tinh_ma_kiem_tra_hang(rows) -> str:
     """Hash a row set independently of the order a database returns its rows."""
-    row_hashes = sorted(canonical_row_hash(dict(row)) for row in rows)
+    row_hashes = sorted(ma_bam_hang_chuan_tac(dict(row)) for row in rows)
     hasher = hashlib.sha256()
     for row_hash in row_hashes:
         hasher.update(row_hash.encode("ascii"))
     return hasher.hexdigest()
 
 
-def compute_sqlite_table_stats(conn: sqlite3.Connection, table: str) -> tuple[int, str]:
+def tinh_thong_ke_bang_sqlite(conn: sqlite3.Connection, table: str) -> tuple[int, str]:
     """Compute row count and cumulative deterministic SHA-256 checksum for a table in SQLite."""
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
@@ -105,7 +105,7 @@ def compute_sqlite_table_stats(conn: sqlite3.Connection, table: str) -> tuple[in
 
     rows = cursor.fetchall()
     count = len(rows)
-    return count, checksum_rows(rows)
+    return count, tinh_ma_kiem_tra_hang(rows)
 
 
 def setup_postgresql_schema(pg_url: str) -> bool:
@@ -216,18 +216,18 @@ class MigrationValidationError(RuntimeError):
 def collect_postgresql_validation_errors(
     pg_conn,
     tables_to_migrate: list[str],
-    sqlite_stats: dict[str, tuple[int, str]],
+    thong_ke_sqlite: dict[str, tuple[int, str]],
     row_factory,
 ) -> list[str]:
     """Compare target rows and constraints with source stats without committing writes."""
     validation_errors = []
     with pg_conn.cursor(row_factory=row_factory) as pg_cursor:
         for table in tables_to_migrate:
-            expected_count, expected_chk = sqlite_stats[table]
+            expected_count, expected_chk = thong_ke_sqlite[table]
             pg_cursor.execute(f'SELECT * FROM "{table}"')
             pg_rows = pg_cursor.fetchall()
             pg_count = len(pg_rows)
-            pg_chk = checksum_rows(pg_rows)
+            pg_chk = tinh_ma_kiem_tra_hang(pg_rows)
 
             if pg_count != expected_count:
                 validation_errors.append(
@@ -281,7 +281,7 @@ def migrate(
     # Pre-migration statistics from SQLite
     sqlite_stats: dict[str, tuple[int, str]] = {}
     for table in tables_to_migrate:
-        count, chk = compute_sqlite_table_stats(sqlite_conn, table)
+        count, chk = tinh_thong_ke_bang_sqlite(sqlite_conn, table)
         sqlite_stats[table] = (count, chk)
         logger.info("Source SQLite table '%s': %d rows, checksum=%s", table, count, chk[:16])
 

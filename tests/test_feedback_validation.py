@@ -4,10 +4,10 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.routers.auth import create_access_token
-from backend.db.database import AuditLogModel, Base, UserModel, get_db
+from backend.db.database import AuditLogModel, Base, UserModel, lay_db
 
 
-def _client_with_doctor(tmp_path, monkeypatch):
+def _may_khach_voi_bac_si(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-feedback-signing-secret-123456")
     engine = create_engine(
         f"sqlite:///{tmp_path / 'feedback.db'}",
@@ -22,7 +22,7 @@ def _client_with_doctor(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     token = create_access_token({"sub": "feedback-doctor", "uid": "feedback-doctor"})
     client = TestClient(app)
     client.headers.update({"Authorization": f"Bearer {token}"})
@@ -30,7 +30,7 @@ def _client_with_doctor(tmp_path, monkeypatch):
 
 
 def test_feedback_rejects_blank_or_non_string_fields(tmp_path, monkeypatch):
-    client, engine = _client_with_doctor(tmp_path, monkeypatch)
+    client, engine = _may_khach_voi_bac_si(tmp_path, monkeypatch)
     try:
         for payload in (
             {"title": "   ", "message": "description"},
@@ -42,13 +42,13 @@ def test_feedback_rejects_blank_or_non_string_fields(tmp_path, monkeypatch):
         with Session(engine) as db:
             assert db.query(AuditLogModel).filter_by(action_type="USER_FEEDBACK").count() == 0
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         client.close()
         engine.dispose()
 
 
 def test_feedback_rejects_oversized_and_unexpected_fields(tmp_path, monkeypatch):
-    client, engine = _client_with_doctor(tmp_path, monkeypatch)
+    client, engine = _may_khach_voi_bac_si(tmp_path, monkeypatch)
     try:
         assert client.post("/api/feedback", json={"title": "t" * 121, "message": "description"}).status_code == 422
         assert client.post("/api/feedback", json={"title": "title", "message": "m" * 2001}).status_code == 422
@@ -59,6 +59,6 @@ def test_feedback_rejects_oversized_and_unexpected_fields(tmp_path, monkeypatch)
         with Session(engine) as db:
             assert db.query(AuditLogModel).filter_by(action_type="USER_FEEDBACK").count() == 0
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         client.close()
         engine.dispose()

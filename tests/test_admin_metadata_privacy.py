@@ -10,7 +10,7 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     UserRoleGrantModel,
-    get_db,
+    lay_db,
 )
 
 
@@ -51,7 +51,7 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             token = create_access_token({"sub": "admin", "uid": "admin-id", "token_version": 1})
@@ -76,7 +76,7 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
             assert "SENSITIVE-PID" not in phan_hoi.text
             assert "Sensitive clinical indication" not in phan_hoi.text
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -131,7 +131,7 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     headers = {
         "Authorization": f"Bearer {create_access_token({'sub': 'admin-audit', 'uid': 'admin-audit-id'})}"
     }
@@ -174,7 +174,7 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
             ):
                 assert client.get(duong_dan, headers=headers).status_code == 422
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -212,7 +212,7 @@ def test_admin_backup_api_never_includes_media_or_exposes_server_paths(tmp_path,
     included_images = []
 
     class StubBackupService:
-        def create_backup(self, include_images=True):
+        def tao_sao_luu(self, include_images=True):
             included_images.append(include_images)
             return {
                 "status": "SUCCESS",
@@ -225,7 +225,7 @@ def test_admin_backup_api_never_includes_media_or_exposes_server_paths(tmp_path,
             return [{"filename": "metadata.tar.gz", "path": "C:/private/metadata.tar.gz", "size_mb": 1.0}]
 
     monkeypatch.setattr(backup_service, "BackupService", StubBackupService)
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     headers = {
         "Authorization": f"Bearer {create_access_token({'sub': 'admin-backup', 'uid': 'admin-backup-id'})}"
     }
@@ -242,5 +242,5 @@ def test_admin_backup_api_never_includes_media_or_exposes_server_paths(tmp_path,
             assert "path" not in listed.json()[0]
             assert "C:/private" not in listed.text
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

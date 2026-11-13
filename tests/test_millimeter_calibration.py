@@ -2,10 +2,10 @@
 Unit tests for Millimeter Calibration (pixel_spacing_mm) - Item 2.
 
 Covers:
-- Caliper math: derive_pixel_spacing_from_caliper with horizontal, vertical, and diagonal vectors.
+- Caliper math: suy_ra_khoang_cach_diem_anh_tu_caliper with horizontal, vertical, and diagonal vectors.
 - Error handling on invalid distances, zero pixel length, and malformed inputs.
 - calibrate_by_two_point_caliper service integration.
-- Metadata preservation in calibration_metadata (manual_caliper, auto_scalebar, uncalibrated).
+- Metadata preservation in du_lieu_mo_ta_hieu_chuan (manual_caliper, auto_scalebar, uncalibrated).
 - Follicle 2.0-9.0 mm filtering strict requirement: mm filter is NOT applied when uncalibrated.
 - Byte-identical uncalibrated measurement contract preservation.
 """
@@ -15,19 +15,19 @@ import math
 import numpy as np
 
 from backend.core.calibration import (
-    derive_pixel_spacing_from_caliper,
+    suy_ra_khoang_cach_diem_anh_tu_caliper,
 )
 from backend.services.calibration_service import calibrate_by_two_point_caliper
 from backend.services.inference_engine import InferenceEngine
 from backend.services.morphology_extractor import separate_and_count_follicles
-from backend.services.source_measurements import calibration_metadata
+from backend.services.source_measurements import du_lieu_mo_ta_hieu_chuan
 
 
 def test_derive_pixel_spacing_from_caliper_horizontal():
     # 100 pixels span 10.0 mm -> 0.1 mm/px
     p1 = (50.0, 100.0)
     p2 = (150.0, 100.0)
-    spacing = derive_pixel_spacing_from_caliper(p1, p2, known_distance_mm=10.0)
+    spacing = suy_ra_khoang_cach_diem_anh_tu_caliper(p1, p2, known_distance_mm=10.0)
     assert spacing is not None
     assert math.isclose(spacing, 0.1, rel_tol=1e-5)
 
@@ -36,7 +36,7 @@ def test_derive_pixel_spacing_from_caliper_diagonal():
     # Vector (30, 40) -> length = 50.0 pixels. Known distance = 10.0 mm -> 0.2 mm/px
     p1 = (10.0, 20.0)
     p2 = (40.0, 60.0)
-    spacing = derive_pixel_spacing_from_caliper(p1, p2, known_distance_mm=10.0)
+    spacing = suy_ra_khoang_cach_diem_anh_tu_caliper(p1, p2, known_distance_mm=10.0)
     assert spacing is not None
     assert math.isclose(spacing, 0.2, rel_tol=1e-5)
 
@@ -45,11 +45,11 @@ def test_derive_pixel_spacing_from_caliper_invalid_inputs():
     p1 = (10.0, 10.0)
     p2 = (10.0, 10.0)  # Identical points -> zero distance
 
-    assert derive_pixel_spacing_from_caliper(p1, p2, 10.0) is None
-    assert derive_pixel_spacing_from_caliper(p1, (20.0, 10.0), 0.0) is None
-    assert derive_pixel_spacing_from_caliper(p1, (20.0, 10.0), -5.0) is None
-    assert derive_pixel_spacing_from_caliper(p1, (20.0, 10.0), float("nan")) is None
-    assert derive_pixel_spacing_from_caliper(p1, (20.0, 10.0), float("inf")) is None
+    assert suy_ra_khoang_cach_diem_anh_tu_caliper(p1, p2, 10.0) is None
+    assert suy_ra_khoang_cach_diem_anh_tu_caliper(p1, (20.0, 10.0), 0.0) is None
+    assert suy_ra_khoang_cach_diem_anh_tu_caliper(p1, (20.0, 10.0), -5.0) is None
+    assert suy_ra_khoang_cach_diem_anh_tu_caliper(p1, (20.0, 10.0), float("nan")) is None
+    assert suy_ra_khoang_cach_diem_anh_tu_caliper(p1, (20.0, 10.0), float("inf")) is None
 
 
 def test_calibrate_by_two_point_caliper_service():
@@ -67,19 +67,19 @@ def test_calibrate_by_two_point_caliper_service():
 
 def test_calibration_metadata_sources():
     # manual_caliper source
-    meta_manual = calibration_metadata(0.12, source="manual_caliper")
+    meta_manual = du_lieu_mo_ta_hieu_chuan(0.12, source="manual_caliper")
     assert meta_manual["calibrated"] is True
     assert meta_manual["calibration_source"] == "manual_caliper"
     assert meta_manual["pixel_spacing_mm"] == 0.12
 
     # auto_scalebar source
-    meta_auto = calibration_metadata(0.15, source="auto_scalebar")
+    meta_auto = du_lieu_mo_ta_hieu_chuan(0.15, source="auto_scalebar")
     assert meta_auto["calibrated"] is True
     assert meta_auto["calibration_source"] == "auto_scalebar"
     assert meta_auto["pixel_spacing_mm"] == 0.15
 
     # uncalibrated / none
-    meta_none = calibration_metadata(None)
+    meta_none = du_lieu_mo_ta_hieu_chuan(None)
     assert meta_none["calibrated"] is False
     assert meta_none["calibration_source"] == "NONE"
     assert meta_none["pixel_spacing_mm"] is None
@@ -120,7 +120,7 @@ def test_inference_engine_uncalibrated_contract_preservation():
     mat_na[100:200, 100:200] = 1
 
     # Uncalibrated: spacing is None
-    meas_uncal = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=None)
+    meas_uncal = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=None)
     assert meas_uncal["calibrated"] is False
     assert meas_uncal["max_diameter_mm"] is None
     assert meas_uncal["ortho_diameter_mm"] is None
@@ -128,7 +128,7 @@ def test_inference_engine_uncalibrated_contract_preservation():
     assert meas_uncal["max_diameter_px"] > 0
 
     # Calibrated: spacing is 0.1
-    meas_cal = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=0.1)
+    meas_cal = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=0.1)
     assert meas_cal["calibrated"] is True
     assert meas_cal["max_diameter_mm"] is not None
     assert meas_cal["ortho_diameter_mm"] is not None

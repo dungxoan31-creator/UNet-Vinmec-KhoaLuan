@@ -24,8 +24,8 @@ from backend.db.database import (
     PendingFileDeletionModel,
     StudyModel,
     UserModel,
-    _migrate_image_upload_idempotency_on_connection,
-    get_db,
+    _migrate_idempotency_tai_len_anh_tren_ket_noi,
+    lay_db,
 )
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
@@ -53,7 +53,7 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     key = uuid4()
     diem_anh = np.full((128, 180), 90, dtype=np.uint8)
     diem_anh[30:90, 50:130] = 150
@@ -110,7 +110,7 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 1
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -118,7 +118,7 @@ def test_legacy_images_table_migrates_upload_idempotency_fields_and_index():
     connection = sqlite3.connect(":memory:")
     try:
         connection.execute("CREATE TABLE images (id VARCHAR(36) PRIMARY KEY)")
-        _migrate_image_upload_idempotency_on_connection(connection.cursor())
+        _migrate_idempotency_tai_len_anh_tren_ket_noi(connection.cursor())
         columns = {row[1] for row in connection.execute("PRAGMA table_info(images)")}
         assert {"upload_idempotency_key_digest", "upload_idempotency_request_digest"} <= columns
 
@@ -162,7 +162,7 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     key = str(uuid4())
     diem_anh = np.full((128, 180), 90, dtype=np.uint8)
     diem_anh[30:90, 50:130] = 150
@@ -216,7 +216,7 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 1
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -249,7 +249,7 @@ def test_identical_image_rejected_within_study(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "study")
@@ -284,7 +284,7 @@ def test_identical_image_rejected_within_study(
                 assert db.query(ImageModel).filter_by(study_id="study").count() == 1
             assert not list(tmp_path.glob("*.png")), "Rejected upload must remove its new file"
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -330,7 +330,7 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "study")
@@ -366,7 +366,7 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
             assert len(danh_sach_anh) == 2
             assert {image.laterality for image in danh_sach_anh} == {"L"}
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -400,7 +400,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     decode_barrier = Barrier(2)
     original_decode = inference.decode_ultrasound_image
 
@@ -421,7 +421,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
 
     with TestClient(app) as lease_client:
         lease = active_case_lease(lease_client, "study")
-    lease_headers = {
+    headers_quyen_giu = {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": lease["page_instance_id"],
         "X-Case-Expected-Revision": "0",
@@ -431,7 +431,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
         with TestClient(app) as client:
             return client.post(
                 "/api/upload",
-                headers=lease_headers,
+                headers=headers_quyen_giu,
                 data={"study_id": "study", "laterality": side},
                 files={"file": (f"{side}.png", contents, "image/png")},
             )
@@ -450,7 +450,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
             }
         assert len(list(tmp_path.glob("*.png"))) == expected_statuses.count(200)
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -465,7 +465,7 @@ def test_partial_upload_write_failure_removes_file_and_keeps_database_empty(tmp_
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     real_named_temporary_file = inference.tempfile.NamedTemporaryFile
 
@@ -510,7 +510,7 @@ def test_partial_upload_write_failure_removes_file_and_keeps_database_empty(tmp_
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 0
         assert not list(tmp_path.glob("*.png")), "A failed partial write must not leave an orphan upload"
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -529,7 +529,7 @@ def test_upload_rollback_failure_still_removes_uncommitted_file(tmp_path, monkey
             db.rollback = fail_rollback
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(inference, "decode_ultrasound_image", lambda _path: None)
     encoded, buffer = cv2.imencode(".png", np.full((300, 500), 90, dtype=np.uint8))
@@ -547,7 +547,7 @@ def test_upload_rollback_failure_still_removes_uncommitted_file(tmp_path, monkey
             assert db.query(ImageModel).count() == 0
         assert not list(tmp_path.glob("*.png"))
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -573,7 +573,7 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
             db.rollback = fail_rollback
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     anh = np.full((300, 500), 90, dtype=np.uint8)
     anh[60:240, 100:400] = 140
@@ -594,7 +594,7 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
             assert ban_ghi.file_hash == hashlib.sha256(buffer.tobytes()).hexdigest()
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -610,7 +610,7 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(inference, "decode_ultrasound_image", lambda _path: None)
     real_remove = inference.os.remove
@@ -658,7 +658,7 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
             assert db.query(PendingFileDeletionModel).count() == 0
         assert not staged_path.exists()
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -677,7 +677,7 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(inference, "decode_ultrasound_image", lambda _path: None)
     real_remove = inference.os.remove
@@ -720,7 +720,7 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
     finally:
         for path in tmp_path.glob("*.png"):
             real_remove(path)
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -750,7 +750,7 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "study")
@@ -784,7 +784,7 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 0
         assert not list(tmp_path.glob("*.png"))
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 

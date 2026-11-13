@@ -16,7 +16,7 @@ def test_unmeasured_dashboard_metrics_are_null(tmp_path, monkeypatch):
     config = ModuleType("backend.app.config")
     config.ENABLED_FEATURES = set()
     config.SYNTHETIC_DEMO_MODE = True
-    config.SYSTEM_ENVIRONMENT = "research"
+    config.MOI_TRUONG_HE_THONG = "research"
     config.is_feature_enabled = lambda *_args, **_kwargs: False
     config.model_registry = None
     monkeypatch.setitem(sys.modules, "backend.app.config", config)

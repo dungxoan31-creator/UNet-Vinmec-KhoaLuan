@@ -25,8 +25,8 @@ OWNER = {"tab_id": "tab-owner-00000001", "page_instance_id": "page-owner-0000000
 OTHER = {"tab_id": "tab-other-00000002", "page_instance_id": "page-other-00000002"}
 
 
-def release_payload(identity, lease_token):
-    return {"page_instance_id": identity["page_instance_id"], "lease_token": lease_token}
+def payload_phat_hanh(identity, token_quyen_giu):
+    return {"page_instance_id": identity["page_instance_id"], "lease_token": token_quyen_giu}
 
 
 @pytest.fixture
@@ -65,25 +65,25 @@ def lease_api(tmp_path):
             yield db
 
     app.dependency_overrides[security.get_current_user] = lambda: nguoi_dung_dang_hoat_dong["value"]
-    from backend.db.database import get_db
+    from backend.db.database import lay_db
 
-    app.dependency_overrides[get_db] = get_test_db
+    app.dependency_overrides[lay_db] = get_test_db
     try:
         with TestClient(app) as client:
             yield client, nguoi_dung_dang_hoat_dong, test_session
     finally:
         app.dependency_overrides.pop(security.get_current_user, None)
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         db_engine.dispose()
 
 
-def lease_path(study_id="lease-study"):
-    return f"/api/workspace/cases/{study_id}/lease"
+def duong_dan_quyen_giu(ma_ca_chup="lease-study"):
+    return f"/api/workspace/cases/{ma_ca_chup}/lease"
 
 
 def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     client, _, _ = lease_api
-    duong_dan = lease_path()
+    duong_dan = duong_dan_quyen_giu()
     first = client.post(duong_dan, json=OWNER)
     assert first.status_code == 200
     owner = first.json()
@@ -113,13 +113,13 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     assert renewed.json()["lease_token"] == owner["lease_token"]
 
     denied_release = client.request(
-        "DELETE", duong_dan, json=release_payload(OTHER, owner["lease_token"])
+        "DELETE", duong_dan, json=payload_phat_hanh(OTHER, owner["lease_token"])
     )
     assert denied_release.status_code == 200
     assert denied_release.json()["released"] is False
 
     released = client.request(
-        "DELETE", duong_dan, json=release_payload(OWNER, owner["lease_token"])
+        "DELETE", duong_dan, json=payload_phat_hanh(OWNER, owner["lease_token"])
     )
     assert released.json()["released"] is True
     assert client.post(duong_dan, json=OTHER).json()["granted"] is True
@@ -127,27 +127,27 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
 
 def test_delayed_heartbeat_cannot_recreate_a_released_lease(lease_api):
     client, _, _ = lease_api
-    owner = client.post(lease_path(), json=OWNER).json()
-    assert client.request("DELETE", lease_path(), json=release_payload(OWNER, owner["lease_token"])).json()["released"]
-    late = client.post(lease_path(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
+    owner = client.post(duong_dan_quyen_giu(), json=OWNER).json()
+    assert client.request("DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, owner["lease_token"])).json()["released"]
+    late = client.post(duong_dan_quyen_giu(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
     assert late["granted"] is False
-    assert client.post(lease_path(), json=OTHER).json()["granted"] is True
+    assert client.post(duong_dan_quyen_giu(), json=OTHER).json()["granted"] is True
 
 
 def test_expired_heartbeat_cannot_renew_without_reacquiring(lease_api):
     client, _, test_session = lease_api
-    owner = client.post(lease_path(), json=OWNER).json()
+    owner = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     with test_session() as db:
         db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
         db.commit()
-    late = client.post(lease_path(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
+    late = client.post(duong_dan_quyen_giu(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
     assert late["granted"] is False
-    assert client.post(lease_path(), json=OTHER).json()["granted"] is True
+    assert client.post(duong_dan_quyen_giu(), json=OTHER).json()["granted"] is True
 
 
 def test_lease_commit_acknowledgement_failure_returns_persisted_token(lease_api, monkeypatch):
     _, nguoi_dung_dang_hoat_dong, test_session = lease_api
-    from backend.services.case_lease_service import acquire_case_lease, hash_lease_token
+    from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh, bam_token_quyen_giu
 
     with test_session() as db:
         real_commit = db.commit
@@ -161,7 +161,7 @@ def test_lease_commit_acknowledgement_failure_returns_persisted_token(lease_api,
 
         monkeypatch.setattr(db, "commit", commit_then_lose_acknowledgement)
         monkeypatch.setattr(db, "rollback", fail_rollback)
-        result = acquire_case_lease(
+        result = chiem_giu_quyen_giu_ca_benh(
             db,
             "lease-study",
             nguoi_dung_dang_hoat_dong["value"],
@@ -175,14 +175,14 @@ def test_lease_commit_acknowledgement_failure_returns_persisted_token(lease_api,
     with test_session() as db:
         lease = db.get(CaseLeaseModel, "lease-study")
         assert lease is not None
-        assert lease.token_hash == hash_lease_token(result["lease_token"])
+        assert lease.token_hash == bam_token_quyen_giu(result["lease_token"])
 
 
 def test_lease_release_commit_acknowledgement_failure_reports_persisted_release(lease_api, monkeypatch):
     client, nguoi_dung_dang_hoat_dong, test_session = lease_api
-    from backend.services.case_lease_service import release_case_lease
+    from backend.services.case_lease_service import giai_phong_quyen_giu_ca_benh
 
-    lease_response = client.post(lease_path(), json=OWNER)
+    lease_response = client.post(duong_dan_quyen_giu(), json=OWNER)
     assert lease_response.status_code == 200
     token = lease_response.json()["lease_token"]
 
@@ -198,7 +198,7 @@ def test_lease_release_commit_acknowledgement_failure_reports_persisted_release(
 
         monkeypatch.setattr(db, "commit", commit_then_lose_acknowledgement)
         monkeypatch.setattr(db, "rollback", fail_rollback)
-        result = release_case_lease(
+        result = giai_phong_quyen_giu_ca_benh(
             db,
             "lease-study",
             nguoi_dung_dang_hoat_dong["value"],
@@ -213,9 +213,9 @@ def test_lease_release_commit_acknowledgement_failure_reports_persisted_release(
 
 def test_case_lease_validates_identity_case_state_and_role(lease_api):
     client, nguoi_dung_dang_hoat_dong, test_session = lease_api
-    duong_dan = lease_path()
+    duong_dan = duong_dan_quyen_giu()
     assert client.post(duong_dan, json={**OWNER, "tab_id": "  "}).status_code == 422
-    assert client.post(lease_path("absent"), json=OWNER).status_code == 404
+    assert client.post(duong_dan_quyen_giu("absent"), json=OWNER).status_code == 404
 
     with test_session() as db:
         study = db.get(StudyModel, "lease-study")
@@ -231,7 +231,7 @@ def test_case_lease_validates_identity_case_state_and_role(lease_api):
 
 def test_expired_lease_can_be_taken_over_atomically(lease_api):
     client, _, test_session = lease_api
-    duong_dan = lease_path()
+    duong_dan = duong_dan_quyen_giu()
     first = client.post(duong_dan, json=OWNER).json()
     with test_session() as db:
         lease = db.execute(text("SELECT study_id FROM case_leases WHERE study_id = 'lease-study'")).first()
@@ -253,13 +253,13 @@ def test_expired_lease_can_be_taken_over_atomically(lease_api):
         results = list(pool.map(acquire, contenders))
     assert sum(result["granted"] for result in results) == 1
     assert client.request(
-        "DELETE", duong_dan, json=release_payload(OWNER, first["lease_token"])
+        "DELETE", duong_dan, json=payload_phat_hanh(OWNER, first["lease_token"])
     ).json()["released"] is False
 
 
 def test_active_lease_is_required_for_review_writes(lease_api):
     client, _, _ = lease_api
-    duong_dan = lease_path()
+    duong_dan = duong_dan_quyen_giu()
     lease = client.post(duong_dan, json=OWNER).json()
     body = {
         "study_id": "lease-study",
@@ -295,7 +295,7 @@ def test_review_writes_require_a_lease_after_expiry_or_release(lease_api):
     }
 
     assert client.post("/api/reviews/batch", json=body).status_code == 423
-    lease = client.post(lease_path(), json=OWNER).json()
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     assert lease["granted"] is True
 
     with test_session() as db:
@@ -311,7 +311,7 @@ def test_review_writes_require_a_lease_after_expiry_or_release(lease_api):
     }
     assert client.post("/api/reviews/batch", json=expired_attempt).status_code == 423
 
-    client.request("DELETE", lease_path(), json=release_payload(OWNER, lease["lease_token"]))
+    client.request("DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, lease["lease_token"]))
     assert client.post("/api/reviews/batch", json=body).status_code == 423
 
 
@@ -337,7 +337,7 @@ def test_image_calibration_requires_the_active_case_lease(lease_api):
     with test_session() as db:
         assert db.get(ImageModel, "lease-image").pixel_spacing_mm == 0.2
 
-    lease = client.post(lease_path(), json=OWNER).json()
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     headers = {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": OWNER["page_instance_id"],
@@ -357,7 +357,7 @@ def test_image_calibration_requires_the_active_case_lease(lease_api):
     with test_session() as db:
         assert db.get(ImageModel, "lease-image").pixel_spacing_mm == 0.4
     released = client.request(
-        "DELETE", lease_path(), json=release_payload(OWNER, lease["lease_token"])
+        "DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, lease["lease_token"])
     )
     assert released.json()["released"] is True
     assert client.post(calibration_url, headers=headers).status_code == 423
@@ -424,7 +424,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
         assert db.query(ImageModel).filter_by(study_id="lease-study").count() == 0
     assert list(upload_dir.iterdir()) == []
 
-    lease = client.post(lease_path(), json=OWNER).json()
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     headers = {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": OWNER["page_instance_id"],
@@ -453,7 +453,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
             model_checksum="a" * 64,
             threshold=0.5,
             rle_to_mask=lambda _rle: np.zeros((512, 512), dtype=np.uint8),
-            extract_calipers_and_measurements=lambda _mask, pixel_spacing_mm: {
+            trich_xuat_danh_sach_caliper_va_danh_sach_phep_do=lambda _mask, pixel_spacing_mm: {
                 "calibrated": True,
                 "pixel_spacing_mm": pixel_spacing_mm,
             },
@@ -505,7 +505,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
         inference,
         "model_registry",
         SimpleNamespace(
-            get_primary_adapter=lambda: adapter,
+            lay_bo_chuyen_doi_chinh=lambda: adapter,
             model_selection={},
             predict=tracked_predict,
         ),
@@ -618,7 +618,7 @@ def test_prediction_is_rejected_for_reviewed_study_before_model_or_lease_checks(
     monkeypatch.setattr(
         inference,
         "model_registry",
-        SimpleNamespace(get_primary_adapter=lambda: SimpleNamespace(is_loaded=False)),
+        SimpleNamespace(lay_bo_chuyen_doi_chinh=lambda: SimpleNamespace(is_loaded=False)),
     )
     phan_hoi = client.post("/api/predict/sample_reviewed-image")
     assert phan_hoi.status_code == 409
@@ -631,14 +631,14 @@ def test_reviewed_status_can_be_leased_for_review_correction(lease_api):
         db.get(StudyModel, "lease-study").status = "REVIEWED"
         db.commit()
 
-    phan_hoi = client.post(lease_path(), json=OWNER)
+    phan_hoi = client.post(duong_dan_quyen_giu(), json=OWNER)
     assert phan_hoi.status_code == 200
     assert phan_hoi.json()["granted"] is True
 
 
 def test_deleting_case_cascades_its_active_lease(lease_api):
     client, nguoi_dung_dang_hoat_dong, test_session = lease_api
-    lease = client.post(lease_path(), json=OWNER).json()
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     assert lease["granted"] is True
 
     nguoi_dung_dang_hoat_dong["value"] = UserModel(
@@ -671,7 +671,7 @@ def test_hitl_session_and_event_writes_require_the_active_lease(lease_api):
     with test_session() as db:
         assert db.query(HITLSessionModel).filter_by(study_id="lease-study").count() == 0
 
-    lease = client.post(lease_path(), json=OWNER).json()
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     headers = {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": OWNER["page_instance_id"],

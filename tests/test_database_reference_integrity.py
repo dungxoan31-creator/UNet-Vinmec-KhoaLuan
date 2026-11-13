@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.db.database import Base
 
 
-def _new_database(tmp_path):
+def _co_so_du_lieu_moi(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'reference-integrity.sqlite3'}")
     Base.metadata.create_all(engine)
     with engine.begin() as connection:
@@ -46,14 +46,14 @@ def _new_database(tmp_path):
     return engine
 
 
-def _assert_integrity_error(engine, sql, parameters):
+def _khang_dinh_loi_toan_ven(engine, sql, parameters):
     with pytest.raises(IntegrityError):
         with engine.begin() as connection:
             connection.execute(text(sql), parameters)
 
 
 def test_image_quality_status_defaults_at_the_database_boundary(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.connect() as connection:
             statuses = connection.execute(text("SELECT quality_status FROM images ORDER BY id")).scalars().all()
@@ -68,9 +68,9 @@ def test_image_quality_status_defaults_at_the_database_boundary(tmp_path):
     ids=["missing-prediction", "prediction-from-other-image"],
 )
 def test_review_prediction_reference_must_match_image(tmp_path, image_id, prediction_id):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "INSERT INTO reviews (id, image_id, prediction_id, verified_mask_rle) "
             "VALUES (:id, :image_id, :prediction_id, '[]')",
@@ -81,7 +81,7 @@ def test_review_prediction_reference_must_match_image(tmp_path, image_id, predic
 
 
 def test_review_may_have_no_prediction_reference(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -97,7 +97,7 @@ def test_review_may_have_no_prediction_reference(tmp_path):
 
 @pytest.mark.parametrize("invalid_action", ["CONFIRMED", "REJECTED", "", None])
 def test_review_action_database_constraint_matches_api_contract(tmp_path, invalid_action):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -107,7 +107,7 @@ def test_review_action_database_constraint_matches_api_contract(tmp_path, invali
                 )
             )
 
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "UPDATE reviews SET doctor_action = :action WHERE id = 'review-action'",
             {"action": invalid_action},
@@ -183,13 +183,13 @@ def test_review_action_migration_refuses_invalid_legacy_rows_without_rewriting_t
 
 
 def test_image_laterality_database_constraint_allows_only_right_left_or_null(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(text("UPDATE images SET laterality = 'R' WHERE id = 'image-1'"))
             connection.execute(text("UPDATE images SET laterality = 'L' WHERE id = 'image-2'"))
 
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "UPDATE images SET laterality = 'B' WHERE id = 'image-1'",
             {},
@@ -215,9 +215,9 @@ def test_image_laterality_database_constraint_allows_only_right_left_or_null(tmp
 def test_study_clinical_context_database_constraints_match_api_and_workflow(
     tmp_path, field, invalid_value
 ):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             f"UPDATE studies SET {field} = :value WHERE id = 'study-1'",
             {"value": invalid_value},
@@ -236,7 +236,7 @@ def test_study_clinical_context_database_constraints_match_api_and_workflow(
 
 
 def test_study_clinical_context_database_allows_explicit_unknown_side(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -256,14 +256,14 @@ def test_study_clinical_context_database_allows_explicit_unknown_side(tmp_path):
 
 def test_study_clinical_context_domains_match_api_contract():
     from backend.core.study_domains import (
-        CONTRALATERAL_STATUSES,
-        STUDY_OVARY_SIDES,
+        DANH_SACH_TRANG_THAI_DOI_BEN,
+        DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP,
     )
     from backend.schemas.schemas import CreateCaseRequest
 
     properties = CreateCaseRequest.model_json_schema()["properties"]
-    assert set(properties["active_ovary_side"]["enum"]) == STUDY_OVARY_SIDES
-    assert set(properties["contralateral_status"]["enum"]) == CONTRALATERAL_STATUSES
+    assert set(properties["active_ovary_side"]["enum"]) == DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP
+    assert set(properties["contralateral_status"]["enum"]) == DANH_SACH_TRANG_THAI_DOI_BEN
 
 
 def test_study_domain_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
@@ -490,9 +490,9 @@ def test_laterality_migration_refuses_invalid_legacy_rows_without_rewriting_them
     ids=["missing-image", "missing-prediction", "prediction-from-other-image"],
 )
 def test_hitl_event_references_must_exist_and_match(tmp_path, image_id, prediction_id):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "INSERT INTO hitl_events "
             "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
@@ -512,7 +512,7 @@ def test_hitl_event_references_must_exist_and_match(tmp_path, image_id, predicti
 
 
 def test_hitl_event_may_have_no_prediction_reference(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -540,9 +540,9 @@ def test_hitl_event_may_have_no_prediction_reference(tmp_path):
 def test_hitl_session_domain_database_constraints_match_api_and_state_machine(
     tmp_path, field, invalid_value
 ):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             f"UPDATE hitl_sessions SET {field} = :value WHERE id = 'session-1'",
             {"value": invalid_value},
@@ -561,7 +561,7 @@ def test_hitl_session_domain_database_constraints_match_api_and_state_machine(
 
 
 def test_hitl_session_domain_preserves_legacy_active_status(tmp_path):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -673,7 +673,7 @@ def test_hitl_session_domain_migration_refuses_invalid_legacy_rows_without_rewri
 
 @pytest.mark.parametrize("invalid_event_type", ["OPENED", "", "session_start"])
 def test_hitl_event_type_database_constraint_matches_api_contract(tmp_path, invalid_event_type):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.execute(
@@ -686,7 +686,7 @@ def test_hitl_event_type_database_constraint_matches_api_contract(tmp_path, inva
                 )
             )
 
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "UPDATE hitl_events SET event_type = :event_type WHERE id = 'event-type'",
             {"event_type": invalid_event_type},
@@ -762,15 +762,15 @@ def test_hitl_event_type_migration_refuses_invalid_legacy_rows_without_rewriting
 
 
 def test_hitl_event_cannot_link_image_from_another_study(tmp_path, monkeypatch):
-    engine = _new_database(tmp_path)
-    database = _initialize_engine(
-        engine, tmp_path, monkeypatch, database_filename="reference-integrity.sqlite3"
+    engine = _co_so_du_lieu_moi(tmp_path)
+    database = _khoi_tao_engine(
+        engine, tmp_path, monkeypatch, ten_tep_co_so_du_lieu="reference-integrity.sqlite3"
     )
     try:
         database.init_db()
         _add_other_study_image(engine)
 
-        _assert_integrity_error(
+        _khang_dinh_loi_toan_ven(
             engine,
             "INSERT INTO hitl_events "
             "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
@@ -785,9 +785,9 @@ def test_hitl_event_cannot_link_image_from_another_study(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("target", ["event", "session", "image"])
 def test_hitl_study_guard_prevents_invalidating_existing_events(tmp_path, monkeypatch, target):
-    engine = _new_database(tmp_path)
-    database = _initialize_engine(
-        engine, tmp_path, monkeypatch, database_filename="reference-integrity.sqlite3"
+    engine = _co_so_du_lieu_moi(tmp_path)
+    database = _khoi_tao_engine(
+        engine, tmp_path, monkeypatch, ten_tep_co_so_du_lieu="reference-integrity.sqlite3"
     )
     try:
         database.init_db()
@@ -808,7 +808,7 @@ def test_hitl_study_guard_prevents_invalidating_existing_events(tmp_path, monkey
             "session": "UPDATE hitl_sessions SET study_id = 'study-2' WHERE id = 'session-1'",
             "image": "UPDATE images SET study_id = 'study-2' WHERE id = 'image-1'",
         }
-        _assert_integrity_error(engine, updates[target], {})
+        _khang_dinh_loi_toan_ven(engine, updates[target], {})
     finally:
         engine.dispose()
 
@@ -834,7 +834,7 @@ def _add_other_study_image(engine):
 
 
 def test_partial_prediction_index_does_not_satisfy_composite_reference_key(tmp_path):
-    from backend.db.database import _ensure_prediction_reference_key
+    from backend.db.database import _dam_bao_khoa_tham_chieu_du_doan
 
     engine = create_engine(f"sqlite:///{tmp_path / 'partial-prediction-key.sqlite3'}")
     try:
@@ -846,7 +846,7 @@ def test_partial_prediction_index_does_not_satisfy_composite_reference_key(tmp_p
                 "CREATE UNIQUE INDEX old_partial_prediction_key "
                 "ON predictions(id, image_id) WHERE image_id IS NOT NULL"
             )
-            _ensure_prediction_reference_key(connection)
+            _dam_bao_khoa_tham_chieu_du_doan(connection)
 
             indexes = connection.exec_driver_sql("PRAGMA index_list(predictions)").all()
             assert any(
@@ -862,7 +862,7 @@ def test_partial_prediction_index_does_not_satisfy_composite_reference_key(tmp_p
         engine.dispose()
 
 
-def _legacy_database(tmp_path, *, mismatched_review=False, cross_study_event=False):
+def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=False):
     from backend.db.database import HITLEventModel, PredictionModel, ReviewModel
 
     engine = create_engine(f"sqlite:///{tmp_path / 'legacy-reference-integrity.sqlite3'}")
@@ -953,10 +953,10 @@ def _legacy_database(tmp_path, *, mismatched_review=False, cross_study_event=Fal
     return engine
 
 
-def _initialize_engine(engine, tmp_path, monkeypatch, database_filename="legacy-reference-integrity.sqlite3"):
+def _khoi_tao_engine(engine, tmp_path, monkeypatch, ten_tep_co_so_du_lieu="legacy-reference-integrity.sqlite3"):
     from backend.db import database
 
-    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / database_filename))
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / ten_tep_co_so_du_lieu))
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.delenv("APP_DOCTOR_PASSWORD", raising=False)
@@ -965,8 +965,8 @@ def _initialize_engine(engine, tmp_path, monkeypatch, database_filename="legacy-
 
 
 def test_init_db_migrates_legacy_reference_keys_without_losing_rows(tmp_path, monkeypatch):
-    engine = _legacy_database(tmp_path)
-    database = _initialize_engine(engine, tmp_path, monkeypatch)
+    engine = _co_so_du_lieu_cu(tmp_path)
+    database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
         database.init_db()
         database.init_db()
@@ -999,8 +999,8 @@ def test_init_db_migrates_legacy_reference_keys_without_losing_rows(tmp_path, mo
 
 
 def test_init_db_rolls_back_legacy_table_rebuild_on_cross_image_reference(tmp_path, monkeypatch):
-    engine = _legacy_database(tmp_path, mismatched_review=True)
-    database = _initialize_engine(engine, tmp_path, monkeypatch)
+    engine = _co_so_du_lieu_cu(tmp_path, mismatched_review=True)
+    database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
         with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
             database.init_db()
@@ -1021,8 +1021,8 @@ def test_init_db_rolls_back_legacy_table_rebuild_on_cross_image_reference(tmp_pa
 
 
 def test_init_db_rejects_legacy_cross_study_hitl_events(tmp_path, monkeypatch):
-    engine = _legacy_database(tmp_path, cross_study_event=True)
-    database = _initialize_engine(engine, tmp_path, monkeypatch)
+    engine = _co_so_du_lieu_cu(tmp_path, cross_study_event=True)
+    database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
         with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
             database.init_db()
@@ -1040,7 +1040,7 @@ def test_init_db_rejects_legacy_cross_study_hitl_events(tmp_path, monkeypatch):
 
 
 def test_init_db_rejects_existing_rows_that_violate_declared_foreign_keys(tmp_path, monkeypatch):
-    engine = _new_database(tmp_path)
+    engine = _co_so_du_lieu_moi(tmp_path)
     db_path = tmp_path / "reference-integrity.sqlite3"
     raw_connection = sqlite3.connect(db_path)
     try:
@@ -1053,7 +1053,7 @@ def test_init_db_rejects_existing_rows_that_violate_declared_foreign_keys(tmp_pa
     finally:
         raw_connection.close()
 
-    database = _initialize_engine(engine, tmp_path, monkeypatch)
+    database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
         with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
             database.init_db()

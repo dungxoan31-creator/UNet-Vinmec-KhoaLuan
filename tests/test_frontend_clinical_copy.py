@@ -82,15 +82,14 @@ def test_workstation_and_statusbar_show_the_global_ruo_disclaimer():
     assert "bác sĩ phụ trách" in report_copy
 
 
-def test_admin_report_drilldown_has_explicit_load_more_and_complete_csv_copy():
+def test_admin_report_ui_exposes_aggregate_data_without_case_drilldown():
     nguon = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
 
-    assert 'params.set("limit", String(DRILLDOWN_PAGE_SIZE + 1));' in nguon
-    assert 'params.set("offset", String(append ? state.drilldownCases.length : 0));' in nguon
-    assert 'data-action="load-more-cases"' in nguon
-    assert '"O-RADS 0": { color: "#64748b", label: "Đánh giá chưa đầy đủ do yếu tố kỹ thuật" }' in nguon
-    assert "CSV xuất toàn bộ" in nguon
-    assert "Hiển thị toàn bộ ca khám trong cơ sở dữ liệu." not in nguon
+    assert "/api/admin/analytics/summary" in nguon
+    assert "Phân bố tổng hợp trong phạm vi bộ lọc hiện tại." in nguon
+    assert "/api/admin/reports/cases" not in nguon
+    assert "data-action=\"load-more-cases\"" not in nguon
+    assert "CSV xuất toàn bộ" not in nguon
 
 
 def test_dicom_notice_distinguishes_metadata_filter_from_unreviewed_pixels():

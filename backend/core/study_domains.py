@@ -1,6 +1,6 @@
 """Allowed case workflow and ovary assessment domains."""
 
-STUDY_STATUSES = frozenset(
+DANH_SACH_TRANG_THAI_CA_CHUP = frozenset(
     {
         "PENDING",
         "ANALYZED",
@@ -11,5 +11,5 @@ STUDY_STATUSES = frozenset(
         "LOCKED",
     }
 )
-STUDY_OVARY_SIDES = frozenset({"RIGHT", "LEFT", "BOTH", "UNKNOWN"})
-CONTRALATERAL_STATUSES = frozenset({"UNKNOWN", "NOT_VISUALIZED", "SURGICALLY_ABSENT", "NORMAL", "SUSPECTED"})
+DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP = frozenset({"RIGHT", "LEFT", "BOTH", "UNKNOWN"})
+DANH_SACH_TRANG_THAI_DOI_BEN = frozenset({"UNKNOWN", "NOT_VISUALIZED", "SURGICALLY_ABSENT", "NORMAL", "SUSPECTED"})

@@ -7,7 +7,7 @@ import torch
 
 import scripts.evaluate_unified_vinmec as evaluator
 import scripts.render_unified_vinmec_error_analysis as error_renderer
-from scripts.evaluate_unified_vinmec import summarize_samples
+from scripts.evaluate_unified_vinmec import tom_tat_danh_sach_mau
 
 
 def test_summary_keeps_empty_masks_separate_from_lesion_segmentation_metrics():
@@ -15,7 +15,7 @@ def test_summary_keeps_empty_masks_separate_from_lesion_segmentation_metrics():
         {"dice": 0.5, "iou": 0.3, "recall": 0.6, "precision": 0.7, "specificity": 0.8, "is_empty": False},
         {"dice": 0.0, "iou": 0.0, "recall": 1.0, "precision": 0.0, "specificity": 0.9, "is_empty": True},
     ]
-    summary = summarize_samples(samples)
+    summary = tom_tat_danh_sach_mau(samples)
     assert summary["total_cases_evaluated"] == 2
     assert summary["lesion_cases_count"] == 1
     assert summary["empty_mask_cases_count"] == 1
@@ -105,7 +105,7 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
     monkeypatch.setattr(evaluator, "OvarianUltrasoundDataset", FakeDataset)
     monkeypatch.setattr(evaluator, "DataLoader", FakeLoader)
     monkeypatch.setattr(evaluator, "StandardUNet", lambda **_kwargs: FakeModel())
-    monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "patient_level_verified", raising=False)
+    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
     monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: {})
     output_dir = root / "evaluation" / "milestone_3"
 
@@ -167,7 +167,7 @@ def test_error_renderer_rechecks_split_identity_even_if_summary_claims_patient_l
         "top_5_error_cases_fp_fn": [],
     }), encoding="utf-8")
     output = tmp_path / "error-sheet.png"
-    monkeypatch.setattr(error_renderer, "validate_training_split_identity", lambda _path: "image_level_only", raising=False)
+    monkeypatch.setattr(error_renderer, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
     monkeypatch.setattr(
         error_renderer,
         "OvarianUltrasoundDataset",
@@ -191,7 +191,7 @@ def test_error_renderer_rejects_summary_bound_to_stale_test_csv(tmp_path, monkey
     checkpoint.write_bytes(b"checkpoint")
     run_config = tmp_path / "run_config.json"
     run_config.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(error_renderer, "validate_training_split_identity", lambda _path: "patient_level_verified")
+    monkeypatch.setattr(error_renderer, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified")
 
     with pytest.raises(ValueError, match="(?i)current split artifacts"):
         error_renderer._validate_test_artifacts(tmp_path, split_dir, {
@@ -227,7 +227,7 @@ def test_evaluation_rejects_empty_test_split_before_model_load(tmp_path, monkeyp
         def __len__(self):
             return 0
 
-    monkeypatch.setattr(evaluator, "_verified_run_config", lambda *_args: {"best_epoch": 1})
+    monkeypatch.setattr(evaluator, "_cau_hinh_chay_da_xac_minh", lambda *_args: {"best_epoch": 1})
     monkeypatch.setattr(evaluator, "OvarianUltrasoundDataset", EmptyDataset)
     monkeypatch.setattr(
         evaluator,
@@ -251,7 +251,7 @@ def test_evaluation_blocks_unverified_patient_identity_before_loading_data(tmp_p
     checkpoint.write_bytes(b"checkpoint")
     output_dir = root / "evaluation" / "blocked"
 
-    monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "image_level_only", raising=False)
+    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
     monkeypatch.setattr(
         evaluator,
         "OvarianUltrasoundDataset",
@@ -288,7 +288,7 @@ def test_evaluation_rejects_checkpoint_hash_mismatch_before_loading_data(tmp_pat
     }), encoding="utf-8")
     output_dir = root / "evaluation" / "blocked"
 
-    monkeypatch.setattr(evaluator, "validate_training_split_identity", lambda _path: "patient_level_verified", raising=False)
+    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
     monkeypatch.setattr(
         evaluator,
         "OvarianUltrasoundDataset",

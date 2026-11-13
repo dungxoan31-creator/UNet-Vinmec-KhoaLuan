@@ -21,7 +21,7 @@ from backend.db.database import (
     PatientModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
@@ -70,7 +70,7 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
         with Session(db_engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[lay_db] = override_get_db
     client = TestClient(app)
 
     try:
@@ -102,20 +102,20 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
         assert clean_arr.shape == (512, 512)
 
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
 
 
 def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_case_lease):
     from backend.app.config import model_registry
     from backend.app.main import app
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
     from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     duong_dan_anh = synthetic_fixture_image()
     assert duong_dan_anh.is_file()
-    assert model_registry.get_primary_adapter().is_loaded
+    assert model_registry.lay_bo_chuyen_doi_chinh().is_loaded
 
     db_engine = create_engine(
         f"sqlite:///{tmp_path / 'caliper_predict_test.db'}", connect_args={"check_same_thread": False}
@@ -139,7 +139,7 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
         with Session(db_engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             with duong_dan_anh.open("rb") as anh:
@@ -148,7 +148,7 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
             ma_anh = uploaded.json()["image_id"]
             study_id = uploaded.json()["study_id"]
             lease = active_case_lease(client, study_id)
-            lease_headers = {
+            headers_quyen_giu = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
                 "X-Case-Expected-Revision": "0",
@@ -156,13 +156,13 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
 
             # Run prediction with caliper removal ON -> must fail-closed with 422
             predict_url_locked = f"/api/predict/{ma_anh}?enable_caliper_removal=true&denoise_method=lee&generate_overlay=true"
-            predicted_locked = client.post(predict_url_locked, headers=lease_headers)
+            predicted_locked = client.post(predict_url_locked, headers=headers_quyen_giu)
             assert predicted_locked.status_code == 422
             assert "Tự động xóa caliper chưa được xác thực" in predicted_locked.json()["detail"]
 
             # Run prediction with caliper removal OFF and speckle filtering active -> must succeed with 200
             predict_url = f"/api/predict/{ma_anh}?enable_caliper_removal=false&denoise_method=lee&generate_overlay=true"
-            predicted = client.post(predict_url, headers=lease_headers)
+            predicted = client.post(predict_url, headers=headers_quyen_giu)
             assert predicted.status_code == 200, predicted.text
             du_doan = predicted.json()
             assert du_doan["prediction_id"]
@@ -171,4 +171,4 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
             assert "rle_mask" in du_doan
             assert "measurements" in du_doan
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)

@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 
-def attach_source_identity_evidence(split_dir: Path) -> None:
-    split_dir = Path(split_dir)
+def gan_kem_bang_chung_dinh_danh_nguon(thu_muc_tap_chia: Path) -> None:
+    thu_muc_tap_chia = Path(thu_muc_tap_chia)
     source_rows = []
     for split in ("train", "val", "test"):
-        with (split_dir / f"{split}.csv").open(newline="", encoding="utf-8-sig") as stream:
+        with (thu_muc_tap_chia / f"{split}.csv").open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
             for row in reader:
                 source_rows.append({
@@ -21,13 +21,13 @@ def attach_source_identity_evidence(split_dir: Path) -> None:
                     "mask_path": row.get("mask_path", ""),
                 })
 
-    metadata_path = split_dir / "source_metadata.csv"
+    metadata_path = thu_muc_tap_chia / "source_metadata.csv"
     with metadata_path.open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=("case_id", "patient_id", "split", "image_path", "mask_path"))
         writer.writeheader()
         writer.writerows(source_rows)
     metadata_hash = hashlib.sha256(metadata_path.read_bytes()).hexdigest()
-    identity_path = split_dir / "identity_manifest.json"
+    identity_path = thu_muc_tap_chia / "identity_manifest.json"
     identity_path.write_text(json.dumps({
         "source_patient_identity_verified": True,
         "patient_ids_verified": True,
@@ -37,7 +37,7 @@ def attach_source_identity_evidence(split_dir: Path) -> None:
         "metadata_sha256": metadata_hash,
     }), encoding="utf-8")
 
-    manifest_path = split_dir / "manifest.json"
+    manifest_path = thu_muc_tap_chia / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest.update({
         "source_metadata_path": str(metadata_path.resolve()),

@@ -24,7 +24,7 @@ from backend.services.morphology_extractor import MorphologicalFeatureExtractor
 _extractor = MorphologicalFeatureExtractor()
 
 
-def compute_file_sha256(path: str) -> str:
+def tinh_sha256_tep(path: str) -> str:
     hasher = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(65536):
@@ -32,14 +32,14 @@ def compute_file_sha256(path: str) -> str:
     return hasher.hexdigest()
 
 
-def extract_morphology_features(mask: np.ndarray) -> dict[str, Any]:
+def trich_xuat_danh_sach_dac_trung_hinh_thai(mask: np.ndarray) -> dict[str, Any]:
     dummy_img = np.zeros_like(mask, dtype=np.uint8)
     return _extractor.extract_features(dummy_img, (mask > 0).astype(np.uint8))
 
 
-def calculate_dice(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
-    gt_bool = (mask_gt > 0).astype(bool)
-    pred_bool = (mask_pred > 0).astype(bool)
+def tinh_dice(mat_na_nhan_chuan: np.ndarray, mat_na_du_doan: np.ndarray) -> float:
+    gt_bool = (mat_na_nhan_chuan > 0).astype(bool)
+    pred_bool = (mat_na_du_doan > 0).astype(bool)
 
     intersection = np.logical_and(gt_bool, pred_bool).sum()
     total = gt_bool.sum() + pred_bool.sum()
@@ -48,9 +48,9 @@ def calculate_dice(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
     return float(2.0 * intersection / total)
 
 
-def calculate_iou(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
-    gt_bool = (mask_gt > 0).astype(bool)
-    pred_bool = (mask_pred > 0).astype(bool)
+def tinh_iou(mat_na_nhan_chuan: np.ndarray, mat_na_du_doan: np.ndarray) -> float:
+    gt_bool = (mat_na_nhan_chuan > 0).astype(bool)
+    pred_bool = (mat_na_du_doan > 0).astype(bool)
 
     intersection = np.logical_and(gt_bool, pred_bool).sum()
     union = np.logical_or(gt_bool, pred_bool).sum()
@@ -67,14 +67,14 @@ def _get_boundary_points(mask: np.ndarray) -> np.ndarray:
     return points
 
 
-def calculate_hd95(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
-    gt_bool = (mask_gt > 0).astype(bool)
-    pred_bool = (mask_pred > 0).astype(bool)
+def tinh_hd95(mat_na_nhan_chuan: np.ndarray, mat_na_du_doan: np.ndarray) -> float:
+    gt_bool = (mat_na_nhan_chuan > 0).astype(bool)
+    pred_bool = (mat_na_du_doan > 0).astype(bool)
 
     if not gt_bool.any() and not pred_bool.any():
         return 0.0
     if not gt_bool.any() or not pred_bool.any():
-        h, w = mask_gt.shape[:2]
+        h, w = mat_na_nhan_chuan.shape[:2]
         return float(math.hypot(h, w))
 
     pts_gt = _get_boundary_points(gt_bool)
@@ -83,7 +83,7 @@ def calculate_hd95(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
     if len(pts_gt) == 0 and len(pts_pred) == 0:
         return 0.0
     if len(pts_gt) == 0 or len(pts_pred) == 0:
-        h, w = mask_gt.shape[:2]
+        h, w = mat_na_nhan_chuan.shape[:2]
         return float(math.hypot(h, w))
 
     # Downsample points if too large to prevent memory spike
@@ -103,9 +103,9 @@ def calculate_hd95(mask_gt: np.ndarray, mask_pred: np.ndarray) -> float:
     return float(max(hd95_1, hd95_2))
 
 
-def calculate_morphology_errors(mask_gt: np.ndarray, mask_pred: np.ndarray) -> dict[str, float]:
-    feat_gt = extract_morphology_features(mask_gt).get("measurements", {})
-    feat_pred = extract_morphology_features(mask_pred).get("measurements", {})
+def tinh_danh_sach_loi_hinh_thai(mat_na_nhan_chuan: np.ndarray, mat_na_du_doan: np.ndarray) -> dict[str, float]:
+    feat_gt = trich_xuat_danh_sach_dac_trung_hinh_thai(mat_na_nhan_chuan).get("measurements", {})
+    feat_pred = trich_xuat_danh_sach_dac_trung_hinh_thai(mat_na_du_doan).get("measurements", {})
 
     d1_gt = feat_gt.get("max_diameter_px") or 0.0
     d2_gt = feat_gt.get("ortho_diameter_px") or 0.0
@@ -147,16 +147,16 @@ def calculate_lesion_detection_metrics(gt_presence: list[bool], pred_presence: l
 
 def create_golden_manifest(
     test_split_csv: str = "ai_training/splits/unified_vinmec_clean_2026-10-06/test.csv",
-    output_manifest_path: str = "data/golden/manifest.json",
-    sample_limit: int = 150,
+    duong_dan_manifest_dau_ra: str = "data/golden/manifest.json",
+    gioi_han_mau: int = 150,
 ) -> dict[str, Any]:
     """Builds a verified Golden Set manifest with patient isolation and SHA-256 checksums."""
-    os.makedirs(os.path.dirname(output_manifest_path), exist_ok=True)
+    os.makedirs(os.path.dirname(duong_dan_manifest_dau_ra), exist_ok=True)
     df = pd.read_csv(test_split_csv)
 
     samples = []
     for idx, row in df.iterrows():
-        if len(samples) >= sample_limit:
+        if len(samples) >= gioi_han_mau:
             break
         base = os.path.basename(row["image_path"])
         name, _ = os.path.splitext(base)
@@ -167,8 +167,8 @@ def create_golden_manifest(
         if not os.path.exists(img_rel) or not os.path.exists(mask_rel):
             continue
 
-        img_sha = compute_file_sha256(img_rel)
-        ma_bam_mat_na = compute_file_sha256(mask_rel)
+        img_sha = tinh_sha256_tep(img_rel)
+        ma_bam_mat_na = tinh_sha256_tep(mask_rel)
 
         # Baseline morphological categorization
         gt_mask = cv2.imread(mask_rel, cv2.IMREAD_GRAYSCALE)
@@ -210,19 +210,19 @@ def create_golden_manifest(
         "samples": samples,
     }
 
-    with open(output_manifest_path, "w", encoding="utf-8") as f:
+    with open(duong_dan_manifest_dau_ra, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
     return manifest
 
 
-def evaluate_golden_set(manifest_path: str, use_model: bool = False, max_samples: int | None = None) -> dict[str, Any]:
-    with open(manifest_path, encoding="utf-8") as f:
+def evaluate_golden_set(duong_dan_manifest: str, dung_mo_hinh: bool = False, so_luong_mau_toi_da: int | None = None) -> dict[str, Any]:
+    with open(duong_dan_manifest, encoding="utf-8") as f:
         manifest = json.load(f)
 
     samples = manifest.get("samples", [])
-    if max_samples:
-        samples = samples[:max_samples]
+    if so_luong_mau_toi_da:
+        samples = samples[:so_luong_mau_toi_da]
 
     dice_list = []
     iou_list = []
@@ -235,12 +235,12 @@ def evaluate_golden_set(manifest_path: str, use_model: bool = False, max_samples
     model_registry = None
     preprocessor = None
     engine = None
-    if use_model:
+    if dung_mo_hinh:
         from backend.app.config import model_registry as _mr
         from backend.app.config import preprocessor as _pp
         model_registry = _mr
         preprocessor = _pp
-        engine = model_registry.get_primary_adapter().engine
+        engine = model_registry.lay_bo_chuyen_doi_chinh().engine
 
     for item in samples:
         img_path = item.get("image_path")
@@ -252,10 +252,10 @@ def evaluate_golden_set(manifest_path: str, use_model: bool = False, max_samples
         if raw_gt is None:
             continue
 
-        if use_model and img_path and os.path.exists(img_path):
+        if dung_mo_hinh and img_path and os.path.exists(img_path):
             raw_img = cv2.imread(img_path)
             tensor, padded_gray, transform_params, _ = preprocessor.preprocess_for_inference(raw_img)
-            gt_512, _ = preprocessor.letterbox_resize(raw_gt, is_mask=True)
+            gt_512, _ = preprocessor.letterbox_resize(raw_gt, la_mat_na=True)
             gt_mask = (gt_512 > 0).astype(np.uint8)
 
             scale = float(transform_params.get("scale", 1.0))
@@ -271,10 +271,10 @@ def evaluate_golden_set(manifest_path: str, use_model: bool = False, max_samples
         gt_presence.append(has_gt)
         pred_presence.append(has_pred)
 
-        d = calculate_dice(gt_mask, pred_mask)
-        j = calculate_iou(gt_mask, pred_mask)
-        h = calculate_hd95(gt_mask, pred_mask)
-        errs = calculate_morphology_errors(gt_mask, pred_mask)
+        d = tinh_dice(gt_mask, pred_mask)
+        j = tinh_iou(gt_mask, pred_mask)
+        h = tinh_hd95(gt_mask, pred_mask)
+        errs = tinh_danh_sach_loi_hinh_thai(gt_mask, pred_mask)
 
         dice_list.append(d)
         iou_list.append(j)
@@ -285,7 +285,7 @@ def evaluate_golden_set(manifest_path: str, use_model: bool = False, max_samples
     det_metrics = calculate_lesion_detection_metrics(gt_presence, pred_presence) if gt_presence else {}
 
     return {
-        "manifest": manifest_path,
+        "manifest": duong_dan_manifest,
         "total_evaluated": len(dice_list),
         "mean_dice": round(float(np.mean(dice_list)), 4) if dice_list else 0.0,
         "mean_iou": round(float(np.mean(iou_list)), 4) if iou_list else 0.0,
@@ -307,10 +307,10 @@ if __name__ == "__main__":
 
     if args.create_manifest or not os.path.exists(args.manifest):
         print(f"Creating Golden Set manifest at {args.manifest}...")
-        create_golden_manifest(output_manifest_path=args.manifest)
+        create_golden_manifest(duong_dan_manifest_dau_ra=args.manifest)
 
     print(f"Evaluating Golden Set using {args.manifest} (use_model={args.use_model})...")
-    res = evaluate_golden_set(args.manifest, use_model=args.use_model, max_samples=args.max_samples)
+    res = evaluate_golden_set(args.manifest, dung_mo_hinh=args.use_model, so_luong_mau_toi_da=args.max_samples)
     print(json.dumps(res, indent=2))
 
     os.makedirs(os.path.dirname(args.output_report), exist_ok=True)

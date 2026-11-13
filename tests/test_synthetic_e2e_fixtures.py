@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from pydicom import dcmread
 
-from scripts.generate_synthetic_e2e_fixtures import generate_fixtures
+from scripts.generate_synthetic_e2e_fixtures import sinh_fixtures
 
 
 def _sha256(path):
@@ -14,8 +14,8 @@ def _sha256(path):
 
 
 def test_generator_outputs_valid_deterministic_synthetic_formats_and_fault_cases(tmp_path):
-    first = generate_fixtures(tmp_path / "first", seed=42)
-    second = generate_fixtures(tmp_path / "second", seed=42)
+    first = sinh_fixtures(tmp_path / "first", seed=42)
+    second = sinh_fixtures(tmp_path / "second", seed=42)
 
     for name in ("synthetic_left.png", "synthetic_right.png", "synthetic_left.jpg"):
         anh = cv2.imread(str(first / name), cv2.IMREAD_GRAYSCALE)

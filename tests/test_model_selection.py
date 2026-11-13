@@ -2,16 +2,16 @@ import hashlib
 import json
 from pathlib import Path
 
-from backend.app.config import selected_checkpoint_path
+from backend.app.config import duong_dan_checkpoint_da_chon
 
 
-def _write_readiness_evidence(tmp_path, *, model_version, checkpoint_sha256):
+def _ghi_bang_chung_do_san_sang(tmp_path, *, phien_ban_mo_hinh, checkpoint_sha256):
     tap_du_lieu = "synthetic-readiness-contract-fixture"
     metrics = {"dice": 0.9}
     evaluation = {
         "evidence_type": "independent_test_evaluation",
         "status": "PASS",
-        "model_version": model_version,
+        "model_version": phien_ban_mo_hinh,
         "checkpoint_sha256": checkpoint_sha256,
         "dataset": tap_du_lieu,
         "unit_of_analysis": "image",
@@ -24,7 +24,7 @@ def _write_readiness_evidence(tmp_path, *, model_version, checkpoint_sha256):
     clinician = {
         "evidence_type": "clinician_validation",
         "status": "PASS",
-        "model_version": model_version,
+        "model_version": phien_ban_mo_hinh,
         "checkpoint_sha256": checkpoint_sha256,
         "reviewer": {"id": "synthetic-clinician-reviewer", "credential": "ultrasound clinician"},
         "protocol": "synthetic readiness-contract test only",
@@ -46,8 +46,8 @@ def test_selected_checkpoint_requires_matching_checksum(tmp_path):
     evidence = tmp_path / "run_summary.json"
     evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
     checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    evaluation_ref, clinician_ref, test_evaluation = _write_readiness_evidence(
-        tmp_path, model_version="verified-test-v1", checkpoint_sha256=checkpoint_sha256
+    evaluation_ref, clinician_ref, test_evaluation = _ghi_bang_chung_do_san_sang(
+        tmp_path, phien_ban_mo_hinh="verified-test-v1", checkpoint_sha256=checkpoint_sha256
     )
     manifest = tmp_path / "selected_model.json"
     manifest.write_text(
@@ -74,12 +74,12 @@ def test_selected_checkpoint_requires_matching_checksum(tmp_path):
         encoding="utf-8",
     )
 
-    assert selected_checkpoint_path(manifest) == str(checkpoint)
+    assert duong_dan_checkpoint_da_chon(manifest) == str(checkpoint)
     evaluation_path = tmp_path / evaluation_ref["path"]
     evaluation_path.write_text(json.dumps({"evidence_type": "independent_test_evaluation", "status": "PASS"}), encoding="utf-8")
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
     checkpoint.write_bytes(b"changed weights")
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tmp_path):
@@ -88,8 +88,8 @@ def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tm
     evidence = tmp_path / "run_summary.json"
     evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
     checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    evaluation_ref, clinician_ref, test_evaluation = _write_readiness_evidence(
-        tmp_path, model_version="verified-test-v1", checkpoint_sha256=checkpoint_sha256
+    evaluation_ref, clinician_ref, test_evaluation = _ghi_bang_chung_do_san_sang(
+        tmp_path, phien_ban_mo_hinh="verified-test-v1", checkpoint_sha256=checkpoint_sha256
     )
     manifest = tmp_path / "selected_model.json"
     manifest.write_text(
@@ -115,16 +115,16 @@ def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tm
         encoding="utf-8",
     )
 
-    assert selected_checkpoint_path(manifest) == str(checkpoint)
+    assert duong_dan_checkpoint_da_chon(manifest) == str(checkpoint)
 
     selection = json.loads(manifest.read_text(encoding="utf-8"))
     selection.pop("clinician_validation_evidence")
     manifest.write_text(json.dumps(selection), encoding="utf-8")
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
     selection["clinician_validation_evidence"] = clinician_ref
     selection["clinician_validation"] = False
     manifest.write_text(json.dumps(selection), encoding="utf-8")
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalidated():
@@ -155,7 +155,7 @@ def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalid
     assert selection["loss_function"] == evidence["loss"]
     assert selection["candidate_only"] is True
     assert selection["clinician_validation"] is False
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_checkpoint_is_blocked_when_training_loss_evidence_disagrees(tmp_path):
@@ -176,7 +176,7 @@ def test_checkpoint_is_blocked_when_training_loss_evidence_disagrees(tmp_path):
         encoding="utf-8",
     )
 
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_model_registry_passes_selected_flip_tta_to_inference_engine(monkeypatch):
@@ -218,7 +218,7 @@ def test_model_registry_passes_manifest_hash_to_inference_engine(monkeypatch, tm
             self.is_model_ready = False
 
     monkeypatch.setattr(model_service, "InferenceEngine", FakeEngine)
-    model_service.ModelRegistry(
+    model_service.SoDangKyMoHinh(
         checkpoint_path=str(tmp_path / "selected.pth"),
         model_selection={"checkpoint_sha256": "a" * 64},
     )
@@ -253,7 +253,7 @@ def test_selected_checkpoint_rejects_unverified_manifest_claims(tmp_path):
         encoding="utf-8",
     )
 
-    assert selected_checkpoint_path(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch):
@@ -270,7 +270,7 @@ def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch)
             self.is_model_ready = False
 
     monkeypatch.setattr(model_service, "InferenceEngine", FakeEngine)
-    model_service.ModelRegistry(
+    model_service.SoDangKyMoHinh(
         model_selection={"architecture": "unetplusplus_resnet34", "model_version": "candidate-build-2026-10-19"}
     )
 
@@ -283,20 +283,20 @@ def test_inference_provenance_uses_selected_model_version(monkeypatch):
 
     from backend.services import inference_engine
 
-    monkeypatch.setattr(inference_engine, "_build_model", lambda _kind, _device: torch.nn.Identity())
+    monkeypatch.setattr(inference_engine, "_xay_dung_mo_hinh", lambda _kind, _device: torch.nn.Identity())
     engine = inference_engine.InferenceEngine(device="cpu", model_version="candidate-build-2026-10-19")
     monkeypatch.setattr(engine, "forward_probabilities", lambda _tensor: np.zeros((512, 512), dtype=np.float32))
     monkeypatch.setattr(
         engine,
-        "calculate_uncertainty",
+        "tinh_do_bat_dinh",
         lambda _probs, _mask: {"is_uncertain": False, "uncertainty_level": "LOW"},
     )
     monkeypatch.setattr(
         engine,
-        "extract_calipers_and_measurements",
+        "trich_xuat_danh_sach_caliper_va_danh_sach_phep_do",
         lambda *_args, **_kwargs: {"lesions": [], "filtered_components": []},
     )
-    monkeypatch.setattr(engine, "generate_overlay_base64", lambda *_args, **_kwargs: "data:image/png;base64,test")
+    monkeypatch.setattr(engine, "sinh_base64_lop_phu", lambda *_args, **_kwargs: "data:image/png;base64,test")
 
     result = engine.run_inference(torch.zeros((1, 1, 512, 512)), np.zeros((512, 512), dtype=np.uint8))
 

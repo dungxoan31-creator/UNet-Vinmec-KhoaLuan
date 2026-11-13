@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from backend.db.database import SessionLocal, UIEventModel
 
 
-def calculate_case_kpis(db: Session, case_id: str) -> dict[str, Any]:
-    events = db.query(UIEventModel).filter(UIEventModel.case_id == case_id).order_by(UIEventModel.t_ms.asc()).all()
+def calculate_case_kpis(db: Session, ma_ca_benh: str) -> dict[str, Any]:
+    events = db.query(UIEventModel).filter(UIEventModel.case_id == ma_ca_benh).order_by(UIEventModel.t_ms.asc()).all()
     if not events:
         return {
-            "case_id": case_id,
+            "case_id": ma_ca_benh,
             "t_total_sec": 0.0,
             "n_actions": 0,
             "n_fields_manual": 0,
@@ -41,7 +41,7 @@ def calculate_case_kpis(db: Session, case_id: str) -> dict[str, Any]:
                 manual_fields.add(payload.get("field", "unknown"))
 
     return {
-        "case_id": case_id,
+        "case_id": ma_ca_benh,
         "t_total_sec": round(t_total_sec, 2),
         "n_actions": n_actions,
         "n_fields_manual": len(manual_fields),

@@ -2,16 +2,16 @@ import cv2
 import numpy as np
 import torch
 
-from ai_training.train_classifier_8class import MMOTUClassificationDataset
-from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier, classification_tensor
+from ai_training.train_classifier_8class import TapDuLieuPhanLoaiMmotu
+from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier, tensor_phan_loai
 
 
 def test_classification_preprocessing_matches_training(tmp_path):
     anh = np.random.default_rng(42).integers(0, 256, (180, 320, 3), dtype=np.uint8)
     duong_dan = tmp_path / 'synthetic.png'
     cv2.imwrite(str(duong_dan), anh)
-    tap_du_lieu = MMOTUClassificationDataset([{'image_path': str(duong_dan), 'label': 0, 'image_id': 'synthetic'}], image_size=256)
-    assert torch.equal(classification_tensor(anh)[0], tap_du_lieu[0]['image'])
+    tap_du_lieu = TapDuLieuPhanLoaiMmotu([{'image_path': str(duong_dan), 'label': 0, 'image_id': 'synthetic'}], kich_thuoc_anh=256)
+    assert torch.equal(tensor_phan_loai(anh)[0], tap_du_lieu[0]['image'])
 
 
 def test_real_checkpoint_predicts_finite_eight_class_distribution():
@@ -40,14 +40,14 @@ def test_prediction_api_persists_classification_and_case_reopens_it(doctor_acces
     from backend.app.main import app
     from backend.db.database import PredictionModel, SessionLocal
     from tests.helpers.fixture_factory import create_test_image, create_test_study
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
     duong_dan = tmp_path / 'synthetic.png'
     cv2.imwrite(str(duong_dan), np.random.default_rng(5).integers(20,180,(256,320),dtype=np.uint8))
     with SessionLocal() as db:
-        study = create_test_study(db, facility_id='FAC-DEFAULT-TEST')
-        anh = create_test_image(db, study.id, raw_path=str(duong_dan))
+        study = create_test_study(db, ma_co_so='FAC-DEFAULT-TEST')
+        anh = create_test_image(db, study.id, duong_dan_tho=str(duong_dan))
         study_id, ma_anh = study.id, anh.id
     with TestClient(app) as client:
         lease = active_case_lease(client, study_id)

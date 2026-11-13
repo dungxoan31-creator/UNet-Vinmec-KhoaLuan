@@ -145,7 +145,7 @@ def test_upload_accepts_supported_png_and_jpeg(
 
     from backend.app.main import app
     from backend.app.routers import inference
-    from backend.db.database import Base, ImageModel, get_db
+    from backend.db.database import Base, ImageModel, lay_db
 
     engine = create_engine(
         f"sqlite:///{tmp_path / 'valid-raster.db'}",
@@ -160,7 +160,7 @@ def test_upload_accepts_supported_png_and_jpeg(
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         nguon = io.BytesIO()
         Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(nguon, format=image_format)
@@ -179,7 +179,7 @@ def test_upload_accepts_supported_png_and_jpeg(
             assert stored.raw_path.endswith(f".{extension}")
             assert os.path.isfile(stored.raw_path)
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -223,7 +223,7 @@ def test_upload_stores_uuid_filename_inside_upload_root(
 
     from backend.app.main import app
     from backend.app.routers import inference
-    from backend.db.database import Base, ImageModel, get_db
+    from backend.db.database import Base, ImageModel, lay_db
 
     engine = create_engine(
         f"sqlite:///{tmp_path / 'filename-boundary.db'}",
@@ -238,7 +238,7 @@ def test_upload_stores_uuid_filename_inside_upload_root(
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     nguon = io.BytesIO()
     Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(nguon, format="PNG")
     try:
@@ -260,7 +260,7 @@ def test_upload_stores_uuid_filename_inside_upload_root(
         assert len(list(upload_root.iterdir())) == 1
         assert not (tmp_path / "outside.png").exists()
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 

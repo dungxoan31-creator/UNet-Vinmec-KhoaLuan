@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
-from ai_training.train_baseline_unet import _file_sha256, validate_training_split_identity
+from ai_training.train_baseline_unet import _sha256_tep, kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
 
 
 def _overlay(image: np.ndarray, mask: np.ndarray, color: tuple[int, int, int]) -> np.ndarray:
@@ -31,7 +31,7 @@ def _rooted_path(root: Path, value: str, field: str) -> Path:
     return candidate
 
 
-def _validate_test_artifacts(root: Path, split_dir: Path, summary: dict) -> None:
+def _validate_test_artifacts(root: Path, thu_muc_tap_chia: Path, summary: dict) -> None:
     if (
         not isinstance(summary, dict)
         or summary.get("identity_level") != "patient-level"
@@ -41,14 +41,14 @@ def _validate_test_artifacts(root: Path, split_dir: Path, summary: dict) -> None
         or summary.get("test_split_image_data_used") is not False
     ):
         raise ValueError("Test error analysis requires a patient-level, test-isolated evaluation summary")
-    if validate_training_split_identity(split_dir) != "patient_level_verified":
+    if kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(thu_muc_tap_chia) != "patient_level_verified":
         raise ValueError("Patient-level independence is not verified for the current Test split")
 
-    test_csv = split_dir / "test.csv"
-    manifest = split_dir / "manifest.json"
+    test_csv = thu_muc_tap_chia / "test.csv"
+    manifest = thu_muc_tap_chia / "manifest.json"
     if (
-        summary.get("test_csv_sha256") != _file_sha256(test_csv)
-        or summary.get("split_manifest_sha256") != _file_sha256(manifest)
+        summary.get("test_csv_sha256") != _sha256_tep(test_csv)
+        or summary.get("split_manifest_sha256") != _sha256_tep(manifest)
     ):
         raise ValueError("Test error-analysis summary does not match the current split artifacts")
 
@@ -60,8 +60,8 @@ def _validate_test_artifacts(root: Path, split_dir: Path, summary: dict) -> None
     if (
         not checkpoint.is_file()
         or not run_config.is_file()
-        or summary.get("checkpoint_sha256") != _file_sha256(checkpoint)
-        or summary.get("run_config_sha256") != _file_sha256(run_config)
+        or summary.get("checkpoint_sha256") != _sha256_tep(checkpoint)
+        or summary.get("run_config_sha256") != _sha256_tep(run_config)
     ):
         raise ValueError("Test error-analysis summary does not match the current checkpoint provenance")
 

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import create_access_token
-from backend.db.database import Base, FacilityModel, UserModel, UserRoleGrantModel, get_db
+from backend.db.database import Base, FacilityModel, UserModel, UserRoleGrantModel, lay_db
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,8 +55,8 @@ def two_role_env(tmp_path, monkeypatch):
         with Session(engine) as session:
             yield session
 
-    previous_db_override = app.dependency_overrides.get(get_db)
-    app.dependency_overrides[get_db] = temporary_db
+    previous_db_override = app.dependency_overrides.get(lay_db)
+    app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app, raise_server_exceptions=False)
     admin_headers = {
         "Authorization": "Bearer "
@@ -73,9 +73,9 @@ def two_role_env(tmp_path, monkeypatch):
             "facility_id": facility_id,
         }
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         if previous_db_override is not None:
-            app.dependency_overrides[get_db] = previous_db_override
+            app.dependency_overrides[lay_db] = previous_db_override
         client.close()
         engine.dispose()
 
@@ -197,7 +197,7 @@ def test_client_role_and_navigation_contract_has_only_the_two_target_actors():
 
     permission_body = _object_body(state, "export const permissions =")
     permission_roles = re.findall(r"^\s*([A-Z_]+):", permission_body, re.M)
-    assert set(permission_roles) == {"DOCTOR", "ADMIN"}
+    assert set(permission_roles) - {"SHARED"} == {"DOCTOR", "ADMIN"}
     assert '"approval"' not in permission_body
     doctor_permissions = re.search(r"DOCTOR:\s*\[(.*?)\]", permission_body, re.S)
     admin_permissions = re.search(r"ADMIN:\s*\[(.*?)\]", permission_body, re.S)

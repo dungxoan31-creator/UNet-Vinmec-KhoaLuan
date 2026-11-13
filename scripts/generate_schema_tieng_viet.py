@@ -22,7 +22,7 @@ from sqlalchemy.dialects import sqlite
 
 from backend.db.database import Base
 
-TABLE_MAP = {
+ANH_XA_BANG = {
     "facilities": "CO_SO_Y_TE",
     "patient_directory": "DANH_BA_BENH_NHAN",
     "patients": "BENH_NHAN",
@@ -53,7 +53,7 @@ TABLE_MAP = {
     "hitl_events": "SU_KIEN_HITL",
 }
 
-COLUMN_MAP = {
+ANH_XA_COT = {
     "acquired_at": "thoi_gian_khoa",
     "action_type": "loai_hanh_dong",
     "actor_id": "ma_nguoi_thao_tac",
@@ -227,7 +227,7 @@ COLUMN_MAP = {
 }
 
 
-def generate_sql() -> str:
+def sinh_sql() -> str:
     output = []
     output.append("-- ============================================================================")
     output.append("-- CƠ SỞ DỮ LIỆU TRẠM LÀM VIỆC AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)")
@@ -240,13 +240,13 @@ def generate_sql() -> str:
     sorted_tables = Base.metadata.sorted_tables
 
     for table in sorted_tables:
-        vn_table = TABLE_MAP.get(table.name, table.name.upper())
+        vn_table = ANH_XA_BANG.get(table.name, table.name.upper())
         output.append("-- ============================================================================")
         output.append(f"-- Bảng: {vn_table} /* Codebase Table: {table.name} */")
         output.append("-- ============================================================================")
         cols_def = []
         for col in table.columns:
-            vn_col = COLUMN_MAP.get(col.name, col.name)
+            vn_col = ANH_XA_COT.get(col.name, col.name)
             col_type = str(col.type.compile(dialect=sqlite.dialect()))
 
             pk_str = " PRIMARY KEY" if col.primary_key else ""
@@ -256,9 +256,9 @@ def generate_sql() -> str:
             if col.foreign_keys:
                 fk = list(col.foreign_keys)[0]
                 target_table = fk.column.table.name
-                vn_target_table = TABLE_MAP.get(target_table, target_table.upper())
+                vn_target_table = ANH_XA_BANG.get(target_table, target_table.upper())
                 target_col = fk.column.name
-                vn_target_col = COLUMN_MAP.get(target_col, target_col)
+                vn_target_col = ANH_XA_COT.get(target_col, target_col)
                 fk_str = f" REFERENCES {vn_target_table}({vn_target_col})"
 
             col_line = f"    {vn_col} {col_type}{pk_str}{null_str}{fk_str}"
@@ -272,12 +272,12 @@ def generate_sql() -> str:
     return "\n".join(output)
 
 
-def verify_sql(sql_content: str) -> None:
+def xac_minh_sql(noi_dung_sql: str) -> None:
     print("[Verification] Testing SQL execution on a blank SQLite database in-memory...")
     conn = sqlite3.connect(":memory:")
     # Enable foreign keys to verify topological order
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.executescript(sql_content)
+    conn.executescript(noi_dung_sql)
 
     cur = conn.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table';")
@@ -288,8 +288,8 @@ def verify_sql(sql_content: str) -> None:
 
 
 def main():
-    sql = generate_sql()
-    verify_sql(sql)
+    sql = sinh_sql()
+    xac_minh_sql(sql)
 
     output_path = "backend/db/schema_tieng_viet.sql"
     with open(output_path, "w", encoding="utf-8") as f:

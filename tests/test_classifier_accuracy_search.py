@@ -23,12 +23,12 @@ def test_accuracy_search_keeps_best_and_stops_after_consecutive_non_improving_tr
             "best_checkpoint_sha256": f"hash-{accuracy}",
         }
 
-    monkeypatch.setattr(search, "train_classifier", fake_train_classifier)
+    monkeypatch.setattr(search, "huan_luyen_bo_phan_loai", fake_train_classifier)
     result = search.run_accuracy_search(
         images_dir=tmp_path / "images",
-        train_labels=tmp_path / "train.txt",
-        val_labels=tmp_path / "val.txt",
-        output_dir=tmp_path / "search",
+        danh_sach_nhan_huan_luyen=tmp_path / "train.txt",
+        danh_sach_nhan_kiem_dinh=tmp_path / "val.txt",
+        thu_muc_dau_ra=tmp_path / "search",
         max_trials=4,
         no_improvement_limit=2,
         epochs=2,
@@ -71,17 +71,17 @@ def test_accuracy_search_preserves_a_better_existing_checkpoint(monkeypatch, tmp
             "best_checkpoint_sha256": "trial-hash",
         }
 
-    monkeypatch.setattr(search, "train_classifier", fake_train_classifier)
+    monkeypatch.setattr(search, "huan_luyen_bo_phan_loai", fake_train_classifier)
     result = search.run_accuracy_search(
         images_dir=tmp_path / "images",
-        train_labels=tmp_path / "train.txt",
-        val_labels=tmp_path / "val.txt",
-        output_dir=tmp_path / "search",
+        danh_sach_nhan_huan_luyen=tmp_path / "train.txt",
+        danh_sach_nhan_kiem_dinh=tmp_path / "val.txt",
+        thu_muc_dau_ra=tmp_path / "search",
         max_trials=1,
         no_improvement_limit=1,
         epochs=2,
         patience=1,
-        baseline_run_config=baseline_run_config,
+        cau_hinh_chay_baseline=baseline_run_config,
     )
 
     assert result["best_validation_accuracy"] == 0.70

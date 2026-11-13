@@ -69,7 +69,7 @@ _IDENTIFYING_VALUE_REPRESENTATIONS = {
     "UR",
     "UT",
 }
-_SYNTHETIC_UID_KEYWORDS = {
+_DANH_SACH_TU_KHOA_UID_TONG_HOP = {
     "StudyInstanceUID",
     "SeriesInstanceUID",
     "SOPInstanceUID",
@@ -90,7 +90,7 @@ def _uid_for(key: str) -> str:
     return f"2.25.{uuid.uuid5(_UID_NAMESPACE, key).int}"
 
 
-def _remove_selected_metadata(dataset, replacement_uids: dict[str, str]) -> None:
+def _go_du_lieu_mo_ta_da_chon(dataset, replacement_uids: dict[str, str]) -> None:
     for element in list(dataset):
         if (
             element.tag.is_private
@@ -101,7 +101,7 @@ def _remove_selected_metadata(dataset, replacement_uids: dict[str, str]) -> None
             continue
         if element.VR == "SQ":
             for item in element.value:
-                _remove_selected_metadata(item, replacement_uids)
+                _go_du_lieu_mo_ta_da_chon(item, replacement_uids)
             if not element.value or all(not item for item in element.value):
                 del dataset[element.tag]
             continue
@@ -143,7 +143,7 @@ def minimize_dicom_patient_metadata(
     dataset.SeriesInstanceUID = replacement_uids["SeriesInstanceUID"]
     dataset.SOPInstanceUID = replacement_uids["SOPInstanceUID"]
 
-    _remove_selected_metadata(dataset, replacement_uids)
+    _go_du_lieu_mo_ta_da_chon(dataset, replacement_uids)
 
     file_meta = getattr(dataset, "file_meta", None)
     if file_meta is not None:

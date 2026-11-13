@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import model_registry
 from backend.app.main import app
 from backend.app.routers import inference
-from backend.db.database import Base, get_db
+from backend.db.database import Base, lay_db
 
 
 def milestone_1_validation_case(root: Path) -> dict[str, str]:
@@ -38,7 +38,7 @@ def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
     root = Path(__file__).resolve().parents[1]
     ca_benh = milestone_1_validation_case(root)
     duong_dan_anh = root / ca_benh["image_path"]
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     if not adapter.is_loaded:
         raise RuntimeError("Selected checkpoint is unavailable or its checksum does not match")
 
@@ -57,7 +57,7 @@ def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
             with Session(db_engine) as db:
                 yield db
 
-        app.dependency_overrides[get_db] = temporary_db
+        app.dependency_overrides[lay_db] = temporary_db
         try:
             with TestClient(app) as client:
                 with duong_dan_anh.open("rb") as anh:
@@ -75,7 +75,7 @@ def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
                     if iteration:
                         durations_ms.append(duration_ms)
         finally:
-            app.dependency_overrides.pop(get_db, None)
+            app.dependency_overrides.pop(lay_db, None)
             inference.UPLOAD_DIR = original_upload_dir
             db_engine.dispose()
 

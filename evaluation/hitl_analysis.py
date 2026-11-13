@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from evaluation.segmentation_metrics import score_masks
+from evaluation.segmentation_metrics import cham_diem_danh_sach_mat_na
 
 
 def verified_clinician_codes(participant_registry: list[dict[str, Any]] | None) -> set[str]:
@@ -49,7 +49,7 @@ def verified_clinician_codes(participant_registry: list[dict[str, Any]] | None) 
 def summarize_questionnaire(
     responses: list[dict[str, Any]],
     participants: list[dict[str, Any]],
-    study_status: str | None = None,
+    trang_thai_ca_chup: str | None = None,
 ) -> dict[str, Any]:
     """
     Summarizes clinician and technical user study questionnaire responses.
@@ -77,8 +77,8 @@ def summarize_questionnaire(
     total_unique = len(unique_participants)
     other_count = total_unique - (clinician_count + technical_count)
 
-    if study_status is not None:
-        effective_status = study_status
+    if trang_thai_ca_chup is not None:
+        effective_status = trang_thai_ca_chup
     elif clinician_count > 0 and len(responses) > 0:
         effective_status = "CONDUCTED"
     else:
@@ -287,7 +287,7 @@ def summarize_timeline(events: list[dict[str, Any]]) -> dict[str, Any]:
 def analyze_hitl(
     sessions: list[dict[str, Any]],
     references: dict[str, dict[str, Any]] | None = None,
-    participant_registry: list[dict[str, Any]] | None = None,
+    so_dang_ky_nguoi_tham_gia: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Analyzes multiple HITL sessions, task timelines, and paired mask metrics.
@@ -296,8 +296,8 @@ def analyze_hitl(
     from session counts.
     """
     registry_by_code: dict[str, dict[str, Any]] = {}
-    if participant_registry is not None:
-        for entry in participant_registry:
+    if so_dang_ky_nguoi_tham_gia is not None:
+        for entry in so_dang_ky_nguoi_tham_gia:
             code = entry.get("participant_code")
             if code:
                 registry_by_code[str(code).strip()] = entry
@@ -381,7 +381,7 @@ def analyze_hitl(
                 if p_code:
                     unverified_codes.add(p_code)
             elif declared_role.lower() in ("technical_tester", "technical"):
-                if participant_registry is not None:
+                if so_dang_ky_nguoi_tham_gia is not None:
                     phan_loai = "unverified"
                     disposition = "quarantine"
                     unverified_sessions += 1
@@ -432,8 +432,8 @@ def analyze_hitl(
                 ref_info = references[img_id]
                 gt = ref_info.get("gt_mask")
                 if gt is not None and pre_mask is not None and post_mask is not None:
-                    res_pre = score_masks(pre_mask, gt)
-                    res_post = score_masks(post_mask, gt)
+                    res_pre = cham_diem_danh_sach_mat_na(pre_mask, gt)
+                    res_post = cham_diem_danh_sach_mat_na(post_mask, gt)
                     dice_pre = res_pre["dice"]
                     dice_post = res_post["dice"]
                     delta_dice = dice_post - dice_pre
@@ -570,7 +570,7 @@ def main():
         if args.participant_registry and os.path.isfile(args.participant_registry):
             with open(args.participant_registry, "rb") as f:
                 input_hashes["participant_registry_sha256"] = hashlib.sha256(f.read()).hexdigest()
-        results = analyze_hitl(sessions, references=references, participant_registry=participant_registry)
+        results = analyze_hitl(sessions, references=references, so_dang_ky_nguoi_tham_gia=participant_registry)
         summary_payload = dict(results["summary"])
         summary_payload["input_hashes"] = input_hashes
 
@@ -663,7 +663,7 @@ def main():
         study_summary = summarize_questionnaire(
             responses=responses,
             participants=analysis_participants,
-            study_status=effective_study_status,
+            trang_thai_ca_chup=effective_study_status,
         )
         study_summary["participant_provenance"] = {
             "declared_clinician_count": len(declared_clinician_codes),

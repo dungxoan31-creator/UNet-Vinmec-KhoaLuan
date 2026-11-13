@@ -6,18 +6,22 @@ import hashlib
 import ipaddress
 import os
 from pathlib import Path
+from types import MappingProxyType
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _ALLOWED_SUFFIXES = {".png", ".jpg", ".jpeg", ".dcm"}
 # Exact outputs of generate_synthetic_e2e_fixtures.py with its default seed.
-# Never derive trusted content from names or hashes found in a runtime directory.
-_TRUSTED_SYNTHETIC_FIXTURE_SHA256 = frozenset({
-    "1599f902abc445b7c2ab897760ea7e7969bb3b675cc49ec48a840326b047596c",  # synthetic_left.jpg
-    "e97ff9a1f4a184036e5a596ac8f95e7e46745fea16e9f34dca455667cee69f6d",  # synthetic_left.png
-    "4f422963e577e48a8feeb26406f7a25334934b282f9579008916b6fa157bc17f",  # synthetic_letterbox_640x480.png
-    "0bd98f53874ef9d8cdeebee600f88cf8b5c2a005d6f951bd614a239100d34404",  # synthetic_ovary.dcm
-    "ac94ff3b1919720e2d27b83dd2830bd7ed19d7b52ad22e507ffbbbfc6b386ea3",  # synthetic_right.png
+# Bind each digest to its fixture identity; never derive trust from runtime names.
+_TRUSTED_SYNTHETIC_FIXTURE_SHA256_BY_NAME = MappingProxyType({
+    "synthetic_left.png": "e97ff9a1f4a184036e5a596ac8f95e7e46745fea16e9f34dca455667cee69f6d",
+    "synthetic_right.png": "ac94ff3b1919720e2d27b83dd2830bd7ed19d7b52ad22e507ffbbbfc6b386ea3",
+    "synthetic_letterbox_640x480.png": "4f422963e577e48a8feeb26406f7a25334934b282f9579008916b6fa157bc17f",
+    "synthetic_left.jpg": "1599f902abc445b7c2ab897760ea7e7969bb3b675cc49ec48a840326b047596c",
+    "synthetic_ovary.dcm": "0bd98f53874ef9d8cdeebee600f88cf8b5c2a005d6f951bd614a239100d34404",
 })
+# Keep the digest-only contract for upload checks, which intentionally treats
+# these exact synthetic byte streams as trusted independent of their file names.
+_TRUSTED_SYNTHETIC_FIXTURE_SHA256 = frozenset(_TRUSTED_SYNTHETIC_FIXTURE_SHA256_BY_NAME.values())
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -28,7 +32,7 @@ def _within(path: Path, root: Path) -> bool:
         return False
 
 
-def load_synthetic_demo_configuration(project_root: str | Path, data_dir: str | Path):
+def load_synthetic_demo_configuration(goc_du_an: str | Path, data_dir: str | Path):
     """Return (enabled, allowlisted SHA-256 values); require a fresh local sandbox."""
     enabled = os.environ.get("APP_SYNTHETIC_DEMO_MODE", "").strip().lower() in _TRUE_VALUES
     if not enabled:
@@ -43,7 +47,7 @@ def load_synthetic_demo_configuration(project_root: str | Path, data_dir: str | 
     if os.environ.get("APP_CORS_ORIGINS", "").strip():
         raise RuntimeError("Synthetic demo mode does not permit cross-origin access.")
 
-    root = Path(project_root).resolve()
+    root = Path(goc_du_an).resolve()
     data_root = Path(data_dir).resolve()
     configured_db = Path(os.environ["APP_DB_PATH"])
     db_path = configured_db.resolve() if configured_db.is_absolute() else (root / configured_db).resolve()

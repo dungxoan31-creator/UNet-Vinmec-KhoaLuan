@@ -36,15 +36,15 @@ def sha256_file(path: Path) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def compute_dhash(img: np.ndarray, hash_size: int = 8) -> np.ndarray:
-    resized = cv2.resize(img, (hash_size + 1, hash_size))
+def compute_dhash(img: np.ndarray, kich_thuoc_ma_bam: int = 8) -> np.ndarray:
+    resized = cv2.resize(img, (kich_thuoc_ma_bam + 1, kich_thuoc_ma_bam))
     diff = resized[:, 1:] > resized[:, :-1]
     return diff.flatten()
 
-def compute_phash(img: np.ndarray, hash_size: int = 8) -> np.ndarray:
+def compute_phash(img: np.ndarray, kich_thuoc_ma_bam: int = 8) -> np.ndarray:
     resized = cv2.resize(img, (32, 32))
     dct = cv2.dct(np.float32(resized))
-    dct_low = dct[:hash_size, :hash_size]
+    dct_low = dct[:kich_thuoc_ma_bam, :kich_thuoc_ma_bam]
     med = np.median(dct_low)
     return (dct_low > med).flatten()
 

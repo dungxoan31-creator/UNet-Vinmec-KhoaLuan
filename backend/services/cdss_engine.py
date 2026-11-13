@@ -15,7 +15,7 @@ ACR_ASSESSMENT_CATEGORIES = (
     "https://edge.sitecorecloud.io/americancoldf5f-acrorgf92a-productioncb02-3650/"
     "media/ACR/Files/RADS/O-RADS/O-RADS--Ultrasound-v2022-Assessment-Categories.pdf"
 )
-PHYSIOLOGIC_FOLLICLE_POLICY = {
+CHINH_SACH_NANG_NOAN_SINH_LY = {
     "version": "project-follicle-lt30-v3",
     "scope": "Research implementation; not the full ACR rule set",
     "diameter_rule_mm": "0 < diameter < 30",
@@ -30,7 +30,7 @@ ADNEX_FORMULA_SOURCE = (
     "10.1136/bmjmed-2023-000817.DC1/"
     "bmjmed-2023-000817supp001_data_supplement.pdf"
 )
-ADNEX_PROBABILITY_KEYS = (
+DANH_SACH_KHOA_XAC_SUAT_ADNEX = (
     "benign",
     "borderline",
     "stage_i_primary_malignancy",
@@ -148,7 +148,7 @@ ADNEX_WITHOUT_CA125_COEFFICIENTS = (
 # clinical decision thresholds. Values outside them are not sent to the model.
 ADNEX_MAX_AGE_YEARS = 130
 ADNEX_MAX_CA125_U_ML = 1_000_000
-ADNEX_MAX_LESION_DIAMETER_MM = 10_000
+DUONG_KINH_TON_THUONG_ADNEX_TOI_DA_MM = 10_000
 
 # Canonical tokens for the five IOTA cyst-content echogenicity descriptions.
 IOTA_CYST_CONTENT_ECHOGENICITIES = frozenset(
@@ -169,13 +169,13 @@ IOTA_M_FEATURES = (
     "m4_irregular_multilocular_solid_ge_100mm",
     "m5_very_strong_color_doppler",
 )
-IOTA_ASSESSMENT_FIELDS = (
+DANH_SACH_TRUONG_DANH_GIA_IOTA = (
     "assessment_source",
     "modality",
     "ultrasound_exam_complete",
 )
 
-REQUIRED_FIELDS = (
+DANH_SACH_TRUONG_BAT_BUOC = (
     "assessment_source",
     "modality",
     "ultrasound_exam_complete",
@@ -192,7 +192,7 @@ REQUIRED_FIELDS = (
 )
 
 VISION_FINDING_FIELDS = frozenset(
-    REQUIRED_FIELDS
+    DANH_SACH_TRUONG_BAT_BUOC
     + (
         "ortho_diameter_mm",
         "physiologic_lesion_type",
@@ -213,7 +213,7 @@ DERMOID_CLASSIC_FEATURES = frozenset(
 )
 
 
-def _is_finite_measurement(value: Any) -> bool:
+def _la_phep_do_huu_han(value: Any) -> bool:
     if type(value) not in (int, float):
         return False
     try:
@@ -228,11 +228,11 @@ class CDSSReasoningEngine:
     version = "0.2.0-research"
     guideline_source = "IOTA Simple Rules + ACR O-RADS US v2022"
 
-    def evaluate_case(
+    def danh_gia_ca_benh(
         self,
         vision_findings: dict[str, Any] | None = None,
-        patient_context: dict[str, Any] | None = None,
-        adnex_inputs: dict[str, Any] | None = None,
+        ngu_canh_benh_nhan: dict[str, Any] | None = None,
+        danh_sach_dau_vao_adnex: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         findings = vision_findings if isinstance(vision_findings, dict) else {}
         unknown_fields = sorted(set(findings) - VISION_FINDING_FIELDS, key=str)
@@ -244,14 +244,14 @@ class CDSSReasoningEngine:
             )
             adnex_evaluation = self._adnex_not_evaluated(
                 "ADNEX was not evaluated because vision findings contain unsupported fields.",
-                invalid_fields=invalid_fields,
+                danh_sach_truong_khong_hop_le=invalid_fields,
             )
             return self._with_adnex(phan_hoi, adnex_evaluation)
 
-        adnex_evaluation = self._evaluate_adnex(
-            adnex_inputs, findings, patient_context
+        adnex_evaluation = self._danh_gia_adnex(
+            danh_sach_dau_vao_adnex, findings, ngu_canh_benh_nhan
         )
-        iota_evaluation = self._evaluate_iota(findings, patient_context)
+        iota_evaluation = self._danh_gia_iota(findings, ngu_canh_benh_nhan)
         if iota_evaluation["malignant_features_present"]:
             return self._with_adnex(
                 self._response(
@@ -284,8 +284,8 @@ class CDSSReasoningEngine:
             )
         if findings.get("physiologic_lesion_type") is not None:
             return self._with_adnex(
-                self._evaluate_physiologic_follicle(
-                    findings, patient_context, iota_evaluation
+                self._danh_gia_nang_noan_sinh_ly(
+                    findings, ngu_canh_benh_nhan, iota_evaluation
                 ),
                 adnex_evaluation,
             )
@@ -294,7 +294,7 @@ class CDSSReasoningEngine:
                 self._evaluate_classic_dermoid(findings, iota_evaluation),
                 adnex_evaluation,
             )
-        missing = [key for key in REQUIRED_FIELDS if findings.get(key) is None]
+        missing = [key for key in DANH_SACH_TRUONG_BAT_BUOC if findings.get(key) is None]
 
         if missing:
             return self._with_adnex(
@@ -324,7 +324,7 @@ class CDSSReasoningEngine:
             )
 
         duong_kinh = findings["max_diameter_mm"]
-        if not _is_finite_measurement(duong_kinh) or duong_kinh <= 30:
+        if not _la_phep_do_huu_han(duong_kinh) or duong_kinh <= 30:
             return self._with_adnex(
                 self._response(
                     "UNSUPPORTED_PATTERN",
@@ -380,14 +380,14 @@ class CDSSReasoningEngine:
             )
 
     @staticmethod
-    def _evaluate_physiologic_follicle(
+    def _danh_gia_nang_noan_sinh_ly(
         findings: dict[str, Any],
-        patient_context: dict[str, Any] | None,
+        ngu_canh_benh_nhan: dict[str, Any] | None,
         iota_evaluation: dict[str, Any],
     ) -> dict[str, Any]:
-        required = REQUIRED_FIELDS + ("physiologic_morphology_confirmed",)
+        required = DANH_SACH_TRUONG_BAT_BUOC + ("physiologic_morphology_confirmed",)
         missing = [field for field in required if findings.get(field) is None]
-        if not isinstance(patient_context, dict) or patient_context.get("is_premenopausal") is None:
+        if not isinstance(ngu_canh_benh_nhan, dict) or ngu_canh_benh_nhan.get("is_premenopausal") is None:
             missing.append("patient_context.is_premenopausal")
         if missing:
             return CDSSReasoningEngine._response(
@@ -411,9 +411,9 @@ class CDSSReasoningEngine:
         duong_kinh = findings["max_diameter_mm"]
         if (
             findings["physiologic_lesion_type"] != "follicle"
-            or patient_context["is_premenopausal"] is not True
+            or ngu_canh_benh_nhan["is_premenopausal"] is not True
             or findings["physiologic_morphology_confirmed"] is not True
-            or not _is_finite_measurement(duong_kinh)
+            or not _la_phep_do_huu_han(duong_kinh)
             or not 0 < duong_kinh < 30
         ):
             return CDSSReasoningEngine._response(
@@ -457,7 +457,7 @@ class CDSSReasoningEngine:
     def _evaluate_classic_dermoid(
         findings: dict[str, Any], iota_evaluation: dict[str, Any]
     ) -> dict[str, Any]:
-        required = REQUIRED_FIELDS + (
+        required = DANH_SACH_TRUONG_BAT_BUOC + (
             "classic_benign_morphology_confirmed",
             "dermoid_features",
         )
@@ -486,7 +486,7 @@ class CDSSReasoningEngine:
         if (
             findings["classic_benign_lesion_type"] != "dermoid"
             or findings["classic_benign_morphology_confirmed"] is not True
-            or not _is_finite_measurement(duong_kinh)
+            or not _la_phep_do_huu_han(duong_kinh)
             or duong_kinh <= 0
             or type(findings["locules_count"]) is not int
             or findings["locules_count"] < 1
@@ -526,8 +526,8 @@ class CDSSReasoningEngine:
         )
 
     @staticmethod
-    def _evaluate_iota(
-        findings: dict[str, Any], patient_context: dict[str, Any] | None
+    def _danh_gia_iota(
+        findings: dict[str, Any], ngu_canh_benh_nhan: dict[str, Any] | None
     ) -> dict[str, Any]:
         result = {
             "rule_verdict": "NOT_EVALUATED",
@@ -558,7 +558,7 @@ class CDSSReasoningEngine:
         result["eligibility_status"] = "NOT_CONFIRMED"
         invalid_assessment = [
             field
-            for field in IOTA_ASSESSMENT_FIELDS
+            for field in DANH_SACH_TRUONG_DANH_GIA_IOTA
             if findings.get(field) is None
         ]
         if (
@@ -634,7 +634,7 @@ class CDSSReasoningEngine:
             "is_persistent_adnexal_mass",
             "surgery_indicated",
         )
-        if not isinstance(patient_context, dict):
+        if not isinstance(ngu_canh_benh_nhan, dict):
             result["missing_fields"] = [
                 f"patient_context.{field}" for field in eligibility_fields
             ]
@@ -643,12 +643,12 @@ class CDSSReasoningEngine:
         invalid_eligibility = [
             f"patient_context.{field}"
             for field in eligibility_fields
-            if type(patient_context.get(field)) is not bool
+            if type(ngu_canh_benh_nhan.get(field)) is not bool
         ]
         if invalid_eligibility:
             result["missing_fields"] = invalid_eligibility
             return result
-        if not all(patient_context[field] for field in eligibility_fields):
+        if not all(ngu_canh_benh_nhan[field] for field in eligibility_fields):
             result["eligibility_status"] = "OUT_OF_SCOPE"
             return result
         result["eligibility_status"] = "ELIGIBLE"
@@ -675,8 +675,8 @@ class CDSSReasoningEngine:
     def evaluate_multi_lesions(
         self,
         lesions: list[dict[str, Any]],
-        patient_context: dict[str, Any] | None = None,
-        adnex_inputs: dict[str, Any] | None = None,
+        ngu_canh_benh_nhan: dict[str, Any] | None = None,
+        danh_sach_dau_vao_adnex: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Evaluate multiple lesions and aggregate worst-case category (F13).
 
@@ -700,12 +700,12 @@ class CDSSReasoningEngine:
         for idx, item in enumerate(lesions):
             ma_ton_thuong = item.get("lesion_id") or item.get("id") or f"lesion_{idx+1}"
             findings = item.get("findings") if isinstance(item.get("findings"), dict) else item
-            lesion_adnex = item.get("adnex_inputs") or adnex_inputs
+            lesion_adnex = item.get("adnex_inputs") or danh_sach_dau_vao_adnex
 
-            res = self.evaluate_case(
+            res = self.danh_gia_ca_benh(
                 vision_findings=findings,
-                patient_context=patient_context,
-                adnex_inputs=lesion_adnex,
+                ngu_canh_benh_nhan=ngu_canh_benh_nhan,
+                danh_sach_dau_vao_adnex=lesion_adnex,
             )
             strat = res.get("orads_stratification", {})
             cat = strat.get("category")
@@ -755,8 +755,8 @@ class CDSSReasoningEngine:
         reason: str,
         *,
         model_variant: str | None = None,
-        missing_fields: list[str] | None = None,
-        invalid_fields: list[str] | None = None,
+        danh_sach_truong_thieu: list[str] | None = None,
+        danh_sach_truong_khong_hop_le: list[str] | None = None,
     ) -> dict[str, Any]:
         return {
             "model": "IOTA ADNEX",
@@ -766,23 +766,23 @@ class CDSSReasoningEngine:
             "eligibility_status": "NOT_CONFIRMED",
             "probabilities": None,
             "total_malignancy_probability": None,
-            "missing_fields": missing_fields or [],
-            "invalid_fields": invalid_fields or [],
+            "missing_fields": danh_sach_truong_thieu or [],
+            "invalid_fields": danh_sach_truong_khong_hop_le or [],
             "requires_clinician_confirmation": True,
             "source_url": ADNEX_FORMULA_SOURCE,
         }
 
     @staticmethod
-    def _evaluate_adnex(
-        adnex_inputs: dict[str, Any] | None,
+    def _danh_gia_adnex(
+        danh_sach_dau_vao_adnex: dict[str, Any] | None,
         vision_findings: dict[str, Any] | None = None,
-        patient_context: dict[str, Any] | None = None,
+        ngu_canh_benh_nhan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if adnex_inputs is None:
+        if danh_sach_dau_vao_adnex is None:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX inputs were not supplied; no probabilities were calculated."
             )
-        if not isinstance(adnex_inputs, dict):
+        if not isinstance(danh_sach_dau_vao_adnex, dict):
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX inputs must be an object; no probabilities were calculated."
             )
@@ -792,11 +792,11 @@ class CDSSReasoningEngine:
             and vision_findings.get("physiologic_lesion_type") is not None
         ):
             conflicting_scope_fields.append("vision_findings.physiologic_lesion_type")
-        if isinstance(patient_context, dict):
+        if isinstance(ngu_canh_benh_nhan, dict):
             conflicting_scope_fields.extend(
                 f"patient_context.{field}"
                 for field in ("is_persistent_adnexal_mass", "surgery_indicated")
-                if field in patient_context and patient_context[field] is not True
+                if field in ngu_canh_benh_nhan and ngu_canh_benh_nhan[field] is not True
             )
         if conflicting_scope_fields:
             return CDSSReasoningEngine._adnex_not_evaluated(
@@ -824,14 +824,14 @@ class CDSSReasoningEngine:
                 elif finding_field == "ultrasound_exam_complete":
                     valid_value = type(value) is bool
                 elif finding_field == "max_diameter_mm":
-                    valid_value = _is_finite_measurement(value) and value > 0
+                    valid_value = _la_phep_do_huu_han(value) and value > 0
                 elif finding_field == "locules_count":
                     valid_value = type(value) is int and value >= 1
                 elif finding_field == "papillary_projections_count":
                     valid_value = type(value) is int and value >= 0
                 else:
                     valid_value = type(value) is bool
-                if not valid_value or value != adnex_inputs.get(adnex_field):
+                if not valid_value or value != danh_sach_dau_vao_adnex.get(adnex_field):
                     conflicting_descriptors.extend(
                         (
                             f"vision_findings.{finding_field}",
@@ -839,12 +839,12 @@ class CDSSReasoningEngine:
                         )
                     )
 
-            solid_component = adnex_inputs.get("largest_solid_component_mm")
+            solid_component = danh_sach_dau_vao_adnex.get("largest_solid_component_mm")
             has_solid_component = vision_findings.get("has_solid_component")
             if "has_solid_component" in vision_findings and (
                 type(has_solid_component) is not bool
                 or (
-                    _is_finite_measurement(solid_component)
+                    _la_phep_do_huu_han(solid_component)
                     and (
                         (has_solid_component and solid_component == 0)
                         or (not has_solid_component and solid_component > 0)
@@ -861,7 +861,7 @@ class CDSSReasoningEngine:
         if conflicting_descriptors:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX was not evaluated because lesion descriptors conflict across the same assessment.",
-                invalid_fields=sorted(set(conflicting_descriptors)),
+                danh_sach_truong_khong_hop_le=sorted(set(conflicting_descriptors)),
             )
 
         allowed_fields = {
@@ -883,22 +883,22 @@ class CDSSReasoningEngine:
             "physiologic_follicle_confirmed",
         }
         unknown_fields = sorted(
-            set(adnex_inputs) - allowed_fields, key=lambda field: str(field)
+            set(danh_sach_dau_vao_adnex) - allowed_fields, key=lambda field: str(field)
         )
         if unknown_fields:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX input contains unknown predictors.",
-                invalid_fields=[str(field) for field in unknown_fields],
+                danh_sach_truong_khong_hop_le=[str(field) for field in unknown_fields],
             )
 
-        model_variant = adnex_inputs.get("model_variant")
+        model_variant = danh_sach_dau_vao_adnex.get("model_variant")
         if model_variant is not None and (
             type(model_variant) is not str
             or model_variant not in {"WITH_CA125", "WITHOUT_CA125"}
         ):
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "Select one of the published ADNEX variants explicitly.",
-                invalid_fields=["model_variant"],
+                danh_sach_truong_khong_hop_le=["model_variant"],
             )
 
         required_fields = {
@@ -923,13 +923,13 @@ class CDSSReasoningEngine:
         missing_fields = sorted(
             field
             for field in required_fields
-            if field not in adnex_inputs or adnex_inputs[field] is None
+            if field not in danh_sach_dau_vao_adnex or danh_sach_dau_vao_adnex[field] is None
         )
         if missing_fields:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "Required clinician-entered ADNEX predictors or eligibility fields are missing.",
                 model_variant=model_variant,
-                missing_fields=missing_fields,
+                danh_sach_truong_thieu=missing_fields,
             )
 
         numeric_fields = [
@@ -942,7 +942,7 @@ class CDSSReasoningEngine:
         invalid_fields = [
             field
             for field in numeric_fields
-            if not _is_finite_measurement(adnex_inputs[field])
+            if not _la_phep_do_huu_han(danh_sach_dau_vao_adnex[field])
         ]
         boolean_fields = (
             "is_oncology_center",
@@ -954,41 +954,41 @@ class CDSSReasoningEngine:
             "physiologic_follicle_confirmed",
         )
         invalid_fields.extend(
-            field for field in boolean_fields if type(adnex_inputs[field]) is not bool
+            field for field in boolean_fields if type(danh_sach_dau_vao_adnex[field]) is not bool
         )
         count_fields = ("cyst_locules_count", "papillary_projections_count")
         invalid_fields.extend(
             field
             for field in count_fields
-            if type(adnex_inputs[field]) is not int or adnex_inputs[field] < 0
+            if type(danh_sach_dau_vao_adnex[field]) is not int or danh_sach_dau_vao_adnex[field] < 0
         )
-        if type(adnex_inputs["assessment_source"]) is not str:
+        if type(danh_sach_dau_vao_adnex["assessment_source"]) is not str:
             invalid_fields.append("assessment_source")
-        if type(adnex_inputs["modality"]) is not str:
+        if type(danh_sach_dau_vao_adnex["modality"]) is not str:
             invalid_fields.append("modality")
 
-        if model_variant == "WITHOUT_CA125" and adnex_inputs.get("ca125_u_ml") is not None:
+        if model_variant == "WITHOUT_CA125" and danh_sach_dau_vao_adnex.get("ca125_u_ml") is not None:
             invalid_fields.append("ca125_u_ml")
 
         if invalid_fields:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "One or more ADNEX inputs have an invalid type or value.",
                 model_variant=model_variant,
-                invalid_fields=sorted(set(invalid_fields)),
+                danh_sach_truong_khong_hop_le=sorted(set(invalid_fields)),
             )
 
-        age = float(adnex_inputs["age_years"])
-        duong_kinh = float(adnex_inputs["max_lesion_diameter_mm"])
-        solid_component = float(adnex_inputs["largest_solid_component_mm"])
+        age = float(danh_sach_dau_vao_adnex["age_years"])
+        duong_kinh = float(danh_sach_dau_vao_adnex["max_lesion_diameter_mm"])
+        solid_component = float(danh_sach_dau_vao_adnex["largest_solid_component_mm"])
         ca125 = (
-            float(adnex_inputs["ca125_u_ml"])
+            float(danh_sach_dau_vao_adnex["ca125_u_ml"])
             if model_variant == "WITH_CA125"
             else None
         )
         invalid_fields = []
         if not 0 <= age <= ADNEX_MAX_AGE_YEARS:
             invalid_fields.append("age_years")
-        if not 0 < duong_kinh <= ADNEX_MAX_LESION_DIAMETER_MM:
+        if not 0 < duong_kinh <= DUONG_KINH_TON_THUONG_ADNEX_TOI_DA_MM:
             invalid_fields.append("max_lesion_diameter_mm")
         if not 0 <= solid_component <= duong_kinh:
             invalid_fields.append("largest_solid_component_mm")
@@ -998,16 +998,16 @@ class CDSSReasoningEngine:
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX values are outside the finite input sanity limits.",
                 model_variant=model_variant,
-                invalid_fields=invalid_fields,
+                danh_sach_truong_khong_hop_le=invalid_fields,
             )
 
         if (
-            adnex_inputs["is_persistent_adnexal_mass"] is not True
-            or adnex_inputs["surgery_indicated"] is not True
-            or adnex_inputs["ultrasound_exam_complete"] is not True
-            or adnex_inputs["assessment_source"] != "clinician"
-            or adnex_inputs["modality"] != "ultrasound_2d"
-            or adnex_inputs["physiologic_follicle_confirmed"] is True
+            danh_sach_dau_vao_adnex["is_persistent_adnexal_mass"] is not True
+            or danh_sach_dau_vao_adnex["surgery_indicated"] is not True
+            or danh_sach_dau_vao_adnex["ultrasound_exam_complete"] is not True
+            or danh_sach_dau_vao_adnex["assessment_source"] != "clinician"
+            or danh_sach_dau_vao_adnex["modality"] != "ultrasound_2d"
+            or danh_sach_dau_vao_adnex["physiologic_follicle_confirmed"] is True
         ):
             return CDSSReasoningEngine._adnex_not_evaluated(
                 "ADNEX requires a complete clinician-entered 2D ultrasound for a persistent mass considered to require surgery; confirmed physiologic follicles are outside this model scope.",
@@ -1015,13 +1015,13 @@ class CDSSReasoningEngine:
             )
 
         solid_proportion = solid_component / duong_kinh
-        locules_over_ten = int(adnex_inputs["cyst_locules_count"] > 10)
+        locules_over_ten = int(danh_sach_dau_vao_adnex["cyst_locules_count"] > 10)
         papillary_projection_category = min(
-            adnex_inputs["papillary_projections_count"], 4
+            danh_sach_dau_vao_adnex["papillary_projections_count"], 4
         )
-        shadowing = int(adnex_inputs["acoustic_shadowing"])
-        ascites = int(adnex_inputs["has_ascites"])
-        oncology_center = int(adnex_inputs["is_oncology_center"])
+        shadowing = int(danh_sach_dau_vao_adnex["acoustic_shadowing"])
+        ascites = int(danh_sach_dau_vao_adnex["has_ascites"])
+        oncology_center = int(danh_sach_dau_vao_adnex["is_oncology_center"])
 
         if model_variant == "WITH_CA125":
             predictors = (
@@ -1078,7 +1078,7 @@ class CDSSReasoningEngine:
                 model_variant=model_variant,
             )
 
-        probabilities = dict(zip(ADNEX_PROBABILITY_KEYS, probability_values, strict=True))
+        probabilities = dict(zip(DANH_SACH_KHOA_XAC_SUAT_ADNEX, probability_values, strict=True))
         total_malignancy_probability = math.fsum(probability_values[1:])
         return {
             "model": "IOTA ADNEX",
@@ -1132,7 +1132,7 @@ class CDSSReasoningEngine:
                 "reason": "Bộ quy tắc chưa được kiểm định lâm sàng.",
             },
             "measurements_summary": {},
-            "implementation_policy": dict(PHYSIOLOGIC_FOLLICLE_POLICY),
+            "implementation_policy": dict(CHINH_SACH_NANG_NOAN_SINH_LY),
             "citations": [
                 {
                     "title": "ACR O-RADS US v2022 Assessment Categories",

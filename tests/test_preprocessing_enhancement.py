@@ -59,7 +59,7 @@ def test_lee_filter_reduces_speckle_and_preserves_edges():
     speckle = rng.rayleigh(scale=0.15, size=clean.shape) + 0.85
     noisy = (clean * speckle).clip(0, 255).astype(np.uint8)
 
-    lee_out = SpeckleFilter.lee_filter(noisy, window_size=5, noise_variance=0.04)
+    lee_out = SpeckleFilter.lee_filter(noisy, kich_thuoc_cua_so=5, noise_variance=0.04)
 
     assert lee_out.shape == noisy.shape
     assert lee_out.dtype == np.uint8
@@ -99,7 +99,7 @@ def test_srad_filter_convergence_and_edge_preservation():
 def test_caliper_detector_identifies_crosshairs_and_text(synthetic_cyst_with_calipers):
     """Verify caliper detector flags measurement markers, crosses, and text."""
     anh = synthetic_cyst_with_calipers
-    caliper_mask = CaliperInpainter.detect_calipers(anh)
+    caliper_mask = CaliperInpainter.phat_hien_danh_sach_caliper(anh)
 
     assert caliper_mask.shape == anh.shape
     assert caliper_mask.dtype == np.uint8
@@ -119,7 +119,7 @@ def test_caliper_detector_preserves_true_cyst_walls():
     # Complete circular cyst wall (radius 80, thickness 2px, length > 500 px)
     cv2.circle(nang_sach, (150, 150), 80, 200, thickness=2)
 
-    caliper_mask = CaliperInpainter.detect_calipers(nang_sach)
+    caliper_mask = CaliperInpainter.phat_hien_danh_sach_caliper(nang_sach)
 
     # Large connected cyst wall area (~1000 px) exceeds max_component_area (650)
     # and should be completely preserved (0 false positive pixels)

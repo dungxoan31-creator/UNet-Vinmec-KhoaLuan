@@ -15,7 +15,7 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     UserRoleGrantModel,
-    get_db,
+    lay_db,
 )
 
 
@@ -34,7 +34,7 @@ def authenticated_api(tmp_path, monkeypatch):
         def register_adapter(self, key, adapter):
             self.adapters[key] = adapter
 
-        def save_persisted_candidates(self):
+        def luu_danh_sach_ung_vien_da_luu_ben_vung(self):
             return None
 
     monkeypatch.setattr(admin_router, "model_registry", CandidateRegistry())
@@ -78,7 +78,7 @@ def authenticated_api(tmp_path, monkeypatch):
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app, raise_server_exceptions=False)
     quan_tri_vien = {
         "Authorization": "Bearer "
@@ -91,7 +91,7 @@ def authenticated_api(tmp_path, monkeypatch):
     try:
         yield client, engine, quan_tri_vien, bac_si
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         client.close()
         engine.dispose()
 
@@ -374,7 +374,7 @@ def test_candidate_registration_rolls_back_when_metadata_cannot_be_saved(authent
     def fail_save():
         raise OSError("simulated candidate metadata storage failure")
 
-    monkeypatch.setattr(admin_router.model_registry, "save_persisted_candidates", fail_save)
+    monkeypatch.setattr(admin_router.model_registry, "luu_danh_sach_ung_vien_da_luu_ben_vung", fail_save)
     phan_hoi = client.post(
         "/api/admin/models/register",
         headers=quan_tri_vien,
@@ -454,7 +454,7 @@ def test_department_codes_are_unique_and_missing_delete_is_404(authenticated_api
 
 
 def test_admin_model_overview_includes_stable_model_ids_and_candidate_status(monkeypatch):
-    from backend.services.model_service import CandidateModelAdapter, ModelRegistry
+    from backend.services.model_service import BoChuyenDoiMoHinhUngVien, SoDangKyMoHinh
 
     class ServingAdapter:
         is_loaded = False
@@ -462,16 +462,16 @@ def test_admin_model_overview_includes_stable_model_ids_and_candidate_status(mon
         def get_info(self):
             return {"name": "Serving model", "is_loaded": False}
 
-    registry = ModelRegistry.__new__(ModelRegistry)
+    registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {
         "attention_unet": ServingAdapter(),
-        "candidate-research": CandidateModelAdapter(
+        "candidate-research": BoChuyenDoiMoHinhUngVien(
             name="Research candidate", checkpoint="artifact-003"
         ),
     }
     registry.primary_model_key = "attention_unet"
     registry.ensemble_enabled = False
-    monkeypatch.setattr(registry, "load_persisted_candidates", lambda: None)
+    monkeypatch.setattr(registry, "tai_danh_sach_ung_vien_da_luu_ben_vung", lambda: None)
 
     overview = registry.get_admin_overview()
     by_id = {model["model_id"]: model for model in overview["registered_models"]}

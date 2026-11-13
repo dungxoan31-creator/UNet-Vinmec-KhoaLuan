@@ -14,7 +14,7 @@ def test_vinmec_legacy_alias_cannot_resolve_to_mmotu(tmp_path, monkeypatch):
 
     # The legacy resolver maps Vinmec paths to dataset/2d, but source-strict
     # validation must reject that alias as evidence of Vinmec provenance.
-    assert pipeline._project_path("dataset/Vinmec/Vinmec_2d/images/1168.JPG") == alias_target
+    assert pipeline._duong_dan_du_an("dataset/Vinmec/Vinmec_2d/images/1168.JPG") == alias_target
     with pytest.raises(FileNotFoundError, match="Legacy path aliases are not accepted"):
         pipeline._source_specific_path("dataset/Vinmec/Vinmec_2d/images/1168.JPG", "Vinmec image")
 

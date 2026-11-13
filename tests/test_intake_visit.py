@@ -14,7 +14,7 @@ def reserve(client):
     return phan_hoi.json()
 
 
-def lease_headers(client, study_id, active_case_lease):
+def headers_quyen_giu(client, study_id, active_case_lease):
     lease = active_case_lease(client, study_id)
     return {"X-Case-Lease-Token": lease["lease_token"],
             "X-Case-Page-Instance-Id": lease["page_instance_id"]}
@@ -26,7 +26,7 @@ def test_reserved_visit_is_reused_when_completing_sides(doctor_access, active_ca
         duong_dan = f"/api/cases/{luot_kham['study_id']}/intake-sides"
         payload = {"active_ovary_side": "LEFT", "contralateral_status": "NOT_VISUALIZED"}
         assert client.put(duong_dan, json=payload).status_code == 422
-        headers = lease_headers(client, luot_kham["study_id"], active_case_lease)
+        headers = headers_quyen_giu(client, luot_kham["study_id"], active_case_lease)
         expected_revision = luot_kham["review_revision"]
         for _ in range(2):
             phan_hoi = client.put(
@@ -46,7 +46,7 @@ def test_reserved_visit_is_reused_when_completing_sides(doctor_access, active_ca
 def test_reserved_visit_cannot_change_finalized_context(doctor_access, active_case_lease):
     with TestClient(app) as client:
         luot_kham = reserve(client)
-        headers = lease_headers(client, luot_kham["study_id"], active_case_lease)
+        headers = headers_quyen_giu(client, luot_kham["study_id"], active_case_lease)
         with SessionLocal() as db:
             study = db.get(StudyModel, luot_kham["study_id"])
             study.status = "REVIEWED"
@@ -60,7 +60,7 @@ def test_reserved_visit_cannot_change_finalized_context(doctor_access, active_ca
 def test_reserved_visit_cannot_reassign_sides_after_images(doctor_access, active_case_lease):
     with TestClient(app) as client:
         luot_kham = reserve(client)
-        headers = lease_headers(client, luot_kham["study_id"], active_case_lease)
+        headers = headers_quyen_giu(client, luot_kham["study_id"], active_case_lease)
         with SessionLocal() as db:
             create_test_image(db, luot_kham["study_id"])
         phan_hoi = client.put(f"/api/cases/{luot_kham['study_id']}/intake-sides",

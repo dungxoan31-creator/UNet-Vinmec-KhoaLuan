@@ -2,16 +2,16 @@
 
 import math
 
-from backend.core.calibration import normalize_pixel_spacing
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
 from backend.services.inference_engine import InferenceEngine
 
 
-def calibration_metadata(stored_spacing, dicom_spacing=None, source=None):
+def du_lieu_mo_ta_hieu_chuan(stored_spacing, dicom_spacing=None, source=None):
     """Expose millimetres only when a stored value has trusted provenance."""
-    spacing = normalize_pixel_spacing(stored_spacing)
+    spacing = chuan_hoa_khoang_cach_diem_anh(stored_spacing)
     if spacing is None:
         return {"pixel_spacing_mm": None, "calibrated": False, "calibration_source": "NONE"}
-    normalized_dicom_spacing = normalize_pixel_spacing(dicom_spacing)
+    normalized_dicom_spacing = chuan_hoa_khoang_cach_diem_anh(dicom_spacing)
     verified_dicom = (
         normalized_dicom_spacing is not None
         and math.isclose(spacing, normalized_dicom_spacing, rel_tol=.001, abs_tol=.00005)
@@ -43,7 +43,7 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
     """
     _, transform = preprocessor.letterbox_resize(decoded)
     mat_na_nguon = preprocessor.inverse_letterbox_mask(InferenceEngine.rle_to_mask(rle_mask), transform)
-    danh_sach_phep_do = engine.extract_calipers_and_measurements(mat_na_nguon, pixel_spacing_mm=1.0)
+    danh_sach_phep_do = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na_nguon, pixel_spacing_mm=1.0)
     spacing = calibration["pixel_spacing_mm"]
     scale_x = int(transform["orig_w"] * transform["scale"]) / transform["orig_w"]
     scale_y = int(transform["orig_h"] * transform["scale"]) / transform["orig_h"]

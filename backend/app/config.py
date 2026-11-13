@@ -10,29 +10,29 @@ import re
 from pathlib import Path
 
 from backend.core.synthetic_demo import load_synthetic_demo_configuration
-from backend.services.model_service import ModelRegistry
+from backend.services.model_service import SoDangKyMoHinh
 from backend.services.preprocessor import UltrasoundPreprocessor
 from backend.services.report_generator import MedicalReportGenerator
 
 # Base Directories
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-BACKEND_DIR = os.path.abspath(os.path.join(APP_DIR, ".."))
-PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
+THU_MUC_APP = os.path.dirname(os.path.abspath(__file__))
+BACKEND_DIR = os.path.abspath(os.path.join(THU_MUC_APP, ".."))
+GOC_DU_AN = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
 _env_data_dir = os.environ.get("APP_DATA_DIR")
 if _env_data_dir:
-    DATA_DIR = os.path.abspath(_env_data_dir) if os.path.isabs(_env_data_dir) else os.path.abspath(os.path.join(PROJECT_ROOT, _env_data_dir))
+    DATA_DIR = os.path.abspath(_env_data_dir) if os.path.isabs(_env_data_dir) else os.path.abspath(os.path.join(GOC_DU_AN, _env_data_dir))
 else:
-    DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+    DATA_DIR = os.path.join(GOC_DU_AN, "data")
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CALLBACK_URI = os.environ.get("GOOGLE_CALLBACK_URI", "").strip()
 APP_ADMIN_EMAIL = os.environ.get("APP_ADMIN_EMAIL", "").strip().lower()
 APP_ADMIN_FULL_NAME = os.environ.get("APP_ADMIN_FULL_NAME", "Quản trị viên").strip()
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 REPORTS_DIR = os.path.join(DATA_DIR, "reports")
-FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
+FRONTEND_DIR = os.path.join(GOC_DU_AN, "frontend")
 SYNTHETIC_DEMO_MODE, SYNTHETIC_DEMO_ALLOWED_UPLOAD_SHA256 = load_synthetic_demo_configuration(
-    PROJECT_ROOT,
+    GOC_DU_AN,
     DATA_DIR,
 )
 # The active checkpoint is selected by the manifest below and hash-verified before loading.
@@ -46,8 +46,8 @@ _CORE_SCOPE_LOSSES = {
     "dice+bce",
 }
 
-_MODEL_EVIDENCE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_MAX_MODEL_EVIDENCE_BYTES = 1024 * 1024
+_SHA256_BANG_CHUNG_MO_HINH = re.compile(r"^[0-9a-f]{64}$")
+_BYTE_BANG_CHUNG_MO_HINH_TOI_DA = 1024 * 1024
 
 
 def _normalized_loss(value: object) -> str | None:
@@ -56,22 +56,22 @@ def _normalized_loss(value: object) -> str | None:
     return re.sub(r"\s+", "", value).casefold()
 
 
-def _manifest_reference(manifest_path: Path, reference: object) -> Path | None:
+def _tham_chieu_manifest(duong_dan_manifest: Path, reference: object) -> Path | None:
     if not isinstance(reference, str) or not reference.strip():
         return None
     declared = Path(reference)
     if declared.is_absolute():
         return declared
-    root_candidate = Path(PROJECT_ROOT) / declared
+    root_candidate = Path(GOC_DU_AN) / declared
     if root_candidate.is_file():
         return root_candidate
-    return manifest_path.parent / declared
+    return duong_dan_manifest.parent / declared
 
 
-def _has_verified_core_loss(manifest_path: Path, selection: dict) -> bool:
+def _has_verified_core_loss(duong_dan_manifest: Path, selection: dict) -> bool:
     """Require matching training evidence for the project's Dice+BCE core scope."""
     declared_loss = _normalized_loss(selection.get("loss_function"))
-    evidence_path = _manifest_reference(manifest_path, selection.get("training_evidence"))
+    evidence_path = _tham_chieu_manifest(duong_dan_manifest, selection.get("training_evidence"))
     if declared_loss not in _CORE_SCOPE_LOSSES or evidence_path is None:
         return False
     try:
@@ -82,23 +82,23 @@ def _has_verified_core_loss(manifest_path: Path, selection: dict) -> bool:
     return evidence_loss == declared_loss
 
 
-def _read_hashed_json_evidence(manifest_path: Path, reference: object) -> dict | None:
+def _read_hashed_json_evidence(duong_dan_manifest: Path, reference: object) -> dict | None:
     """Load a bounded JSON evidence artifact only when its manifest hash matches."""
     if not isinstance(reference, dict):
         return None
     expected_hash = reference.get("sha256")
-    evidence_path = _manifest_reference(manifest_path, reference.get("path"))
+    evidence_path = _tham_chieu_manifest(duong_dan_manifest, reference.get("path"))
     if (
         evidence_path is None
         or not isinstance(expected_hash, str)
-        or not _MODEL_EVIDENCE_SHA256.fullmatch(expected_hash)
+        or not _SHA256_BANG_CHUNG_MO_HINH.fullmatch(expected_hash)
     ):
         return None
     try:
-        if not evidence_path.is_file() or evidence_path.stat().st_size > _MAX_MODEL_EVIDENCE_BYTES:
+        if not evidence_path.is_file() or evidence_path.stat().st_size > _BYTE_BANG_CHUNG_MO_HINH_TOI_DA:
             return None
         evidence_bytes = evidence_path.read_bytes()
-        if len(evidence_bytes) > _MAX_MODEL_EVIDENCE_BYTES:
+        if len(evidence_bytes) > _BYTE_BANG_CHUNG_MO_HINH_TOI_DA:
             return None
         if hashlib.sha256(evidence_bytes).hexdigest() != expected_hash:
             return None
@@ -122,7 +122,7 @@ def _has_finite_numeric_metrics(metrics: object) -> bool:
     return True
 
 
-def _has_serving_readiness(manifest_path: Path, selection: dict) -> bool:
+def _has_serving_readiness(duong_dan_manifest: Path, selection: dict) -> bool:
     """Require hash-linked independent evaluation and clinician evidence.
 
     Manifest booleans are necessary declarations but are not sufficient proof.
@@ -151,10 +151,10 @@ def _has_serving_readiness(manifest_path: Path, selection: dict) -> bool:
         return False
 
     independent_evidence = _read_hashed_json_evidence(
-        manifest_path, selection.get("independent_evaluation_evidence")
+        duong_dan_manifest, selection.get("independent_evaluation_evidence")
     )
     clinician_evidence = _read_hashed_json_evidence(
-        manifest_path, selection.get("clinician_validation_evidence")
+        duong_dan_manifest, selection.get("clinician_validation_evidence")
     )
     if independent_evidence is None or clinician_evidence is None:
         return False
@@ -191,18 +191,18 @@ def _has_serving_readiness(manifest_path: Path, selection: dict) -> bool:
     )
 
 
-def selected_checkpoint_path(manifest_path: str | Path) -> str | None:
+def duong_dan_checkpoint_da_chon(duong_dan_manifest: str | Path) -> str | None:
     """Return only a hash-matched checkpoint with provenance and serving gates."""
-    manifest_path = Path(manifest_path)
+    duong_dan_manifest = Path(duong_dan_manifest)
     try:
-        selection = json.loads(manifest_path.read_text(encoding="utf-8"))
+        selection = json.loads(duong_dan_manifest.read_text(encoding="utf-8"))
         if (
             not isinstance(selection, dict)
-            or not _has_verified_core_loss(manifest_path, selection)
-            or not _has_serving_readiness(manifest_path, selection)
+            or not _has_verified_core_loss(duong_dan_manifest, selection)
+            or not _has_serving_readiness(duong_dan_manifest, selection)
         ):
             return None
-        candidate = _manifest_reference(manifest_path, selection["checkpoint"])
+        candidate = _tham_chieu_manifest(duong_dan_manifest, selection["checkpoint"])
         if candidate is None:
             return None
         digest = hashlib.sha256()
@@ -214,13 +214,13 @@ def selected_checkpoint_path(manifest_path: str | Path) -> str | None:
         return None
 
 
-_default_selection_path = Path(PROJECT_ROOT) / "evaluation" / "selected_model.json"
-SELECTION_MANIFEST_PATH = Path(os.environ.get("MODEL_SELECTION_MANIFEST", _default_selection_path))
-if not SELECTION_MANIFEST_PATH.is_absolute():
-    SELECTION_MANIFEST_PATH = Path(PROJECT_ROOT) / SELECTION_MANIFEST_PATH
-CHECKPOINT_PATH = selected_checkpoint_path(SELECTION_MANIFEST_PATH)
+_duong_dan_lua_chon_mac_dinh = Path(GOC_DU_AN) / "evaluation" / "selected_model.json"
+DUONG_DAN_MANIFEST_LUA_CHON = Path(os.environ.get("MODEL_SELECTION_MANIFEST", _duong_dan_lua_chon_mac_dinh))
+if not DUONG_DAN_MANIFEST_LUA_CHON.is_absolute():
+    DUONG_DAN_MANIFEST_LUA_CHON = Path(GOC_DU_AN) / DUONG_DAN_MANIFEST_LUA_CHON
+CHECKPOINT_PATH = duong_dan_checkpoint_da_chon(DUONG_DAN_MANIFEST_LUA_CHON)
 try:
-    MODEL_SELECTION = json.loads(SELECTION_MANIFEST_PATH.read_text(encoding="utf-8"))
+    MODEL_SELECTION = json.loads(DUONG_DAN_MANIFEST_LUA_CHON.read_text(encoding="utf-8"))
 except (OSError, ValueError):
     MODEL_SELECTION = {}
 
@@ -230,8 +230,8 @@ os.makedirs(REPORTS_DIR, exist_ok=True)
 os.makedirs(FRONTEND_DIR, exist_ok=True)
 
 # Product identity
-SYSTEM_NAME = "Hệ thống Hỗ trợ Phân đoạn Siêu âm Buồng trứng Human-in-the-Loop"
-SYSTEM_ENVIRONMENT = os.environ.get("APP_ENVIRONMENT", "LOCAL")
+TEN_HE_THONG = "Hệ thống Hỗ trợ Phân đoạn Siêu âm Buồng trứng Human-in-the-Loop"
+MOI_TRUONG_HE_THONG = os.environ.get("APP_ENVIRONMENT", "LOCAL")
 CLINICAL_FACILITY = "Chưa cấu hình cơ sở"
 DISCLAIMER = (
     "Hệ thống hỗ trợ phân đoạn đường viền và đo lường kích thước tổn thương buồng trứng (Caliper/Area), "
@@ -240,16 +240,16 @@ DISCLAIMER = (
 
 # Shared Service Instances
 preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
-model_registry = ModelRegistry(checkpoint_path=CHECKPOINT_PATH, model_selection=MODEL_SELECTION)
+model_registry = SoDangKyMoHinh(checkpoint_path=CHECKPOINT_PATH, model_selection=MODEL_SELECTION)
 report_generator = MedicalReportGenerator()
 
 # Feature Flags (v2.0 Architecture)
-APP_FEATURES_RAW = os.environ.get(
+DANH_SACH_DAC_TRUNG_APP_THO = os.environ.get(
     "APP_FEATURES",
     "autofill,fast_review,cdss_background,uncertainty_overlay",
 )
 ENABLED_FEATURES: set[str] = {
-    f.strip().lower() for f in APP_FEATURES_RAW.split(",") if f.strip()
+    f.strip().lower() for f in DANH_SACH_DAC_TRUNG_APP_THO.split(",") if f.strip()
 }
 
 

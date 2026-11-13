@@ -22,7 +22,7 @@ LESION_VI_MAP = {
     "normal_ovary": "Buồng trứng bình thường",
 }
 
-ORADS_FEATURE_NAMES = (
+DANH_SACH_TEN_DAC_TRUNG_ORADS = (
     "locules",
     "solid_component",
     "papillary_projections",
@@ -43,7 +43,7 @@ class DiagnosticReasoningEngine:
         lesion_probs: dict[str, float],
         estimated_features: dict[str, dict[str, Any]],
         ood_score: float | None = None,
-        ood_threshold: float = 1.0,
+        nguong_ood: float = 1.0,
         pcos_suggestion: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
@@ -58,7 +58,7 @@ class DiagnosticReasoningEngine:
                 "orads_suggested": {
                     "category": None,
                     "complete": False,
-                    "missing": list(ORADS_FEATURE_NAMES),
+                    "missing": list(DANH_SACH_TEN_DAC_TRUNG_ORADS),
                 },
                 "pcos_suggestion": pcos_suggestion,
                 "abstain": True,
@@ -100,7 +100,7 @@ class DiagnosticReasoningEngine:
                 "lesion_type": None,
                 "malignancy_risk": None,
                 "features": estimated_features,
-                "orads_suggested": {"category": None, "complete": False, "missing": list(ORADS_FEATURE_NAMES)},
+                "orads_suggested": {"category": None, "complete": False, "missing": list(DANH_SACH_TEN_DAC_TRUNG_ORADS)},
                 "pcos_suggestion": pcos_suggestion,
                 "abstain": True,
                 "abstain_reason": invalid_reason,
@@ -119,13 +119,13 @@ class DiagnosticReasoningEngine:
         elif (p1 - p2) < self.min_margin:
             abstain = True
             abstain_reason = "Hai chẩn đoán có xác suất quá gần nhau, AI không thể phân định"
-        elif ood_score is not None and ood_score > ood_threshold:
+        elif ood_score is not None and ood_score > nguong_ood:
             abstain = True
             abstain_reason = "Ảnh có đặc trưng khác lạ so với dữ liệu huấn luyện (Out-of-Distribution)"
 
         missing_features = [
             feat_name
-            for feat_name in ORADS_FEATURE_NAMES
+            for feat_name in DANH_SACH_TEN_DAC_TRUNG_ORADS
             if feat_name not in estimated_features
             or estimated_features[feat_name].get("source") in {"unavailable", "not_applicable"}
             or estimated_features[feat_name].get("value") is None
@@ -159,16 +159,16 @@ class DiagnosticReasoningEngine:
             "abstain_reason": abstain_reason,
         }
 
-    def evaluate_pcos(
+    def danh_gia_pcos(
         self,
-        follicle_count_in_range: int | None,
+        so_luong_nang_noan_trong_khoang: int | None,
         ovarian_volume_ml: float | None = None,
         criterion: str = "eshre_asrm_2018_2023",
     ) -> dict[str, Any]:
         """
         Evaluates polycystic ovary morphology based on international clinical thresholds.
         """
-        count_valid = type(follicle_count_in_range) is int and follicle_count_in_range >= 0
+        count_valid = type(so_luong_nang_noan_trong_khoang) is int and so_luong_nang_noan_trong_khoang >= 0
         normalized_volume = None
         volume_valid = False
         if ovarian_volume_ml is not None and not isinstance(ovarian_volume_ml, bool):
@@ -189,7 +189,7 @@ class DiagnosticReasoningEngine:
             threshold = 20
             volume_positive = volume_valid and normalized_volume >= 10.0
 
-        count_positive = count_valid and follicle_count_in_range >= threshold
+        count_positive = count_valid and so_luong_nang_noan_trong_khoang >= threshold
         if count_positive or volume_positive:
             is_suggested = True
         elif count_valid and volume_valid:
@@ -197,7 +197,7 @@ class DiagnosticReasoningEngine:
         else:
             is_suggested = None
 
-        safe_count = follicle_count_in_range if count_valid else None
+        safe_count = so_luong_nang_noan_trong_khoang if count_valid else None
         safe_volume = normalized_volume if volume_valid else None
 
         return {
@@ -213,17 +213,17 @@ class DiagnosticReasoningEngine:
             "ovarian_volume_ml": safe_volume,
         }
 
-    def estimate_orads_features(
+    def uoc_tinh_danh_sach_dac_trung_orads(
         self,
-        img_gray: np.ndarray,
-        binary_mask: np.ndarray,
-        pixel_spacing_mm: float | None = None,
+        anh_xam: np.ndarray,
+        mat_na_nhi_phan: np.ndarray,
+        khoang_cach_diem_anh_mm: float | None = None,
     ) -> dict[str, dict[str, Any]]:
         """
         Heuristically extracts key O-RADS descriptors from ultrasound image and lesion mask.
         Marks Doppler and ascites as 'unavailable' on 2D B-mode images.
         """
-        mat_na = (binary_mask > 0).astype(np.uint8)
+        mat_na = (mat_na_nhi_phan > 0).astype(np.uint8)
         if mat_na.sum() == 0:
             return {
                 "locules": {"value": None, "source": "not_applicable", "confidence": None},

@@ -10,25 +10,25 @@ from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import get_dataloaders
 from ai_training.train_baseline_unet import (
-    compute_batch_dice,
+    tinh_batch_dice,
     compute_batch_metrics,
     load_initial_checkpoint,
-    train_baseline,
+    huan_luyen_baseline,
 )
 from scripts.prepare_vinmec import prepare_splits
-from tests.patient_split_fixture import attach_source_identity_evidence
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 from tests.test_vinmec_pipeline import _pair
 
 
-def _write_verified_patient_split(split_dir):
-    split_dir.mkdir(parents=True)
+def _ghi_tap_chia_benh_nhan_da_xac_minh(thu_muc_tap_chia):
+    thu_muc_tap_chia.mkdir(parents=True)
     counts = {}
     for split in ("train", "val", "test"):
-        duong_dan_anh = split_dir / f"{split}.jpg"
-        duong_dan_mat_na = split_dir / f"{split}.png"
+        duong_dan_anh = thu_muc_tap_chia / f"{split}.jpg"
+        duong_dan_mat_na = thu_muc_tap_chia / f"{split}.png"
         assert cv2.imwrite(str(duong_dan_anh), np.full((24, 32), len(counts) + 1, dtype=np.uint8))
         assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 32), dtype=np.uint8))
-        with (split_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
+        with (thu_muc_tap_chia / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(
                 stream,
                 fieldnames=("case_id", "patient_id", "image_path", "mask_path", "image_sha256", "mask_sha256"),
@@ -43,7 +43,7 @@ def _write_verified_patient_split(split_dir):
                 "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
             })
         counts[split] = 1
-    (split_dir / "manifest.json").write_text(
+    (thu_muc_tap_chia / "manifest.json").write_text(
         json.dumps({
             "patient_ids_verified": True,
             "source_patient_identity_verified": True,
@@ -51,13 +51,13 @@ def _write_verified_patient_split(split_dir):
         }),
         encoding="utf-8",
     )
-    attach_source_identity_evidence(split_dir)
+    gan_kem_bang_chung_dinh_danh_nguon(thu_muc_tap_chia)
 
 
 def test_dice_weights_each_case_equally():
     logits = torch.tensor([[[[10.0, 10.0]]], [[[-10.0, -10.0]]]])
     danh_sach_mat_na = torch.ones_like(logits)
-    assert abs(compute_batch_dice(logits, danh_sach_mat_na) - 0.5) < 1e-4
+    assert abs(tinh_batch_dice(logits, danh_sach_mat_na) - 0.5) < 1e-4
 
 
 def test_empty_ground_truth_recall_matches_evaluator_convention():
@@ -107,7 +107,7 @@ def test_training_augmentation_is_reproducible(tmp_path):
 
 def test_training_persists_metrics_and_configuration_each_epoch(tmp_path, monkeypatch):
     split_dir = tmp_path / "patient-level-split"
-    _write_verified_patient_split(split_dir)
+    _ghi_tap_chia_benh_nhan_da_xac_minh(split_dir)
     samples = [
         {"image": torch.ones(1, 8, 8), "mask": torch.ones(1, 8, 8)},
         {"image": torch.zeros(1, 8, 8), "mask": torch.zeros(1, 8, 8)},
@@ -123,7 +123,7 @@ def test_training_persists_metrics_and_configuration_each_epoch(tmp_path, monkey
         return mo_hinh
 
     monkeypatch.setattr("ai_training.train_baseline_unet.StandardUNet", tiny_model)
-    checkpoint = train_baseline(epochs=2, batch_size=2, checkpoint_dir=str(tmp_path), seed=17, patience=8, splits_dir=str(split_dir))
+    checkpoint = huan_luyen_baseline(epochs=2, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), seed=17, patience=8, splits_dir=str(split_dir))
     assert torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert torch.load(tmp_path / "baseline_unet_last.pth", map_location="cpu", weights_only=True)
     lich_su = json.loads((tmp_path / "vinmec_unet_best_history.json").read_text())
@@ -145,7 +145,7 @@ def test_amp_gradient_overflow_skips_update_instead_of_crashing(tmp_path, monkey
     import ai_training.train_baseline_unet as baseline_unet
 
     split_dir = tmp_path / "patient-level-split"
-    _write_verified_patient_split(split_dir)
+    _ghi_tap_chia_benh_nhan_da_xac_minh(split_dir)
     samples = [{"image": torch.ones(1, 8, 8), "mask": torch.zeros(1, 8, 8)}] * 2
     loader = DataLoader(samples, batch_size=2)
     monkeypatch.setattr("ai_training.train_baseline_unet.get_train_val_dataloaders", lambda **kwargs: (loader, loader))
@@ -168,7 +168,7 @@ def test_amp_gradient_overflow_skips_update_instead_of_crashing(tmp_path, monkey
         return scheduler
 
     monkeypatch.setattr(baseline_unet, "CosineAnnealingLR", create_scheduler)
-    checkpoint = train_baseline(epochs=1, batch_size=2, checkpoint_dir=str(tmp_path), splits_dir=str(split_dir))
+    checkpoint = huan_luyen_baseline(epochs=1, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), splits_dir=str(split_dir))
     lich_su = json.loads((tmp_path / "vinmec_unet_best_history.json").read_text())
     assert lich_su[0]["amp_skipped_steps"] == 1
     assert schedulers[0].last_epoch == 0

@@ -14,12 +14,12 @@ sys.path.insert(0, str(ROOT))
 from backend.services.cdss_engine import CDSSReasoningEngine
 
 
-def _follicle_case(diameter_mm: float) -> dict:
+def _ca_benh_nang_noan(duong_kinh_mm: float) -> dict:
     return {
         "assessment_source": "clinician",
         "modality": "ultrasound_2d",
         "ultrasound_exam_complete": True,
-        "max_diameter_mm": diameter_mm,
+        "max_diameter_mm": duong_kinh_mm,
         "locules_count": 1,
         "has_solid_component": False,
         "papillary_projections_count": 0,
@@ -34,11 +34,11 @@ def _follicle_case(diameter_mm: float) -> dict:
     }
 
 
-def build_rows() -> list[dict[str, str]]:
+def xay_dung_danh_sach_hang() -> list[dict[str, str]]:
     engine = CDSSReasoningEngine()
     rows = []
     for duong_kinh in (29.9, 30.0, 30.1):
-        result = engine.evaluate_case(_follicle_case(duong_kinh), {"is_premenopausal": True})
+        result = engine.danh_gia_ca_benh(_ca_benh_nang_noan(duong_kinh), {"is_premenopausal": True})
         if duong_kinh <= 30.0:
             acr_descriptor = "Premenopausal physiologic follicle ≤3 cm; O-RADS 1 descriptor"
             proposed_effect = (
@@ -76,7 +76,7 @@ def main() -> int:
         "fixture_type",
     ]
     try:
-        rows = build_rows()
+        rows = xay_dung_danh_sach_hang()
         with output.open("x", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=fields)
             writer.writeheader()

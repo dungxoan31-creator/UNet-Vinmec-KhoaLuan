@@ -158,7 +158,7 @@ def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
     prefix = visit_sync_env["prefix"]
 
     raw_pid = f"PATIENT-REAL-{prefix}"
-    benh_nhan = get_or_create_patient(db, raw_pid, facility_id=fac.id)
+    benh_nhan = get_or_create_patient(db, raw_pid, ma_co_so=fac.id)
 
     study = StudyModel(
         id=f"study-pl-3-{prefix}",

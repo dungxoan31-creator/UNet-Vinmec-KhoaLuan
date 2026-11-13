@@ -11,8 +11,8 @@ import torch
 import ai_training.finetune_2d_unet as finetuning
 import ai_training.train_baseline_unet as baseline
 import ai_training.train_full_unet as full_training
-from ai_training.train_full_unet import train_full
-from tests.patient_split_fixture import attach_source_identity_evidence
+from ai_training.train_full_unet import huan_luyen_day_du
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
 def test_full_trainer_rejects_incomplete_image_level_split_before_writing_output(tmp_path):
@@ -24,7 +24,7 @@ def test_full_trainer_rejects_incomplete_image_level_split_before_writing_output
     output_dir = tmp_path / "checkpoints"
 
     with pytest.raises(ValueError, match="Required train split"):
-        train_full(split_dir=split_dir, output_dir=output_dir, epochs=1)
+        huan_luyen_day_du(thu_muc_tap_chia=split_dir, thu_muc_dau_ra=output_dir, epochs=1)
 
     assert not output_dir.exists()
 
@@ -63,7 +63,7 @@ def test_full_trainer_uses_train_and_validation_only_and_selects_by_validation(t
         ),
         encoding="utf-8",
     )
-    attach_source_identity_evidence(split_dir)
+    gan_kem_bang_chung_dinh_danh_nguon(split_dir)
 
     opened = []
 
@@ -83,7 +83,7 @@ def test_full_trainer_uses_train_and_validation_only_and_selects_by_validation(t
     monkeypatch.setattr(full_training.torch.cuda, "is_available", lambda: False)
     output_dir = tmp_path / "full-output"
 
-    checkpoint = train_full(split_dir=split_dir, output_dir=output_dir, epochs=1, batch_size=1)
+    checkpoint = huan_luyen_day_du(thu_muc_tap_chia=split_dir, thu_muc_dau_ra=output_dir, epochs=1, kich_thuoc_batch=1)
 
     assert opened == [("train.csv", True), ("val.csv", False)]
     assert checkpoint.is_file()

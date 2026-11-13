@@ -34,7 +34,7 @@ def _base_valid_findings(**overrides):
     }
 
 
-def _iota_eligible_context(**context):
+def _ngu_canh_iota_du_dieu_kien(**context):
     return {
         "is_persistent_adnexal_mass": True,
         "surgery_indicated": True,
@@ -42,7 +42,7 @@ def _iota_eligible_context(**context):
     }
 
 
-def _iota_all_features_dict(active_features=(), color_score=1):
+def _iota_all_features_dict(danh_sach_dac_trung_dang_hoat_dong=(), color_score=1):
     # Default all 10 features to False
     d = {f: False for f in IOTA_B_FEATURES + IOTA_M_FEATURES}
     # Enforce Doppler consistency
@@ -51,13 +51,13 @@ def _iota_all_features_dict(active_features=(), color_score=1):
     elif color_score == 4:
         d["m5_very_strong_color_doppler"] = True
     # Activate any additional features
-    for feat in active_features:
+    for feat in danh_sach_dac_trung_dang_hoat_dong:
         d[feat] = True
     return d
 
 
 # 30 Synthetic Test Cases Matrix
-SYNTHETIC_CASES = [
+DANH_SACH_CA_BENH_TONG_HOP = [
     # --- Category 1: Physiologic Follicles (O-RADS 1) ---
     {
         "id": "CASE-01",
@@ -257,7 +257,7 @@ SYNTHETIC_CASES = [
             max_diameter_mm=50.0,
             iota_simple_rules=_iota_all_features_dict(["b1_unilocular_cyst"], color_score=1),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "RULE_MATCHED",
         "expected_orads": "O-RADS 2",
         "expected_iota": "BENIGN",
@@ -270,7 +270,7 @@ SYNTHETIC_CASES = [
             acoustic_shadowing=True,
             iota_simple_rules=_iota_all_features_dict(["b3_acoustic_shadows"], color_score=1),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",  # O-RADS does not support simple cyst with shadowing
         "expected_iota": "BENIGN",
     },
@@ -282,7 +282,7 @@ SYNTHETIC_CASES = [
             locules_count=3,
             iota_simple_rules=_iota_all_features_dict(["b4_smooth_multilocular_lt_100mm"], color_score=1),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",  # O-RADS narrow engine only matches unilocular
         "expected_iota": "BENIGN",
     },
@@ -296,7 +296,7 @@ SYNTHETIC_CASES = [
             color_score=2,
             iota_simple_rules=_iota_all_features_dict(["m1_irregular_solid_tumor"], color_score=2),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",
         "expected_iota": "MALIGNANT",
     },
@@ -309,7 +309,7 @@ SYNTHETIC_CASES = [
             color_score=2,
             iota_simple_rules=_iota_all_features_dict(["m2_ascites"], color_score=2),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",
         "expected_iota": "MALIGNANT",
     },
@@ -322,7 +322,7 @@ SYNTHETIC_CASES = [
             color_score=2,
             iota_simple_rules=_iota_all_features_dict(["m3_four_or_more_papillary_projections"], color_score=2),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",
         "expected_iota": "MALIGNANT",
     },
@@ -335,7 +335,7 @@ SYNTHETIC_CASES = [
             color_score=1,
             iota_simple_rules=_iota_all_features_dict(["b1_unilocular_cyst", "m2_ascites"], color_score=1),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",
         "expected_iota": "INCONCLUSIVE",
     },
@@ -347,7 +347,7 @@ SYNTHETIC_CASES = [
             color_score=2,
             iota_simple_rules=_iota_all_features_dict([], color_score=2),
         ),
-        "context": _iota_eligible_context(),
+        "context": _ngu_canh_iota_du_dieu_kien(),
         "expected_status": "UNSUPPORTED_PATTERN",
         "expected_iota": "INCONCLUSIVE",
     },
@@ -452,14 +452,14 @@ SYNTHETIC_CASES = [
 ]
 
 
-@pytest.mark.parametrize("case", SYNTHETIC_CASES, ids=[c["id"] for c in SYNTHETIC_CASES])
+@pytest.mark.parametrize("case", DANH_SACH_CA_BENH_TONG_HOP, ids=[c["id"] for c in DANH_SACH_CA_BENH_TONG_HOP])
 def test_cdss_synthetic_case_matrix(case):
     """Execute each synthetic case against the deterministic CDSS reasoning engine."""
     engine = CDSSReasoningEngine()
-    result = engine.evaluate_case(
+    result = engine.danh_gia_ca_benh(
         vision_findings=case.get("findings"),
-        patient_context=case.get("context"),
-        adnex_inputs=case.get("adnex_inputs"),
+        ngu_canh_benh_nhan=case.get("context"),
+        danh_sach_dau_vao_adnex=case.get("adnex_inputs"),
     )
 
     # 1. Ruleset locking check
@@ -510,4 +510,4 @@ def test_cdss_synthetic_case_matrix(case):
 
 def test_cdss_matrix_complete_case_count():
     """Verify that the synthetic validation matrix contains at least 30 distinct cases."""
-    assert len(SYNTHETIC_CASES) >= 30, f"Expected >= 30 cases, got {len(SYNTHETIC_CASES)}"
+    assert len(DANH_SACH_CA_BENH_TONG_HOP) >= 30, f"Expected >= 30 cases, got {len(DANH_SACH_CA_BENH_TONG_HOP)}"

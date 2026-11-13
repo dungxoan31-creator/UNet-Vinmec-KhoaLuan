@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from backend.app.config import (
     ENABLED_FEATURES,
     SYNTHETIC_DEMO_MODE,
-    SYSTEM_ENVIRONMENT,
+    MOI_TRUONG_HE_THONG,
     is_feature_enabled,
     model_registry,
 )
 from backend.app.security import get_current_user
-from backend.db.database import ImageModel, ReviewModel, StudyModel, UserModel, engine, get_db
+from backend.db.database import ImageModel, ReviewModel, StudyModel, UserModel, engine, lay_db
 from backend.schemas.schemas import DashboardStatsResponse
 
 router = APIRouter(tags=["System & Metrics"])
@@ -71,7 +71,7 @@ def readiness_check():
             extra={"database_readiness_error_type": type(exc).__name__},
         )
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     model_ready = bool(adapter and getattr(adapter, "is_loaded", False))
     engine_obj = getattr(adapter, "engine", None) if model_ready else None
     if engine_obj and getattr(engine_obj, "is_model_ready", False) is False:
@@ -107,7 +107,7 @@ def health_check():
     except Exception:
         db_ready = False
 
-    adapter = model_registry.get_primary_adapter()
+    adapter = model_registry.lay_bo_chuyen_doi_chinh()
     is_ready = bool(adapter and getattr(adapter, "is_loaded", False))
     engine_obj = getattr(adapter, "engine", None) if is_ready else None
     if engine_obj and getattr(engine_obj, "is_model_ready", False) is False:
@@ -125,7 +125,7 @@ def health_check():
             "quyết định chuyên môn thuộc về bác sĩ lâm sàng."
         ),
         "primary_model": model_name,
-        "environment": SYSTEM_ENVIRONMENT,
+        "environment": MOI_TRUONG_HE_THONG,
         "model_ready": is_ready,
         "database_ready": db_ready,
         "checkpoint_sha256": checksum,
@@ -141,7 +141,7 @@ def get_capabilities():
 
 @router.get("/api/stats", response_model=DashboardStatsResponse)
 def get_dashboard_statistics(
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     """Count real records only, strictly scoped by user's assigned facility."""

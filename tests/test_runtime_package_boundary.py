@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_training_and_serving_share_the_same_label_order():
-    from ai_training.mmotu_label_schema import MMOTU_8_CLASSES as training
-    from backend.core.mmotu_labels import MMOTU_8_CLASSES as serving
+    from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8 as training
+    from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8 as serving
 
     assert training is serving
     assert len(serving) == 8

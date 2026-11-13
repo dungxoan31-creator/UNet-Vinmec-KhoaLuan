@@ -27,10 +27,10 @@ from backend.app.config import (
 from backend.app.security import get_current_user, require_clinical
 from backend.core.image_utils import (
     MAX_DECODED_IMAGE_PIXELS,
-    MAX_UPLOAD_BYTES,
+    BYTE_TAI_LEN_TOI_DA,
     is_within_decoded_image_limit,
 )
-from backend.db.database import ImageModel, PredictionModel, StudyModel, UserModel, get_db
+from backend.db.database import ImageModel, PredictionModel, StudyModel, UserModel, lay_db
 from backend.schemas.schemas import (
     ApplyClinicalTemplateRequest,
     CaseConfirmRequest,
@@ -40,16 +40,16 @@ from backend.schemas.schemas import (
     SegmentationCandidateRequest,
     SegmentationCandidateResponse,
 )
-from backend.services.case_lease_service import require_active_case_lease
-from backend.services.correction_access import require_case_read_access
+from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.image_service import (
     decode_ultrasound_image,
-    get_image_calibration,
-    validate_pixel_spacing,
+    lay_hieu_chuan_anh,
+    kiem_tra_hop_le_khoang_cach_diem_anh,
 )
 from backend.services.inference_engine import InferenceEngine
 from backend.services.review_service import persist_single_review
-from backend.services.segmentation_candidates import build_mask_candidate
+from backend.services.segmentation_candidates import xay_dung_ung_vien_mat_na
 
 router = APIRouter(
     prefix="/api/v1",
@@ -62,7 +62,7 @@ router = APIRouter(
 def create_segmentation_candidate_v1(
     req: SegmentationCandidateRequest,
     current_user: UserModel = Depends(require_clinical),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
 ):
     """Return an explicit research candidate without changing clinical state."""
     study = db.query(StudyModel).filter(StudyModel.id == req.study_id).first()
@@ -81,7 +81,7 @@ def create_segmentation_candidate_v1(
     )
     if study is None or anh is None or du_doan is None:
         raise HTTPException(status_code=404, detail="Candidate source not found.")
-    require_case_read_access(db, current_user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
     try:
         baseline_mask = InferenceEngine.rle_to_mask(du_doan.raw_mask_rle)
@@ -91,7 +91,7 @@ def create_segmentation_candidate_v1(
         raise HTTPException(status_code=422, detail="Stored prediction mask must be 512x512.")
 
     try:
-        mat_na_ung_vien = build_mask_candidate(
+        mat_na_ung_vien = xay_dung_ung_vien_mat_na(
             baseline_mask,
             min_component_area=req.min_component_area,
             closing_kernel_size=req.closing_kernel_size,
@@ -141,7 +141,7 @@ async def segment_image_v1(
     pixel_spacing_mm: float | None = None,
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
     """
@@ -160,7 +160,7 @@ async def segment_image_v1(
             detail="Cung cấp file hoặc image_id, không gửi đồng thời cả hai.",
         )
     try:
-        validate_pixel_spacing(pixel_spacing_mm)
+        kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     img_np = None
@@ -168,8 +168,8 @@ async def segment_image_v1(
     nguon_hieu_chuan = "MANUAL" if pixel_spacing_mm is not None else "NONE"
 
     if file:
-        contents = await file.read(MAX_UPLOAD_BYTES + 1)
-        if len(contents) > MAX_UPLOAD_BYTES:
+        contents = await file.read(BYTE_TAI_LEN_TOI_DA + 1)
+        if len(contents) > BYTE_TAI_LEN_TOI_DA:
             raise HTTPException(status_code=413, detail="Dung lượng file vượt quá giới hạn 20 MiB.")
         if len(contents) < 64:
             raise HTTPException(status_code=400, detail="File ảnh rỗng hoặc quá nhỏ.")
@@ -205,7 +205,7 @@ async def segment_image_v1(
         if not image_id.startswith("sample_"):
             if not img_rec.study_id:
                 raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
-            require_active_case_lease(
+            yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
                 db,
                 img_rec.study_id,
                 current_user,
@@ -217,7 +217,7 @@ async def segment_image_v1(
         if img_np is None:
             raise HTTPException(status_code=400, detail="Không thể đọc nội dung file ảnh y tế.")
         if pixel_spacing_mm is None:
-            hieu_chuan = get_image_calibration(img_rec)
+            hieu_chuan = lay_hieu_chuan_anh(img_rec)
             pixel_spacing_mm = hieu_chuan["pixel_spacing_mm"]
             nguon_hieu_chuan = hieu_chuan["calibration_source"]
     else:
@@ -232,7 +232,7 @@ async def segment_image_v1(
                 detail=f"Hình ảnh không đạt tiêu chuẩn siêu âm y tế: {validation['error_message']}",
             )
 
-    if not model_registry.get_primary_adapter().is_loaded:
+    if not model_registry.lay_bo_chuyen_doi_chinh().is_loaded:
         raise HTTPException(status_code=503, detail="Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn.")
 
     # 2. Letterbox 512x512 Preprocessing (Aspect Ratio preserved, Bilinear interpolation)
@@ -280,10 +280,10 @@ def evaluate_cdss_v1(req: CDSSEvaluateRequest):
     from backend.services.cdss_engine import CDSSReasoningEngine
 
     # Omitted request fields must not be interpreted as observed findings.
-    return CDSSReasoningEngine().evaluate_case(
+    return CDSSReasoningEngine().danh_gia_ca_benh(
         vision_findings=req.vision_findings if "vision_findings" in req.model_fields_set else {},
-        patient_context=req.patient_context if "patient_context" in req.model_fields_set else {},
-        adnex_inputs=(
+        ngu_canh_benh_nhan=req.patient_context if "patient_context" in req.model_fields_set else {},
+        danh_sach_dau_vao_adnex=(
             req.adnex_inputs.model_dump(exclude_unset=True)
             if req.adnex_inputs is not None
             else None
@@ -298,8 +298,8 @@ def evaluate_cdss_multi_v1(req: CDSSMultiLesionEvaluateRequest):
 
     return CDSSReasoningEngine().evaluate_multi_lesions(
         lesions=req.lesions,
-        patient_context=req.patient_context,
-        adnex_inputs=(
+        ngu_canh_benh_nhan=req.patient_context,
+        danh_sach_dau_vao_adnex=(
             req.adnex_inputs.model_dump(exclude_unset=True)
             if req.adnex_inputs is not None
             else None
@@ -314,7 +314,7 @@ def evaluate_cdss_multi_v1(req: CDSSMultiLesionEvaluateRequest):
 )
 def confirm_case_v1(
     req: CaseConfirmRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     """[DEPRECATED: Use /api/reviews/batch instead]. Use the same validation and audit flow as /api/review."""
@@ -322,8 +322,8 @@ def confirm_case_v1(
         db,
         req,
         current_user,
-        inference_engine=model_registry.get_primary_adapter().engine,
-        image_preprocessor=preprocessor,
+        engine_suy_luan=model_registry.lay_bo_chuyen_doi_chinh().engine,
+        bo_tien_xu_ly_anh=preprocessor,
     )
     return {
         "success": True,
@@ -351,9 +351,9 @@ def apply_clinical_template_v1(req: ApplyClinicalTemplateRequest):
 
     try:
         return apply_clinical_template(
-            template_id=req.template_id,
-            max_diameter_mm=req.max_diameter_mm,
-            patient_context=req.patient_context,
+            ma_mau=req.template_id,
+            duong_kinh_toi_da_mm=req.max_diameter_mm,
+            ngu_canh_benh_nhan=req.patient_context,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

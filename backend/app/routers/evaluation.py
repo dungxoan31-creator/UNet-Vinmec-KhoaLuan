@@ -30,13 +30,13 @@ def _deny_benchmark_sample_access_in_synthetic_demo():
         )
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-VAL_SUMMARY_PATH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "summary.json")
+DUONG_DAN_TOM_TAT_KIEM_DINH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "summary.json")
 TEST_METRICS_PATH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "test_summary.json")
-SPLIT_MANIFEST_PATH = os.path.join(BASE_DIR, "ai_training", "splits", "vinmec_2d_retrain_2026-10-03", "manifest.json")
+DUONG_DAN_MANIFEST_TAP_CHIA = os.path.join(BASE_DIR, "ai_training", "splits", "vinmec_2d_retrain_2026-10-03", "manifest.json")
 PER_IMAGE_CSV_PATH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "per_image.csv")
 PRED_MASKS_DIR = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "prediction_masks")
-CURRENT_RUN_PATH = os.path.join(BASE_DIR, "evaluation", "current_run.json")
-RELEASE_STATUS_PATH = os.path.join(BASE_DIR, "evaluation", "milestone_3_final", "report", "release_status.json")
+DUONG_DAN_CHAY_HIEN_TAI = os.path.join(BASE_DIR, "evaluation", "current_run.json")
+DUONG_DAN_TRANG_THAI_PHAT_HANH = os.path.join(BASE_DIR, "evaluation", "milestone_3_final", "report", "release_status.json")
 EVALUATION_SOURCE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff"})
 EVALUATION_SAMPLE_METRIC_FIELDS = ("dice", "iou", "recall", "precision", "specificity")
 EVALUATION_SAMPLE_COUNT_FIELDS = ("tp", "fp", "fn", "tn")
@@ -48,24 +48,24 @@ LEGACY_ARCHIVE_BLOCK_REASON = (
 )
 
 
-def _legacy_archive_status() -> dict[str, Any]:
+def _trang_thai_luu_tru_cu() -> dict[str, Any]:
     """Keep the pre-v2 archive unavailable until its source chain is reviewed and bound."""
     return {
         "status": "BLOCKED",
         "metrics_available": False,
         "samples_available": False,
-        "manifest_available": Path(SPLIT_MANIFEST_PATH).is_file(),
+        "manifest_available": Path(DUONG_DAN_MANIFEST_TAP_CHIA).is_file(),
         "reason": LEGACY_ARCHIVE_BLOCK_REASON,
     }
 
 
 def _require_legacy_archive_available() -> None:
-    status = _legacy_archive_status()
+    status = _trang_thai_luu_tru_cu()
     if status["status"] != "AVAILABLE":
         raise HTTPException(status_code=503, detail=status["reason"])
 
 
-def _read_file_b64(path: str) -> str:
+def _doc_tep_b64(path: str) -> str:
     if not os.path.isfile(path):
         return ""
     with open(path, "rb") as f:
@@ -86,8 +86,8 @@ def _resolve_project_artifact(path: str | Path) -> Path:
     return resolved
 
 
-def _resolve_sample_source(recorded_path: str) -> Path:
-    normalized = recorded_path.replace("\\", "/") if isinstance(recorded_path, str) else ""
+def _xac_dinh_nguon_mau(duong_dan_da_ghi_nhan: str) -> Path:
+    normalized = duong_dan_da_ghi_nhan.replace("\\", "/") if isinstance(duong_dan_da_ghi_nhan, str) else ""
     relative = Path(normalized)
     if (
         not relative.parts
@@ -124,17 +124,17 @@ def _resolve_evaluation_summary(path: str | Path) -> Path:
     return resolved
 
 
-def _resolve_prediction_mask(case_id: str) -> Path:
+def _resolve_prediction_mask(ma_ca_benh: str) -> Path:
     if (
-        not case_id
-        or case_id in {".", ".."}
-        or any(separator in case_id for separator in ("/", "\\", ":"))
-        or any(ord(character) < 32 or ord(character) == 127 for character in case_id)
+        not ma_ca_benh
+        or ma_ca_benh in {".", ".."}
+        or any(separator in ma_ca_benh for separator in ("/", "\\", ":"))
+        or any(ord(character) < 32 or ord(character) == 127 for character in ma_ca_benh)
     ):
         raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.")
 
     prediction_root = Path(PRED_MASKS_DIR).resolve()
-    resolved = _resolve_project_artifact(prediction_root / f"{case_id}.png")
+    resolved = _resolve_project_artifact(prediction_root / f"{ma_ca_benh}.png")
     try:
         resolved.relative_to(prediction_root)
     except ValueError as exc:
@@ -146,7 +146,7 @@ def _reject_nonfinite_json_constant(value: str):
     raise ValueError(f"Non-finite JSON constant: {value}")
 
 
-def _validate_current_run_summary(pointer: dict[str, Any], summary: dict[str, Any]):
+def _kiem_tra_hop_le_tom_tat_chay_hien_tai(pointer: dict[str, Any], summary: dict[str, Any]):
     required_fields = {"counts", "primary", "secondary"}
     if not required_fields.issubset(summary):
         raise ValueError("Current run summary is missing required sections.")
@@ -248,10 +248,10 @@ def get_evaluation_metrics():
     }
     if SYNTHETIC_DEMO_MODE:
         current_run_status["status"] = "SYNTHETIC_DEMO_BLOCKED"
-    elif os.path.exists(CURRENT_RUN_PATH):
+    elif os.path.exists(DUONG_DAN_CHAY_HIEN_TAI):
         current_run_status["status"] = "INVALID_POINTER"
         try:
-            with open(CURRENT_RUN_PATH, encoding="utf-8") as f:
+            with open(DUONG_DAN_CHAY_HIEN_TAI, encoding="utf-8") as f:
                 ptr = json.load(f, parse_constant=_reject_nonfinite_json_constant)
             if not isinstance(ptr, dict):
                 raise ValueError("Current run pointer must be a JSON object.")
@@ -271,7 +271,7 @@ def get_evaluation_metrics():
                     sum_data = json.load(sf, parse_constant=_reject_nonfinite_json_constant)
                 if not isinstance(sum_data, dict):
                     raise ValueError("Current run summary must be a JSON object.")
-                counts, primary, secondary, agreement = _validate_current_run_summary(ptr, sum_data)
+                counts, primary, secondary, agreement = _kiem_tra_hop_le_tom_tat_chay_hien_tai(ptr, sum_data)
                 current_run = {
                     "run_id": run_id,
                     "run_kind": ptr.get("run_kind"),
@@ -315,9 +315,9 @@ def get_evaluation_metrics():
         "independent_gate_status": "BLOCKED",
         "blockers": ["Independent test cohort patient-level mapping unverified (independent_gate status: BLOCKED)"],
     }
-    if os.path.exists(RELEASE_STATUS_PATH):
+    if os.path.exists(DUONG_DAN_TRANG_THAI_PHAT_HANH):
         try:
-            with open(RELEASE_STATUS_PATH, encoding="utf-8") as rf:
+            with open(DUONG_DAN_TRANG_THAI_PHAT_HANH, encoding="utf-8") as rf:
                 rel = json.load(rf, parse_constant=_reject_nonfinite_json_constant)
                 evidence_status["prototype_ready"] = rel.get("prototype_ready", True)
                 evidence_status["evaluation_complete"] = rel.get("evaluation_complete", False)
@@ -328,7 +328,7 @@ def get_evaluation_metrics():
 
     return {
         "schema_version": 2,
-        "archived_split_status": _legacy_archive_status(),
+        "archived_split_status": _trang_thai_luu_tru_cu(),
         "train": {
             "count": None,
             "dataset": "Historical archive (source provenance unverified)",
@@ -471,8 +471,8 @@ def get_evaluation_samples(
 
     page_samples = samples[offset : offset + limit]
     for sample in page_samples:
-        _resolve_sample_source(sample["image_path"])
-        _resolve_sample_source(sample["mask_path"])
+        _xac_dinh_nguon_mau(sample["image_path"])
+        _xac_dinh_nguon_mau(sample["mask_path"])
 
     return page_samples
 
@@ -497,12 +497,12 @@ def get_sample_workstation_bundle(case_id: str):
     raw_img_rel = target_row["image_path"].replace("\\", "/")
     gt_mask_rel = target_row["mask_path"].replace("\\", "/")
     pred_mask_path = str(_resolve_prediction_mask(case_id))
-    img_full_path = str(_resolve_sample_source(raw_img_rel))
-    gt_full_path = str(_resolve_sample_source(gt_mask_rel))
+    img_full_path = str(_xac_dinh_nguon_mau(raw_img_rel))
+    gt_full_path = str(_xac_dinh_nguon_mau(gt_mask_rel))
 
-    img_b64 = _read_file_b64(img_full_path)
-    gt_b64 = _read_file_b64(gt_full_path)
-    pred_b64 = _read_file_b64(pred_mask_path)
+    img_b64 = _doc_tep_b64(img_full_path)
+    gt_b64 = _doc_tep_b64(gt_full_path)
+    pred_b64 = _doc_tep_b64(pred_mask_path)
 
     if not img_b64:
         raise HTTPException(status_code=404, detail=f"Image file for sample {case_id} not accessible.")
@@ -566,8 +566,8 @@ def download_evaluation_artifact(case_id: str, artifact_type: str):
     raw_img_rel = target_row["image_path"].replace("\\", "/")
     gt_mask_rel = target_row["mask_path"].replace("\\", "/")
     pred_mask_path = str(_resolve_prediction_mask(case_id))
-    img_full_path = str(_resolve_sample_source(raw_img_rel))
-    gt_full_path = str(_resolve_sample_source(gt_mask_rel))
+    img_full_path = str(_xac_dinh_nguon_mau(raw_img_rel))
+    gt_full_path = str(_xac_dinh_nguon_mau(gt_mask_rel))
 
     art = artifact_type.lower()
     if art == "image":

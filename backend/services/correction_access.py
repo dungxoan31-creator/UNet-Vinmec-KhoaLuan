@@ -5,12 +5,12 @@ from sqlalchemy.orm import Session
 
 from backend.db.database import StudyModel, UserModel
 from backend.services.audit_service import record_clinical_access
-from backend.services.user_roles import has_role
+from backend.services.user_roles import co_vai_tro
 
 
 def require_clinical_facility_scope(user: UserModel) -> str:
     """Return the facility scope for clinical work, without ADMIN-wide inheritance."""
-    if not has_role(user, "DOCTOR"):
+    if not co_vai_tro(user, "DOCTOR"):
         raise HTTPException(status_code=403, detail="Không có quyền truy cập dữ liệu lâm sàng.")
     ma_co_so = getattr(user, "facility_id", None)
     if not ma_co_so:
@@ -18,14 +18,14 @@ def require_clinical_facility_scope(user: UserModel) -> str:
     return ma_co_so
 
 
-def require_clinical_facility_access(user: UserModel, facility_id: str | None) -> None:
+def require_clinical_facility_access(user: UserModel, ma_co_so: str | None) -> None:
     """Enforce facility access for clinical resources; global ADMIN scope does not apply."""
     ma_co_so_nguoi_dung = require_clinical_facility_scope(user)
-    if not facility_id or ma_co_so_nguoi_dung != facility_id:
+    if not ma_co_so or ma_co_so_nguoi_dung != ma_co_so:
         raise HTTPException(status_code=403, detail="Không có quyền truy cập dữ liệu của cơ sở khác.")
 
 
-def require_case_read_access(db: Session, user: UserModel, study: StudyModel) -> None:
+def yeu_cau_truy_cap_doc_ca_benh(db: Session, user: UserModel, study: StudyModel) -> None:
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
     try:
@@ -39,9 +39,9 @@ def require_case_read_access(db: Session, user: UserModel, study: StudyModel) ->
             record_clinical_access(
                 db,
                 user,
-                action_type="CLINICAL_CASE_ACCESS_DENIED",
-                entity_name="study",
-                entity_id=study.id,
+                loai_hanh_dong="CLINICAL_CASE_ACCESS_DENIED",
+                ten_thuc_the="study",
+                ma_thuc_the=study.id,
                 outcome="DENIED",
             )
             raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.") from error
@@ -49,4 +49,4 @@ def require_case_read_access(db: Session, user: UserModel, study: StudyModel) ->
 
 
 def require_case_edit_access(db: Session, user: UserModel, study: StudyModel) -> None:
-    require_case_read_access(db, user, study)
+    yeu_cau_truy_cap_doc_ca_benh(db, user, study)

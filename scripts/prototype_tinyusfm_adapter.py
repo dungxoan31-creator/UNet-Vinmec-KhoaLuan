@@ -291,7 +291,7 @@ class NativeTinyUSFMSegmentation(nn.Module):
 # 4. Latency and Parameter Benchmarking Utilities
 # ============================================================================
 
-def count_parameters(model: nn.Module) -> dict[str, int]:
+def dem_danh_sach_tham_so(model: nn.Module) -> dict[str, int]:
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     return {"total": total_params, "trainable": trainable_params}
@@ -299,14 +299,14 @@ def count_parameters(model: nn.Module) -> dict[str, int]:
 
 def measure_inference_latency(
     model: nn.Module,
-    input_tensor: torch.Tensor,
+    tensor_dau_vao: torch.Tensor,
     device: torch.device,
     warmup: int = 10,
     iterations: int = 50,
 ) -> dict[str, float]:
     """Measure inference latency in milliseconds."""
     model = model.to(device).eval()
-    x = input_tensor.to(device)
+    x = tensor_dau_vao.to(device)
 
     # Warmup
     with torch.no_grad():
@@ -369,10 +369,10 @@ def main():
     tinyusfm_unetpp = TinyUSFM_UnetPlusPlus(img_size=(512, 512), in_channels=1, num_classes=1)
     tinyusfm_cls = TinyUSFM(num_classes=2)
 
-    p_resnet = count_parameters(resnet34_unetpp)
-    p_native = count_parameters(tinyusfm_native)
-    p_adapter = count_parameters(tinyusfm_unetpp)
-    p_cls = count_parameters(tinyusfm_cls)
+    p_resnet = dem_danh_sach_tham_so(resnet34_unetpp)
+    p_native = dem_danh_sach_tham_so(tinyusfm_native)
+    p_adapter = dem_danh_sach_tham_so(tinyusfm_unetpp)
+    p_cls = dem_danh_sach_tham_so(tinyusfm_cls)
 
     print(f"Baseline ResNet-34 U-Net++ : {p_resnet['total']:,} params ({p_resnet['total']/1e6:.2f}M)")
     print(f"TinyUSFM Classification    : {p_cls['total']:,} params ({p_cls['total']/1e6:.2f}M)")

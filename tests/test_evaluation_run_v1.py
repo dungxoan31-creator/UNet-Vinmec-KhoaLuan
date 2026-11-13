@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from evaluation.run_evaluation import evaluate_run
+from evaluation.run_evaluation import danh_gia_chay
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,12 +128,12 @@ def test_pipeline_three_case_oracle(tmp_path):
     root_dir, protocol_json, manifest_csv = _setup_three_case_fixture(tmp_path)
     output_dir = tmp_path / "output_run"
 
-    res = evaluate_run(
+    res = danh_gia_chay(
         root=root_dir,
-        protocol_path=protocol_json,
-        manifest_path=manifest_csv,
+        duong_dan_quy_trinh=protocol_json,
+        duong_dan_manifest=manifest_csv,
         output=output_dir,
-        run_kind="validation_dry_run",
+        loai_chay="validation_dry_run",
         engine=FakeParityEngine(mode="match")
     )
 
@@ -155,12 +155,12 @@ def test_no_overwrite(tmp_path):
     (output_dir / "existing_file.txt").write_text("hello")
 
     with pytest.raises(FileExistsError, match="exists|overwrite"):
-        evaluate_run(
+        danh_gia_chay(
             root=root_dir,
-            protocol_path=protocol_json,
-            manifest_path=manifest_csv,
+            duong_dan_quy_trinh=protocol_json,
+            duong_dan_manifest=manifest_csv,
             output=output_dir,
-            run_kind="validation_dry_run",
+            loai_chay="validation_dry_run",
             engine=FakeParityEngine(mode="match")
         )
 
@@ -183,12 +183,12 @@ def test_partial_run_never_published(tmp_path):
             return np.zeros((512, 512), dtype=np.uint8)
 
     with pytest.raises(RuntimeError, match="Inference crash"):
-        evaluate_run(
+        danh_gia_chay(
             root=root_dir,
-            protocol_path=protocol_json,
-            manifest_path=manifest_csv,
+            duong_dan_quy_trinh=protocol_json,
+            duong_dan_manifest=manifest_csv,
             output=output_dir,
-            run_kind="validation_dry_run",
+            loai_chay="validation_dry_run",
             engine=FailingEngine()
         )
 
@@ -198,10 +198,10 @@ def test_partial_run_never_published(tmp_path):
 
 
 def test_changed_protocol_or_manifest_rejected_by_lock(tmp_path):
-    from evaluation.run_evaluation import freeze_protocol
+    from evaluation.run_evaluation import dong_bang_quy_trinh
     root_dir, protocol_json, manifest_csv = _setup_three_case_fixture(tmp_path)
     lock_dir = tmp_path / "lock_dir"
-    freeze_protocol(protocol_json, manifest_csv, lock_dir, prior_test_access=False)
+    dong_bang_quy_trinh(protocol_json, manifest_csv, lock_dir, prior_test_access=False)
 
     lock_file = lock_dir / "protocol_lock.json"
     assert lock_file.exists()
@@ -214,36 +214,36 @@ def test_changed_protocol_or_manifest_rejected_by_lock(tmp_path):
     engine = FakeParityEngine()
     output_dir = tmp_path / "output_tampered"
     with pytest.raises(ValueError, match="lock mismatch"):
-        evaluate_run(
+        danh_gia_chay(
             root=root_dir,
-            protocol_path=protocol_json,
-            manifest_path=manifest_csv,
+            duong_dan_quy_trinh=protocol_json,
+            duong_dan_manifest=manifest_csv,
             output=output_dir,
-            run_kind="validation_dry_run",
+            loai_chay="validation_dry_run",
             engine=engine,
-            lock_path=lock_file
+            duong_dan_khoa_chan=lock_file
         )
 
 
 def test_prior_test_access_prevents_independent_label(tmp_path):
-    from evaluation.run_evaluation import freeze_protocol
+    from evaluation.run_evaluation import dong_bang_quy_trinh
     root_dir, protocol_json, manifest_csv = _setup_three_case_fixture(tmp_path)
     lock_dir = tmp_path / "lock_dir_prior"
-    freeze_protocol(protocol_json, manifest_csv, lock_dir, prior_test_access=True)
+    dong_bang_quy_trinh(protocol_json, manifest_csv, lock_dir, prior_test_access=True)
 
     lock_file = lock_dir / "protocol_lock.json"
     output_dir = tmp_path / "output_prior"
     engine = FakeParityEngine()
 
     with pytest.raises(ValueError, match="Prior test access"):
-        evaluate_run(
+        danh_gia_chay(
             root=root_dir,
-            protocol_path=protocol_json,
-            manifest_path=manifest_csv,
+            duong_dan_quy_trinh=protocol_json,
+            duong_dan_manifest=manifest_csv,
             output=output_dir,
-            run_kind="independent_test",
+            loai_chay="independent_test",
             engine=engine,
-            lock_path=lock_file
+            duong_dan_khoa_chan=lock_file
         )
 
 
@@ -252,12 +252,12 @@ def test_independent_test_requires_protocol_lock_before_creating_output(tmp_path
     output_dir = tmp_path / "output_unlocked_independent"
 
     with pytest.raises(ValueError, match="(?i)protocol lock"):
-        evaluate_run(
+        danh_gia_chay(
             root=root_dir,
-            protocol_path=protocol_json,
-            manifest_path=manifest_csv,
+            duong_dan_quy_trinh=protocol_json,
+            duong_dan_manifest=manifest_csv,
             output=output_dir,
-            run_kind="independent_test",
+            loai_chay="independent_test",
             engine=FakeParityEngine(mode="match"),
         )
 

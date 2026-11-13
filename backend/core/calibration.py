@@ -8,12 +8,12 @@ from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS
 # Measurement code squares spacing and multiplies it by the foreground pixel
 # area before converting to cm². Keep that intermediate finite even for the
 # largest image accepted by the decoder.
-MAX_PIXEL_SPACING_MM = math.sqrt(
+KHOANG_CACH_DIEM_ANH_TOI_DA_MM = math.sqrt(
     sys.float_info.max / (MAX_DECODED_IMAGE_PIXELS * 100)
 )
 
 
-def normalize_pixel_spacing(value) -> float | None:
+def chuan_hoa_khoang_cach_diem_anh(value) -> float | None:
     """Return a positive, finite spacing that keeps area calculations finite."""
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -21,12 +21,12 @@ def normalize_pixel_spacing(value) -> float | None:
         spacing = float(value)
     except (OverflowError, TypeError, ValueError):
         return None
-    if not math.isfinite(spacing) or not 0 < spacing <= MAX_PIXEL_SPACING_MM:
+    if not math.isfinite(spacing) or not 0 < spacing <= KHOANG_CACH_DIEM_ANH_TOI_DA_MM:
         return None
     return spacing
 
 
-def derive_pixel_spacing_from_caliper(
+def suy_ra_khoang_cach_diem_anh_tu_caliper(
     point1: tuple[float, float] | list[float],
     point2: tuple[float, float] | list[float],
     known_distance_mm: float,
@@ -47,4 +47,4 @@ def derive_pixel_spacing_from_caliper(
         return None
 
     spacing = float(known_distance_mm) / pixel_distance
-    return normalize_pixel_spacing(spacing)
+    return chuan_hoa_khoang_cach_diem_anh(spacing)

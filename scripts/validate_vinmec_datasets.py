@@ -19,7 +19,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.core.dataset_paths import resolve_dataset_path
-from scripts.audit_segmentation_datasets import audit_dataset, read_image
+from scripts.audit_segmentation_datasets import kiem_toan_tap_du_lieu, read_image
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
@@ -41,7 +41,7 @@ ADAPTERS = (
 )
 
 ROOTS = ("Vinmec", "Vinmec_2D", "Vinmec_CEUS", "vinmec_m1_307", "vinmec_ovarian", "vinmec_splits")
-REQUIRED_FIELDS = ("image_path", "annotation_path", "label_path", "mask_path")
+DANH_SACH_TRUONG_BAT_BUOC = ("image_path", "annotation_path", "label_path", "mask_path")
 
 
 def sha256(path: Path) -> str:
@@ -52,11 +52,11 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _paths_for_role(target_role: str, target: str) -> dict[str, str]:
+def _danh_sach_duong_dan_cho_vai_tro(vai_tro_muc_tieu: str, target: str) -> dict[str, str]:
     return {
-        "annotation_path": target if target_role == "annotation" else "",
-        "label_path": target if target_role == "label" else "",
-        "mask_path": target if target_role == "mask" else "",
+        "annotation_path": target if vai_tro_muc_tieu == "annotation" else "",
+        "label_path": target if vai_tro_muc_tieu == "label" else "",
+        "mask_path": target if vai_tro_muc_tieu == "mask" else "",
     }
 
 
@@ -130,22 +130,22 @@ def _load_m1_source_warnings(root: Path) -> list[dict[str, str]]:
     return rows
 
 
-def _read_csv_assignments(root: Path, csv_path: Path, split: str, assignments: dict, details: dict) -> None:
-    if not csv_path.is_file():
+def _doc_danh_sach_phan_cong_csv(root: Path, duong_dan_csv: Path, split: str, assignments: dict, details: dict) -> None:
+    if not duong_dan_csv.is_file():
         return
-    with csv_path.open(newline="", encoding="utf-8-sig") as stream:
+    with duong_dan_csv.open(newline="", encoding="utf-8-sig") as stream:
         for row in csv.DictReader(stream):
             rel = row.get("image_path", "")
             anh = resolve_dataset_path(root, rel).resolve() if rel and not Path(rel).is_absolute() else Path(rel)
             if not anh.is_file():
                 continue
             digest = sha256(anh)
-            assignment = (split, csv_path.as_posix())
+            assignment = (split, duong_dan_csv.as_posix())
             assignments[digest].add(assignment)
-            details[digest].append({"split": split, "manifest": csv_path.relative_to(root).as_posix(), "image_path": anh.relative_to(root).as_posix()})
+            details[digest].append({"split": split, "manifest": duong_dan_csv.relative_to(root).as_posix(), "image_path": anh.relative_to(root).as_posix()})
 
 
-def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[str, str]]]]:
+def _chia_danh_sach_phan_cong(root: Path) -> tuple[dict[str, set], dict[str, list[dict[str, str]]]]:
     assignments: dict[str, set] = defaultdict(set)
     details: dict[str, list[dict[str, str]]] = defaultdict(list)
     # Source and archived snapshots are evidence only; synthetic mock splits are excluded.
@@ -159,11 +159,11 @@ def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[
     )
     for snapshot, split_dir in snapshots:
         for split in ("train", "val", "test"):
-            _read_csv_assignments(root, split_dir / f"{split}.csv", f"{snapshot}_{split}", assignments, details)
+            _doc_danh_sach_phan_cong_csv(root, split_dir / f"{split}.csv", f"{snapshot}_{split}", assignments, details)
     for split in ("train", "val", "test"):
         for csv_path in (root / "ai_training/splits/full_dataset_2026-10-03").rglob(f"{split}.csv"):
             if csv_path.is_file():
-                _read_csv_assignments(root, csv_path, f"full_{split}", assignments, details)
+                _doc_danh_sach_phan_cong_csv(root, csv_path, f"full_{split}", assignments, details)
 
     # The Vinmec-provided train/validation lists are sample-ID lists. Resolve
     # only within their own modality directory; numeric IDs are never joined
@@ -196,7 +196,7 @@ def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[
     return assignments, details
 
 
-def _split_kind(label: str) -> str:
+def _chia_loai(label: str) -> str:
     token = label.lower()
     if token == "train" or token.endswith("_train"):
         return "train"
@@ -225,7 +225,7 @@ def _source_test_row_count(rows: list[dict[str, str]] | None) -> int | None:
     return count
 
 
-def _read_legacy_vinmec_2d_split_evidence(root: Path) -> dict:
+def _doc_bang_chung_tap_chia_vinmec_cu_2d(root: Path) -> dict:
     split_dir = root / "ai_training/splits/full_dataset_2026-10-03/vinmec_split_2d"
     manifest_path = split_dir / "manifest.json"
     manifest = {}
@@ -262,7 +262,7 @@ def _read_legacy_vinmec_2d_split_evidence(root: Path) -> dict:
     }
 
 
-def _active_split_integrity(root: Path, observed_image_hashes: dict[Path, str] | None = None) -> dict:
+def _toan_ven_tap_chia_dang_hoat_dong(root: Path, observed_image_hashes: dict[Path, str] | None = None) -> dict:
     split_dir = root / "ai_training/splits/unified_vinmec_clean_2026-10-06"
     manifest_path = split_dir / "manifest.json"
     manifest = {}
@@ -383,7 +383,7 @@ def _active_split_integrity(root: Path, observed_image_hashes: dict[Path, str] |
     }
 
 
-def _summarize_m1_empty_masks(all_rows: list[dict], provenance_exists: bool) -> dict:
+def _tom_tat_danh_sach_mat_na_m1_rong(all_rows: list[dict], provenance_exists: bool) -> dict:
     rows = [row for row in all_rows if row.get("status") == "derived_empty_mask_requires_source_label_review"]
     count = len(rows)
     fallback_present = sum(row.get("fallback_mask_exists") == "true" for row in rows)
@@ -442,7 +442,7 @@ def audit(root: Path, output_dir: Path) -> dict:
         source_image_rel, source_target_rel = image_rel, target_rel
         image_rel = resolve_dataset_path(root, image_rel).relative_to(root).as_posix()
         target_rel = resolve_dataset_path(root, target_rel).relative_to(root).as_posix()
-        rows, issues, counters = audit_dataset(root, group_name, image_rel, target_rel, variants)
+        rows, issues, counters = kiem_toan_tap_du_lieu(root, group_name, image_rel, target_rel, variants)
         group_rows = []
         root_role_counts[dataset_name][target_role] += counters["annotations"]
         for row in rows:
@@ -471,7 +471,7 @@ def audit(root: Path, output_dir: Path) -> dict:
                 "case_id": f"{dataset_name}::{group_name}::{row['sample_id']}",
                 "patient_id": "",
                 "image_path": image_rel_path,
-                **_paths_for_role(target_role, target_rel_path),
+                **_danh_sach_duong_dan_cho_vai_tro(target_role, target_rel_path),
                 "target_role": target_role,
                 "split": split,
                 "image_sha256": ma_bam_anh,
@@ -493,7 +493,7 @@ def audit(root: Path, output_dir: Path) -> dict:
             "source_split_label": split,
             "pair_audit": counters,
             "format_channels": {key: dict(value) for key, value in channel_stats[group_name].items()},
-            "full_four_path_mapping_count": sum(all(bool(row[field]) for field in REQUIRED_FIELDS) for row in group_rows),
+            "full_four_path_mapping_count": sum(all(bool(row[field]) for field in DANH_SACH_TRUONG_BAT_BUOC) for row in group_rows),
             "sample_records": len(group_rows),
         }
 
@@ -507,10 +507,10 @@ def audit(root: Path, output_dir: Path) -> dict:
                 "reason": row.get("reason", row["status"]),
             })
 
-    split_assignments, split_details = _split_assignments(root)
+    split_assignments, split_details = _chia_danh_sach_phan_cong(root)
     split_conflicts = []
     for digest, assignment_list in split_assignments.items():
-        distinct_splits = sorted({_split_kind(split) for split, _ in assignment_list})
+        distinct_splits = sorted({_chia_loai(split) for split, _ in assignment_list})
         if len(distinct_splits) > 1:
             split_conflicts.append({
                 "sha256": digest,
@@ -521,7 +521,7 @@ def audit(root: Path, output_dir: Path) -> dict:
         digest = row.get("image_sha256", "")
         if digest and digest in split_assignments:
             evidence = sorted({split for split, _ in split_assignments[digest]})
-            labels = sorted({_split_kind(split) for split in evidence})
+            labels = sorted({_chia_loai(split) for split in evidence})
             row["split_evidence"] = ";".join(evidence)
             if len(labels) > 1:
                 row["split"] = "conflict"
@@ -533,7 +533,7 @@ def audit(root: Path, output_dir: Path) -> dict:
     for dataset in ROOTS:
         dataset_rows = [row for row in all_rows if row["dataset"] == dataset]
         split_evidence = [
-            {_split_kind(label) for label in row.get("split_evidence", "").split(";") if label}
+            {_chia_loai(label) for label in row.get("split_evidence", "").split(";") if label}
             for row in dataset_rows
         ]
         table_rows.append({
@@ -602,14 +602,14 @@ def audit(root: Path, output_dir: Path) -> dict:
         p = root / name
         split_manifests[name] = {"exists": p.is_file(), "sha256": sha256(p) if p.is_file() else None}
     full_m1_provenance = root / "dataset/vinmec_ovarian/empty_masks/PROVENANCE.json"
-    legacy_split_evidence = _read_legacy_vinmec_2d_split_evidence(root)
+    legacy_split_evidence = _doc_bang_chung_tap_chia_vinmec_cu_2d(root)
     observed_image_hashes = {
         (root / relative_path).resolve(): digest
         for digest, occurrences in image_occurrences.items()
         for _, relative_path in occurrences
     }
-    active_split_integrity = _active_split_integrity(root, observed_image_hashes)
-    m1_empty_masks = _summarize_m1_empty_masks(all_rows, full_m1_provenance.is_file())
+    active_split_integrity = _toan_ven_tap_chia_dang_hoat_dong(root, observed_image_hashes)
+    m1_empty_masks = _tom_tat_danh_sach_mat_na_m1_rong(all_rows, full_m1_provenance.is_file())
     missing_source_directories = sum(
         issue.get("reason") in {"image directory does not exist", "annotation directory does not exist"}
         for issue in all_issues
@@ -684,7 +684,7 @@ def audit(root: Path, output_dir: Path) -> dict:
         },
         "active_split_integrity": active_split_integrity,
         "four_path_mapping": {
-            "required_fields": list(REQUIRED_FIELDS),
+            "required_fields": list(DANH_SACH_TRUONG_BAT_BUOC),
             "status": "NOT_ESTABLISHED",
             "reason": "Observed source schemas provide one annotation/label/mask target per image, not three distinct target files. No aliases were fabricated.",
             "canonical_index_written": False,

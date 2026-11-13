@@ -9,7 +9,7 @@ import ai_training.train_classifier_8class as classifier
 
 
 def test_mmotu_class_ids_follow_global_category_annotation_order():
-    assert classifier.MMOTU_8_CLASSES == (
+    assert classifier.DANH_SACH_LOP_MMOTU_8 == (
         "chocolate_cyst",
         "serous_cystadenoma",
         "teratoma",
@@ -22,7 +22,7 @@ def test_mmotu_class_ids_follow_global_category_annotation_order():
 
 
 def test_build_classifier_model_accepts_color_images():
-    mo_hinh = classifier.build_classifier_model(pretrained=False)
+    mo_hinh = classifier.xay_dung_mo_hinh_bo_phan_loai(pretrained=False)
     output = mo_hinh(torch.randn(2, 3, 64, 64))
     assert output.shape == (2, 8)
 
@@ -40,7 +40,7 @@ def test_compute_multiclass_metrics_returns_per_class_results_without_malignancy
     assert "malignant_sensitivity" not in metrics
 
 
-def _make_color_images(images_dir, count=8):
+def _tao_danh_sach_anh_mau_sac(images_dir, count=8):
     images_dir.mkdir(parents=True)
     for index in range(count):
         anh = np.zeros((80, 120, 3), dtype=np.uint8)
@@ -50,11 +50,11 @@ def _make_color_images(images_dir, count=8):
 
 def test_parse_class_labels_reads_official_filename_id_format_and_hashes_images(tmp_path):
     thu_muc_anh = tmp_path / "images"
-    _make_color_images(thu_muc_anh)
+    _tao_danh_sach_anh_mau_sac(thu_muc_anh)
     danh_sach_nhan = tmp_path / "labels.txt"
     danh_sach_nhan.write_text("1.JPG 0\n2.JPG 1\n", encoding="utf-8")
 
-    danh_sach_ban_ghi = classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
+    danh_sach_ban_ghi = classifier.phan_tich_danh_sach_nhan_lop(danh_sach_nhan, thu_muc_anh)
 
     assert [record["label_name"] for record in danh_sach_ban_ghi] == ["chocolate_cyst", "serous_cystadenoma"]
     assert all(len(record["image_sha256"]) == 64 for record in danh_sach_ban_ghi)
@@ -63,11 +63,11 @@ def test_parse_class_labels_reads_official_filename_id_format_and_hashes_images(
 @pytest.mark.parametrize("line", ["1.JPG 8", "../1.JPG 0", "1.JPG nope", "1.JPG 0 extra"])
 def test_parse_class_labels_rejects_invalid_entries(tmp_path, line):
     thu_muc_anh = tmp_path / "images"
-    _make_color_images(thu_muc_anh)
+    _tao_danh_sach_anh_mau_sac(thu_muc_anh)
     danh_sach_nhan = tmp_path / "labels.txt"
     danh_sach_nhan.write_text(line + "\n", encoding="utf-8")
     with pytest.raises(ValueError):
-        classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
+        classifier.phan_tich_danh_sach_nhan_lop(danh_sach_nhan, thu_muc_anh)
 
 
 def test_parse_class_labels_rejects_missing_labeled_images(tmp_path):
@@ -76,7 +76,7 @@ def test_parse_class_labels_rejects_missing_labeled_images(tmp_path):
     danh_sach_nhan = tmp_path / "labels.txt"
     danh_sach_nhan.write_text("missing.JPG 0\n", encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="Labeled MMOTU image"):
-        classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
+        classifier.phan_tich_danh_sach_nhan_lop(danh_sach_nhan, thu_muc_anh)
 
 
 def test_image_level_partition_audit_requires_unique_image_content(tmp_path):
@@ -99,18 +99,18 @@ def test_image_level_partition_audit_requires_unique_image_content(tmp_path):
 
 def test_dataset_preserves_three_channels_and_reports_label(tmp_path):
     thu_muc_anh = tmp_path / "images"
-    _make_color_images(thu_muc_anh)
-    danh_sach_ban_ghi = classifier.parse_class_labels(
-        _write_labels(tmp_path, "1.JPG 7\n"), thu_muc_anh
+    _tao_danh_sach_anh_mau_sac(thu_muc_anh)
+    danh_sach_ban_ghi = classifier.phan_tich_danh_sach_nhan_lop(
+        _ghi_danh_sach_nhan(tmp_path, "1.JPG 7\n"), thu_muc_anh
     )
-    sample = classifier.MMOTUClassificationDataset(danh_sach_ban_ghi, image_size=64)[0]
+    sample = classifier.TapDuLieuPhanLoaiMmotu(danh_sach_ban_ghi, kich_thuoc_anh=64)[0]
 
     assert sample["image"].shape == (3, 64, 64)
     assert sample["target"].item() == 7
     assert sample["image_id"] == "1.JPG"
 
 
-def _write_labels(tmp_path, contents):
+def _ghi_danh_sach_nhan(tmp_path, contents):
     danh_sach_nhan = tmp_path / "labels.txt"
     danh_sach_nhan.write_text(contents, encoding="utf-8")
     return danh_sach_nhan
@@ -123,7 +123,7 @@ def test_classifier_cli_passes_image_level_training_configuration(monkeypatch, t
         captured.update(kwargs)
         return {}
 
-    monkeypatch.setattr(classifier, "train_classifier", fake_train_classifier)
+    monkeypatch.setattr(classifier, "huan_luyen_bo_phan_loai", fake_train_classifier)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -155,7 +155,7 @@ def test_classifier_cli_passes_image_level_training_configuration(monkeypatch, t
 
 def test_train_classifier_rejects_unsupported_selection_metric_before_loading_data(tmp_path):
     with pytest.raises(ValueError, match="selection_metric"):
-        classifier.train_classifier(
+        classifier.huan_luyen_bo_phan_loai(
             images_dir=tmp_path / "missing-images",
             train_labels=tmp_path / "missing-train.txt",
             val_labels=tmp_path / "missing-val.txt",

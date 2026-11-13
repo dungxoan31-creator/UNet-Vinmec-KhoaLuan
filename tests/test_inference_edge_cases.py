@@ -19,16 +19,16 @@ from backend.services.preprocessor import UltrasoundPreprocessor
 class DummyEngine(InferenceEngine):
     """Subclass without model loading for unit testing pure geometric & post-processing logic."""
 
-    def __init__(self, threshold=0.4, min_area_px=30, apply_morphology=False):
+    def __init__(self, threshold=0.4, dien_tich_toi_thieu_px=30, ap_dung_hinh_thai=False):
         self.threshold = threshold
-        self.min_area_px = min_area_px
-        self.apply_morphology = apply_morphology
+        self.min_area_px = dien_tich_toi_thieu_px
+        self.apply_morphology = ap_dung_hinh_thai
         self.device = "cpu"
         self.model = None
 
 
 def test_postprocess_multiple_disconnected_components_vectorized():
-    engine = DummyEngine(threshold=0.4, min_area_px=50, apply_morphology=False)
+    engine = DummyEngine(threshold=0.4, dien_tich_toi_thieu_px=50, ap_dung_hinh_thai=False)
 
     # 512x512 blank canvas
     prob_map = np.zeros((512, 512), dtype=np.float32)
@@ -61,7 +61,7 @@ def test_postprocess_multiple_disconnected_components_vectorized():
 
 
 def test_postprocess_safety_fallback_when_all_below_threshold():
-    engine = DummyEngine(threshold=0.4, min_area_px=500, apply_morphology=False)
+    engine = DummyEngine(threshold=0.4, dien_tich_toi_thieu_px=500, ap_dung_hinh_thai=False)
 
     prob_map = np.zeros((512, 512), dtype=np.float32)
 
@@ -81,7 +81,7 @@ def test_postprocess_safety_fallback_when_all_below_threshold():
 
 
 def test_morphology_kernel_caching_and_hole_closing():
-    engine = DummyEngine(threshold=0.4, min_area_px=0, apply_morphology=True)
+    engine = DummyEngine(threshold=0.4, dien_tich_toi_thieu_px=0, ap_dung_hinh_thai=True)
 
     prob_map = np.zeros((100, 100), dtype=np.float32)
     # 20x20 solid block with a 1-pixel hole in center
@@ -113,7 +113,7 @@ def test_calipers_multi_focal_lesions_and_dominance():
     mat_na[300:320, 300:320] = 1
 
     pixel_spacing = 0.1  # 0.1 mm per pixel
-    res = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=pixel_spacing)
+    res = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=pixel_spacing)
 
     assert res["has_lesion"] is True
     assert res["total_lesions"] == 2
@@ -147,7 +147,7 @@ def test_numeric_spacing_safety_and_anomalies():
     anomalous_spacings = [None, 0.0, -0.5, float("nan"), float("inf"), -float("inf")]
 
     for spacing in anomalous_spacings:
-        res = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=spacing)
+        res = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=spacing)
         assert res["has_lesion"] is True
         assert res["calibrated"] is False
         assert res["max_diameter_mm"] is None

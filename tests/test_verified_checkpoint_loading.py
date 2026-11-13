@@ -5,7 +5,7 @@ import torch
 
 
 def test_checkpoint_loader_hashes_and_loads_the_same_snapshot(monkeypatch, tmp_path):
-    from backend.services.inference_engine import _load_verified_checkpoint
+    from backend.services.inference_engine import _tai_checkpoint_da_xac_minh
 
     checkpoint = tmp_path / "selected.pth"
     original = b"selected checkpoint bytes"
@@ -18,7 +18,7 @@ def test_checkpoint_loader_hashes_and_loads_the_same_snapshot(monkeypatch, tmp_p
         return {"loaded": True}
 
     monkeypatch.setattr(torch, "load", mutate_source_after_snapshot)
-    checksum, state_dict = _load_verified_checkpoint(
+    checksum, state_dict = _tai_checkpoint_da_xac_minh(
         checkpoint,
         device="cpu",
         expected_checksum=hashlib.sha256(original).hexdigest(),
@@ -30,7 +30,7 @@ def test_checkpoint_loader_hashes_and_loads_the_same_snapshot(monkeypatch, tmp_p
 
 
 def test_checkpoint_loader_rejects_hash_mismatch_before_deserialization(monkeypatch, tmp_path):
-    from backend.services.inference_engine import _load_verified_checkpoint
+    from backend.services.inference_engine import _tai_checkpoint_da_xac_minh
 
     checkpoint = tmp_path / "tampered.pth"
     checkpoint.write_bytes(b"tampered bytes")
@@ -43,6 +43,6 @@ def test_checkpoint_loader_rejects_hash_mismatch_before_deserialization(monkeypa
 
     monkeypatch.setattr(torch, "load", unexpected_load)
     with pytest.raises(ValueError, match="SHA-256"):
-        _load_verified_checkpoint(checkpoint, device="cpu", expected_checksum="0" * 64)
+        _tai_checkpoint_da_xac_minh(checkpoint, device="cpu", expected_checksum="0" * 64)
 
     assert called is False

@@ -1,7 +1,7 @@
 """
 Unit & integration tests for Task 11 (R9 P3): Payload Pruning & Optional overlay_base64.
 Verifies:
-1. InferenceResponse / PredictionResponse accepts None for overlay_base64 and original_image_base64.
+1. PhanHoiSuyLuan / PredictionResponse accepts None for overlay_base64 and original_image_base64.
 2. InferenceEngine.run_inference respects generate_overlay=False (bypasses CPU-heavy PNG rendering).
 3. Backward compatibility is preserved (defaults to generate_overlay=True).
 4. Router endpoint supports optional overlay generation via query parameters.
@@ -13,7 +13,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from backend.schemas.schemas import InferenceResponse
+from backend.schemas.schemas import PhanHoiSuyLuan
 from backend.services.inference_engine import InferenceEngine
 
 
@@ -61,9 +61,9 @@ def _minimal_prediction_dict(**overrides):
 
 
 def test_schema_allows_none_overlay_and_original_image():
-    """Verify InferenceResponse allows overlay_base64=None and original_image_base64=None."""
+    """Verify PhanHoiSuyLuan allows overlay_base64=None and original_image_base64=None."""
     payload = _minimal_prediction_dict(overlay_base64=None, original_image_base64=None)
-    phan_hoi = InferenceResponse.model_validate(payload)
+    phan_hoi = PhanHoiSuyLuan.model_validate(payload)
     assert phan_hoi.overlay_base64 is None
     assert phan_hoi.original_image_base64 is None
 
@@ -71,7 +71,7 @@ def test_schema_allows_none_overlay_and_original_image():
     omitted = _minimal_prediction_dict()
     omitted.pop("overlay_base64")
     omitted.pop("original_image_base64")
-    response_omitted = InferenceResponse.model_validate(omitted)
+    response_omitted = PhanHoiSuyLuan.model_validate(omitted)
     assert response_omitted.overlay_base64 is None
     assert response_omitted.original_image_base64 is None
 
@@ -82,7 +82,7 @@ def test_schema_backward_compatibility_with_string_base64():
         overlay_base64="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
         original_image_base64="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
     )
-    phan_hoi = InferenceResponse.model_validate(payload)
+    phan_hoi = PhanHoiSuyLuan.model_validate(payload)
     assert phan_hoi.overlay_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
     assert phan_hoi.original_image_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
 
@@ -109,13 +109,13 @@ def test_inference_engine_allows_omitting_overlay_base64():
 
 
 def test_inference_engine_skips_generate_overlay_call(monkeypatch):
-    """Verify generate_overlay_base64 is not called when generate_overlay=False."""
+    """Verify sinh_base64_lop_phu is not called when generate_overlay=False."""
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.5)
     engine.is_model_ready = True
 
     mock_overlay = MagicMock()
-    monkeypatch.setattr(engine, "generate_overlay_base64", mock_overlay)
+    monkeypatch.setattr(engine, "sinh_base64_lop_phu", mock_overlay)
 
     tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     padded_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -170,11 +170,11 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.routers import auth, inference
-    from backend.db.database import Base, FacilityModel, UserModel, get_db
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from backend.db.database import Base, FacilityModel, UserModel, lay_db
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
     from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     duong_dan_anh = synthetic_fixture_image()
     db_engine = create_engine(
@@ -203,10 +203,10 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
         with Session(db_engine) as db:
             yield db
 
-    def mock_current_user(db: Session = Depends(get_db)):
+    def mock_current_user(db: Session = Depends(lay_db)):
         return db.query(UserModel).filter(UserModel.id == "test-doctor-r9").first()
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     app.dependency_overrides[auth.get_current_user] = mock_current_user
     app.dependency_overrides[inference.get_current_user] = mock_current_user
     app.dependency_overrides[security.get_current_user] = mock_current_user
@@ -223,19 +223,19 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
                     s.facility_id = "fac-r9"
                     db.commit()
             lease = active_case_lease(client, study_id)
-            lease_headers = {
+            headers_quyen_giu = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
                 "X-Case-Expected-Revision": "0",
             }
 
             # 1. When generate_overlay=false -> overlay_base64 is None
-            predicted = client.post(f"/api/predict/{ma_anh}?generate_overlay=false", headers=lease_headers)
+            predicted = client.post(f"/api/predict/{ma_anh}?generate_overlay=false", headers=headers_quyen_giu)
             assert predicted.status_code == 200, predicted.text
             du_doan = predicted.json()
             assert du_doan["overlay_base64"] is None
             assert du_doan["rle_mask"] is not None
-            lease_headers["X-Case-Expected-Revision"] = str(du_doan["review_revision"])
+            headers_quyen_giu["X-Case-Expected-Revision"] = str(du_doan["review_revision"])
 
             # 2. Upload a second image to test default generate_overlay=true
             with duong_dan_anh.open("rb") as anh:
@@ -267,7 +267,7 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
             assert pred_ov["overlay_base64"] is not None
             assert pred_ov["overlay_base64"].startswith("data:image/png;base64,")
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         app.dependency_overrides.pop(auth.get_current_user, None)
         app.dependency_overrides.pop(inference.get_current_user, None)
         app.dependency_overrides.pop(security.get_current_user, None)

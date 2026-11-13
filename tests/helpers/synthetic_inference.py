@@ -12,9 +12,9 @@ import numpy as np
 from backend.services.inference_engine import InferenceEngine
 
 
-def enable_synthetic_inference(monkeypatch, registry):
+def bat_suy_luan_tong_hop(monkeypatch, registry):
     """Replace inference with a fixed, explicitly non-clinical test mask."""
-    adapter = registry.get_primary_adapter()
+    adapter = registry.lay_bo_chuyen_doi_chinh()
     monkeypatch.setattr(adapter, "is_loaded", True)
 
     def predict(_tensor, _padded_gray, *, pixel_spacing_mm=None, generate_overlay=False, **_kwargs):

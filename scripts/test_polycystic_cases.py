@@ -77,7 +77,7 @@ def main():
     print("=" * 95)
 
     # Chạy AI Inference trên Top các ca có nhiều nang nhất
-    primary_ad = model_registry.get_primary_adapter()
+    primary_ad = model_registry.lay_bo_chuyen_doi_chinh()
     print(f"\nMô hình AI phục vụ: {primary_ad.architecture}")
     print("Chạy AI U-Net++ ResNet34 scSE trên top 8 ca đa nang / nhiều nang noãn:")
 

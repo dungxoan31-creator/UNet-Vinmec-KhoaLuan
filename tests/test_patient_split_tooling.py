@@ -21,7 +21,7 @@ from tools.audit_existing_split_leakage import (
     hamming_distance,
 )
 from tools.make_patient_split import (
-    group_split_patients,
+    nhom_danh_sach_benh_nhan_tap_chia,
     validate_and_load_input,
     write_split_manifests,
 )
@@ -72,7 +72,7 @@ def test_group_split_zero_patient_overlap():
                 }
             )
 
-    splits = group_split_patients(rows, train_ratio=0.70, val_ratio=0.15, test_ratio=0.15, seed=42)
+    splits = nhom_danh_sach_benh_nhan_tap_chia(rows, train_ratio=0.70, val_ratio=0.15, test_ratio=0.15, seed=42)
 
     danh_sach_benh_nhan_huan_luyen = {r["patient_id"] for r in splits["train"]}
     danh_sach_benh_nhan_kiem_dinh = {r["patient_id"] for r in splits["val"]}
@@ -94,8 +94,8 @@ def test_group_split_zero_patient_overlap():
 
 def test_group_split_determinism():
     rows = [{"patient_id": f"P_{i % 5}", "image_path": f"img_{i}.jpg", "mask_path": f"mask_{i}.png"} for i in range(20)]
-    split_1 = group_split_patients(rows, seed=123)
-    split_2 = group_split_patients(rows, seed=123)
+    split_1 = nhom_danh_sach_benh_nhan_tap_chia(rows, seed=123)
+    split_2 = nhom_danh_sach_benh_nhan_tap_chia(rows, seed=123)
 
     assert [r["image_path"] for r in split_1["train"]] == [r["image_path"] for r in split_2["train"]]
     assert [r["image_path"] for r in split_1["val"]] == [r["image_path"] for r in split_2["val"]]
@@ -104,7 +104,7 @@ def test_group_split_determinism():
 
 def test_write_split_manifests(temp_dataset_dir: Path):
     rows = [{"patient_id": f"P_{i % 4}", "image_path": f"img_{i}.jpg", "mask_path": f"mask_{i}.png"} for i in range(12)]
-    splits = group_split_patients(rows, seed=42)
+    splits = nhom_danh_sach_benh_nhan_tap_chia(rows, seed=42)
     out_dir = temp_dataset_dir / "test_split_out"
 
     bao_cao = write_split_manifests(splits, out_dir, seed=42)

@@ -7,13 +7,13 @@ Properly handles empty masks (normal/control ovaries) without division by zero.
 import numpy as np
 
 
-def compute_sample_clinical_metrics(pred_binary: np.ndarray, gt_binary: np.ndarray, smooth: float = 1e-6) -> dict:
+def compute_sample_clinical_metrics(du_doan_nhi_phan: np.ndarray, nhan_chuan_nhi_phan: np.ndarray, smooth: float = 1e-6) -> dict:
     """
     Computes clinical segmentation metrics for a single sample.
     Both inputs must be binary numpy arrays with values in {0, 1}.
     """
-    p = (pred_binary > 0).astype(np.uint8)
-    g = (gt_binary > 0).astype(np.uint8)
+    p = (du_doan_nhi_phan > 0).astype(np.uint8)
+    g = (nhan_chuan_nhi_phan > 0).astype(np.uint8)
 
     tp = np.logical_and(p == 1, g == 1).sum()
     fp = np.logical_and(p == 1, g == 0).sum()
@@ -117,7 +117,7 @@ def compute_dataset_clinical_summary(sample_results: list) -> dict:
     }
 
 
-def compute_hd95_and_asd(pred_binary: np.ndarray, gt_binary: np.ndarray, voxelspacing: float = 1.0) -> dict:
+def compute_hd95_and_asd(du_doan_nhi_phan: np.ndarray, nhan_chuan_nhi_phan: np.ndarray, voxelspacing: float = 1.0) -> dict:
     """
     Computes 95th percentile Hausdorff Distance (HD95) and Average Surface Distance (ASD)
     between predicted binary mask and ground truth binary mask.
@@ -125,8 +125,8 @@ def compute_hd95_and_asd(pred_binary: np.ndarray, gt_binary: np.ndarray, voxelsp
     """
     from scipy.ndimage import binary_erosion, distance_transform_edt
 
-    p = (pred_binary > 0).astype(bool)
-    g = (gt_binary > 0).astype(bool)
+    p = (du_doan_nhi_phan > 0).astype(bool)
+    g = (nhan_chuan_nhi_phan > 0).astype(bool)
 
     if not p.any() and not g.any():
         return {"hd95": 0.0, "asd": 0.0, "is_valid": True}

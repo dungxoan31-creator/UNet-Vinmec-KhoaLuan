@@ -68,9 +68,9 @@ def test_external_adapter_preprocessing_pipeline(tmp_path):
 
     adapter = ExternalUltrasoundAdapter(
         samples=samples,
-        dataset_key="mmotu",
-        target_size=(512, 512),
-        is_train=False,
+        khoa_tap_du_lieu="mmotu",
+        kich_thuoc_muc_tieu=(512, 512),
+        la_huan_luyen=False,
     )
 
     assert len(adapter) == 1
@@ -93,7 +93,7 @@ def test_mmotu_global_category_label_file_is_attached_without_orads_inference(tm
     tep_nhan.write_text("1.JPG 5\n", encoding="utf-8")
 
     summary = scan_external_dataset_directory(
-        dataset_key="mmotu",
+        khoa_tap_du_lieu="mmotu",
         images_dir=img_dir,
         labels_csv=[tep_nhan],
     )
@@ -115,9 +115,9 @@ def test_scan_external_dataset_directory(tmp_path):
 
     manifest_file = tmp_path / "manifest.json"
     summary = scan_external_dataset_directory(
-        dataset_key="pcosgen",
+        khoa_tap_du_lieu="pcosgen",
         images_dir=img_dir,
-        output_manifest_path=manifest_file,
+        duong_dan_manifest_dau_ra=manifest_file,
     )
 
     assert summary["total_valid_samples"] == 3
@@ -139,7 +139,7 @@ def test_mmotu_scanner_prefers_binary_mask_variant(tmp_path):
     cv2.imwrite(str(thu_muc_mat_na / "1_binary.PNG"), binary)
 
     summary = scan_external_dataset_directory(
-        dataset_key="mmotu",
+        khoa_tap_du_lieu="mmotu",
         images_dir=img_dir,
         masks_dir=thu_muc_mat_na,
     )

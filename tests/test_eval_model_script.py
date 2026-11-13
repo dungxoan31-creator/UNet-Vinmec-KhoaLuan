@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 
 from scripts.eval_model import (
-    calculate_dice,
-    calculate_hd95,
-    calculate_iou,
+    tinh_dice,
+    tinh_hd95,
+    tinh_iou,
     calculate_lesion_detection_metrics,
-    calculate_morphology_errors,
+    tinh_danh_sach_loi_hinh_thai,
 )
 
 
@@ -19,8 +19,8 @@ def test_calculate_dice_and_iou_perfect():
     mask1[20:60, 20:60] = 1
     mask2 = mask1.copy()
 
-    dice = calculate_dice(mask1, mask2)
-    iou = calculate_iou(mask1, mask2)
+    dice = tinh_dice(mask1, mask2)
+    iou = tinh_iou(mask1, mask2)
     assert dice == pytest.approx(1.0)
     assert iou == pytest.approx(1.0)
 
@@ -31,8 +31,8 @@ def test_calculate_dice_and_iou_disjoint():
     mask2 = np.zeros((100, 100), dtype=np.uint8)
     mask2[50:70, 50:70] = 1
 
-    dice = calculate_dice(mask1, mask2)
-    iou = calculate_iou(mask1, mask2)
+    dice = tinh_dice(mask1, mask2)
+    iou = tinh_iou(mask1, mask2)
     assert dice == pytest.approx(0.0)
     assert iou == pytest.approx(0.0)
 
@@ -41,8 +41,8 @@ def test_calculate_dice_both_empty():
     mask1 = np.zeros((100, 100), dtype=np.uint8)
     mask2 = np.zeros((100, 100), dtype=np.uint8)
 
-    dice = calculate_dice(mask1, mask2)
-    iou = calculate_iou(mask1, mask2)
+    dice = tinh_dice(mask1, mask2)
+    iou = tinh_iou(mask1, mask2)
     assert dice == pytest.approx(1.0)
     assert iou == pytest.approx(1.0)
 
@@ -52,13 +52,13 @@ def test_calculate_hd95_identical_and_shifted():
     mask1[30:70, 30:70] = 1
     mask2 = mask1.copy()
 
-    hd95 = calculate_hd95(mask1, mask2)
+    hd95 = tinh_hd95(mask1, mask2)
     assert hd95 == pytest.approx(0.0, abs=1e-2)
 
     # Shifted by 5 pixels
     mask3 = np.zeros((100, 100), dtype=np.uint8)
     mask3[35:75, 30:70] = 1
-    hd95_shifted = calculate_hd95(mask1, mask3)
+    hd95_shifted = tinh_hd95(mask1, mask3)
     assert hd95_shifted > 0.0
 
 
@@ -68,7 +68,7 @@ def test_calculate_morphology_errors():
     mask_pred = np.zeros((200, 200), dtype=np.uint8)
     mask_pred[50:150, 50:104] = 1  # 100 x 54
 
-    errors = calculate_morphology_errors(mask_gt, mask_pred)
+    errors = tinh_danh_sach_loi_hinh_thai(mask_gt, mask_pred)
     assert "d1_error_px" in errors
     assert "d2_error_px" in errors
     assert "area_error_px" in errors

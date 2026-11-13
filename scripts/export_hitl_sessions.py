@@ -12,38 +12,38 @@ import sqlite3
 import sys
 from typing import Any
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+GOC_DU_AN = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if GOC_DU_AN not in sys.path:
+    sys.path.insert(0, GOC_DU_AN)
 
 from backend.services.inference_engine import InferenceEngine
 
 
 def export_hitl_sessions(
-    db_path: str,
-    output_dir: str,
+    duong_dan_db: str,
+    thu_muc_dau_ra: str,
     session_ids: list[str] | None = None,
-    participant_registry: list[dict[str, Any]] | None = None,
+    so_dang_ky_nguoi_tham_gia: list[dict[str, Any]] | None = None,
     overwrite: bool = False,
 ):
-    if os.path.exists(output_dir) and not overwrite:
-        raise FileExistsError(f"Output directory exists: {output_dir}. Use --overwrite to replace.")
-    os.makedirs(output_dir, exist_ok=True)
+    if os.path.exists(thu_muc_dau_ra) and not overwrite:
+        raise FileExistsError(f"Output directory exists: {thu_muc_dau_ra}. Use --overwrite to replace.")
+    os.makedirs(thu_muc_dau_ra, exist_ok=True)
 
-    abs_db = os.path.abspath(db_path)
+    abs_db = os.path.abspath(duong_dan_db)
     if not os.path.isfile(abs_db):
         raise FileNotFoundError(f"Database not found at {abs_db}")
 
     # Build registry lookup if provided or fallback to repo default
     reg_lookup = {}
-    if participant_registry is None:
-        default_provenance = os.path.join(PROJECT_ROOT, "docs", "evaluation", "hitl_session_provenance.csv")
+    if so_dang_ky_nguoi_tham_gia is None:
+        default_provenance = os.path.join(GOC_DU_AN, "docs", "evaluation", "hitl_session_provenance.csv")
         if os.path.isfile(default_provenance):
             with open(default_provenance, encoding="utf-8") as f:
-                participant_registry = list(csv.DictReader(f))
+                so_dang_ky_nguoi_tham_gia = list(csv.DictReader(f))
 
-    if participant_registry:
-        for r in participant_registry:
+    if so_dang_ky_nguoi_tham_gia:
+        for r in so_dang_ky_nguoi_tham_gia:
             code = r.get("participant_code")
             if code:
                 reg_lookup[str(code).strip()] = r
@@ -216,7 +216,7 @@ def export_hitl_sessions(
             })
 
         # Save sessions.csv
-        csv_path = os.path.join(output_dir, "sessions.csv")
+        csv_path = os.path.join(thu_muc_dau_ra, "sessions.csv")
         if sessions_csv_rows:
             with open(csv_path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(f, fieldnames=list(sessions_csv_rows[0].keys()))
@@ -224,17 +224,17 @@ def export_hitl_sessions(
                 writer.writerows(sessions_csv_rows)
 
         # Save events.jsonl
-        jsonl_path = os.path.join(output_dir, "events.jsonl")
+        jsonl_path = os.path.join(thu_muc_dau_ra, "events.jsonl")
         with open(jsonl_path, "w", encoding="utf-8") as f:
             for ev in all_events_for_jsonl:
                 f.write(json.dumps(ev) + "\n")
 
         # Save sessions.json
-        sessions_json_path = os.path.join(output_dir, "sessions.json")
+        sessions_json_path = os.path.join(thu_muc_dau_ra, "sessions.json")
         with open(sessions_json_path, "w", encoding="utf-8") as f:
             json.dump(sessions_data, f)
 
-        print(f"[Export HITL] Exported {len(sessions_data)} sessions and {len(all_events_for_jsonl)} events to {output_dir}")
+        print(f"[Export HITL] Exported {len(sessions_data)} sessions and {len(all_events_for_jsonl)} events to {thu_muc_dau_ra}")
 
     finally:
         conn.close()
@@ -255,7 +255,7 @@ def main():
             registry = list(csv.DictReader(f))
 
     s_ids = [s.strip() for s in args.session_ids.split(",") if s.strip()] if args.session_ids else None
-    export_hitl_sessions(args.db, args.output, session_ids=s_ids, participant_registry=registry, overwrite=args.overwrite)
+    export_hitl_sessions(args.db, args.output, session_ids=s_ids, so_dang_ky_nguoi_tham_gia=registry, overwrite=args.overwrite)
 
 
 if __name__ == "__main__":

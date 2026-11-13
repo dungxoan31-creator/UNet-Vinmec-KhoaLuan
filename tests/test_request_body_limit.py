@@ -2,7 +2,7 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from backend.app.middleware import MAX_REQUEST_BODY_BYTES, RequestBodyLimitMiddleware
+from backend.app.middleware import BYTE_THAN_YEU_CAU_TOI_DA, RequestBodyLimitMiddleware
 
 
 class EchoBodyApp:
@@ -41,7 +41,7 @@ def invoke(app, scope, messages):
     return sent
 
 
-def http_scope(headers=()):
+def pham_vi_http(headers=()):
     return {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -74,7 +74,7 @@ def test_rejects_oversized_content_length_before_reading_body():
 
     asyncio.run(
         RequestBodyLimitMiddleware(app, max_bytes=4)(
-            http_scope([(b"content-length", b"5")]), receive, send
+            pham_vi_http([(b"content-length", b"5")]), receive, send
         )
     )
 
@@ -87,7 +87,7 @@ def test_rejects_malformed_content_length():
     app = EchoBodyApp()
     sent = invoke(
         RequestBodyLimitMiddleware(app, max_bytes=4),
-        http_scope([(b"content-length", b"four")]),
+        pham_vi_http([(b"content-length", b"four")]),
         [],
     )
 
@@ -99,7 +99,7 @@ def test_rejects_very_long_numeric_content_length_without_integer_conversion_err
     app = EchoBodyApp()
     sent = invoke(
         RequestBodyLimitMiddleware(app, max_bytes=4),
-        http_scope([(b"content-length", b"9" * 5000)]),
+        pham_vi_http([(b"content-length", b"9" * 5000)]),
         [],
     )
 
@@ -111,7 +111,7 @@ def test_rejects_streamed_body_that_exceeds_limit_across_chunks():
     app = EchoBodyApp()
     sent = invoke(
         RequestBodyLimitMiddleware(app, max_bytes=4),
-        http_scope(),
+        pham_vi_http(),
         [
             {"type": "http.request", "body": b"abc", "more_body": True},
             {"type": "http.request", "body": b"de", "more_body": False},
@@ -126,7 +126,7 @@ def test_accepts_body_at_exact_limit():
     app = EchoBodyApp()
     sent = invoke(
         RequestBodyLimitMiddleware(app, max_bytes=4),
-        http_scope([(b"content-length", b"4")]),
+        pham_vi_http([(b"content-length", b"4")]),
         [{"type": "http.request", "body": b"abcd", "more_body": False}],
     )
 
@@ -147,7 +147,7 @@ def test_passes_non_http_asgi_scopes_through_unchanged():
 
 
 def test_global_request_limit_matches_the_proxy_25_mib_cap():
-    assert MAX_REQUEST_BODY_BYTES == 25 * 1024 * 1024
+    assert BYTE_THAN_YEU_CAU_TOI_DA == 25 * 1024 * 1024
 
 
 def test_application_applies_body_limit_and_security_headers():
@@ -157,7 +157,7 @@ def test_application_applies_body_limit_and_security_headers():
         phan_hoi = client.post(
             "/",
             content=b"",
-            headers={"content-length": str(MAX_REQUEST_BODY_BYTES + 1)},
+            headers={"content-length": str(BYTE_THAN_YEU_CAU_TOI_DA + 1)},
         )
 
     assert phan_hoi.status_code == 413

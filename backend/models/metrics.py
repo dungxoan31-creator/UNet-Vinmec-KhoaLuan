@@ -12,13 +12,13 @@ Evaluation Metrics for Medical Image Segmentation:
 import numpy as np
 
 
-def compute_dice_iou_numpy(pred_mask, gt_mask, smooth=1e-6):
+def tinh_dice_iou_numpy(mat_na_du_doan, mat_na_nhan_chuan, smooth=1e-6):
     """
     pred_mask: binary numpy array (H, W) or (N, H, W)
     gt_mask: binary numpy array (H, W) or (N, H, W)
     """
-    pred_flat = pred_mask.astype(bool).flatten()
-    gt_flat = gt_mask.astype(bool).flatten()
+    pred_flat = mat_na_du_doan.astype(bool).flatten()
+    gt_flat = mat_na_nhan_chuan.astype(bool).flatten()
 
     intersection = np.logical_and(pred_flat, gt_flat).sum()
     total_sum = pred_flat.sum() + gt_flat.sum()
@@ -33,12 +33,12 @@ def compute_dice_iou_numpy(pred_mask, gt_mask, smooth=1e-6):
     return float(dice), float(iou)
 
 
-def compute_confusion_metrics(pred_mask, gt_mask, smooth=1e-6):
+def compute_confusion_metrics(mat_na_du_doan, mat_na_nhan_chuan, smooth=1e-6):
     """
     Computes TP, FP, TN, FN, Sensitivity/Recall, Specificity, Precision
     """
-    p = pred_mask.astype(bool).flatten()
-    g = gt_mask.astype(bool).flatten()
+    p = mat_na_du_doan.astype(bool).flatten()
+    g = mat_na_nhan_chuan.astype(bool).flatten()
 
     tp = np.logical_and(p, g).sum()
     fp = np.logical_and(p, np.logical_not(g)).sum()
@@ -60,30 +60,30 @@ def compute_confusion_metrics(pred_mask, gt_mask, smooth=1e-6):
     }
 
 
-def compute_hausdorff_95(pred_mask, gt_mask, pixel_spacing_mm=0.1):
+def compute_hausdorff_95(mat_na_du_doan, mat_na_nhan_chuan, khoang_cach_diem_anh_mm=0.1):
     """
     Approximated 95% Hausdorff Distance in mm between contour point sets.
     """
-    if pred_mask.sum() == 0 or gt_mask.sum() == 0:
-        return 0.0 if pred_mask.sum() == gt_mask.sum() else 999.0
+    if mat_na_du_doan.sum() == 0 or mat_na_nhan_chuan.sum() == 0:
+        return 0.0 if mat_na_du_doan.sum() == mat_na_nhan_chuan.sum() else 999.0
 
     from ai_training.metrics_clinical import compute_hd95_and_asd
-    res = compute_hd95_and_asd(pred_mask, gt_mask, voxelspacing=pixel_spacing_mm)
+    res = compute_hd95_and_asd(mat_na_du_doan, mat_na_nhan_chuan, voxelspacing=khoang_cach_diem_anh_mm)
     if res["hd95"] is None:
         return 999.0
     return float(res["hd95"])
 
 
-def evaluate_batch(predictions, targets, pixel_spacing_mm=0.1):
+def danh_gia_batch(predictions, targets, khoang_cach_diem_anh_mm=0.1):
     """
     Batch evaluation across multiple images.
     """
     dices, ious, hds = [], [], []
     for p, g in zip(predictions, targets):
-        d, i = compute_dice_iou_numpy(p, g)
+        d, i = tinh_dice_iou_numpy(p, g)
         dices.append(d)
         ious.append(i)
-        hd = compute_hausdorff_95(p, g, pixel_spacing_mm=pixel_spacing_mm)
+        hd = compute_hausdorff_95(p, g, khoang_cach_diem_anh_mm=khoang_cach_diem_anh_mm)
         if hd < 500.0:  # ignore empty mismatch extremes in mean
             hds.append(hd)
 

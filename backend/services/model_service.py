@@ -28,21 +28,21 @@ class InferenceBusyError(RuntimeError):
 class InferenceAdmission:
     """Bound active and waiting inference requests within one server process."""
 
-    def __init__(self, max_running=1, max_waiting=2, timeout_seconds=10.0):
+    def __init__(self, max_running=1, max_waiting=2, thoi_gian_cho_giay=10.0):
         if (
             type(max_running) is not int
             or not 1 <= max_running <= 64
             or type(max_waiting) is not int
             or not 0 <= max_waiting <= 256
-            or isinstance(timeout_seconds, bool)
-            or not isinstance(timeout_seconds, (int, float))
-            or not math.isfinite(timeout_seconds)
-            or not 0 < timeout_seconds <= 120
+            or isinstance(thoi_gian_cho_giay, bool)
+            or not isinstance(thoi_gian_cho_giay, (int, float))
+            or not math.isfinite(thoi_gian_cho_giay)
+            or not 0 < thoi_gian_cho_giay <= 120
         ):
             raise ValueError("Invalid inference admission limits")
         self._capacity = threading.BoundedSemaphore(max_running + max_waiting)
         self._running = threading.BoundedSemaphore(max_running)
-        self.timeout_seconds = float(timeout_seconds)
+        self.timeout_seconds = float(thoi_gian_cho_giay)
 
     @contextmanager
     def slot(self):
@@ -65,7 +65,7 @@ def _inference_admission_from_environment():
         return InferenceAdmission(
             max_running=int(os.getenv("APP_INFERENCE_MAX_RUNNING", "1")),
             max_waiting=int(os.getenv("APP_INFERENCE_MAX_WAITING", "2")),
-            timeout_seconds=float(os.getenv("APP_INFERENCE_WAIT_SECONDS", "10")),
+            thoi_gian_cho_giay=float(os.getenv("APP_INFERENCE_WAIT_SECONDS", "10")),
         )
     except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError("Invalid inference admission configuration") from exc
@@ -81,7 +81,7 @@ class BaseModelAdapter(ABC):
         self.is_loaded = False
 
     @abstractmethod
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         pass
 
     @abstractmethod
@@ -113,7 +113,7 @@ class BaseModelAdapter(ABC):
             "threshold": getattr(engine, "threshold", None) if self.is_loaded else None,
         }
 
-    def _record_primary_fallback(self, result: dict[str, Any]) -> dict[str, Any]:
+    def _ghi_nhan_du_phong_chinh(self, result: dict[str, Any]) -> dict[str, Any]:
         provenance = result.get("provenance")
         if not isinstance(provenance, dict):
             raise RuntimeError("Primary fallback did not return model provenance.")
@@ -121,7 +121,7 @@ class BaseModelAdapter(ABC):
         provenance["adapter_mode"] = self.ADAPTER_MODE
         return result
 
-    def _fallback_status(self) -> str:
+    def _trang_thai_du_phong(self) -> str:
         engine = getattr(self, "fallback_engine", None)
         architecture = getattr(engine, "architecture_name", None)
         if architecture:
@@ -175,7 +175,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
         self.architecture = self.engine.architecture_name
         self.is_loaded = self.engine.is_model_ready
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.weights_path = weights_path
         self.device = device
         engine_kwargs = dict(
@@ -239,7 +239,7 @@ class S4MAdapter(BaseModelAdapter):
         # is_loaded reflects whether a NATIVE checkpoint is present, not fallback availability
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         """S4M loading is unsupported; an existing path is not evidence of loaded weights."""
         self.is_loaded = False
         return False
@@ -247,7 +247,7 @@ class S4MAdapter(BaseModelAdapter):
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -268,7 +268,7 @@ class S4MAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native S4M inference is not implemented."
@@ -291,7 +291,7 @@ class UltraSAMAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         """UltraSAM loading is unsupported; an existing path is not evidence of loaded weights."""
         self.is_loaded = False
         return False
@@ -299,7 +299,7 @@ class UltraSAMAdapter(BaseModelAdapter):
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -320,7 +320,7 @@ class UltraSAMAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native UltraSAM inference is not implemented."
@@ -346,7 +346,7 @@ class DS2NetAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         """DS2Net loading is unsupported; an existing path is not evidence of loaded weights."""
         self.is_loaded = False
         return False
@@ -354,7 +354,7 @@ class DS2NetAdapter(BaseModelAdapter):
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -375,7 +375,7 @@ class DS2NetAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native DS2Net inference is not implemented."
@@ -400,7 +400,7 @@ class SovaSegAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         """SovaSeg loading is unsupported; an existing path is not evidence of loaded weights."""
         self.is_loaded = False
         return False
@@ -408,7 +408,7 @@ class SovaSegAdapter(BaseModelAdapter):
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -429,7 +429,7 @@ class SovaSegAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native SovaSeg inference is not implemented."
@@ -446,16 +446,16 @@ class TinyUSFMAdapter(BaseModelAdapter):
 
     ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
 
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
+    def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
             name="TinyUSFM Compact Foundation Model",
             version="1.0.0",
             architecture="TinyUSFM ViT-Tiny (5.5M Params + FPN Head)",
         )
-        self.fallback_engine = fallback_engine
+        self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         """Native TinyUSFM weights loader."""
         self.is_loaded = False
         return False
@@ -463,7 +463,7 @@ class TinyUSFMAdapter(BaseModelAdapter):
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -484,7 +484,7 @@ class TinyUSFMAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native TinyUSFM inference is not implemented."
@@ -500,23 +500,23 @@ class CSASegNetAdapter(BaseModelAdapter):
 
     ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
 
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
+    def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
             name="CSA-SegNet Attention Network",
             version="1.0.0",
             architecture="CSA-SegNet Dual Attention + SPPF Bottleneck",
         )
-        self.fallback_engine = fallback_engine
+        self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.is_loaded = False
         return False
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -537,7 +537,7 @@ class CSASegNetAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native CSA-SegNet inference is not implemented."
@@ -553,23 +553,23 @@ class MedSAMAdapter(BaseModelAdapter):
 
     ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
 
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
+    def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
             name="MedSAM Interactive Foundation Model",
             version="1.0.0",
             architecture="MedSAM ViT-B Promptable Segmentation",
         )
-        self.fallback_engine = fallback_engine
+        self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.is_loaded = False
         return False
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -590,7 +590,7 @@ class MedSAMAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native MedSAM inference is not implemented."
@@ -607,23 +607,23 @@ class MedNeXtAdapter(BaseModelAdapter):
 
     ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
 
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
+    def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
             name="MedNeXt Medical ConvNeXt",
             version="1.0.0",
             architecture="MedNeXt 7x7 Depthwise Inverted Bottleneck",
         )
-        self.fallback_engine = fallback_engine
+        self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.is_loaded = False
         return False
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
         info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._fallback_status()
+        info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
     def predict(
@@ -644,7 +644,7 @@ class MedNeXtAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._record_primary_fallback(res)
+            return self._ghi_nhan_du_phong_chinh(res)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             "native MedNeXt inference is not implemented."
@@ -655,7 +655,7 @@ class NNUNetAdapter(BaseModelAdapter):
     """
     Opt-in adapter for nnU-Net 2D PlainConvUNet (trained on MMOTU).
     Reference: MIC-DKFZ/nnUNet (Apache-2.0) + dynamic_network_architectures.
-    Default status: NOT loaded. Opt-in via load_weights() or explicit registry activation.
+    Default status: NOT loaded. Opt-in via tai_trong_so() or explicit registry activation.
     """
 
     ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
@@ -690,7 +690,7 @@ class NNUNetAdapter(BaseModelAdapter):
         self.checkpoint = None
         self.checksum = None
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         duong_dan = weights_path or self.default_weights_path
         if not duong_dan or not os.path.isfile(duong_dan):
             self.is_loaded = False
@@ -747,7 +747,7 @@ class NNUNetAdapter(BaseModelAdapter):
         info = super().get_info()
         info["adapter_mode"] = getattr(self, "ADAPTER_MODE", "FALLBACK_TO_PRIMARY_MODEL")
         if not self.is_loaded:
-            info["checkpoint_status"] = self._fallback_status()
+            info["checkpoint_status"] = self._trang_thai_du_phong()
         else:
             info["checkpoint_status"] = f"LOADED — native checkpoint: {self.checkpoint}"
             info["checksum"] = self.checksum
@@ -773,7 +773,7 @@ class NNUNetAdapter(BaseModelAdapter):
                     generate_overlay=generate_overlay,
                     **kwargs,
                 )
-                return self._record_primary_fallback(res)
+                return self._ghi_nhan_du_phong_chinh(res)
             raise RuntimeError(f"{self.name}: Checkpoint is not loaded and no fallback engine is available.")
 
         t0 = time.perf_counter()
@@ -796,7 +796,7 @@ class NNUNetAdapter(BaseModelAdapter):
 
         danh_sach_phep_do = {}
         if self.fallback_engine is not None:
-            danh_sach_phep_do = self.fallback_engine.extract_calipers_and_measurements(
+            danh_sach_phep_do = self.fallback_engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(
                 mat_na_nhi_phan,
                 pixel_spacing_mm=pixel_spacing_mm,
                 img_gray=padded_gray,
@@ -828,7 +828,7 @@ class NNUNetAdapter(BaseModelAdapter):
         }
 
 
-class CandidateModelAdapter(BaseModelAdapter):
+class BoChuyenDoiMoHinhUngVien(BaseModelAdapter):
     """
     Metadata-only entry for candidate or external checkpoints; no inference loader is implemented.
     """
@@ -844,7 +844,7 @@ class CandidateModelAdapter(BaseModelAdapter):
         self.checkpoint = checkpoint
         self.is_loaded = False
 
-    def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.is_loaded = False
         return False
 
@@ -864,7 +864,7 @@ def _get_candidate_models_file() -> str:
     return os.path.join(data_dir, "candidate_models.json")
 
 
-class ModelRegistry:
+class SoDangKyMoHinh:
     """
     Central registry for the manifest-selected serving model and metadata-only candidates.
     """
@@ -894,18 +894,18 @@ class ModelRegistry:
         self.register_adapter("ultrasam", UltraSAMAdapter(fallback_engine=primary_engine))
         self.register_adapter("ds2net", DS2NetAdapter(fallback_engine=primary_engine))
         self.register_adapter("sovaseg", SovaSegAdapter(fallback_engine=primary_engine))
-        self.register_adapter("tinyusfm", TinyUSFMAdapter(fallback_engine=primary_engine))
-        self.register_adapter("csasegnet", CSASegNetAdapter(fallback_engine=primary_engine))
-        self.register_adapter("medsam", MedSAMAdapter(fallback_engine=primary_engine))
-        self.register_adapter("mednext", MedNeXtAdapter(fallback_engine=primary_engine))
+        self.register_adapter("tinyusfm", TinyUSFMAdapter(engine_du_phong=primary_engine))
+        self.register_adapter("csasegnet", CSASegNetAdapter(engine_du_phong=primary_engine))
+        self.register_adapter("medsam", MedSAMAdapter(engine_du_phong=primary_engine))
+        self.register_adapter("mednext", MedNeXtAdapter(engine_du_phong=primary_engine))
         self.register_adapter("nnunet", NNUNetAdapter(fallback_engine=primary_engine))
 
         # File presence and a claimed hash do not mean native weights were loaded.
         # Only each adapter's loader may establish its readiness and provenance.
 
-        self.load_persisted_candidates()
+        self.tai_danh_sach_ung_vien_da_luu_ben_vung()
 
-    def load_persisted_candidates(self) -> None:
+    def tai_danh_sach_ung_vien_da_luu_ben_vung(self) -> None:
         filepath = _get_candidate_models_file()
         if os.path.isfile(filepath):
             try:
@@ -915,7 +915,7 @@ class ModelRegistry:
                         for c in candidates:
                             k = c.get("key")
                             if k and k not in self.adapters:
-                                self.adapters[k] = CandidateModelAdapter(
+                                self.adapters[k] = BoChuyenDoiMoHinhUngVien(
                                     name=c.get("name", k),
                                     version=c.get("version", "1.0.0"),
                                     architecture=c.get("architecture", "Candidate Checkpoint"),
@@ -924,11 +924,11 @@ class ModelRegistry:
             except Exception:
                 pass
 
-    def save_persisted_candidates(self) -> None:
+    def luu_danh_sach_ung_vien_da_luu_ben_vung(self) -> None:
         filepath = _get_candidate_models_file()
         candidates = []
         for k, v in self.adapters.items():
-            if isinstance(v, CandidateModelAdapter):
+            if isinstance(v, BoChuyenDoiMoHinhUngVien):
                 candidates.append(
                     {
                         "key": k,
@@ -966,7 +966,7 @@ class ModelRegistry:
     def get_adapter(self, key: str) -> BaseModelAdapter | None:
         return self.adapters.get(key)
 
-    def get_primary_adapter(self) -> BaseModelAdapter:
+    def lay_bo_chuyen_doi_chinh(self) -> BaseModelAdapter:
         adapter = self.adapters.get(self.primary_model_key)
         if adapter is None:
             return self.adapters["attention_unet"]
@@ -984,7 +984,7 @@ class ModelRegistry:
         **kwargs: Any,
     ) -> dict[str, Any]:
         if model_key is None:
-            adapter = self.get_primary_adapter()
+            adapter = self.lay_bo_chuyen_doi_chinh()
         else:
             adapter = self.adapters.get(model_key)
             if adapter is None:
@@ -1007,7 +1007,7 @@ class ModelRegistry:
 
     def get_admin_overview(self) -> dict[str, Any]:
         """Provides operational metrics for Admin / Engineering view."""
-        self.load_persisted_candidates()
+        self.tai_danh_sach_ung_vien_da_luu_ben_vung()
         primary = self.adapters.get(self.primary_model_key)
         engine = getattr(primary, "engine", None)
         selected_device = getattr(engine, "device", None)
@@ -1020,7 +1020,7 @@ class ModelRegistry:
         for ma_mo_hinh, adapter in self.adapters.items():
             model_info = adapter.get_info()
             model_info["model_id"] = ma_mo_hinh
-            model_info["is_candidate"] = isinstance(adapter, CandidateModelAdapter)
+            model_info["is_candidate"] = isinstance(adapter, BoChuyenDoiMoHinhUngVien)
             models_info.append(model_info)
         architecture = primary.engine.architecture_name if primary and primary.is_loaded else None
         if architecture and models_info:

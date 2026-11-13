@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from evaluation.error_analysis import rank_cases, render_case
+from evaluation.error_analysis import xep_hang_danh_sach_ca_benh, hien_thi_ca_benh
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,12 +31,12 @@ def test_groups_and_difference_colors(tmp_path):
     cv2.imwrite(str(img_path), orig)
 
     out_panel = tmp_path / "panel.png"
-    render_case(
-        image_path=img_path,
-        gt_mask=gt,
-        pred_mask=pred,
-        output_path=out_panel,
-        sample_id="test_sample"
+    hien_thi_ca_benh(
+        duong_dan_anh=img_path,
+        mat_na_nhan_chuan=gt,
+        mat_na_du_doan=pred,
+        duong_dan_dau_ra=out_panel,
+        ma_mau="test_sample"
     )
 
     assert out_panel.exists()
@@ -53,7 +53,7 @@ def test_median_ranking_and_ties():
         {"sample_id": "s2", "dice": 0.5, "fp_area_px": 5, "fn_area_px": 5, "under_fraction": 0.5, "over_fraction": 0.5, "hd95_px": 5.0, "gt_empty": False},
         {"sample_id": "s3", "dice": 0.9, "fp_area_px": 1, "fn_area_px": 1, "under_fraction": 0.1, "over_fraction": 0.1, "hd95_px": 1.0, "gt_empty": False},
     ]
-    groups = rank_cases(rows, k=1)
+    groups = xep_hang_danh_sach_ca_benh(rows, k=1)
     assert groups["best"] == ["s3"]
     assert groups["worst"] == ["s1"]
     assert groups["median"] == ["s2"]
@@ -70,17 +70,17 @@ def test_shape_mismatch_is_not_resized(tmp_path):
     pred = np.zeros((100, 100), dtype=np.uint8)
 
     with pytest.raises(ValueError, match="shape.*mismatch"):
-        render_case(
-            image_path=img_path,
-            gt_mask=mismatched_gt,
-            pred_mask=pred,
-            output_path=tmp_path / "fail.png",
-            sample_id="mismatch"
+        hien_thi_ca_benh(
+            duong_dan_anh=img_path,
+            mat_na_nhan_chuan=mismatched_gt,
+            mat_na_du_doan=pred,
+            duong_dan_dau_ra=tmp_path / "fail.png",
+            ma_mau="mismatch"
         )
 
 
 def test_html_escapes_annotation():
-    from evaluation.error_analysis import _generate_html_report
+    from evaluation.error_analysis import _sinh_bao_cao_html
     annotations = [{
         "sample_id": "s1",
         "groups": "worst",
@@ -89,7 +89,7 @@ def test_html_escapes_annotation():
         "reviewer_role": "Tester",
         "suggested_action": "Check <threshold>"
     }]
-    html = _generate_html_report(annotations, panel_dir=Path("panels"))
+    html = _sinh_bao_cao_html(annotations, thu_muc_bang=Path("panels"))
     assert "<border>" not in html
     assert "&lt;border&gt;" in html
     assert "&lt;tags&gt;" in html
@@ -101,6 +101,6 @@ def test_small_cohort_does_not_invent_cases():
         {"sample_id": "s1", "dice": 0.2, "fp_area_px": 0, "fn_area_px": 10, "under_fraction": 0.5, "over_fraction": 0.0, "hd95_px": 4.0, "gt_empty": False},
         {"sample_id": "s2", "dice": 0.8, "fp_area_px": 5, "fn_area_px": 0, "under_fraction": 0.0, "over_fraction": 0.5, "hd95_px": 2.0, "gt_empty": False},
     ]
-    groups = rank_cases(rows, k=5)
+    groups = xep_hang_danh_sach_ca_benh(rows, k=5)
     assert len(groups["best"]) == 2
     assert len(groups["worst"]) == 2

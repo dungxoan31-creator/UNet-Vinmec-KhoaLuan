@@ -31,7 +31,7 @@ from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
 from ai_training.loss import AdvancedHybridLoss
-from ai_training.train_baseline_unet import validate_training_split_integrity
+from ai_training.train_baseline_unet import kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
 
 GRAY_MEAN = 0.449
 GRAY_STD = 0.226
@@ -45,7 +45,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def normalize_grayscale(images: torch.Tensor) -> torch.Tensor:
+def chuan_hoa_grayscale(images: torch.Tensor) -> torch.Tensor:
     return (images - GRAY_MEAN) / GRAY_STD
 
 
@@ -103,7 +103,7 @@ def validate_splits(train_dataset, val_dataset, manifest: dict) -> None:
         raise ValueError(f"Train/Validation image SHA-256 overlap: {len(overlap)}")
 
 
-def evaluate_loader(
+def danh_gia_loader(
     model: nn.Module,
     loader: DataLoader,
     criterion: nn.Module,
@@ -116,7 +116,7 @@ def evaluate_loader(
     metrics = {k: [] for k in ("dice", "iou", "recall", "precision", "specificity")}
     with torch.no_grad():
         for batch in loader:
-            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_anh = chuan_hoa_grayscale(batch["image"].to(device, non_blocking=True))
             danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
             with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
@@ -139,14 +139,14 @@ def evaluate_loader(
     }
 
 
-def run_training(
-    split_dir: Path,
-    output_dir: Path,
-    encoder_name: str = "resnet34",
-    attention_type: str | None = "scse",
-    init_checkpoint: Path | None = None,
+def chay_huan_luyen(
+    thu_muc_tap_chia: Path,
+    thu_muc_dau_ra: Path,
+    ten_encoder: str = "resnet34",
+    loai_attention: str | None = "scse",
+    checkpoint_khoi_tao: Path | None = None,
     epochs: int = 25,
-    batch_size: int = 2,
+    kich_thuoc_batch: int = 2,
     gradient_accumulation_steps: int = 2,
     encoder_lr: float = 2e-5,
     decoder_lr: float = 1e-4,
@@ -162,31 +162,31 @@ def run_training(
         torch.backends.cudnn.benchmark = False
         torch.cuda.empty_cache()
 
-    split_dir = split_dir.resolve()
-    output_dir = output_dir.resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_tap_chia = thu_muc_tap_chia.resolve()
+    thu_muc_dau_ra = thu_muc_dau_ra.resolve()
+    thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
 
-    split_integrity = validate_training_split_integrity(split_dir)
-    manifest = json.loads((split_dir / "manifest.json").read_text(encoding="utf-8"))
+    split_integrity = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(thu_muc_tap_chia)
+    manifest = json.loads((thu_muc_tap_chia / "manifest.json").read_text(encoding="utf-8"))
     split_provenance = {
-        "split_dir": str(split_dir),
-        "manifest_sha256": sha256_file(split_dir / "manifest.json"),
-        "train_csv_sha256": sha256_file(split_dir / "train.csv"),
-        "validation_csv_sha256": sha256_file(split_dir / "val.csv"),
-        "test_csv_sha256": sha256_file(split_dir / "test.csv"),
+        "split_dir": str(thu_muc_tap_chia),
+        "manifest_sha256": sha256_file(thu_muc_tap_chia / "manifest.json"),
+        "train_csv_sha256": sha256_file(thu_muc_tap_chia / "train.csv"),
+        "validation_csv_sha256": sha256_file(thu_muc_tap_chia / "val.csv"),
+        "test_csv_sha256": sha256_file(thu_muc_tap_chia / "test.csv"),
     }
     tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(
-        str(split_dir / "train.csv"),
+        str(thu_muc_tap_chia / "train.csv"),
         is_train=True,
         seed=seed,
     )
-    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "val.csv"), is_train=False)
     validate_splits(tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest)
 
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
         tap_du_lieu_huan_luyen,
-        batch_size=batch_size,
+        batch_size=kich_thuoc_batch,
         shuffle=True,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
@@ -194,23 +194,23 @@ def run_training(
     )
     val_loader = DataLoader(
         tap_du_lieu_kiem_dinh,
-        batch_size=batch_size,
+        batch_size=kich_thuoc_batch,
         shuffle=False,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    pretrained_weights = "imagenet" if init_checkpoint is None else None
+    pretrained_weights = "imagenet" if checkpoint_khoi_tao is None else None
     mo_hinh = build_boosted_model(
-        encoder_name=encoder_name,
-        attention_type=attention_type,
+        encoder_name=ten_encoder,
+        attention_type=loai_attention,
         pretrained_weights=pretrained_weights,
     ).to(device)
 
-    if init_checkpoint is not None and init_checkpoint.is_file():
-        print(f"Loading pre-trained checkpoint: {init_checkpoint}", flush=True)
-        state_dict = torch.load(init_checkpoint, map_location=device, weights_only=True)
+    if checkpoint_khoi_tao is not None and checkpoint_khoi_tao.is_file():
+        print(f"Loading pre-trained checkpoint: {checkpoint_khoi_tao}", flush=True)
+        state_dict = torch.load(checkpoint_khoi_tao, map_location=device, weights_only=True)
         model_dict = mo_hinh.state_dict()
         filtered_dict = {k: v for k, v in state_dict.items() if k in model_dict and v.shape == model_dict[k].shape}
         print(f"Loaded {len(filtered_dict)}/{len(model_dict)} tensor layers from pre-trained checkpoint.", flush=True)
@@ -231,8 +231,8 @@ def run_training(
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
 
-    best_checkpoint_path = output_dir / f"boosted_{encoder_name}_{attention_type or 'noatt'}_best.pth"
-    last_checkpoint_path = output_dir / f"boosted_{encoder_name}_{attention_type or 'noatt'}_last.pth"
+    best_checkpoint_path = thu_muc_dau_ra / f"boosted_{ten_encoder}_{loai_attention or 'noatt'}_best.pth"
+    last_checkpoint_path = thu_muc_dau_ra / f"boosted_{ten_encoder}_{loai_attention or 'noatt'}_last.pth"
 
     best_dice = -1.0
     best_epoch = 0
@@ -242,7 +242,7 @@ def run_training(
 
     print(
         f"Starting training on {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})"
-        f" for {epochs} epochs | batch_size={batch_size} (accum={gradient_accumulation_steps}) "
+        f" for {epochs} epochs | batch_size={kich_thuoc_batch} (accum={gradient_accumulation_steps}) "
         f"| encoder_lr={encoder_lr}, decoder_lr={decoder_lr}",
         flush=True,
     )
@@ -255,7 +255,7 @@ def run_training(
         optimizer.zero_grad(set_to_none=True)
 
         for step, batch in enumerate(train_loader):
-            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_anh = chuan_hoa_grayscale(batch["image"].to(device, non_blocking=True))
             danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
             with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
@@ -282,7 +282,7 @@ def run_training(
         }
 
         # Fast Validation with AMP FP16
-        val_stats = evaluate_loader(
+        val_stats = danh_gia_loader(
             model=mo_hinh,
             loader=val_loader,
             criterion=criterion,
@@ -312,7 +312,7 @@ def run_training(
             "epoch_seconds": epoch_duration,
         }
         lich_su.append(ban_ghi)
-        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
+        (thu_muc_dau_ra / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
 
         print(
             f"Epoch {epoch:02d}/{epochs} | Train Loss: {train_stats['loss']:.4f}, Dice: {train_stats['dice']:.4f} | "
@@ -330,7 +330,7 @@ def run_training(
     mo_hinh.load_state_dict(torch.load(best_checkpoint_path, map_location=device, weights_only=True))
     threshold_results = {}
     for th in [0.30, 0.35, 0.40, 0.45, 0.50]:
-        th_stats = evaluate_loader(mo_hinh, val_loader, criterion, device, tta_horizontal_flip=True, threshold=th)
+        th_stats = danh_gia_loader(mo_hinh, val_loader, criterion, device, tta_horizontal_flip=True, threshold=th)
         threshold_results[f"threshold_{th:.2f}"] = th_stats
         print(
             f"TTA Threshold {th:.2f} -> Dice: {th_stats['dice']:.4f}, IoU: {th_stats['iou']:.4f}, "
@@ -339,10 +339,10 @@ def run_training(
         )
 
     run_summary = {
-        "architecture": f"U-Net++ ({encoder_name}) with {attention_type or 'no'} attention",
-        "encoder": encoder_name,
-        "attention": attention_type,
-        "init_checkpoint": str(init_checkpoint) if init_checkpoint else "imagenet",
+        "architecture": f"U-Net++ ({ten_encoder}) with {loai_attention or 'no'} attention",
+        "encoder": ten_encoder,
+        "attention": loai_attention,
+        "init_checkpoint": str(checkpoint_khoi_tao) if checkpoint_khoi_tao else "imagenet",
         "split_integrity": split_integrity,
         "split_provenance": split_provenance,
         "loss": "AdvancedHybridLoss(0.5 FocalTversky + 0.3 SoftDice + 0.2 BCE)",
@@ -357,7 +357,7 @@ def run_training(
         "patient_level_independence_verified": False,
         "test_split_used_for_training_or_selection": False,
     }
-    (output_dir / "run_summary.json").write_text(json.dumps(run_summary, indent=2) + "\n", encoding="utf-8")
+    (thu_muc_dau_ra / "run_summary.json").write_text(json.dumps(run_summary, indent=2) + "\n", encoding="utf-8")
     return run_summary
 
 
@@ -377,14 +377,14 @@ if __name__ == "__main__":
 
     split_dir = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10-06"
     init_ckpt = Path(args.init_checkpoint) if args.init_checkpoint else None
-    run_training(
-        split_dir=split_dir,
-        output_dir=ROOT / args.output_dir,
-        encoder_name=args.encoder,
-        attention_type=args.attention if args.attention != "none" else None,
-        init_checkpoint=init_ckpt,
+    chay_huan_luyen(
+        thu_muc_tap_chia=split_dir,
+        thu_muc_dau_ra=ROOT / args.output_dir,
+        ten_encoder=args.encoder,
+        loai_attention=args.attention if args.attention != "none" else None,
+        checkpoint_khoi_tao=init_ckpt,
         epochs=args.epochs,
-        batch_size=args.batch_size,
+        kich_thuoc_batch=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         encoder_lr=args.encoder_lr,
         decoder_lr=args.decoder_lr,

@@ -1,6 +1,6 @@
 """MMOTU global image-category label IDs and their published class names."""
 
-MMOTU_8_CLASSES = (
+DANH_SACH_LOP_MMOTU_8 = (
     "chocolate_cyst",
     "serous_cystadenoma",
     "teratoma",
@@ -12,7 +12,7 @@ MMOTU_8_CLASSES = (
 )
 
 
-def mmotu_class_name(class_id: int) -> str:
-    if type(class_id) is not int or not 0 <= class_id < len(MMOTU_8_CLASSES):
+def ten_lop_mmotu(class_id: int) -> str:
+    if type(class_id) is not int or not 0 <= class_id < len(DANH_SACH_LOP_MMOTU_8):
         raise ValueError(f"MMOTU class ID must be an integer from 0 to 7, got {class_id!r}")
-    return MMOTU_8_CLASSES[class_id]
+    return DANH_SACH_LOP_MMOTU_8[class_id]

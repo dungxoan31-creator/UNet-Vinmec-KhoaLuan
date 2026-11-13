@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 from backend.db.database import Base
 from scripts.migrate_sqlite_to_postgres import (
     TABLE_ORDER,
-    canonical_row_hash,
-    checksum_rows,
-    compute_sqlite_table_stats,
+    ma_bam_hang_chuan_tac,
+    tinh_ma_kiem_tra_hang,
+    tinh_thong_ke_bang_sqlite,
     migrate,
     verify_postgresql_constraints_and_indexes,
 )
@@ -19,8 +19,8 @@ from scripts.migrate_sqlite_to_postgres import (
 def test_canonical_row_hash_is_deterministic():
     row1 = {"id": 1, "name": "test", "data": None, "is_active": True}
     row2 = {"data": None, "is_active": True, "id": 1, "name": "test"}
-    assert canonical_row_hash(row1) == canonical_row_hash(row2)
-    assert len(canonical_row_hash(row1)) == 64
+    assert ma_bam_hang_chuan_tac(row1) == ma_bam_hang_chuan_tac(row2)
+    assert len(ma_bam_hang_chuan_tac(row1)) == 64
 
 
 def test_checksum_rows_is_independent_of_database_row_return_order():
@@ -30,8 +30,8 @@ def test_checksum_rows_is_independent_of_database_row_return_order():
         {"id": "3", "value": "gamma"},
     ]
 
-    assert checksum_rows(rows) == checksum_rows(list(reversed(rows)))
-    assert checksum_rows(rows) != checksum_rows(rows[:-1])
+    assert tinh_ma_kiem_tra_hang(rows) == tinh_ma_kiem_tra_hang(list(reversed(rows)))
+    assert tinh_ma_kiem_tra_hang(rows) != tinh_ma_kiem_tra_hang(rows[:-1])
 
 
 def test_compute_sqlite_table_stats(tmp_path):
@@ -41,12 +41,12 @@ def test_compute_sqlite_table_stats(tmp_path):
     conn.execute("INSERT INTO test_tab VALUES (1, 'alpha'), (2, 'beta')")
     conn.commit()
 
-    count, chk = compute_sqlite_table_stats(conn, "test_tab")
+    count, chk = tinh_thong_ke_bang_sqlite(conn, "test_tab")
     assert count == 2
     assert len(chk) == 64
 
     # Non-existent table returns 0
-    empty_count, empty_chk = compute_sqlite_table_stats(conn, "missing_tab")
+    empty_count, empty_chk = tinh_thong_ke_bang_sqlite(conn, "missing_tab")
     assert empty_count == 0
     conn.close()
 

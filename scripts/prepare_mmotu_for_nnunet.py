@@ -51,19 +51,19 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_split_records(csv_path: Path) -> list[dict[str, str]]:
+def tai_danh_sach_ban_ghi_tap_chia(duong_dan_csv: Path) -> list[dict[str, str]]:
     """Load case records from a split CSV file."""
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Split CSV not found: {csv_path}")
+    if not duong_dan_csv.exists():
+        raise FileNotFoundError(f"Split CSV not found: {duong_dan_csv}")
     danh_sach_ban_ghi = []
-    with csv_path.open("r", encoding="utf-8") as stream:
+    with duong_dan_csv.open("r", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
         for row in reader:
             danh_sach_ban_ghi.append(dict(row))
     return danh_sach_ban_ghi
 
 
-def convert_single_case(
+def chuyen_doi_ca_benh_don(
     case_id: str,
     src_image_path: Path,
     src_mask_path: Path,
@@ -145,10 +145,10 @@ def convert_single_case(
         return case_id, False, str(exc)
 
 
-def generate_nnunet_dataset_json(
+def sinh_json_tap_du_lieu_nnunet(
     output_folder: Path,
-    num_training_cases: int,
-    dataset_name: str = "MMOTU",
+    so_luong_ca_benh_huan_luyen: int,
+    ten_tap_du_lieu: str = "MMOTU",
     channel_name: str = "US",
     file_ending: str = ".png",
     dry_run: bool = False,
@@ -162,9 +162,9 @@ def generate_nnunet_dataset_json(
             "background": 0,
             "lesion": 1,
         },
-        "numTraining": num_training_cases,
+        "numTraining": so_luong_ca_benh_huan_luyen,
         "file_ending": file_ending,
-        "name": dataset_name,
+        "name": ten_tap_du_lieu,
         "description": "MMOTU 2D Ultrasound Ovarian Lesion Binary Segmentation (Ceiling Benchmark)",
         "reference": "MMOTU Dataset (OTU_2d) / Graduation Thesis Benchmark",
         "licence": "Research purpose only (MMOTU dataset terms apply)",
@@ -181,8 +181,8 @@ def generate_nnunet_dataset_json(
 
 
 def generate_splits_final_json(
-    train_ids: list[str],
-    val_ids: list[str],
+    danh_sach_ma_huan_luyen: list[str],
+    danh_sach_ma_kiem_dinh: list[str],
     output_folder: Path,
     num_folds: int = 5,
     dry_run: bool = False,
@@ -196,12 +196,12 @@ def generate_splits_final_json(
 
     # Fold 0: Exact official MMOTU split
     splits.append({
-        "train": sorted(train_ids),
-        "val": sorted(val_ids),
+        "train": sorted(danh_sach_ma_huan_luyen),
+        "val": sorted(danh_sach_ma_kiem_dinh),
     })
 
     # Synthetic cross-validation folds if 5 folds requested
-    all_ids = sorted(train_ids + val_ids)
+    all_ids = sorted(danh_sach_ma_huan_luyen + danh_sach_ma_kiem_dinh)
     n = len(all_ids)
     fold_size = n // num_folds
 
@@ -223,21 +223,21 @@ def generate_splits_final_json(
     return splits
 
 
-def prepare_mmotu_dataset(
-    train_csv: Path,
-    val_csv: Path,
-    output_dir: Path,
-    dataset_name: str = "MMOTU",
+def chuan_bi_tap_du_lieu_mmotu(
+    csv_huan_luyen: Path,
+    csv_kiem_dinh: Path,
+    thu_muc_dau_ra: Path,
+    ten_tap_du_lieu: str = "MMOTU",
     channel_name: str = "US",
-    val_mode: str = "train_with_split",
-    file_mode: str = "copy",
+    che_do_kiem_dinh: str = "train_with_split",
+    che_do_tep: str = "copy",
     limit: int | None = None,
     dry_run: bool = False,
     num_workers: int = 4,
 ) -> dict[str, Any]:
     """Execute complete dataset transformation into nnU-Net v2 format."""
-    danh_sach_ban_ghi_huan_luyen = load_split_records(train_csv)
-    danh_sach_ban_ghi_kiem_dinh = load_split_records(val_csv)
+    danh_sach_ban_ghi_huan_luyen = tai_danh_sach_ban_ghi_tap_chia(csv_huan_luyen)
+    danh_sach_ban_ghi_kiem_dinh = tai_danh_sach_ban_ghi_tap_chia(csv_kiem_dinh)
 
     if limit is not None and limit > 0:
         # Distribute limit proportionally between train and val
@@ -247,15 +247,15 @@ def prepare_mmotu_dataset(
         danh_sach_ban_ghi_huan_luyen = danh_sach_ban_ghi_huan_luyen[:train_lim]
         danh_sach_ban_ghi_kiem_dinh = danh_sach_ban_ghi_kiem_dinh[:val_lim]
 
-    images_tr = output_dir / "imagesTr"
-    labels_tr = output_dir / "labelsTr"
-    images_ts = output_dir / "imagesTs"
-    labels_ts = output_dir / "labelsTs"
+    images_tr = thu_muc_dau_ra / "imagesTr"
+    labels_tr = thu_muc_dau_ra / "labelsTr"
+    images_ts = thu_muc_dau_ra / "imagesTs"
+    labels_ts = thu_muc_dau_ra / "labelsTs"
 
     if not dry_run:
         images_tr.mkdir(parents=True, exist_ok=True)
         labels_tr.mkdir(parents=True, exist_ok=True)
-        if val_mode == "test":
+        if che_do_kiem_dinh == "test":
             images_ts.mkdir(parents=True, exist_ok=True)
             labels_ts.mkdir(parents=True, exist_ok=True)
 
@@ -271,9 +271,9 @@ def prepare_mmotu_dataset(
         mask_src = (ROOT / row["mask_path"]).resolve()
         dst_img = images_tr / f"{cid}_0000.png"
         dst_mask = labels_tr / f"{cid}.png"
-        tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
+        tasks.append((cid, img_src, mask_src, dst_img, dst_mask, che_do_tep, dry_run))
 
-    if val_mode == "train_with_split":
+    if che_do_kiem_dinh == "train_with_split":
         for row in danh_sach_ban_ghi_kiem_dinh:
             cid = row["case_id"]
             danh_sach_ma_ca_benh_kiem_dinh.append(cid)
@@ -281,10 +281,10 @@ def prepare_mmotu_dataset(
             mask_src = (ROOT / row["mask_path"]).resolve()
             dst_img = images_tr / f"{cid}_0000.png"
             dst_mask = labels_tr / f"{cid}.png"
-            tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
+            tasks.append((cid, img_src, mask_src, dst_img, dst_mask, che_do_tep, dry_run))
         num_training = len(danh_sach_ban_ghi_huan_luyen) + len(danh_sach_ban_ghi_kiem_dinh)
         num_testing = 0
-    elif val_mode == "test":
+    elif che_do_kiem_dinh == "test":
         for row in danh_sach_ban_ghi_kiem_dinh:
             cid = row["case_id"]
             danh_sach_ma_ca_benh_kiem_dinh.append(cid)
@@ -292,11 +292,11 @@ def prepare_mmotu_dataset(
             mask_src = (ROOT / row["mask_path"]).resolve()
             dst_img = images_ts / f"{cid}_0000.png"
             dst_mask = labels_ts / f"{cid}.png"
-            tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
+            tasks.append((cid, img_src, mask_src, dst_img, dst_mask, che_do_tep, dry_run))
         num_training = len(danh_sach_ban_ghi_huan_luyen)
         num_testing = len(danh_sach_ban_ghi_kiem_dinh)
     else:
-        raise ValueError(f"Unknown val_mode: {val_mode}. Choose 'train_with_split' or 'test'.")
+        raise ValueError(f"Unknown val_mode: {che_do_kiem_dinh}. Choose 'train_with_split' or 'test'.")
 
     # Run conversion tasks
     errors: list[str] = []
@@ -304,7 +304,7 @@ def prepare_mmotu_dataset(
         with ThreadPoolExecutor(max_workers=num_workers) as executor:
             futures = [
                 executor.submit(
-                    convert_single_case,
+                    chuyen_doi_ca_benh_don,
                     t[0], t[1], t[2], t[3], t[4], t[5], t[6]
                 )
                 for t in tasks
@@ -315,7 +315,7 @@ def prepare_mmotu_dataset(
                     errors.append(f"Case {cid}: {err}")
     else:
         for t in tasks:
-            cid, success, err = convert_single_case(t[0], t[1], t[2], t[3], t[4], t[5], t[6])
+            cid, success, err = chuyen_doi_ca_benh_don(t[0], t[1], t[2], t[3], t[4], t[5], t[6])
             if not success:
                 errors.append(f"Case {cid}: {err}")
 
@@ -323,10 +323,10 @@ def prepare_mmotu_dataset(
         raise RuntimeError(f"Encountered {len(errors)} conversion errors:\n" + "\n".join(errors[:10]))
 
     # Create dataset.json
-    dataset_json = generate_nnunet_dataset_json(
-        output_folder=output_dir,
-        num_training_cases=num_training,
-        dataset_name=dataset_name,
+    dataset_json = sinh_json_tap_du_lieu_nnunet(
+        output_folder=thu_muc_dau_ra,
+        so_luong_ca_benh_huan_luyen=num_training,
+        ten_tap_du_lieu=ten_tap_du_lieu,
         channel_name=channel_name,
         file_ending=".png",
         dry_run=dry_run,
@@ -334,22 +334,22 @@ def prepare_mmotu_dataset(
 
     # Create splits_final.json
     generate_splits_final_json(
-        train_ids=danh_sach_ma_ca_benh_huan_luyen,
-        val_ids=danh_sach_ma_ca_benh_kiem_dinh,
-        output_folder=output_dir,
+        danh_sach_ma_huan_luyen=danh_sach_ma_ca_benh_huan_luyen,
+        danh_sach_ma_kiem_dinh=danh_sach_ma_ca_benh_kiem_dinh,
+        output_folder=thu_muc_dau_ra,
         dry_run=dry_run,
     )
 
     # Create manifest.json with full disclosure
     manifest = {
-        "dataset_name": dataset_name,
-        "output_dir": output_dir.as_posix(),
+        "dataset_name": ten_tap_du_lieu,
+        "output_dir": thu_muc_dau_ra.as_posix(),
         "task": "2D Ultrasound Ovarian Lesion Binary Segmentation",
         "split_level": "image-level",
         "patient_identity_available": False,
         "patient_level_independence_verified": False,
-        "val_mode": val_mode,
-        "file_mode": file_mode,
+        "val_mode": che_do_kiem_dinh,
+        "file_mode": che_do_tep,
         "dry_run": dry_run,
         "num_training_cases": num_training,
         "num_testing_cases": num_testing,
@@ -358,22 +358,22 @@ def prepare_mmotu_dataset(
         "channel_names": dataset_json["channel_names"],
         "labels": dataset_json["labels"],
         "source_splits": {
-            "train_csv": train_csv.relative_to(ROOT).as_posix() if train_csv.is_relative_to(ROOT) else str(train_csv),
-            "val_csv": val_csv.relative_to(ROOT).as_posix() if val_csv.is_relative_to(ROOT) else str(val_csv),
+            "train_csv": csv_huan_luyen.relative_to(ROOT).as_posix() if csv_huan_luyen.is_relative_to(ROOT) else str(csv_huan_luyen),
+            "val_csv": csv_kiem_dinh.relative_to(ROOT).as_posix() if csv_kiem_dinh.is_relative_to(ROOT) else str(csv_kiem_dinh),
         },
-        "splits_final_json": (output_dir / "splits_final.json").as_posix(),
+        "splits_final_json": (thu_muc_dau_ra / "splits_final.json").as_posix(),
         "nnunet_env_setup": {
-            "nnUNet_raw": str(output_dir.parent.resolve()),
-            "nnUNet_preprocessed_target": f"nnUNet_preprocessed/{output_dir.name}",
+            "nnUNet_raw": str(thu_muc_dau_ra.parent.resolve()),
+            "nnUNet_preprocessed_target": f"nnUNet_preprocessed/{thu_muc_dau_ra.name}",
             "splits_final_instruction": (
-                f"Copy {output_dir / 'splits_final.json'} into "
-                f"$env:nnUNet_preprocessed/{output_dir.name}/splits_final.json after plan_and_preprocess."
+                f"Copy {thu_muc_dau_ra / 'splits_final.json'} into "
+                f"$env:nnUNet_preprocessed/{thu_muc_dau_ra.name}/splits_final.json after plan_and_preprocess."
             ),
         },
     }
 
     if not dry_run:
-        target_manifest = output_dir / "manifest.json"
+        target_manifest = thu_muc_dau_ra / "manifest.json"
         with target_manifest.open("w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
 
@@ -504,14 +504,14 @@ def main() -> None:
     print(f"Dry run          : {args.dry_run}")
     print("=" * 60)
 
-    manifest = prepare_mmotu_dataset(
-        train_csv=train_csv,
-        val_csv=val_csv,
-        output_dir=output_dir,
-        dataset_name=args.dataset_name,
+    manifest = chuan_bi_tap_du_lieu_mmotu(
+        csv_huan_luyen=train_csv,
+        csv_kiem_dinh=val_csv,
+        thu_muc_dau_ra=output_dir,
+        ten_tap_du_lieu=args.dataset_name,
         channel_name=args.channel_name,
-        val_mode=args.val_mode,
-        file_mode=args.file_mode,
+        che_do_kiem_dinh=args.val_mode,
+        che_do_tep=args.file_mode,
         limit=args.limit,
         dry_run=args.dry_run,
         num_workers=args.num_workers,

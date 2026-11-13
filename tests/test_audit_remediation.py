@@ -23,7 +23,7 @@ def test_watershed_failure_is_not_zero(monkeypatch):
     monkeypatch.setattr("backend.services.morphology_extractor.separate_and_count_follicles", fail)
     mat_na = np.zeros((64, 64), np.uint8)
     cv2.circle(mat_na, (30, 30), 10, 1, -1)
-    result = InferenceEngine.__new__(InferenceEngine).extract_calipers_and_measurements(mat_na, 0.1)["follicles"]
+    result = InferenceEngine.__new__(InferenceEngine).trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, 0.1)["follicles"]
     assert result["analysis_status"] == "FAILED"
     assert result["count"] is None
     assert result["count_in_range"] is None
@@ -61,11 +61,11 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
-    from test_dicom_scope_guard import make_dicom
+    from test_dicom_scope_guard import tao_dicom
 
     from backend.app.main import app
     from backend.app.routers import inference
-    from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, get_db
+    from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, lay_db
 
     engine = create_engine(f"sqlite:///{tmp_path / 'audit.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -78,7 +78,7 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
     def temporary_db():
         with Session(engine) as db:
             yield db
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "s")
@@ -87,7 +87,7 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
                 "X-Case-Expected-Revision": "0",
             }
-            content = make_dicom("US")
+            content = tao_dicom("US")
             first = client.post("/api/upload", headers=headers, data={"study_id": "s", "laterality": "R"}, files={"file": ("first.dcm", content, "application/dicom")})
             headers["X-Case-Expected-Revision"] = "1"
             second = client.post("/api/upload", headers=headers, data={"study_id": "s", "laterality": "L"}, files={"file": ("second.dcm", content, "application/dicom")})
@@ -96,7 +96,7 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
         with Session(engine) as db:
             assert db.query(ImageModel).filter_by(study_id="s").count() == 1
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
@@ -132,11 +132,11 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
-    from test_dicom_scope_guard import make_dicom
+    from test_dicom_scope_guard import tao_dicom
 
     from backend.app.main import app
     from backend.app.routers import inference
-    from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, get_db
+    from backend.db.database import Base, ImageModel, PatientModel, StudyModel, UserModel, lay_db
 
     engine = create_engine(f"sqlite:///{tmp_path / 'concurrent.db'}", connect_args={"check_same_thread": False, "timeout": 30})
     Base.metadata.create_all(engine)
@@ -149,7 +149,7 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
     def temporary_db():
         with Session(engine) as db:
             yield db
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     barrier = Barrier(2)
     decode = inference.decode_ultrasound_image
     def synchronized_decode(path):
@@ -157,7 +157,7 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
         barrier.wait(timeout=10)
         return anh
     monkeypatch.setattr(inference, "decode_ultrasound_image", synchronized_decode)
-    content = make_dicom("US")
+    content = tao_dicom("US")
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "s")
@@ -177,5 +177,5 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
             assert db.query(ImageModel).filter_by(study_id="s").count() == 1
         assert len(list(tmp_path.glob("*.dcm"))) == 1
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

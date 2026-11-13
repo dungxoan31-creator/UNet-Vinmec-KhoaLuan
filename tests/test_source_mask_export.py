@@ -15,7 +15,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.services.inference_engine import InferenceEngine
 from backend.services.preprocessor import UltrasoundPreprocessor
@@ -26,9 +26,9 @@ pytestmark = pytest.mark.usefixtures("doctor_access")
 def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease, monkeypatch):
     from backend.app.config import model_registry
     from backend.app.main import app
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     engine = create_engine(f"sqlite:///{tmp_path / 'masks.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -41,8 +41,8 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
     mat_na_tho[100:150, 100:150] = 1
     reviewed_mask = np.zeros_like(nguon)
     reviewed_mask[100:150, 300:350] = 1
-    raw_512, _ = preprocessor.letterbox_resize(mat_na_tho, is_mask=True)
-    reviewed_512, _ = preprocessor.letterbox_resize(reviewed_mask, is_mask=True)
+    raw_512, _ = preprocessor.letterbox_resize(mat_na_tho, la_mat_na=True)
+    reviewed_512, _ = preprocessor.letterbox_resize(reviewed_mask, la_mat_na=True)
 
     with Session(engine) as db:
         db.add(UserModel(id="test-doctor", username="test-doctor", full_name="Test Doctor", role="DOCTOR"))
@@ -57,18 +57,18 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
         with Session(engine) as db:
             yield db
 
-    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "study")
-            lease_headers = {
+            headers_quyen_giu = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
             }
             reviewed = client.get("/api/images/image/mask.png?kind=reviewed")
             raw = client.get("/api/images/image/mask.png?kind=ai")
             rejected_without_lease = client.post("/api/v1/segment?image_id=image")
-            uncalibrated = client.post("/api/v1/segment?image_id=image", headers=lease_headers)
+            uncalibrated = client.post("/api/v1/segment?image_id=image", headers=headers_quyen_giu)
         assert reviewed.status_code == 200
         assert raw.status_code == 200
         assert rejected_without_lease.status_code == 423
@@ -81,5 +81,5 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
         assert reviewed_png[125, 325] == 255 and reviewed_png[125, 125] == 0
         assert raw_png[125, 125] == 255 and raw_png[125, 325] == 0
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

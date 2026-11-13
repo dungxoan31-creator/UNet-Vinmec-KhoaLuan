@@ -34,7 +34,7 @@ except ImportError:
         return original
 
 
-def load_protocol(path: Path) -> dict[str, Any]:
+def tai_quy_trinh(path: Path) -> dict[str, Any]:
     """Load and validate the frozen protocol JSON."""
     if not path.is_file():
         raise FileNotFoundError(f"Protocol file not found: {path}")
@@ -50,7 +50,7 @@ def load_protocol(path: Path) -> dict[str, Any]:
     return data
 
 
-def load_cases(root: Path, manifest: Path) -> list[dict[str, Any]]:
+def tai_danh_sach_ca_benh(root: Path, manifest: Path) -> list[dict[str, Any]]:
     """Load and validate normalized manifest v1 CSV rows."""
     if not manifest.is_file():
         raise FileNotFoundError(f"Manifest file not found: {manifest}")
@@ -76,7 +76,7 @@ def load_cases(root: Path, manifest: Path) -> list[dict[str, Any]]:
     return danh_sach_ca_benh
 
 
-def normalize_reference(mask: np.ndarray) -> np.ndarray:
+def chuan_hoa_tham_chieu(mask: np.ndarray) -> np.ndarray:
     """Validate 2D mask and normalize values in {0, 255} to {0, 1}."""
     if mask.ndim != 2:
         raise ValueError(f"Reference mask must be 2D, got shape {mask.shape}")
@@ -104,22 +104,22 @@ def _check_safe_relative_path(root: Path, rel_path_str: str) -> Path | None:
         return None
 
 
-def _resolve_safe_dataset_path(root: Path, recorded: Any, sample_id: str, field: str) -> tuple[Path | None, str | None]:
+def _xac_dinh_duong_dan_tap_du_lieu_an_toan(root: Path, recorded: Any, ma_mau: str, field: str) -> tuple[Path | None, str | None]:
     if not isinstance(recorded, str) or not recorded.strip():
-        return None, f"Sample '{sample_id}': {field} must be a non-empty path"
+        return None, f"Sample '{ma_mau}': {field} must be a non-empty path"
     try:
         resolved = resolve_dataset_path(root, recorded.strip()).resolve()
         resolved.relative_to(root.resolve())
     except (OSError, RuntimeError, TypeError, ValueError):
-        return None, f"Sample '{sample_id}': {field} escapes root or cannot be resolved: {recorded}"
+        return None, f"Sample '{ma_mau}': {field} escapes root or cannot be resolved: {recorded}"
     return resolved, None
 
 
-def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, Any], run_kind: str) -> dict[str, Any]:
+def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protocol: dict[str, Any], loai_chay: str) -> dict[str, Any]:
     """Audit dataset inputs, geometry, hashes, and data independence gate."""
     allowed_runs = protocol.get("run_kinds", [])
-    if run_kind not in allowed_runs:
-        raise ValueError(f"Unknown run_kind '{run_kind}'. Allowed: {allowed_runs}")
+    if loai_chay not in allowed_runs:
+        raise ValueError(f"Unknown run_kind '{loai_chay}'. Allowed: {allowed_runs}")
 
     errors: list[str] = []
     failures: list[dict[str, Any]] = []
@@ -134,7 +134,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
         errors.append("Input manifest contains no samples")
 
     patient_independence = {
-        "run_kind": run_kind,
+        "run_kind": loai_chay,
         "verified": False,
         "patient_count": 0,
         "notes": []
@@ -149,7 +149,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
     danh_sach_benh_nhan_huan_luyen_kiem_dinh = set()
 
     # Pre-check for independent_test
-    if run_kind == "independent_test":
+    if loai_chay == "independent_test":
         checked_development_files = set()
         for ca_benh in cases:
             dev_evidence = ca_benh.get("development_history_evidence")
@@ -194,7 +194,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
 
         case_errors = []
 
-        if run_kind == "independent_test":
+        if loai_chay == "independent_test":
             if not ma_benh_nhan:
                 case_errors.append(f"Sample '{sample_id}' has empty patient_id; required for independent_test")
             else:
@@ -214,8 +214,8 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
                         case_errors.append(f"Sample '{sample_id}' {ev_key} file not found: {ev_val}")
 
         # Resolve image and mask paths under root before reading any bytes.
-        img_resolved, img_path_error = _resolve_safe_dataset_path(root, image_path_str, sample_id, "image_path")
-        mask_resolved, mask_path_error = _resolve_safe_dataset_path(root, mask_path_str, sample_id, "mask_path")
+        img_resolved, img_path_error = _xac_dinh_duong_dan_tap_du_lieu_an_toan(root, image_path_str, sample_id, "image_path")
+        mask_resolved, mask_path_error = _xac_dinh_duong_dan_tap_du_lieu_an_toan(root, mask_path_str, sample_id, "mask_path")
         if img_path_error:
             case_errors.append(img_path_error)
         elif img_resolved is not None and not img_resolved.is_file():
@@ -256,7 +256,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
                 if img_arr.shape != mask_arr.shape:
                     case_errors.append(f"Sample '{sample_id}': Shape mismatch (image {img_arr.shape} vs mask {mask_arr.shape})")
                 try:
-                    normalize_reference(mask_arr)
+                    chuan_hoa_tham_chieu(mask_arr)
                 except ValueError as ve:
                     case_errors.append(f"Sample '{sample_id}': Invalid mask values: {ve}")
 
@@ -270,7 +270,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
         else:
             counts["valid"] += 1
 
-    if run_kind == "independent_test":
+    if loai_chay == "independent_test":
         patient_independence["patient_count"] = len(seen_patients)
         if any("patient_id" in err or "evidence" in err or "escape" in err or "overlap" in err for err in errors):
             status = "BLOCKED"
@@ -292,7 +292,7 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
 
     return {
         "status": status,
-        "run_kind": run_kind,
+        "run_kind": loai_chay,
         "counts": counts,
         "errors": errors,
         "failures": failures,
@@ -314,10 +314,10 @@ def main():
 
     args = parser.parse_args()
     root = args.root.resolve()
-    protocol = load_protocol(args.protocol)
-    danh_sach_ca_benh = load_cases(root, args.manifest)
+    protocol = tai_quy_trinh(args.protocol)
+    danh_sach_ca_benh = tai_danh_sach_ca_benh(root, args.manifest)
 
-    audit = audit_inputs(root, danh_sach_ca_benh, protocol, args.run_kind)
+    audit = kiem_toan_danh_sach_dau_vao(root, danh_sach_ca_benh, protocol, args.run_kind)
 
     args.output.mkdir(parents=True, exist_ok=True)
     with open(args.output / "audit.json", "w", encoding="utf-8") as f:

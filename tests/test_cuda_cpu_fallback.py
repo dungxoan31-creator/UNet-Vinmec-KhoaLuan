@@ -43,7 +43,7 @@ def test_checkpoint_transfer_falls_back_to_cpu_on_cuda_oom(monkeypatch, tmp_path
     monkeypatch.setattr(inference_engine, "AttentionUNet", lambda **_: OomOnCudaModel())
     monkeypatch.setattr(
         inference_engine,
-        "_load_verified_checkpoint",
+        "_tai_checkpoint_da_xac_minh",
         lambda *_args, **_kwargs: ("a" * 64, {"weight": torch.tensor(1.0)}),
     )
     checkpoint = tmp_path / "weights.pth"
@@ -72,7 +72,7 @@ class _FailsOnceOnCuda(torch.nn.Module):
         return torch.zeros_like(tensor)
 
 
-def _fake_engine(model):
+def _engine_gia(model):
     from backend.services.inference_engine import InferenceEngine
 
     engine = InferenceEngine.__new__(InferenceEngine)
@@ -83,7 +83,7 @@ def _fake_engine(model):
     engine._device_condition = threading.Condition()
     engine._active_cuda_inferences = 0
     engine._device_transition = False
-    engine.prepare_model_input = lambda tensor: tensor
+    engine.chuan_bi_dau_vao_mo_hinh = lambda tensor: tensor
     engine.device_fallback_reason = None
     return engine
 
@@ -93,7 +93,7 @@ def test_cuda_inference_failure_retries_same_model_on_cpu(monkeypatch):
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     mo_hinh = _FailsOnceOnCuda()
-    engine = _fake_engine(mo_hinh)
+    engine = _engine_gia(mo_hinh)
 
     probabilities = engine.forward_probabilities(torch.ones((1, 1, 2, 2)))
 
@@ -107,7 +107,7 @@ def test_concurrent_requests_observe_one_sticky_cpu_transition(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
-    engine = _fake_engine(_FailsOnceOnCuda())
+    engine = _engine_gia(_FailsOnceOnCuda())
     tensor = torch.ones((1, 1, 2, 2))
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -131,7 +131,7 @@ def test_cuda_forward_requests_can_run_concurrently(monkeypatch):
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
-    engine = _fake_engine(ConcurrentModel())
+    engine = _engine_gia(ConcurrentModel())
     tensor = torch.ones((1, 1, 2, 2))
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -167,7 +167,7 @@ def test_cpu_transition_waits_for_other_inflight_cuda_request(monkeypatch):
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     mo_hinh = OneCudaFailureModel()
-    engine = _fake_engine(mo_hinh)
+    engine = _engine_gia(mo_hinh)
     transition_started = threading.Event()
     original_switch = InferenceEngine._switch_to_cpu_after_cuda_error
 
@@ -199,7 +199,7 @@ def test_model_admin_reports_selected_device_instead_of_available_hardware(monke
         def get_info(self):
             return {"name": "Test U-Net", "architecture": "Test U-Net", "is_loaded": True}
 
-    registry = model_service.ModelRegistry.__new__(model_service.ModelRegistry)
+    registry = model_service.SoDangKyMoHinh.__new__(model_service.SoDangKyMoHinh)
     registry.adapters = {"attention_unet": LoadedAdapter()}
     registry.primary_model_key = "attention_unet"
     registry.ensemble_enabled = False
@@ -238,7 +238,7 @@ def test_non_cuda_inference_error_does_not_trigger_device_fallback(monkeypatch):
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
-    engine = _fake_engine(BrokenModel())
+    engine = _engine_gia(BrokenModel())
 
     with pytest.raises(RuntimeError, match="invalid model tensor shape"):
         engine.forward_probabilities(torch.ones((1, 1, 2, 2)))

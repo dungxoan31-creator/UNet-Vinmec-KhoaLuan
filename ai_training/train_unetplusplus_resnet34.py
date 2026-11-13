@@ -20,11 +20,11 @@ import torch
 from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
-from ai_training.train_baseline_unet import ComboLoss, validate_training_split_integrity
+from ai_training.train_baseline_unet import ComboLoss, kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
 
 GRAY_MEAN = 0.449
 GRAY_STD = 0.226
-BASELINE_VALIDATION_DICE = 0.6724380325257447
+DICE_KIEM_TRA_HOP_LE_BASELINE = 0.6724380325257447
 
 
 def sha256_file(path: Path) -> str:
@@ -35,7 +35,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_model(pretrained: bool = True) -> torch.nn.Module:
+def xay_dung_mo_hinh(pretrained: bool = True) -> torch.nn.Module:
     return smp.UnetPlusPlus(
         encoder_name="resnet34",
         encoder_weights="imagenet" if pretrained else None,
@@ -45,7 +45,7 @@ def build_model(pretrained: bool = True) -> torch.nn.Module:
     )
 
 
-def normalize_grayscale(images: torch.Tensor) -> torch.Tensor:
+def chuan_hoa_grayscale(images: torch.Tensor) -> torch.Tensor:
     return (images - GRAY_MEAN) / GRAY_STD
 
 
@@ -83,7 +83,7 @@ def validate_splits(train_dataset, val_dataset, manifest: dict) -> None:
         raise ValueError(f"Train/Validation image SHA-256 overlap: {len(overlap)}")
 
 
-def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None) -> dict[str, float]:
+def chay_epoch(model, loader, criterion, device, optimizer=None, scaler=None) -> dict[str, float]:
     training = optimizer is not None
     model.train(training)
     total_loss = 0.0
@@ -94,7 +94,7 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None) -> 
     context = torch.enable_grad if training else torch.no_grad
     with context():
         for batch in loader:
-            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_anh = chuan_hoa_grayscale(batch["image"].to(device, non_blocking=True))
             danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
@@ -139,7 +139,7 @@ def train(
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
-    split_integrity = validate_training_split_integrity(split_dir)
+    split_integrity = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(split_dir)
 
     manifest_path = split_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -168,7 +168,7 @@ def train(
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    mo_hinh = build_model(pretrained=True).to(device)
+    mo_hinh = xay_dung_mo_hinh(pretrained=True).to(device)
     criterion = ComboLoss(bce_weight=0.5, dice_weight=0.5)
     optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
@@ -184,8 +184,8 @@ def train(
     started = time.perf_counter()
 
     for epoch in range(1, epochs + 1):
-        train_stats = run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(mo_hinh, val_loader, criterion, device)
+        train_stats = chay_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_stats = chay_epoch(mo_hinh, val_loader, criterion, device)
         if train_stats["optimizer_steps"]:
             scheduler.step()
         improved = val_stats["dice"] > best_dice
@@ -248,7 +248,7 @@ def train(
         "validation_csv_sha256": sha256_file(val_csv),
         "test_csv_sha256": sha256_file(test_csv),
         "manifest_sha256": sha256_file(manifest_path),
-        "baseline_standard_unet_validation_dice": BASELINE_VALIDATION_DICE,
+        "baseline_standard_unet_validation_dice": DICE_KIEM_TRA_HOP_LE_BASELINE,
         "best_epoch": best_epoch,
         "split_validation_note": "image-level source image/mask integrity checked; patient identity unavailable",
         "train_metrics_at_best_epoch": lich_su[best_epoch - 1]["train"],

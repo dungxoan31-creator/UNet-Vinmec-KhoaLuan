@@ -8,7 +8,7 @@ from backend.services.model_service import InferenceAdmission, InferenceBusyErro
 
 
 def test_admission_rejects_excess_and_releases_after_failure():
-    admission = InferenceAdmission(max_running=1, max_waiting=0, timeout_seconds=0.1)
+    admission = InferenceAdmission(max_running=1, max_waiting=0, thoi_gian_cho_giay=0.1)
     entered = threading.Event()
     release = threading.Event()
 
@@ -32,7 +32,7 @@ def test_admission_rejects_excess_and_releases_after_failure():
 
 
 def test_waiting_request_times_out_without_leaking_capacity():
-    admission = InferenceAdmission(max_running=1, max_waiting=1, timeout_seconds=0.05)
+    admission = InferenceAdmission(max_running=1, max_waiting=1, thoi_gian_cho_giay=0.05)
     with admission.slot():
         with ThreadPoolExecutor(max_workers=1) as executor:
             def waiter():
@@ -45,7 +45,7 @@ def test_waiting_request_times_out_without_leaking_capacity():
 
 
 def test_registry_applies_admission_to_adapter():
-    from backend.services.model_service import ModelRegistry
+    from backend.services.model_service import SoDangKyMoHinh
 
     entered = threading.Event()
     release = threading.Event()
@@ -55,8 +55,8 @@ def test_registry_applies_admission_to_adapter():
             assert release.wait(3)
             return {"ok": True}
 
-    registry = ModelRegistry.__new__(ModelRegistry)
-    registry._admission = InferenceAdmission(max_running=1, max_waiting=0, timeout_seconds=0.1)
+    registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
+    registry._admission = InferenceAdmission(max_running=1, max_waiting=0, thoi_gian_cho_giay=0.1)
     registry.primary_model_key = "primary"
     registry.adapters = {"primary": BlockingAdapter()}
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -85,9 +85,9 @@ def test_segment_returns_503_when_queue_full_without_blocking_event_loop(monkeyp
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.routers import v1_endpoints
-    from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
-    enable_synthetic_inference(monkeypatch, model_registry)
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     monkeypatch.setattr(v1_endpoints.preprocessor, "validate_ultrasound_suitability", lambda _image: {
         "is_suitable": True, "iqa_score": 1.0, "laplacian_variance": 0.0,

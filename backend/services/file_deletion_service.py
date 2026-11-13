@@ -31,10 +31,10 @@ def enqueue_upload_deletions(db: Session, raw_paths: list[str], upload_root: str
     return deletion_ids
 
 
-def _resolve_pending_path(relative_path: str, upload_root: str | Path) -> Path | None:
+def _xac_dinh_duong_dan_cho_xu_ly(relative_path: str, goc_tai_len: str | Path) -> Path | None:
     if not relative_path:
         return None
-    root = Path(upload_root).resolve()
+    root = Path(goc_tai_len).resolve()
     relative = Path(relative_path)
     if relative.is_absolute() or ".." in relative.parts:
         return None
@@ -47,7 +47,7 @@ def _resolve_pending_path(relative_path: str, upload_root: str | Path) -> Path |
 
 def retry_pending_file_deletions(
     db: Session,
-    upload_root: str | Path,
+    goc_tai_len: str | Path,
     deletion_ids: list[str] | None = None,
 ) -> bool:
     """Delete queued uploads idempotently; return whether any requested work remains."""
@@ -59,7 +59,7 @@ def retry_pending_file_deletions(
 
     completed_ids = []
     for pending in query.all():
-        duong_dan = _resolve_pending_path(pending.relative_path, upload_root)
+        duong_dan = _xac_dinh_duong_dan_cho_xu_ly(pending.relative_path, goc_tai_len)
         if duong_dan is None:
             continue
         try:

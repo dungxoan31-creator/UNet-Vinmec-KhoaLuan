@@ -23,7 +23,7 @@ from backend.services.inference_engine import InferenceEngine
 
 @pytest.fixture
 def candidate_case():
-    db = next(database.get_db())
+    db = next(database.lay_db())
     ma_benh_nhan = str(uuid.uuid4())
     study_id = str(uuid.uuid4())
     image_left_id = str(uuid.uuid4())
@@ -91,7 +91,7 @@ def candidate_case():
     try:
         yield ca_benh
     finally:
-        db = next(database.get_db())
+        db = next(database.lay_db())
         try:
             study = db.query(StudyModel).filter_by(id=study_id).first()
             if study is not None:
@@ -118,8 +118,8 @@ def candidate_payload(case, **overrides):
     return payload
 
 
-def stored_rows(case):
-    db = next(database.get_db())
+def danh_sach_hang_da_luu(case):
+    db = next(database.lay_db())
     try:
         study = db.query(StudyModel).filter(StudyModel.id == case["study_id"]).one()
         danh_sach_du_doan = {
@@ -165,7 +165,7 @@ def test_candidate_uses_prediction_bound_to_image_and_study(
     left_mask[20:24, 30:34] = 1
     right_mask = np.zeros((512, 512), dtype=np.uint8)
     right_mask[80:84, 90:94] = 1
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         left_prediction = db.query(PredictionModel).filter_by(id=candidate_case["pred_l_id"]).one()
         right_prediction = db.query(PredictionModel).filter_by(id=candidate_case["pred_r_id"]).one()
@@ -201,7 +201,7 @@ def test_candidate_uses_prediction_bound_to_image_and_study(
 
 
 def test_candidate_returns_baseline_candidate_and_provenance(candidate_case, doctor_access):
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         du_doan = db.query(PredictionModel).filter_by(id=candidate_case["pred_l_id"]).one()
         du_doan.provenance_json = {
@@ -295,7 +295,7 @@ def test_candidate_parameters_are_bounded(candidate_case, doctor_access, overrid
 
 
 def test_candidate_endpoint_does_not_write(candidate_case, doctor_access):
-    before = stored_rows(candidate_case)
+    before = danh_sach_hang_da_luu(candidate_case)
     with TestClient(app) as client:
         phan_hoi = client.post(
             "/api/v1/segment/candidate",
@@ -307,7 +307,7 @@ def test_candidate_endpoint_does_not_write(candidate_case, doctor_access):
                 smoothing_kernel_size=3,
             ),
         )
-    after = stored_rows(candidate_case)
+    after = danh_sach_hang_da_luu(candidate_case)
 
     assert phan_hoi.status_code == 200, phan_hoi.text
     assert phan_hoi.json()["candidate_mask_rle"] != phan_hoi.json()["baseline_mask_rle"]

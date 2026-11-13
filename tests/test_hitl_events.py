@@ -8,7 +8,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+GOC_DU_AN = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 
 
@@ -32,7 +32,7 @@ def auth_tokens(test_case_setup):
 @pytest.fixture
 def test_case_setup():
     from backend.db import database
-    db = next(database.get_db())
+    db = next(database.lay_db())
     try:
         co_so = db.query(database.FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
         if not co_so:
@@ -115,11 +115,11 @@ def test_case_setup():
         db.add_all([pred_l, pred_r])
         db.commit()
 
-        from backend.services.case_lease_service import acquire_case_lease
+        from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 
         bac_si = db.query(database.UserModel).filter_by(username="doctor").one()
         page_instance_id = f"test-page-{uuid.uuid4().hex}"
-        lease = acquire_case_lease(
+        lease = chiem_giu_quyen_giu_ca_benh(
             db,
             study.id,
             bac_si,

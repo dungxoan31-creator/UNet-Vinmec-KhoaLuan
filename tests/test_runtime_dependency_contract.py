@@ -2,10 +2,10 @@ import re
 from pathlib import Path
 
 
-def _minimum_version(package_name: str) -> tuple[int, ...]:
+def _minimum_version(ten_goi: str) -> tuple[int, ...]:
     requirements = Path("requirements.txt").read_text(encoding="utf-8").splitlines()
     pattern = re.compile(
-        rf"^{re.escape(package_name)}\s*>=\s*(\d+(?:\.\d+)+)(?:\s|$)",
+        rf"^{re.escape(ten_goi)}\s*>=\s*(\d+(?:\.\d+)+)(?:\s|$)",
         re.IGNORECASE,
     )
     versions = [
@@ -13,19 +13,19 @@ def _minimum_version(package_name: str) -> tuple[int, ...]:
         for line in requirements
         if (match := pattern.match(line.strip()))
     ]
-    assert len(versions) == 1, f"Expected one explicit minimum for {package_name}."
+    assert len(versions) == 1, f"Expected one explicit minimum for {ten_goi}."
     return versions[0]
 
 
-def _locked_version(package_name: str) -> tuple[int, ...]:
+def _locked_version(ten_goi: str) -> tuple[int, ...]:
     lock = Path("requirements-lock.txt").read_text(encoding="utf-8").splitlines()
-    pattern = re.compile(rf"^{re.escape(package_name)}==(?P<version>\d+(?:\.\d+)+)(?:\+cpu)?(?:\s+\\)?$", re.IGNORECASE)
+    pattern = re.compile(rf"^{re.escape(ten_goi)}==(?P<version>\d+(?:\.\d+)+)(?:\+cpu)?(?:\s+\\)?$", re.IGNORECASE)
     versions = [
         tuple(int(part) for part in match.group("version").split("."))
         for line in lock
         if (match := pattern.match(line.strip()))
     ]
-    assert len(versions) == 1, f"Expected one exact lock pin for {package_name}."
+    assert len(versions) == 1, f"Expected one exact lock pin for {ten_goi}."
     return versions[0]
 
 

@@ -15,13 +15,13 @@ from pathlib import Path
 from urllib.request import urlopen
 
 
-def _resolve_admin_email(database_path: str) -> str:
+def _xac_dinh_email_quan_tri_vien(duong_dan_co_so_du_lieu: str) -> str:
     """Use the one existing demo administrator; never invent a demo identity."""
     configured = os.environ.get("APP_ADMIN_EMAIL", "").strip()
     if configured:
         return configured
 
-    database_uri = f"{Path(database_path).resolve().as_uri()}?mode=ro"
+    database_uri = f"{Path(duong_dan_co_so_du_lieu).resolve().as_uri()}?mode=ro"
     try:
         connection = sqlite3.connect(database_uri, uri=True)
         try:
@@ -56,7 +56,7 @@ def _resolve_admin_email(database_path: str) -> str:
     return email
 
 
-def is_server_ready(url: str = "http://127.0.0.1:8000/api/system/capabilities") -> bool:
+def la_may_chu_san_sang(url: str = "http://127.0.0.1:8000/api/system/capabilities") -> bool:
     try:
         with urlopen(url, timeout=1.0) as response:
             return response.status == 200
@@ -67,7 +67,7 @@ def is_server_ready(url: str = "http://127.0.0.1:8000/api/system/capabilities") 
 def wait_for_server(max_wait: float = 30.0) -> bool:
     deadline = time.monotonic() + max_wait
     while time.monotonic() < deadline:
-        if is_server_ready():
+        if la_may_chu_san_sang():
             return True
         time.sleep(0.5)
     return False
@@ -106,20 +106,20 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(demo_database).resolve().as_posix
 os.environ["APP_SYNTHETIC_DEMO_MODE"] = "0"
 os.environ["HOST"] = "127.0.0.1"
 
-pid_secret_path = os.path.join(demo_data, ".patient_pid_hmac_secret")
-jwt_secret_path = os.path.join(demo_data, ".app_jwt_secret")
+duong_dan_bi_mat_pid = os.path.join(demo_data, ".patient_pid_hmac_secret")
+duong_dan_bi_mat_jwt = os.path.join(demo_data, ".app_jwt_secret")
 
-if not os.path.isfile(pid_secret_path) or not os.path.isfile(jwt_secret_path):
+if not os.path.isfile(duong_dan_bi_mat_pid) or not os.path.isfile(duong_dan_bi_mat_jwt):
     raise SystemExit("Demo workspace secrets are missing; one-click startup will not generate replacements.")
 
-with open(pid_secret_path, encoding="utf-8") as f:
+with open(duong_dan_bi_mat_pid, encoding="utf-8") as f:
     os.environ["APP_PATIENT_PID_HMAC_SECRET"] = f.read().strip()
 
-with open(jwt_secret_path, encoding="utf-8") as f:
+with open(duong_dan_bi_mat_jwt, encoding="utf-8") as f:
     os.environ["APP_JWT_SECRET"] = f.read().strip()
 
 try:
-    os.environ["APP_ADMIN_EMAIL"] = _resolve_admin_email(demo_database)
+    os.environ["APP_ADMIN_EMAIL"] = _xac_dinh_email_quan_tri_vien(demo_database)
 except RuntimeError as exc:
     raise SystemExit(str(exc)) from exc
 

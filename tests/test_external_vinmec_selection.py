@@ -9,11 +9,11 @@ import torch
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary
 from evaluation import evaluate_external_vinmec as evaluator
-from evaluation.evaluate_external_vinmec import binary_prediction, select_unseen_pairs
-from tests.patient_split_fixture import attach_source_identity_evidence
+from evaluation.evaluate_external_vinmec import du_doan_nhi_phan, select_unseen_pairs
+from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
-def _write_verified_checkpoint(checkpoint_dir: Path, root: Path) -> Path:
+def _ghi_checkpoint_da_xac_minh(thu_muc_checkpoint: Path, root: Path) -> Path:
     split_dir = root / "verified-split"
     split_dir.mkdir()
     development_images = root / "development"
@@ -39,10 +39,10 @@ def _write_verified_checkpoint(checkpoint_dir: Path, root: Path) -> Path:
             encoding="utf-8",
         )
 
-    attach_source_identity_evidence(split_dir)
+    gan_kem_bang_chung_dinh_danh_nguon(split_dir)
 
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint = checkpoint_dir / "full_unet_final.pth"
+    thu_muc_checkpoint.mkdir(parents=True, exist_ok=True)
+    checkpoint = thu_muc_checkpoint / "full_unet_final.pth"
     torch.save({}, checkpoint)
     run_config = {
         "architecture": "Standard U-Net (base_filters=32)",
@@ -53,7 +53,7 @@ def _write_verified_checkpoint(checkpoint_dir: Path, root: Path) -> Path:
         "checkpoint": str(checkpoint.resolve()),
         "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
     }
-    (checkpoint_dir / "full_unet_run_config.json").write_text(json.dumps(run_config), encoding="utf-8")
+    (thu_muc_checkpoint / "full_unet_run_config.json").write_text(json.dumps(run_config), encoding="utf-8")
     return checkpoint
 
 
@@ -88,8 +88,8 @@ def test_empty_mask_specificity_is_unavailable_without_empty_cases():
 
 def test_binary_prediction_threshold_controls_false_positives():
     probability = np.array([[0.2, 0.6, 0.9]], dtype=np.float32)
-    assert binary_prediction(probability, 0.5).tolist() == [[0, 1, 1]]
-    assert binary_prediction(probability, 0.7).tolist() == [[0, 0, 1]]
+    assert du_doan_nhi_phan(probability, 0.5).tolist() == [[0, 1, 1]]
+    assert du_doan_nhi_phan(probability, 0.7).tolist() == [[0, 0, 1]]
 
 
 def test_external_evaluation_requires_verified_checkpoint_provenance(tmp_path, monkeypatch):
@@ -128,7 +128,7 @@ def test_external_evaluation_rejects_non_binary_reference_mask(tmp_path, monkeyp
     danh_sach_mat_na.mkdir()
     assert cv2.imwrite(str(danh_sach_anh / "1.JPG"), np.full((12, 16), 80, dtype=np.uint8))
     assert cv2.imwrite(str(danh_sach_mat_na / "1.PNG"), np.full((12, 16), 42, dtype=np.uint8))
-    checkpoint = _write_verified_checkpoint(tmp_path / "checkpoint", tmp_path)
+    checkpoint = _ghi_checkpoint_da_xac_minh(tmp_path / "checkpoint", tmp_path)
 
     class EmptyModel(torch.nn.Module):
         def forward(self, inputs):
@@ -155,7 +155,7 @@ def test_external_evaluation_marks_scope_as_image_level_only(tmp_path, monkeypat
     danh_sach_mat_na.mkdir()
     assert cv2.imwrite(str(danh_sach_anh / "1.JPG"), np.full((12, 16), 80, dtype=np.uint8))
     assert cv2.imwrite(str(danh_sach_mat_na / "1.PNG"), np.full((12, 16), 255, dtype=np.uint8))
-    checkpoint = _write_verified_checkpoint(tmp_path / "checkpoint", tmp_path)
+    checkpoint = _ghi_checkpoint_da_xac_minh(tmp_path / "checkpoint", tmp_path)
 
     class EmptyModel(torch.nn.Module):
         def forward(self, inputs):

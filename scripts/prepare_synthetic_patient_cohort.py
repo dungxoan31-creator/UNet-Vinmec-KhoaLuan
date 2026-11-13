@@ -23,16 +23,16 @@ OUTPUT_ALL_PATIENT_CSV = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10
 OUTPUT_COHORT_JSON = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10-06/patient_cohort_metadata.json"
 
 SPLITS = ("train", "val", "test")
-REQUIRED_COLUMNS = {"case_id", "image_sha256", "split", "image_path", "mask_path"}
+DANH_SACH_COT_BAT_BUOC = {"case_id", "image_sha256", "split", "image_path", "mask_path"}
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 BENCHMARK_TAG = "[SIMULATED - TECHNICAL BENCHMARK ONLY]"
 
 
-def _read_and_validate_source(source_path: Path) -> tuple[list[dict[str, str]], list[str]]:
-    with source_path.open("r", newline="", encoding="utf-8-sig") as nguon:
+def _read_and_validate_source(duong_dan_nguon: Path) -> tuple[list[dict[str, str]], list[str]]:
+    with duong_dan_nguon.open("r", newline="", encoding="utf-8-sig") as nguon:
         reader = csv.DictReader(nguon)
         columns = list(reader.fieldnames or [])
-        missing = sorted(REQUIRED_COLUMNS - set(columns))
+        missing = sorted(DANH_SACH_COT_BAT_BUOC - set(columns))
         if missing:
             raise ValueError(f"missing required columns: {', '.join(missing)}")
 
@@ -86,7 +86,7 @@ def _read_and_validate_source(source_path: Path) -> tuple[list[dict[str, str]], 
     return rows, columns
 
 
-def _assign_synthetic_groups(rows: list[dict[str, str]], seed: int) -> dict[str, int]:
+def _gan_danh_sach_nhom_tong_hop(rows: list[dict[str, str]], seed: int) -> dict[str, int]:
     rng = random.Random(seed)
     patient_counts: dict[str, int] = {}
     for split in SPLITS:
@@ -109,7 +109,7 @@ def _assign_synthetic_groups(rows: list[dict[str, str]], seed: int) -> dict[str,
     return patient_counts
 
 
-def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
+def _ghi_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as destination:
         writer = csv.DictWriter(destination, fieldnames=fieldnames, extrasaction="ignore")
@@ -120,15 +120,15 @@ def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) ->
 def generate_synthetic_cohort(seed: int = 42) -> dict:
     """Write deterministic technical-only cohort mappings after fail-closed validation."""
     rows, source_columns = _read_and_validate_source(Path(ALL_SAMPLES_CSV))
-    patient_counts = _assign_synthetic_groups(rows, seed)
+    patient_counts = _gan_danh_sach_nhom_tong_hop(rows, seed)
 
     mapping_columns = ["case_id", "image_sha256", "split", "patient_id", "image_path", "mask_path", "benchmark_tag"]
-    _write_csv(Path(OUTPUT_MAPPING_CSV), mapping_columns, rows)
+    _ghi_csv(Path(OUTPUT_MAPPING_CSV), mapping_columns, rows)
     all_columns = list(source_columns)
     for column in ("patient_id", "patient_id_type", "benchmark_tag"):
         if column not in all_columns:
             all_columns.append(column)
-    _write_csv(Path(OUTPUT_ALL_PATIENT_CSV), all_columns, rows)
+    _ghi_csv(Path(OUTPUT_ALL_PATIENT_CSV), all_columns, rows)
 
     split_statistics = {
         split: {

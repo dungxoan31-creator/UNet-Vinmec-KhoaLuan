@@ -21,7 +21,7 @@ from backend.db.database import (
     StudyModel,
     UIEventModel,
     UserModel,
-    get_db,
+    lay_db,
 )
 from backend.schemas.schemas import (
     HITLEventBatch,
@@ -30,8 +30,8 @@ from backend.schemas.schemas import (
     HITLSessionResponse,
     UIEventBatchRequest,
 )
-from backend.services.case_lease_service import require_active_case_lease
-from backend.services.correction_access import require_case_read_access
+from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 
 router = APIRouter(
     prefix="/api/hitl",
@@ -67,13 +67,13 @@ def create_hitl_session(
     req: HITLSessionRequest,
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     study = db.query(StudyModel).filter(StudyModel.id == req.study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
-    require_active_case_lease(
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         req.study_id,
         current_user,
@@ -153,7 +153,7 @@ def append_hitl_events(
     batch: HITLEventBatch,
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     sess = db.query(HITLSessionModel).filter(HITLSessionModel.id == session_id).first()
@@ -166,7 +166,7 @@ def append_hitl_events(
 
     if not sess.study:
         raise HTTPException(status_code=404, detail="Ca khảo sát của phiên HITL này đã bị xóa hoặc không tồn tại.")
-    require_active_case_lease(
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         sess.study_id,
         current_user,
@@ -411,7 +411,7 @@ def append_hitl_events(
 @router.get("/sessions/{session_id}", response_model=HITLSessionResponse)
 def get_hitl_session(
     session_id: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     sess = db.query(HITLSessionModel).filter(HITLSessionModel.id == session_id).first()
@@ -421,7 +421,7 @@ def get_hitl_session(
     if not sess.study:
         raise HTTPException(status_code=404, detail="Ca khảo sát của phiên HITL này đã bị xóa hoặc không tồn tại.")
 
-    require_case_read_access(db, current_user, sess.study)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, sess.study)
 
     if sess.actor_id != current_user.username:
         raise HTTPException(status_code=403, detail="Chỉ người tạo phiên mới có thể xem thông tin phiên.")
@@ -447,7 +447,7 @@ def get_hitl_session(
 @router.post("/events")
 def ingest_ui_events(
     batch: UIEventBatchRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(lay_db),
     current_user: UserModel = Depends(get_current_user),
 ):
     """
@@ -460,7 +460,7 @@ def ingest_ui_events(
     if danh_sach_ma_ca_benh:
         studies = db.query(StudyModel).filter(StudyModel.id.in_(danh_sach_ma_ca_benh)).all()
         for study in studies:
-            require_case_read_access(db, current_user, study)
+            yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
         existing_case_ids = {study.id for study in studies}
     discarded_unknown_case = 0
     for item in batch.events:

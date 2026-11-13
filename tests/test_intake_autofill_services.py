@@ -11,19 +11,19 @@ from backend.services.calibration_service import (
 )
 from backend.services.metadata_extractor import (
     extract_file_metadata,
-    extract_filename_laterality,
+    trich_xuat_ben_ten_tep,
 )
 
 
 def test_extract_filename_laterality():
-    assert extract_filename_laterality("patient123_left_ovary.jpg")[0] == "L"
-    assert extract_filename_laterality("patient123_right_trans.png")[0] == "R"
-    assert extract_filename_laterality("PT45_LT.dcm")[0] == "L"
-    assert extract_filename_laterality("CASE_RT_01.jpg")[0] == "R"
-    assert extract_filename_laterality("TRAI_1.PNG")[0] == "L"
-    assert extract_filename_laterality("PHAI_2.PNG")[0] == "R"
-    assert extract_filename_laterality("ovary_scan.jpg")[0] is None
-    assert extract_filename_laterality("left_and_right.jpg")[0] is None
+    assert trich_xuat_ben_ten_tep("patient123_left_ovary.jpg")[0] == "L"
+    assert trich_xuat_ben_ten_tep("patient123_right_trans.png")[0] == "R"
+    assert trich_xuat_ben_ten_tep("PT45_LT.dcm")[0] == "L"
+    assert trich_xuat_ben_ten_tep("CASE_RT_01.jpg")[0] == "R"
+    assert trich_xuat_ben_ten_tep("TRAI_1.PNG")[0] == "L"
+    assert trich_xuat_ben_ten_tep("PHAI_2.PNG")[0] == "R"
+    assert trich_xuat_ben_ten_tep("ovary_scan.jpg")[0] is None
+    assert trich_xuat_ben_ten_tep("left_and_right.jpg")[0] is None
 
 
 def test_extract_file_metadata_raster_defaults():
