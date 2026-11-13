@@ -1,4 +1,4 @@
-import { state, role, clearDraft, setBusy } from "./state.js";
+import { state, hasRole, clearDraft, setBusy } from "./state.js";
 import { request } from "./api.js";
 
 import { encode } from "./coordinates.js";
@@ -15,13 +15,13 @@ const notifyReviewDraftStateChanged = () => {
     window.dispatchEvent(new CustomEvent("ova:review-draft-state-changed"));
 };
 
-export function savedReviewMessage(images) {
-  const entries = Array.isArray(images) ? images : [];
-  const sides = new Set(entries.map((image) => image?.laterality).filter((side) => side === "L" || side === "R"));
+export function savedReviewMessage(danhSachAnh) {
+  const entries = Array.isArray(danhSachAnh) ? danhSachAnh : [];
+  const sides = new Set(entries.map((anh) => anh?.laterality).filter((side) => side === "L" || side === "R"));
   const knownSide = sides.size === 1 ? [...sides][0] : null;
   const sideLabel = sides.size === 2
     ? "ở cả hai bên"
-    : knownSide && entries.every((image) => image?.laterality === knownSide)
+    : knownSide && entries.every((anh) => anh?.laterality === knownSide)
       ? (knownSide === "L" ? "bên trái" : "bên phải")
       : "";
   return `Đã lưu rà soát cho ${entries.length} ảnh${sideLabel ? ` ${sideLabel}` : ""}.`;
@@ -30,18 +30,18 @@ export function savedReviewMessage(images) {
 export async function saveResearchReview() {
   const c = state.case,
     identity = state.user?.id,
-    token = state.token,
-    username = state.user?.username;
+    sessionVersion = state.sessionVersion,
+    tenDangNhap = state.user?.username;
   if (
     !c ||
-    role() !== "BS" ||
+    !hasRole("DOCTOR") ||
     state.busy ||
     state.editing?.caseId !== c.study_id ||
     !state.editing.allowed ||
     ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.status)
   )
     return { status: "blocked", reason: "not-editable" };
-  if (!c.images.length || c.images.some(image => !image.seen) ||
+  if (!c.images.length || c.images.some(anh => !anh.seen) ||
       (c.ovary_side === "BOTH" && !["L", "R"].every(side => c.images.some(i => i.laterality === side))))
     return blocked("unseen-image", "Xem toàn bộ ảnh và xác nhận bên khảo sát trước khi lưu rà soát.");
   if (c.images.some(hasUnresolvedReviewWarning))
@@ -93,7 +93,7 @@ export async function saveResearchReview() {
         study_id: c.study_id,
         image_id: i.image_id,
         prediction_id: i.prediction?.prediction_id,
-        doctor_id: username,
+        doctor_id: tenDangNhap,
         doctor_action: i.mask.every((v, n) => v === i.aiMask[n])
           ? "ACCEPTED_RAW"
           : i.mask.some(Boolean)
@@ -113,7 +113,7 @@ export async function saveResearchReview() {
       },
     };
   });
-  const sameSession = () => state.user?.id === identity && state.token === token && state.case === c;
+  const sameSession = () => state.user?.id === identity && state.sessionVersion === sessionVersion && state.case === c;
   const operation = Symbol("review");
   let requestId = null;
   let hitlSessionId = null;
@@ -125,8 +125,8 @@ export async function saveResearchReview() {
       : null;
     if (pendingAck) state.pendingReviewTelemetryAck = pendingAck;
     try {
-      for (const { image } of snapshots) {
-        tracker.confirmAck(image.image_id, requestId, { targetSessionId: hitlSessionId });
+      for (const { image: anh } of snapshots) {
+        tracker.confirmAck(anh.image_id, requestId, { targetSessionId: hitlSessionId });
       }
       await tracker.flush();
       if (state.pendingReviewTelemetryAck === pendingAck)
@@ -189,8 +189,8 @@ export async function saveResearchReview() {
     if (!sameSession())
       throw Error("Phiên hoặc ca đã thay đổi. Bản nháp cũ được giữ.");
 
-    for (const { image } of snapshots) {
-      tracker.track(image.image_id, "CONFIRM_ATTEMPT");
+    for (const { image: anh } of snapshots) {
+      tracker.track(anh.image_id, "CONFIRM_ATTEMPT");
     }
     await tracker.flush();
 
@@ -236,11 +236,11 @@ export async function saveResearchReview() {
 
     // Update revision and review record immediately upon successful batch commit
     c.review_revision = result.review_revision;
-    for (const { image, body } of snapshots) {
-      const rev = result.reviews.find((r) => r.image_id === image.image_id);
-      image.review = {
+    for (const { image: anh, body } of snapshots) {
+      const rev = result.reviews.find((r) => r.image_id === anh.image_id);
+      anh.review = {
         ...rev,
-        doctor_id: username,
+        doctor_id: tenDangNhap,
         verified_mask_rle: body.verified_mask_rle,
         clinical_notes: body.clinical_notes,
         lesion_type: body.lesion_type,
@@ -251,13 +251,13 @@ export async function saveResearchReview() {
       };
     }
     window.dispatchEvent(new CustomEvent("ova:review-saved", {
-      detail: { studyId: c.study_id, imageIds: snapshots.map(({ image }) => image.image_id) },
+      detail: { studyId: c.study_id, imageIds: snapshots.map(({ image: anh }) => anh.image_id) },
     }));
 
     if (sameSession()) {
       // FE-01: Compare current clinical fields against submitted snapshot before clearing draft
       const hasPendingChangesAfterSnapshot = c.images.length !== snapshots.length ||
-        snapshots.some(({ image, body }) => !c.images.includes(image) || !matchesSubmittedReview(image, body));
+        snapshots.some(({ image: anh, body }) => !c.images.includes(anh) || !matchesSubmittedReview(anh, body));
 
       if (!hasPendingChangesAfterSnapshot) {
         clearDraft();
@@ -269,7 +269,7 @@ export async function saveResearchReview() {
         state.lastReviewTimeSpent = null;
         c.status = "REVIEWED";
         notifyReviewDraftStateChanged();
-        toast(savedReviewMessage(snapshots.map(({ image }) => image)));
+        toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
       } else {
         // Retain unpersisted edits made after snapshot
         state.dirty = true;
@@ -293,18 +293,18 @@ export async function saveResearchReview() {
         if (
           fresh?.latest_review_request_id === requestId &&
           fresh.review_revision === expectedRevision + 1 &&
-          snapshots.every(({ image }) => persistedImages.get(image.image_id)?.review?.doctor_id === username)
+          snapshots.every(({ image: anh }) => persistedImages.get(anh.image_id)?.review?.doctor_id === tenDangNhap)
         ) {
             c.review_revision = fresh.review_revision;
-            for (const { image } of snapshots) {
-              image.review = persistedImages.get(image.image_id).review;
+            for (const { image: anh } of snapshots) {
+              anh.review = persistedImages.get(anh.image_id).review;
             }
             window.dispatchEvent(new CustomEvent("ova:review-saved", {
-              detail: { studyId: c.study_id, imageIds: snapshots.map(({ image }) => image.image_id) },
+              detail: { studyId: c.study_id, imageIds: snapshots.map(({ image: anh }) => anh.image_id) },
             }));
             if (sameSession()) {
-              const clean = c.images.length === snapshots.length && snapshots.every(({ image, body }) =>
-                c.images.includes(image) && matchesSubmittedReview(image, body));
+              const clean = c.images.length === snapshots.length && snapshots.every(({ image: anh, body }) =>
+                c.images.includes(anh) && matchesSubmittedReview(anh, body));
               if (clean) clearDraft();
               else state.dirty = true;
               state.pendingReview = null;
@@ -314,7 +314,7 @@ export async function saveResearchReview() {
               state.lastReviewTimeSpent = null;
               c.status = "REVIEWED";
               notifyReviewDraftStateChanged();
-              toast(savedReviewMessage(snapshots.map(({ image }) => image)));
+              toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
               void flushReviewAcknowledgements();
               return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean };
             }
@@ -323,8 +323,8 @@ export async function saveResearchReview() {
         // Fall back to standard error reporting
       }
     }
-    for (const { image } of snapshots || []) {
-      tracker.recordSaveFailure(image.image_id, {
+    for (const { image: anh } of snapshots || []) {
+      tracker.recordSaveFailure(anh.image_id, {
         error_type: e.name,
         http_status: e.status,
       });
@@ -343,11 +343,11 @@ export function openSignoff() {
   if (!state.capabilities?.case_workflow)
     return toast("Tính năng quy trình hai cấp (Ký sơ bộ / Chuyển duyệt) chưa được kích hoạt trên hệ thống.", true);
   if (
-    role() !== "BS" ||
+    !hasRole("DOCTOR") ||
     !c ||
     !c.images.length ||
-    !c.images.every((image) => image.seen) ||
-    (c.ovary_side === "BOTH" && !["L", "R"].every((side) => c.images.some((image) => image.laterality === side)))
+    !c.images.every((anh) => anh.seen) ||
+    (c.ovary_side === "BOTH" && !["L", "R"].every((side) => c.images.some((anh) => anh.laterality === side)))
   )
     return toast("Cần xem toàn bộ ảnh và xác nhận đủ bên của ca trước khi ký.", true);
   if (["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(c.status)) return;

@@ -12,14 +12,10 @@ from backend.schemas.schemas import (
     CaseLeaseRequest,
     CreateCaseRequest,
     DoctorReviewRequest,
-    EmailVerificationRequest,
-    ForgotPasswordRequest,
     HITLSessionRequest,
     MaskMeasurementsRequest,
     NotificationReadRequest,
     ResearchExportRequest,
-    ResendEmailVerificationRequest,
-    ResetPasswordRequest,
 )
 
 
@@ -29,22 +25,22 @@ from backend.schemas.schemas import (
 )
 def test_optional_case_metadata_matches_persisted_column_lengths(field, limit):
     value = "x" * limit
-    case = CreateCaseRequest(patient_id="900000109", study_date="2026-10-21", **{field: value})
-    assert getattr(case, field) == value
+    ca_benh = CreateCaseRequest(patient_id="900000109", study_date="2026-10-21", **{field: value})
+    assert getattr(ca_benh, field) == value
 
     with pytest.raises(ValidationError):
         CreateCaseRequest(patient_id="900000109", study_date="2026-10-21", **{field: value + "x"})
 
 
 def test_whitespace_only_optional_case_metadata_is_normalized_to_none():
-    case = CreateCaseRequest(
+    ca_benh = CreateCaseRequest(
         patient_id="900000109",
         study_date="2026-10-21",
         study_code="  ",
         patient_age="  ",
         probe_type="  ",
     )
-    assert (case.study_code, case.patient_age, case.probe_type) == (None, None, None)
+    assert (ca_benh.study_code, ca_benh.patient_age, ca_benh.probe_type) == (None, None, None)
 
 
 @pytest.mark.parametrize("request_model", [DoctorReviewRequest, CaseConfirmRequest])
@@ -59,9 +55,6 @@ def test_review_lesion_type_matches_persisted_column_length(request_model):
 @pytest.mark.parametrize(
     "request_model",
     [
-        ForgotPasswordRequest,
-        ResetPasswordRequest,
-        AdminCreateUserRequest,
         AdminUpdateUserRequest,
     ],
 )
@@ -71,6 +64,22 @@ def test_username_request_lengths_match_persisted_user_column(request_model):
 
     with pytest.raises(ValidationError):
         request_model.model_validate({"username": "u" * 51})
+
+
+def test_admin_create_user_requires_a_bounded_email():
+    accepted = AdminCreateUserRequest(
+        email="doctor@example.test",
+        full_name="Doctor",
+        facility_id="facility-1",
+    )
+    assert accepted.email == "doctor@example.test"
+
+    with pytest.raises(ValidationError):
+        AdminCreateUserRequest(
+            email=f"{'x' * 250}@example.test",
+            full_name="Doctor",
+            facility_id="facility-1",
+        )
 
 
 def test_case_request_rejects_non_string_study_date():
@@ -97,21 +106,19 @@ def test_case_request_rejects_fields_outside_the_api_contract(unknown_field):
 
 def test_create_case_endpoint_returns_422_for_unknown_request_fields(doctor_access):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/cases",
             headers={"Idempotency-Key": "caa19b3f-0c12-4b47-bc7a-8a47ca5609a7"},
             json={"patient_id": "PID-CONTRACT", "study_date": "2026-10-21", "patient_name": "unexpected"},
         )
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 @pytest.mark.parametrize(
     ("model", "payload"),
     [
         (NotificationReadRequest, {"ids": []}),
-        (EmailVerificationRequest, {"email": "doctor@example.org", "code": "123456"}),
-        (ResendEmailVerificationRequest, {"email": "doctor@example.org"}),
         (CaseLeaseRequest, {"tab_id": "t" * 16, "page_instance_id": "p" * 16}),
         (CaseLeaseReleaseRequest, {"lease_token": "l" * 32, "page_instance_id": "p" * 16}),
         (
@@ -176,7 +183,7 @@ def test_review_rejects_unknown_keys_inside_mask_rle():
 
 
 def test_review_accepts_the_frontend_standard_rle_encoding():
-    review = DoctorReviewRequest.model_validate(
+    ban_xem_xet = DoctorReviewRequest.model_validate(
         _review_payload(
             verified_mask_rle={
                 "shape": [512, 512],
@@ -187,7 +194,7 @@ def test_review_accepts_the_frontend_standard_rle_encoding():
         )
     )
 
-    assert review.verified_mask_rle["encoding"] == "standard_rle"
+    assert ban_xem_xet.verified_mask_rle["encoding"] == "standard_rle"
 
 
 def test_review_feedback_rejects_unknown_fields():
@@ -211,12 +218,12 @@ def test_upload_form_rejects_values_exceeding_patient_column_lengths(
 ):
     data = {field: "x" * (limit + 1)}
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/upload",
             data=data,
             files={"file": ("image.png", b"unused", "image/png")},
         )
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 def _review_payload(**updates):
@@ -272,17 +279,17 @@ def test_review_request_ids_trim_whitespace_and_allow_database_max_length():
     "value", [None, "", *(f"O-RADS {score}" for score in range(6))]
 )
 def test_review_contract_accepts_only_unclassified_or_standard_orads_values(field, value):
-    review = DoctorReviewRequest.model_validate(_review_payload(**{field: value}))
-    assert getattr(review, field) == value
+    ban_xem_xet = DoctorReviewRequest.model_validate(_review_payload(**{field: value}))
+    assert getattr(ban_xem_xet, field) == value
 
 
 @pytest.mark.parametrize("field", ["orads", "orads_score"])
 @pytest.mark.parametrize("score", range(6))
 def test_review_contract_normalizes_legacy_numeric_orads_strings(field, score):
-    review = DoctorReviewRequest.model_validate(
+    ban_xem_xet = DoctorReviewRequest.model_validate(
         _review_payload(**{field: str(score)})
     )
-    assert getattr(review, field) == f"O-RADS {score}"
+    assert getattr(ban_xem_xet, field) == f"O-RADS {score}"
 
 
 @pytest.mark.parametrize("field", ["orads", "orads_score"])
@@ -300,7 +307,7 @@ def test_review_contract_rejects_conflicting_orads_aliases():
 
 
 def test_review_contract_compares_aliases_after_legacy_normalization():
-    review = DoctorReviewRequest.model_validate(
+    ban_xem_xet = DoctorReviewRequest.model_validate(
         _review_payload(orads="2", orads_score="O-RADS 2")
     )
-    assert review.orads == review.orads_score == "O-RADS 2"
+    assert ban_xem_xet.orads == ban_xem_xet.orads_score == "O-RADS 2"

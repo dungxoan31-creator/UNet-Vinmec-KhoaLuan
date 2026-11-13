@@ -1,8 +1,9 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -10,7 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     ImageModel,
@@ -18,8 +19,13 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
 )
 from backend.services.facility_service import check_facility_access
+
+
+def _role_grants(*roles: str):
+    return [UserRoleGrantModel(role=role) for role in roles]
 
 
 class TestFacilityIsolationP0:
@@ -27,65 +33,86 @@ class TestFacilityIsolationP0:
 
     def test_same_facility_access_allowed(self):
         """User accessing entity in the same facility is permitted."""
-        doctor = UserModel(
+        bac_si = UserModel(
             id="doc-1",
             username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
+            role_grants=_role_grants("DOCTOR"),
             facility_id="FAC-001",
         )
         # Should not raise any exception
-        check_facility_access(doctor, "FAC-001")
+        check_facility_access(bac_si, "FAC-001")
 
     def test_different_facility_access_forbidden(self):
         """User accessing entity in a different facility raises 403."""
-        doctor = UserModel(
+        bac_si = UserModel(
             id="doc-1",
             username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
+            role_grants=_role_grants("DOCTOR"),
             facility_id="FAC-001",
         )
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(doctor, "FAC-002")
+            check_facility_access(bac_si, "FAC-002")
+
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
+
+    def test_dependency_attribute_does_not_bypass_facility_isolation(self):
+        bac_si = UserModel(
+            id="doc-proxy",
+            username="doctor_proxy",
+            full_name="Dr. Proxy",
+            role="DOCTOR",
+            role_grants=_role_grants("DOCTOR"),
+            facility_id="FAC-001",
+        )
+        bac_si.dependency = object()
+
+        with pytest.raises(HTTPException) as exc_info:
+            check_facility_access(bac_si, "FAC-002")
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
 
     def test_user_without_facility_forbidden(self):
         """User without facility assignment (facility_id is None) raises 403."""
-        doctor = UserModel(
+        bac_si = UserModel(
             id="doc-unassigned",
             username="doctor_floating",
             full_name="Dr. Floating",
             role="DOCTOR",
+            role_grants=_role_grants("DOCTOR"),
             facility_id=None,
         )
         # Even if entity has facility_id
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(doctor, "FAC-001")
+            check_facility_access(bac_si, "FAC-001")
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên."
 
         # Even if entity facility_id is also None
         with pytest.raises(HTTPException) as exc_info_null:
-            check_facility_access(doctor, None)
+            check_facility_access(bac_si, None)
 
         assert exc_info_null.value.status_code == 403
         assert exc_info_null.value.detail == "Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên."
 
     def test_entity_without_facility_forbidden(self):
         """Entity without facility (entity_facility_id is None) raises 403 for scoped doctor."""
-        doctor = UserModel(
+        bac_si = UserModel(
             id="doc-1",
             username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
+            role_grants=_role_grants("DOCTOR"),
             facility_id="FAC-001",
         )
         with pytest.raises(HTTPException) as exc_info:
-            check_facility_access(doctor, None)
+            check_facility_access(bac_si, None)
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == "Bản ghi không thuộc cơ sở y tế hợp lệ hoặc chưa được định danh cơ sở."
@@ -97,7 +124,9 @@ class TestFacilityIsolationP0:
             username="super_admin",
             full_name="Super Admin",
             role="ADMIN",
+            role_grants=_role_grants("ADMIN", "DOCTOR"),
             facility_id=None,
+            is_global_admin=True,
         )
         # Access facility Alpha
         check_facility_access(global_admin, "FAC-001")
@@ -108,25 +137,26 @@ class TestFacilityIsolationP0:
 
     def test_facility_scoped_admin_restricted_to_own_facility(self):
         """Facility Admin (role == 'ADMIN' and facility_id == 'FAC-001') is confined to their facility."""
-        facility_admin = UserModel(
+        quan_tri_vien_co_so = UserModel(
             id="admin-fac1",
             username="fac1_admin",
             full_name="Facility 1 Admin",
             role="ADMIN",
+            role_grants=_role_grants("ADMIN"),
             facility_id="FAC-001",
         )
         # Can access own facility
-        check_facility_access(facility_admin, "FAC-001")
+        check_facility_access(quan_tri_vien_co_so, "FAC-001")
 
         # Cannot access another facility
         with pytest.raises(HTTPException) as exc_diff:
-            check_facility_access(facility_admin, "FAC-002")
+            check_facility_access(quan_tri_vien_co_so, "FAC-002")
         assert exc_diff.value.status_code == 403
         assert exc_diff.value.detail == "Không có quyền truy cập dữ liệu của cơ sở khác."
 
         # Cannot access entity with None facility
         with pytest.raises(HTTPException) as exc_null:
-            check_facility_access(facility_admin, None)
+            check_facility_access(quan_tri_vien_co_so, None)
         assert exc_null.value.status_code == 403
         assert exc_null.value.detail == "Bản ghi không thuộc cơ sở y tế hợp lệ hoặc chưa được định danh cơ sở."
 
@@ -158,8 +188,9 @@ def facility_env(tmp_path):
         username=f"doc_a_{prefix}",
         full_name="Dr. Alpha",
         role="DOCTOR",
+        role_grants=_role_grants("DOCTOR"),
         facility_id=fac_a.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     doc_b = UserModel(
@@ -167,8 +198,9 @@ def facility_env(tmp_path):
         username=f"doc_b_{prefix}",
         full_name="Dr. Beta",
         role="DOCTOR",
+        role_grants=_role_grants("DOCTOR"),
         facility_id=fac_b.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     doc_unassigned = UserModel(
@@ -176,20 +208,34 @@ def facility_env(tmp_path):
         username=f"doc_none_{prefix}",
         full_name="Dr. Floating",
         role="DOCTOR",
+        role_grants=_role_grants("DOCTOR"),
         facility_id=None,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
-    admin_global = UserModel(
-        id=str(uuid.uuid4()),
-        username=f"admin_glob_{prefix}",
-        full_name="Global Administrator",
-        role="ADMIN",
-        facility_id=None,
-        password_hash=hash_password("AdminPass123!"),
-        is_active=True,
-    )
-    test_db.add_all([doc_a, doc_b, doc_unassigned, admin_global])
+    test_db.add_all([doc_a, doc_b, doc_unassigned])
+    admin_grant = test_db.query(UserRoleGrantModel).filter_by(role="ADMIN").first()
+    if admin_grant:
+        admin_global = test_db.get(UserModel, admin_grant.user_id)
+    else:
+        admin_global = test_db.query(UserModel).filter_by(role="ADMIN").first()
+        if not admin_global:
+            admin_global = UserModel(
+                id=str(uuid.uuid4()),
+                username=f"admin_glob_{prefix}",
+                full_name="Global Administrator",
+                role="ADMIN",
+                facility_id=None,
+                is_global_admin=True,
+                password_hash=None,
+                is_active=True,
+            )
+            test_db.add(admin_global)
+        admin_global.role_grants.append(UserRoleGrantModel(role="ADMIN"))
+    admin_global.is_global_admin = True
+    admin_global.facility_id = None
+    if not any(grant.role == "DOCTOR" for grant in admin_global.role_grants):
+        admin_global.role_grants.append(UserRoleGrantModel(role="DOCTOR"))
     test_db.commit()
 
     token_a = create_access_token({"sub": doc_a.username, "uid": doc_a.id})
@@ -230,13 +276,13 @@ def test_same_local_pid_maps_to_separate_patients_per_facility(facility_env):
     source_pid = "123456789"
     created = []
     for token in (facility_env["token_a"], facility_env["token_b"]):
-        response = client.post(
+        phan_hoi = client.post(
             "/api/cases",
             headers={"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid.uuid4())},
             json={"patient_id": source_pid, "study_date": "2026-11-04", "active_ovary_side": "LEFT"},
         )
-        assert response.status_code == 200, response.text
-        created.append(response.json())
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        created.append(phan_hoi.json())
 
     assert created[0]["patient_id"] != created[1]["patient_id"]
     db = facility_env["db"]
@@ -304,7 +350,7 @@ def test_get_case_detail_isolation(facility_env):
     client = facility_env["client"]
     token_a = facility_env["token_a"]
     token_b = facility_env["token_b"]
-    token_admin = facility_env["token_admin"]
+    facility_env["token_admin"]
 
     # Doctor A creates case
     resp_create = client.post(
@@ -341,7 +387,7 @@ def test_case_search_isolation(facility_env):
     client = facility_env["client"]
     token_a = facility_env["token_a"]
     token_b = facility_env["token_b"]
-    token_admin = facility_env["token_admin"]
+    facility_env["token_admin"]
 
     # Doctor A creates case
     resp_create = client.post(
@@ -461,9 +507,9 @@ def test_case_image_endpoints_isolation(facility_env):
     study_id = resp_create.json()["study_id"]
 
     # Link an image to this study
-    image_id = f"img-{uuid.uuid4().hex[:8]}"
+    ma_anh = f"img-{uuid.uuid4().hex[:8]}"
     img_record = ImageModel(
-        id=image_id,
+        id=ma_anh,
         study_id=study_id,
         filename="test.png",
         raw_path=facility_env["img_path"],
@@ -476,7 +522,7 @@ def test_case_image_endpoints_isolation(facility_env):
 
     # Doctor B calls /api/images/{image_id}/source.png -> 403 Forbidden
     resp_b_img = client.get(
-        f"/api/images/{image_id}/source.png",
+        f"/api/images/{ma_anh}/source.png",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_b_img.status_code == 403
@@ -484,21 +530,21 @@ def test_case_image_endpoints_isolation(facility_env):
 
     # Doctor B calls /api/cases/{study_id}/images/{image_id} -> 403 Forbidden
     resp_b_case_img = client.get(
-        f"/api/cases/{study_id}/images/{image_id}",
+        f"/api/cases/{study_id}/images/{ma_anh}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_b_case_img.status_code == 403
 
     # Doctor A calls /api/images/{image_id}/source.png -> 200 OK
     resp_a_img = client.get(
-        f"/api/images/{image_id}/source.png",
+        f"/api/images/{ma_anh}/source.png",
         headers={"Authorization": f"Bearer {token_a}"},
     )
     assert resp_a_img.status_code == 200
 
     # Doctor A calls /api/cases/{study_id}/images/{image_id} -> 200 OK
     resp_a_case_img = client.get(
-        f"/api/cases/{study_id}/images/{image_id}",
+        f"/api/cases/{study_id}/images/{ma_anh}",
         headers={"Authorization": f"Bearer {token_a}"},
     )
     assert resp_a_case_img.status_code == 200
@@ -524,9 +570,9 @@ def test_viewer_source_and_measurements_isolation(facility_env):
     assert resp_create.status_code == 200
     study_id = resp_create.json()["study_id"]
 
-    image_id = f"img-{uuid.uuid4().hex[:8]}"
+    ma_anh = f"img-{uuid.uuid4().hex[:8]}"
     img_record = ImageModel(
-        id=image_id,
+        id=ma_anh,
         study_id=study_id,
         filename="test_deep.png",
         raw_path=facility_env["img_path"],
@@ -539,7 +585,7 @@ def test_viewer_source_and_measurements_isolation(facility_env):
 
     # Doctor B requests viewer-source -> 403
     resp_b_vs = client.get(
-        f"/api/images/{image_id}/viewer-source",
+        f"/api/images/{ma_anh}/viewer-source",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_b_vs.status_code == 403
@@ -547,7 +593,7 @@ def test_viewer_source_and_measurements_isolation(facility_env):
 
     # Doctor B requests measurements -> 403
     resp_b_meas = client.post(
-        f"/api/images/{image_id}/measurements",
+        f"/api/images/{ma_anh}/measurements",
         headers={"Authorization": f"Bearer {token_b}"},
         json={"rle_mask": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
     )
@@ -555,14 +601,14 @@ def test_viewer_source_and_measurements_isolation(facility_env):
 
     # Doctor B requests region-assignments -> 403
     resp_b_regions = client.get(
-        f"/api/cases/{study_id}/images/{image_id}/region-assignments",
+        f"/api/cases/{study_id}/images/{ma_anh}/region-assignments",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_b_regions.status_code == 403
 
     # Doctor B requests calibration -> 403
     resp_b_cal = client.post(
-        f"/api/images/{image_id}/calibrate",
+        f"/api/images/{ma_anh}/calibrate",
         headers={"Authorization": f"Bearer {token_b}"},
         json={"pixel_spacing_mm": 0.3},
     )
@@ -570,11 +616,11 @@ def test_viewer_source_and_measurements_isolation(facility_env):
 
     # Doctor A requests viewer-source -> 200
     resp_a_vs = client.get(
-        f"/api/images/{image_id}/viewer-source",
+        f"/api/images/{ma_anh}/viewer-source",
         headers={"Authorization": f"Bearer {token_a}"},
     )
     assert resp_a_vs.status_code == 200
-    assert resp_a_vs.json()["image_id"] == image_id
+    assert resp_a_vs.json()["image_id"] == ma_anh
 
 
 def test_direct_upload_assigns_facility_and_no_fake_pid(facility_env):
@@ -688,3 +734,163 @@ def test_visit_patient_id_mismatch_rejected(facility_env):
     )
     assert resp_inherit.status_code == 201
     assert resp_inherit.json()["patient_id"] == case_pid
+
+
+@pytest.mark.parametrize("role", ["SENIOR", "TK", "BS", "QT", "ADMIN"])
+def test_non_clinical_roles_fail_closed_for_case_workspace_and_visit_reads(facility_env, role):
+    client = facility_env["client"]
+    db = facility_env["db"]
+    bac_si = facility_env["doc_a"]
+    token = facility_env["token_a"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post("/api/v1/visits", headers=headers, json={})
+    assert created.status_code == 201, created.text
+    visit_code = created.json()["visit_code"]
+
+    phan_hoi_ca_benh = client.post(
+        "/api/cases",
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        json={
+            "patient_id": f"{int(facility_env['prefix'], 16) % 10_000_000:07d}70",
+            "study_date": "2026-10-31",
+            "active_ovary_side": "RIGHT",
+        },
+    )
+    assert phan_hoi_ca_benh.status_code == 200, phan_hoi_ca_benh.text
+    study_id = phan_hoi_ca_benh.json()["study_id"]
+    study = db.query(StudyModel).filter(StudyModel.id == study_id).one()
+    study.status = "SIGNED_PRELIM"
+    ma_anh = f"img-{uuid.uuid4().hex[:8]}"
+    db.add(
+        ImageModel(
+            id=ma_anh,
+            study_id=study_id,
+            filename="legacy-role.png",
+            raw_path=facility_env["img_path"],
+            width=100,
+            height=100,
+            pixel_spacing_mm=0.2,
+        )
+    )
+    db.commit()
+
+    # The same authenticated account now has a stored legacy role. Its existing
+    # token must not bypass canonical role authorization on any clinical read route.
+    bac_si.role = role
+    db.query(UserRoleGrantModel).filter_by(user_id=bac_si.id).delete(synchronize_session=False)
+    db.commit()
+
+    list_response = client.get("/api/v1/visits", headers=headers)
+    detail_response = client.get(f"/api/v1/visits/{visit_code}", headers=headers)
+    case_detail_response = client.get(f"/api/cases/{study_id}", headers=headers)
+    phan_hoi_anh_ca_benh = client.get(
+        f"/api/cases/{study_id}/images/{ma_anh}", headers=headers
+    )
+    phan_hoi_anh_nguon = client.get(
+        f"/api/images/{ma_anh}/source.png", headers=headers
+    )
+    cases_list_response = client.get("/api/cases", headers=headers)
+    workspace_cases_response = client.get("/api/workspace/cases", headers=headers)
+    workspace_search_response = client.post(
+        "/api/workspace/cases/search",
+        headers=headers,
+        json={"limit": 50, "offset": 0},
+    )
+    dashboard_response = client.get(
+        "/api/workspace/dashboard/summary",
+        params={"date": "2026-10-31", "queue": "doctor"},
+        headers=headers,
+    )
+
+    assert list_response.status_code == 403
+    assert detail_response.status_code == 403
+    assert case_detail_response.status_code == 403
+    assert phan_hoi_anh_ca_benh.status_code == 403
+    assert phan_hoi_anh_nguon.status_code == 403
+    assert cases_list_response.status_code == 403
+    assert workspace_cases_response.status_code == 403
+    assert workspace_search_response.status_code == 403
+    assert dashboard_response.status_code == 403
+
+
+def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(facility_env):
+    client = facility_env["client"]
+    db = facility_env["db"]
+    doc_a = facility_env["doc_a"]
+    fac_a = facility_env["fac_a"]
+    doc_a_other = UserModel(
+        id=str(uuid.uuid4()),
+        username=f"doc_a_other_{facility_env['prefix']}",
+        full_name="Dr. Alpha Other",
+        role="DOCTOR",
+        role_grants=_role_grants("DOCTOR"),
+        facility_id=fac_a.id,
+        is_active=True,
+    )
+    db.add(doc_a_other)
+    db.flush()
+    own_case = StudyModel(
+        id=f"assigned-own-{facility_env['prefix']}",
+        study_code=f"OWN-{facility_env['prefix']}",
+        study_date="2026-11-04",
+        facility_id=fac_a.id,
+        status="PENDING",
+        assignee_id=doc_a.id,
+    )
+    other_case = StudyModel(
+        id=f"assigned-other-{facility_env['prefix']}",
+        study_code=f"OTHER-{facility_env['prefix']}",
+        study_date="2026-11-04",
+        facility_id=fac_a.id,
+        status="PENDING",
+        assignee_id=doc_a_other.id,
+    )
+    unassigned_case = StudyModel(
+        id=f"unassigned-{facility_env['prefix']}",
+        study_code=f"UNASSIGNED-{facility_env['prefix']}",
+        study_date="2026-11-04",
+        facility_id=fac_a.id,
+        status="PENDING",
+    )
+    global_dual = facility_env["admin_global"]
+    global_dual.is_active = True
+    global_dual.email_verified = True
+    db.add_all([own_case, other_case, unassigned_case])
+    db.commit()
+    global_dual_token = create_access_token({"sub": global_dual.username, "uid": global_dual.id})
+
+    phan_hoi = client.get(
+        "/api/cases",
+        headers={"Authorization": f"Bearer {facility_env['token_a']}"},
+    )
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    visible_ids = {item["study_id"] for item in phan_hoi.json()}
+    assert own_case.id in visible_ids
+    assert unassigned_case.id in visible_ids
+    assert other_case.id not in visible_ids
+
+    dual_admin_response = client.get(
+        "/api/cases",
+        headers={"Authorization": f"Bearer {global_dual_token}"},
+    )
+    assert dual_admin_response.status_code == 403
+
+    dual_admin_detail = client.get(
+        f"/api/cases/{own_case.id}",
+        headers={"Authorization": f"Bearer {global_dual_token}"},
+    )
+    assert dual_admin_detail.status_code == 403
+
+    dual_visit_list = client.get(
+        "/api/v1/visits",
+        headers={"Authorization": f"Bearer {global_dual_token}"},
+    )
+    assert dual_visit_list.status_code == 403
+
+    dual_visit_create = client.post(
+        "/api/v1/visits",
+        headers={"Authorization": f"Bearer {global_dual_token}"},
+        json={},
+    )
+    assert dual_visit_create.status_code == 403

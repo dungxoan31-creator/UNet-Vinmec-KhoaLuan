@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { maskDraftKey, state } from '../frontend/app/state.js';
 import { tracker } from '../frontend/app/hitl-tracker.js';
 import { saveResearchReview } from '../frontend/app/review.js';
+import * as viewer from '../frontend/app/viewer.js';
 
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
 const busyTransitions = [];
@@ -37,6 +38,39 @@ beforeEach(() => {
   });
   Object.assign(tracker, { getTaskMetrics: () => null, getStudyId: () => null, getSessionId: () => null,
     getWatermarks: () => [], track() {}, confirmAck() {}, recordSaveFailure() {}, flush: async () => {} });
+});
+
+test('successful review save acknowledges the new revision before the next write', async () => {
+  let serverRevision = 0;
+  const payloads = [];
+  const lease = {
+    expectedRevision: () => serverRevision,
+    acknowledgeRevision: revision => {
+      if (!Number.isInteger(revision) || revision < serverRevision) return false;
+      serverRevision = revision;
+      return true;
+    },
+  };
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    payloads.push(body);
+    return response(ack(body));
+  };
+
+  assert.equal(typeof viewer.saveReviewAndAcknowledge, 'function');
+  const saved = await viewer.saveReviewAndAcknowledge(lease, state.case);
+  assert.equal(saved.status, 'saved');
+  assert.equal(state.case.review_revision, 1);
+  assert.equal(lease.expectedRevision(), 1);
+
+  state.dirty = true;
+  state.case.images[0].notes = 'edit after saved review';
+  const next = await viewer.saveReviewAndAcknowledge(lease, state.case);
+  assert.equal(next.status, 'saved');
+  assert.equal(payloads[0].expected_revision, 0);
+  assert.equal(payloads[1].expected_revision, 1);
+  assert.equal(state.case.review_revision, 2);
+  assert.equal(lease.expectedRevision(), 2);
 });
 
 test('one-sided save confirmation names only the side and images actually saved', async () => {
@@ -117,8 +151,8 @@ test('a committed save remains acknowledged if removing a local draft fails', as
   assert.equal(state.case.review_revision, 1);
 });
 
-test('a save response from a previous token cannot mark the current session saved', async () => {
-  globalThis.fetch = async (_url, options) => { const body = JSON.parse(options.body); state.token = 'another-token'; return response(ack(body)); };
+test('a save response from a previous cookie session cannot mark the current session saved', async () => {
+  globalThis.fetch = async (_url, options) => { const body = JSON.parse(options.body); state.sessionVersion += 1; return response(ack(body)); };
   assert.equal((await saveResearchReview()).status, 'failed');
   assert.equal(state.case.review_revision, 0); assert.equal(state.dirty, true); assert.equal(removals, 0);
 });

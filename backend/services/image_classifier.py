@@ -54,10 +54,10 @@ class ResearchImageClassifier:
                 snapshot = (self.checkpoint_path or CHECKPOINT).read_bytes()
                 if hashlib.sha256(snapshot).hexdigest() != CHECKSUM:
                     raise ValueError('Checkpoint checksum mismatch')
-                model = resnet34(weights=None)
-                model.fc = torch.nn.Linear(model.fc.in_features, 8)
-                model.load_state_dict(torch.load(io.BytesIO(snapshot), map_location='cpu', weights_only=True), strict=True)
-                self.model = model.eval()
+                mo_hinh = resnet34(weights=None)
+                mo_hinh.fc = torch.nn.Linear(mo_hinh.fc.in_features, 8)
+                mo_hinh.load_state_dict(torch.load(io.BytesIO(snapshot), map_location='cpu', weights_only=True), strict=True)
+                self.model = mo_hinh.eval()
             with torch.inference_mode():
                 probs = self.model(classification_tensor(image)).softmax(dim=1)[0]
             if not torch.isfinite(probs).all():

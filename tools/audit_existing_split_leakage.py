@@ -46,10 +46,10 @@ def compute_dhash_64(image_path: Path) -> int | None:
         resized = cv2.resize(img, (9, 8), interpolation=cv2.INTER_AREA)
         # Compute horizontal gradient: 8 rows x 8 comparisons = 64 bits
         diff = resized[:, 1:] > resized[:, :-1]
-        hash_val = 0
+        ma_bam_kiem_dinh = 0
         for bit in diff.flatten():
-            hash_val = (hash_val << 1) | int(bit)
-        return hash_val
+            ma_bam_kiem_dinh = (ma_bam_kiem_dinh << 1) | int(bit)
+        return ma_bam_kiem_dinh
     except Exception:
         return None
 
@@ -98,12 +98,12 @@ def audit_splits(
             img_abs = resolve_split_path(root, split_dir, img_rel)
             if not img_abs.is_file():
                 continue
-            sha = compute_file_sha256(img_abs)
+            ma_bam = compute_file_sha256(img_abs)
             dh = compute_dhash_64(img_abs)
             items.append({
                 "raw_path": img_rel,
                 "abs_path": str(img_abs),
-                "sha256": sha,
+                "sha256": ma_bam,
                 "dhash": dh,
             })
         split_data[s] = items
@@ -181,8 +181,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
-    report = audit_splits(args.root, args.split_dir, hamming_threshold=args.hamming_threshold)
-    output_str = json.dumps(report, indent=2)
+    bao_cao = audit_splits(args.root, args.split_dir, hamming_threshold=args.hamming_threshold)
+    output_str = json.dumps(bao_cao, indent=2)
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

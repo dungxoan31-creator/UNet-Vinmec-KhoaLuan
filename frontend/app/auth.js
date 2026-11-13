@@ -1,13 +1,16 @@
-import { state, roles, setBusy } from "./state.js";
+import { state, userRoles, setBusy } from "./state.js";
 import { BRAND_CLASS, BRAND_LOGO_SRC, BRAND_ALT } from "./branding.js";
-import { request } from "./api.js";
+import { csrfTokenFromCookie, request } from "./api.js";
 import { clearUIEvents } from "./hitl-tracker.js";
 import { updateEnvironmentNotices } from "./environment-notices.js";
 
-import { $, field, icon, toast } from "./ui.js";
+import { $, esc, toast } from "./ui.js";
 
 let expiresAt = 0,
   lockTimer = null;
+try {
+  sessionStorage.removeItem("ova.token");
+} catch {}
 function clearActive() {
   clearUIEvents();
   state.controller?.abort();
@@ -22,49 +25,34 @@ function clearActive() {
   state.queue = [];
   state.pendingReview = null;
 }
-export function clearLegacyLocalPatientData(userId) {
-  if (!userId) return;
+export function clearLegacyLocalPatientData(maNguoiDung) {
+  if (!maNguoiDung) return;
   try {
-    localStorage.removeItem(`ova.demo-patients.v1.${encodeURIComponent(userId)}`);
+    localStorage.removeItem(`ova.demo-patients.v1.${encodeURIComponent(maNguoiDung)}`);
   } catch {}
 }
 export function applySessionResponse(result) {
-  if (!result.access_token || !roles[result.user?.role])
+  if (result.token_type !== "cookie" || result.access_token || !userRoles(result.user).length)
     throw Error("Phản hồi đăng nhập không hợp lệ.");
-  state.token = result.access_token;
+  state.sessionVersion += 1;
   state.user = result.user;
 
   expiresAt = Date.now() + (result.expires_in || 86400) * 1000;
   state.mustChangePassword = result.must_change_password === true;
-  sessionStorage.setItem("ova.token", state.token);
   sessionStorage.setItem("ova.expiry", expiresAt);
-  sessionStorage.setItem("ova.lastUsername", state.user.username);
-}
-function acceptSession(result) {
-  clearActive();
-  if (state.user?.id && state.user.id !== result.user?.id)
-    clearLegacyLocalPatientData(state.user.id);
-  applySessionResponse(result);
-  request("/api/capabilities", { signal: null })
-    .then((c) => {
-      Object.assign(state.capabilities, c);
-      updateEnvironmentNotices();
-    })
-    .catch(() => {});
-  location.hash = state.mustChangePassword ? "#first" : "#dashboard";
 }
 export async function logout() {
   clearActive();
-  const userId = state.user?.id;
-  clearLegacyLocalPatientData(userId);
+  const maNguoiDung = state.user?.id;
+  clearLegacyLocalPatientData(maNguoiDung);
   try {
-    if (state.token)
+    if (state.user)
       await request("/api/auth/logout", { method: "POST", signal: null, timeoutMs: 5000 });
   } catch {
-    toast("Trình duyệt đã xóa phiên, nhưng máy chủ chưa xác nhận thu hồi token.", true);
+    toast("Máy chủ chưa xác nhận đăng xuất; phiên có thể còn hiệu lực trên thiết bị này.", true);
   } finally {
+    state.sessionVersion += 1;
     state.user = null;
-    state.token = null;
     state.mustChangePassword = false;
     sessionStorage.removeItem("ova.token");
     sessionStorage.removeItem("ova.expiry");
@@ -72,12 +60,26 @@ export async function logout() {
   }
 }
 export async function restoreSession() {
-  if (!state.token) return;
+  if (!csrfTokenFromCookie()) {
+    state.user = null;
+    state.mustChangePassword = false;
+    expiresAt = 0;
+    return;
+  }
   try {
-    state.user = await request("/api/auth/current-user");
-    if (!roles[state.user.role]) throw Error("Vai trò chưa hỗ trợ.");
+    const nguoiDung = await request("/api/auth/current-user", {
+      signal: null,
+      suppressAuthExpiry: true,
+    });
+    if (!userRoles(nguoiDung).length) throw Error("Vai trò chưa hỗ trợ.");
+    state.sessionVersion += 1;
+    state.user = nguoiDung;
     state.mustChangePassword = state.user.must_change_password === true;
     expiresAt = Number(sessionStorage.getItem("ova.expiry"));
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      expiresAt = Date.now() + 86400 * 1000;
+      sessionStorage.setItem("ova.expiry", expiresAt);
+    }
     try {
       state.capabilities = await request("/api/capabilities");
     } catch {
@@ -85,9 +87,10 @@ export async function restoreSession() {
     }
     updateEnvironmentNotices();
   } catch {
-    state.token = null;
+    state.sessionVersion += 1;
     state.user = null;
     state.mustChangePassword = false;
+    expiresAt = 0;
     updateEnvironmentNotices();
     try {
       sessionStorage.removeItem("ova.token");
@@ -95,207 +98,119 @@ export async function restoreSession() {
     } catch {}
   }
 }
+export function googleSignInMarkup(config, chieuRong = 352) {
+  if (!config?.enabled || !config.client_id || !config.callback_uri)
+    return '<p class="small muted" role="status">Đăng nhập Google hiện chưa được cấu hình.</p>';
+  return `<div id="g_id_onload" data-client_id="${esc(config.client_id)}" data-login_uri="${esc(config.callback_uri)}" data-ux_mode="redirect" data-auto_prompt="false"></div><div class="g_id_signin" data-type="standard" data-theme="outline" data-size="large" data-text="signin_with" data-shape="pill" data-logo_alignment="left" data-width="${esc(chieuRong)}"></div>`;
+}
+
+let googleScriptPromise = null;
+function loadGoogleIdentityScript() {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  if (googleScriptPromise) return googleScriptPromise;
+  googleScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.getElementById("googleIdentityScript");
+    const script = existing || document.createElement("script");
+    script.id = "googleIdentityScript";
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.addEventListener("load", () => {
+      script.dataset.loaded = "true";
+      resolve();
+    }, { once: true });
+    script.addEventListener("error", () => reject(new Error("Không tải được dịch vụ đăng nhập Google.")), { once: true });
+    if (!existing) document.head.append(script);
+  }).catch((error) => {
+    googleScriptPromise = null;
+    throw error;
+  });
+  return googleScriptPromise;
+}
+
+async function bindGoogleSignIn() {
+  const mount = $("#googleSignInMount");
+  if (!mount) return;
+  const status = $("#googleSignInStatus");
+  try {
+    const config = await request("/api/auth/google/config", { signal: null });
+    if (!mount.isConnected) return;
+    if (!config?.enabled || !config.client_id || !config.callback_uri) {
+      status.textContent = "Đăng nhập Google hiện chưa được cấu hình.";
+      return;
+    }
+    const buttonWidth = Math.min(352, mount.clientWidth || 352);
+    if (window.google?.accounts?.id) {
+      mount.innerHTML = '<div id="googleButtonTarget"></div>';
+      window.google.accounts.id.initialize({
+        client_id: config.client_id,
+        ux_mode: "redirect",
+        login_uri: config.callback_uri,
+      });
+      window.google.accounts.id.renderButton($("#googleButtonTarget", mount), {
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        text: "signin_with",
+        shape: "pill",
+        logo_alignment: "left",
+        width: buttonWidth,
+      });
+    } else {
+      mount.innerHTML = googleSignInMarkup(config, buttonWidth);
+      await loadGoogleIdentityScript();
+    }
+  } catch {
+    if (!mount.isConnected) return;
+    mount.innerHTML = '<p class="small muted" role="status">Không thể tải đăng nhập Google. Vui lòng thử tải lại trang.</p>';
+  }
+}
+
 export function renderAuth(mode = "login") {
   clearInterval(lockTimer);
-  const titles = {
-    login: "Đăng nhập hệ thống",
-    register: "Đăng ký tài khoản bác sĩ",
-    "verify-email": "Xác minh email",
-    forgot: "Khôi phục mật khẩu",
-    reset: "Đặt lại mật khẩu",
-    first: "Đổi mật khẩu lần đầu",
-    expired: "Phiên làm việc đã hết hạn",
-  };
-  const login = ["login", "expired"].includes(mode),
-    register = mode === "register",
-    verifyEmail = mode === "verify-email",
-    change = ["reset", "first"].includes(mode);
-  const resetToken = new URLSearchParams(location.hash.split("?")[1]).get(
-    "token",
-  );
-  const user =
-    mode === "expired" ? sessionStorage.getItem("ova.lastUsername") || "" : "";
-  return `<div class="auth-layout"><aside class="auth-aside"><div class="brand-mark"><span class="${BRAND_CLASS}-card"><img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async"></span><div class="brand-subtext"><span class="brand-name">SIÊU ÂM BUỒNG TRỨNG</span><span class="brand-dept">Hỗ trợ phân tích hình ảnh</span></div></div><div class="auth-aside-content"><div class="eyebrow-badge"><span class="pulse-dot"></span><span>HUMAN-IN-THE-LOOP CDSS · RUO</span></div><h1>Mỗi đường biên.<br>Một quyết định<br>của người rà soát.</h1><p>Môi trường nghiên cứu hỗ trợ xem phân đoạn, hiệu chỉnh mask và lưu vết thao tác HITL. Bác sĩ rà soát và xác nhận trước khi lưu.</p></div><div class="auth-aside-footer"><div class="auth-badge"><span class="badge-dot"></span><span>Bác sĩ rà soát và xác nhận kết quả</span></div></div></aside><section class="auth-card"><h2>${titles[mode] || titles.login}</h2><p class="muted">${mode === "expired" ? "Bản nháp được giữ trên thiết bị. Đăng nhập cùng tài khoản để tiếp tục." : verifyEmail ? "Nhập email và mã xác minh được gửi khi đăng ký. Tài khoản vẫn cần quản trị viên duyệt trước khi đăng nhập." : register ? "Tạo tài khoản bác sĩ mới. Email cần được xác minh và tài khoản cần quản trị viên duyệt." : "Sử dụng tài khoản được đơn vị quản trị cấp."}</p><form id="authForm">
-        ${login || mode === "forgot" || register ? field("Tên đăng nhập", "username", "text", user, 'required autocomplete="username"') : ""}
-        ${register ? field("Họ và tên bác sĩ / chuyên môn", "full_name", "text", "", 'required autocomplete="name"') : ""}
-        ${register ? field("Email công tác", "email", "email", "", 'required autocomplete="email"') : ""}
-        ${register ? field("Khoa / Phòng ban", "department", "text", "Khoa Chẩn đoán Hình ảnh & Sản Phụ khoa", 'required') : ""}
-        ${verifyEmail ? field("Email công tác", "email", "email", state.pendingVerificationEmail || "", 'required autocomplete="email"') : ""}
-        ${verifyEmail ? field("Mã xác thực 6 chữ số", "code", "text", "", 'required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"') : ""}
-        ${mode === "first" ? field("Mật khẩu hiện tại", "current_password", "password", "", 'required autocomplete="current-password"') : ""}
-        ${login || change || register ? `<div class="password-field">${field(change ? "Mật khẩu mới" : "Mật khẩu", "password", "password", "", "required " + (change || register ? 'minlength="6" ' : "") + 'autocomplete="' + (login ? "current-password" : "new-password") + '"')}<button type="button" class="icon-btn" id="showPassword" aria-label="Hiện mật khẩu">${icon("eye")}</button></div>` : ""}
-        ${change || register ? field("Nhập lại mật khẩu", "confirm", "password", "", 'required minlength="6" autocomplete="new-password"') : ""}
-        ${mode === "reset" && !resetToken ? field("Mã khôi phục được cấp", "token", "text", "", 'required autocomplete="off"') : ""}
-        <p id="authError" class="form-error" role="alert"></p><p id="authLock" class="small muted" role="status"></p><button class="btn primary wide" type="submit">${login ? "Đăng nhập" : register ? "Gửi mã xác minh" : verifyEmail ? "Xác thực" : "Tiếp tục"}${icon("arrow")}</button></form>
-        ${verifyEmail ? '<button type="button" class="text-link" id="resendVerification" style="display:block;margin-top:12px">Gửi lại mã xác minh</button>' : ""}
-        ${login ? '<a href="#register" class="text-link" style="display:block;margin-top:12px">Chưa có tài khoản? Đăng ký ngay</a>' : ""}
-        ${login ? '<a href="#forgot" class="text-link" style="display:block;margin-top:6px">Quên mật khẩu?</a>' : ""}
-        ${!login ? '<a href="#login" class="text-link" style="display:block;margin-top:12px">Quay lại đăng nhập</a>' : ""}
-        ${login ? '<p class="small muted" style="margin-top:16px">Đăng nhập bằng tài khoản do đơn vị quản trị cấp.</p>' : ""}</section></div>`;
+  const expired = mode === "expired";
+  const authError = new URLSearchParams(location.hash.split("?")[1] || "").get("auth_error");
+  return `<div class="auth-layout"><aside class="auth-aside"><div class="brand-mark"><span class="${BRAND_CLASS}-card"><img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async"></span><div class="brand-subtext"><span class="brand-name">SIÊU ÂM BUỒNG TRỨNG</span><span class="brand-dept">Hệ thống phân tích hình ảnh y tế</span></div></div><div class="auth-aside-content"><div class="eyebrow-badge"><span class="pulse-dot"></span><span>HỖ TRỢ RA QUYẾT ĐỊNH LÂM SÀNG</span></div><h1>Phân tích hình ảnh siêu âm buồng trứng</h1><p>Hệ thống hỗ trợ bác sĩ quan sát, phân đoạn và đo đạc các cấu trúc trên hình ảnh siêu âm buồng trứng. Kết quả phân tích được bác sĩ chuyên khoa kiểm tra, hiệu chỉnh và xác nhận trước khi lưu.</p></div><div class="auth-aside-footer"><div class="auth-compliance-note"><span class="compliance-dot"></span><span>Dành cho nhân viên y tế được ủy quyền · Bảo mật dữ liệu bệnh án</span></div></div></aside><section class="auth-card"><h2>${expired ? "Phiên làm việc đã hết hạn" : "Đăng nhập"}</h2><p class="muted">${expired ? "Bản nháp được giữ trên thiết bị. Đăng nhập Google bằng tài khoản đã được cấp để tiếp tục." : "Sử dụng tài khoản Google đã được quản trị viên cấp quyền để tiếp tục."}</p><div id="googleSignInMount" class="google-signin-mount" aria-label="Đăng nhập bằng Google"><span id="googleSignInStatus" class="small muted" role="status">Đang tải đăng nhập Google…</span></div><p id="authError" class="form-error" role="alert">${authError === "signin" ? "Không thể đăng nhập bằng tài khoản Google. Kiểm tra quyền truy cập hoặc liên hệ quản trị viên." : ""}</p></section></div>`;
 }
-export function bindAuth(mode) {
-  $("#showPassword")?.addEventListener("click", (e) => {
-    const p = $("[name=password]");
-    p.type = p.type === "password" ? "text" : "password";
-    e.currentTarget.setAttribute(
-      "aria-label",
-      p.type === "password" ? "Hiện mật khẩu" : "Ẩn mật khẩu",
-    );
-  });
-  $("#resendVerification")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    $("#authError").textContent = "";
-    try {
-      const email = $("[name=email]").value.trim();
-      await request("/api/auth/resend-verification", {
-        method: "POST",
-        body: { email },
-      });
-      toast("Nếu email đang chờ xác minh, mã mới sẽ được gửi sau khi hết thời gian giới hạn.");
-    } catch (error) {
-      $("#authError").textContent = error.message;
-    } finally {
-      button.disabled = false;
-    }
-  });
-  $("#authForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = e.submitter || $("#authForm button[type=submit]"),
-      data = Object.fromEntries(new FormData(e.target));
-    $("#authError").textContent = "";
-    if (btn) btn.disabled = true;
-    let locked = false;
-    try {
-      if (data.confirm && data.confirm !== data.password)
-        throw Error("Hai mật khẩu chưa trùng khớp.");
-      if (mode === "register") {
-        if (!data.username || data.username.trim().length < 3)
-          throw Error("Tên đăng nhập cần ít nhất 3 ký tự.");
-        if (!data.password || data.password.length < 6)
-          throw Error("Mật khẩu cần ít nhất 6 ký tự.");
-        if (data.confirm !== data.password)
-          throw Error("Hai mật khẩu chưa trùng khớp.");
-        const result = await request("/api/auth/register", {
-          method: "POST",
-          body: {
-            username: data.username.trim(),
-            password: data.password,
-            full_name: data.full_name?.trim() || data.username.trim(),
-            email: data.email?.trim(),
-            department:
-              data.department?.trim() ||
-              "Khoa Chẩn đoán Hình ảnh & Sản Phụ khoa",
-            role: "DOCTOR",
-          },
-        });
-        state.pendingVerificationEmail = result.email;
-        toast("Mã xác minh đã được gửi đến email công tác.");
-        location.hash = "#verify-email";
-        return;
-      }
-      if (mode === "verify-email") {
-        const email = data.email.trim().toLowerCase();
-        const result = await request("/api/auth/verify-email", {
-          method: "POST",
-          body: { email, code: data.code },
-        });
-        state.pendingVerificationEmail = email;
-        toast(
-          result.activation_pending
-            ? "Email đã xác minh. Quản trị viên cần duyệt tài khoản trước khi đăng nhập."
-            : "Email đã xác minh.",
-        );
-        location.hash = "#login";
-        return;
-      }
-      if (["login", "expired"].includes(mode)) {
-        const result = await request("/api/auth/login", {
-          method: "POST",
-          body: data,
-        });
-        acceptSession(result);
-      } else {
-        const endpoint = {
-          forgot: "forgot-password",
-          reset: "reset-password",
-          first: "change-password",
-        }[mode];
-        const body =
-          mode === "forgot"
-            ? data
-            : mode === "first"
-              ? {
-                  current_password: data.current_password,
-                  new_password: data.password,
-                  confirmation: data.confirm,
-                }
-              : {
-                  username: data.username,
-                  new_password: data.password,
-                  token:
-                    data.token ||
-                    new URLSearchParams(location.hash.split("?")[1]).get("token"),
-                };
-        const result = await request("/api/auth/" + endpoint, { method: "POST", body });
-        if (mode === "first") {
-          acceptSession(result);
-          toast("Đổi mật khẩu thành công.");
-          return;
-        }
-        toast(
-          mode === "forgot"
-            ? "Nếu tài khoản hợp lệ, máy chủ sẽ gửi hướng dẫn khôi phục."
-            : "Yêu cầu đã được máy chủ tiếp nhận.",
-        );
-        location.hash = "#login";
-      }
 
-    } catch (err) {
-      const error = $("#authError");
-      if (error)
-        error.textContent =
-          err.status === 401
-            ? "Tên đăng nhập hoặc mật khẩu chưa đúng."
-            : err.message;
-      if (err.status === 429 && $("#authLock")) {
-        locked = true;
-        let seconds = Number(err.retryAfter) || 60;
-        $("#authLock").textContent =
-          `Máy chủ tạm khóa yêu cầu. Thử lại sau ${seconds} giây.`;
-        lockTimer = setInterval(() => {
-          seconds--;
-          const label = $("#authLock");
-          if (!label) {
-            clearInterval(lockTimer);
-            return;
-          }
-          label.textContent =
-            seconds > 0
-              ? `Thử lại sau ${seconds} giây.`
-              : "Bạn có thể thử đăng nhập lại.";
-          if (seconds <= 0) {
-            clearInterval(lockTimer);
-            if (btn) btn.disabled = false;
-          }
-        }, 1000);
-      }
-    } finally {
-      if (!locked && btn) btn.disabled = false;
-    }
-  };
+export function bindAuth(mode) {
+  if (["login", "expired"].includes(mode)) bindGoogleSignIn();
 }
 export async function renewSession() {
+  let refreshResponseReceived = false;
   try {
-    const result = await request("/api/auth/refresh", { method: "POST" });
-    if (!result.access_token) throw Error("Máy chủ chưa cấp token mới.");
-    state.token = result.access_token;
+    const result = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: { "X-Auth-Mode": "cookie" },
+    });
+    refreshResponseReceived = true;
+    if (result.token_type !== "cookie" || result.access_token)
+      throw Error("Máy chủ chưa gia hạn phiên bảo mật.");
+    const priorUserId = state.user?.id;
+    state.sessionVersion += 1;
     expiresAt = Date.now() + (result.expires_in || 86400) * 1000;
-    sessionStorage.setItem("ova.token", state.token);
     sessionStorage.setItem("ova.expiry", expiresAt);
+    const currentUser = await request("/api/auth/current-user");
+    if (!userRoles(currentUser).length)
+      throw Error("Vai trò tài khoản không còn hợp lệ.");
+    if (priorUserId != null && String(currentUser.id) !== String(priorUserId))
+      clearActive();
+    state.user = currentUser;
     $("#sessionWarning")?.remove();
     toast("Đã gia hạn phiên. Bản nháp vẫn được giữ.");
+    window.dispatchEvent(new Event("ova:rerender"));
   } catch (e) {
+    if (refreshResponseReceived) {
+      clearActive();
+      state.sessionVersion += 1;
+      state.user = null;
+      state.mustChangePassword = false;
+      expiresAt = 0;
+      try {
+        sessionStorage.removeItem("ova.expiry");
+      } catch {}
+      location.hash = "#expired";
+    }
     toast(e.message, true);
   }
 }

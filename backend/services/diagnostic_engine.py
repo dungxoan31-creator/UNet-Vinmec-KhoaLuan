@@ -67,8 +67,8 @@ class DiagnosticReasoningEngine:
 
         total_probability = 0.0
         probabilities_valid = True
-        for label, probability in lesion_probs.items():
-            if label not in LESION_VI_MAP or isinstance(probability, bool) or not isinstance(probability, (int, float)):
+        for nhan, probability in lesion_probs.items():
+            if nhan not in LESION_VI_MAP or isinstance(probability, bool) or not isinstance(probability, (int, float)):
                 probabilities_valid = False
                 break
             value = float(probability)
@@ -223,8 +223,8 @@ class DiagnosticReasoningEngine:
         Heuristically extracts key O-RADS descriptors from ultrasound image and lesion mask.
         Marks Doppler and ascites as 'unavailable' on 2D B-mode images.
         """
-        mask = (binary_mask > 0).astype(np.uint8)
-        if mask.sum() == 0:
+        mat_na = (binary_mask > 0).astype(np.uint8)
+        if mat_na.sum() == 0:
             return {
                 "locules": {"value": None, "source": "not_applicable", "confidence": None},
                 "solid_component": {"value": None, "source": "not_applicable", "confidence": None},

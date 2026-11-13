@@ -31,7 +31,7 @@ from backend.schemas.schemas import (
     UIEventBatchRequest,
 )
 from backend.services.case_lease_service import require_active_case_lease
-from backend.services.facility_service import check_facility_access
+from backend.services.correction_access import require_case_read_access
 
 router = APIRouter(
     prefix="/api/hitl",
@@ -421,7 +421,7 @@ def get_hitl_session(
     if not sess.study:
         raise HTTPException(status_code=404, detail="Ca khảo sát của phiên HITL này đã bị xóa hoặc không tồn tại.")
 
-    check_facility_access(current_user, sess.study.facility_id)
+    require_case_read_access(db, current_user, sess.study)
 
     if sess.actor_id != current_user.username:
         raise HTTPException(status_code=403, detail="Chỉ người tạo phiên mới có thể xem thông tin phiên.")
@@ -454,13 +454,13 @@ def ingest_ui_events(
     Ingests high-frequency UI interaction events (case_open, stroke, side_switch, field_edit, print_click).
     """
     now_utc = datetime.now(UTC)
-    records = []
-    case_ids = {item.case_id for item in batch.events if item.case_id}
+    danh_sach_ban_ghi = []
+    danh_sach_ma_ca_benh = {item.case_id for item in batch.events if item.case_id}
     existing_case_ids = set()
-    if case_ids:
-        studies = db.query(StudyModel).filter(StudyModel.id.in_(case_ids)).all()
+    if danh_sach_ma_ca_benh:
+        studies = db.query(StudyModel).filter(StudyModel.id.in_(danh_sach_ma_ca_benh)).all()
         for study in studies:
-            check_facility_access(current_user, study.facility_id)
+            require_case_read_access(db, current_user, study)
         existing_case_ids = {study.id for study in studies}
     discarded_unknown_case = 0
     for item in batch.events:
@@ -469,7 +469,7 @@ def ingest_ui_events(
             # case. Drop stale events instead of returning a database FK 500.
             discarded_unknown_case += 1
             continue
-        record = UIEventModel(
+        ban_ghi = UIEventModel(
             id=str(uuid.uuid4()),
             case_id=item.case_id,
             user_id=current_user.username,
@@ -478,14 +478,14 @@ def ingest_ui_events(
             t_ms=item.t_ms,
             created_at=now_utc,
         )
-        records.append(record)
+        danh_sach_ban_ghi.append(ban_ghi)
 
-    if records:
-        db.add_all(records)
+    if danh_sach_ban_ghi:
+        db.add_all(danh_sach_ban_ghi)
         db.commit()
 
     return {
         "status": "SUCCESS",
-        "received": len(records),
+        "received": len(danh_sach_ban_ghi),
         "discarded_unknown_case": discarded_unknown_case,
     }

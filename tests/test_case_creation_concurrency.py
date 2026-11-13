@@ -106,8 +106,8 @@ def test_simultaneous_case_creation_with_same_idempotency_key_replays_one_study(
         assert [response.status_code for response in responses] == [200, 200], [
             (response.status_code, response.text) for response in responses
         ]
-        case_ids = [response.json()["study_id"] for response in responses]
-        assert len(set(case_ids)) == 1
+        danh_sach_ma_ca_benh = [response.json()["study_id"] for response in responses]
+        assert len(set(danh_sach_ma_ca_benh)) == 1
         visit_numbers = [response.json()["visit_no"] for response in responses]
         assert len(set(visit_numbers)) == 1
         with Session(engine) as db:

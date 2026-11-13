@@ -1,18 +1,21 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     PatientModel,
     SessionLocal,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
 )
 
 
@@ -34,8 +37,9 @@ def r2_client_env():
         username=f"doc_{prefix}",
         full_name="Dr. Tester",
         role="DOCTOR",
+        role_grants=[UserRoleGrantModel(role="DOCTOR")],
         facility_id=fac.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     test_db.add(doc)
@@ -65,6 +69,7 @@ def test_create_case_without_patient_id(r2_client_env):
     client = r2_client_env["client"]
     headers = {**r2_client_env["headers"], "Idempotency-Key": str(uuid.uuid4())}
     db = r2_client_env["db"]
+    danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
 
     payload = {
         "study_date": "2026-10-31",
@@ -83,6 +88,7 @@ def test_create_case_without_patient_id(r2_client_env):
     assert study is not None
     assert study.patient_id is None
     assert study.patient is None
+    assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
 
     # Verify GET /api/cases/{study_id}
     detail_resp = client.get(f"/api/cases/{study_id}", headers=r2_client_env["headers"])
@@ -148,6 +154,117 @@ def test_create_case_legacy_with_valid_patient_id(r2_client_env):
     assert detail_resp.status_code == 200
     assert detail_resp.json()["patient_id"] == study.patient.anonymized_pid
     assert detail_resp.json()["patient_age"] == "30-34"
+
+
+def test_case_and_visit_responses_hide_unverified_legacy_patient_ids(r2_client_env):
+    client = r2_client_env["client"]
+    db = r2_client_env["db"]
+    headers = r2_client_env["headers"]
+    create_headers = {**headers, "Idempotency-Key": str(uuid.uuid4())}
+    source_sentinel = f"RAW-LEGACY-PID-{uuid.uuid4().hex}"
+
+    phan_hoi_ca_benh = client.post(
+        "/api/cases",
+        headers=create_headers,
+        json={"study_date": "2026-11-07", "active_ovary_side": "LEFT"},
+    )
+    assert phan_hoi_ca_benh.status_code == 200, phan_hoi_ca_benh.text
+    assert phan_hoi_ca_benh.json()["patient_linked"] is False
+    study = db.get(StudyModel, phan_hoi_ca_benh.json()["study_id"])
+    assert study is not None
+
+    legacy_patient = PatientModel(
+        id=str(uuid.uuid4()),
+        anonymized_pid=source_sentinel,
+        facility_id=r2_client_env["fac"].id,
+    )
+    db.add(legacy_patient)
+    db.flush()
+    study.patient_id = legacy_patient.id
+    db.commit()
+    db.expire_all()
+
+    phan_hoi_luot_kham = client.post(
+        "/api/v1/visits",
+        headers=headers,
+        json={"study_id": study.id},
+    )
+    assert phan_hoi_luot_kham.status_code == 201, phan_hoi_luot_kham.text
+    visit_code = phan_hoi_luot_kham.json()["visit_code"]
+
+    case_detail = client.get(f"/api/cases/{study.id}", headers=headers)
+    case_list = client.get("/api/cases", headers=headers)
+    visit_list = client.get("/api/v1/visits", headers=headers)
+    visit_detail = client.get(f"/api/v1/visits/{visit_code}", headers=headers)
+
+    assert case_detail.status_code == case_list.status_code == 200
+    assert visit_list.status_code == visit_detail.status_code == 200
+    case_items = case_list.json()
+    if isinstance(case_items, dict):
+        case_items = case_items.get("items", [])
+    listed_case = next(item for item in case_items if item["study_id"] == study.id)
+
+    payloads = [
+        phan_hoi_luot_kham.json(),
+        case_detail.json(),
+        listed_case,
+        next(item for item in visit_list.json()["items"] if item["visit_code"] == visit_code),
+        visit_detail.json(),
+    ]
+    for payload in payloads:
+        assert payload["patient_id"] is None
+        assert payload["patient_linked"] is True
+        assert source_sentinel not in str(payload)
+        assert legacy_patient.id not in str(payload)
+
+
+def test_legacy_patient_search_uses_post_body_not_get_query(r2_client_env):
+    client = r2_client_env["client"]
+    db = r2_client_env["db"]
+    headers = r2_client_env["headers"]
+    source_sentinel = f"RAW-LEGACY-SEARCH-{uuid.uuid4().hex}"
+    study_code = f"LEGACY-SEARCH-STUDY-{r2_client_env['prefix']}"
+    idempotency_key = str(uuid.uuid4())
+    create_payload = {"study_date": "2026-11-07", "study_code": study_code}
+
+    phan_hoi_ca_benh = client.post(
+        "/api/cases",
+        headers={**headers, "Idempotency-Key": idempotency_key},
+        json=create_payload,
+    )
+    assert phan_hoi_ca_benh.status_code == 200, phan_hoi_ca_benh.text
+    study = db.get(StudyModel, phan_hoi_ca_benh.json()["study_id"])
+    assert study is not None
+
+    legacy_patient = PatientModel(
+        id=str(uuid.uuid4()),
+        anonymized_pid=source_sentinel,
+        facility_id=r2_client_env["fac"].id,
+    )
+    db.add(legacy_patient)
+    db.flush()
+    study.patient_id = legacy_patient.id
+    db.commit()
+    db.expire_all()
+
+    get_response = client.get("/api/cases", headers=headers, params={"search": source_sentinel})
+    post_response = client.post("/api/cases/search", headers=headers, json={"search": source_sentinel})
+    metadata_search = client.get("/api/cases", headers=headers, params={"search": study_code})
+    replay_response = client.post(
+        "/api/cases",
+        headers={**headers, "Idempotency-Key": idempotency_key},
+        json=create_payload,
+    )
+
+    assert get_response.status_code == post_response.status_code == metadata_search.status_code == 200
+    assert replay_response.status_code == 200
+    assert all(item["study_id"] != study.id for item in get_response.json())
+    assert any(item["study_id"] == study.id for item in post_response.json())
+    assert any(item["study_id"] == study.id for item in metadata_search.json())
+    assert source_sentinel not in post_response.text
+    assert source_sentinel not in str(post_response.request.url)
+    assert replay_response.json()["patient_id"] is None
+    assert source_sentinel not in replay_response.text
 
 
 def test_list_and_search_cases_with_anonymous_study(r2_client_env):

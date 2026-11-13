@@ -73,9 +73,9 @@ def validate_checkpoint_provenance(checkpoint_path: Path, split_dir: Path) -> tu
 
 
 def _resolve_sample_path(root: Path, raw_path: str, *, case_id: str, role: str) -> Path:
-    path = resolve_dataset_path(root, raw_path)
+    duong_dan = resolve_dataset_path(root, raw_path)
     resolved_root = root.resolve()
-    resolved_path = path.resolve()
+    resolved_path = duong_dan.resolve()
     try:
         resolved_path.relative_to(resolved_root)
     except ValueError as exc:
@@ -84,38 +84,38 @@ def _resolve_sample_path(root: Path, raw_path: str, *, case_id: str, role: str) 
 
 
 def _load_reference_pair(root: Path, row: pd.Series) -> tuple[np.ndarray, np.ndarray]:
-    case_id = str(row["case_id"])
-    image_path = _resolve_sample_path(root, str(row["image_path"]), case_id=case_id, role="image")
-    mask_path = _resolve_sample_path(root, str(row["mask_path"]), case_id=case_id, role="mask")
-    image = cv2_imread_unicode(image_path)
-    if image is None:
-        raise ValueError(f"Sample {case_id} has a missing or unreadable image: {image_path}")
-    mask = cv2_imread_unicode(mask_path)
-    if mask is None:
-        raise ValueError(f"Sample {case_id} has a missing or unreadable reference mask: {mask_path}")
-    if image.shape != mask.shape:
-        raise ValueError(f"Sample {case_id} image and reference mask shapes differ")
-    invalid_values = set(np.unique(mask).tolist()) - {0, 1, 255}
+    ma_ca_benh = str(row["case_id"])
+    duong_dan_anh = _resolve_sample_path(root, str(row["image_path"]), case_id=ma_ca_benh, role="image")
+    duong_dan_mat_na = _resolve_sample_path(root, str(row["mask_path"]), case_id=ma_ca_benh, role="mask")
+    anh = cv2_imread_unicode(duong_dan_anh)
+    if anh is None:
+        raise ValueError(f"Sample {ma_ca_benh} has a missing or unreadable image: {duong_dan_anh}")
+    mat_na = cv2_imread_unicode(duong_dan_mat_na)
+    if mat_na is None:
+        raise ValueError(f"Sample {ma_ca_benh} has a missing or unreadable reference mask: {duong_dan_mat_na}")
+    if anh.shape != mat_na.shape:
+        raise ValueError(f"Sample {ma_ca_benh} image and reference mask shapes differ")
+    invalid_values = set(np.unique(mat_na).tolist()) - {0, 1, 255}
     if invalid_values:
-        raise ValueError(f"Sample {case_id} reference mask contains invalid values: {invalid_values}")
-    return image, (mask > 0).astype(np.uint8)
+        raise ValueError(f"Sample {ma_ca_benh} reference mask contains invalid values: {invalid_values}")
+    return anh, (mat_na > 0).astype(np.uint8)
 
 
 def _save_grid(cases: list[dict], output_path: Path, title: str) -> None:
     fig, axes = plt.subplots(len(cases), 3, figsize=(12, 4 * len(cases)))
-    for index, case in enumerate(cases):
-        axes[index, 0].imshow(case["image"], cmap="gray")
-        axes[index, 0].set_title(f"{case['label']}\nRaw Image")
+    for index, ca_benh in enumerate(cases):
+        axes[index, 0].imshow(ca_benh["image"], cmap="gray")
+        axes[index, 0].set_title(f"{ca_benh['label']}\nRaw Image")
         axes[index, 0].axis("off")
 
-        axes[index, 1].imshow(case["image"], cmap="gray")
-        axes[index, 1].imshow(np.ma.masked_where(case["mask"] == 0, case["mask"]), cmap="autumn", alpha=0.5)
+        axes[index, 1].imshow(ca_benh["image"], cmap="gray")
+        axes[index, 1].imshow(np.ma.masked_where(ca_benh["mask"] == 0, ca_benh["mask"]), cmap="autumn", alpha=0.5)
         axes[index, 1].set_title("Reference Segmentation Mask")
         axes[index, 1].axis("off")
 
-        axes[index, 2].imshow(case["image"], cmap="gray")
-        axes[index, 2].imshow(np.ma.masked_where(case["prediction"] == 0, case["prediction"]), cmap="winter", alpha=0.5)
-        axes[index, 2].set_title(f"AI Prediction\nDice: {case['dice']:.4f} | IoU: {case['iou']:.4f}")
+        axes[index, 2].imshow(ca_benh["image"], cmap="gray")
+        axes[index, 2].imshow(np.ma.masked_where(ca_benh["prediction"] == 0, ca_benh["prediction"]), cmap="winter", alpha=0.5)
+        axes[index, 2].set_title(f"AI Prediction\nDice: {ca_benh['dice']:.4f} | IoU: {ca_benh['iou']:.4f}")
         axes[index, 2].axis("off")
 
     fig.suptitle(title, fontsize=14, fontweight="bold")
@@ -147,36 +147,36 @@ def evaluate_test_set(
         raise ValueError("Test CSV contains duplicate case_id values")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
     state_dict = torch.load(checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(state_dict, strict=True)
+    mo_hinh.load_state_dict(state_dict, strict=True)
     if _sha256(checkpoint_path) != checkpoint_hash:
         raise ValueError("Baseline checkpoint changed after provenance verification")
-    model.eval()
+    mo_hinh.eval()
 
     preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
     sample_results = []
-    case_predictions = []
+    danh_sach_du_doan_ca_benh = []
     for index, (_, row) in enumerate(df.iterrows(), start=1):
-        raw_image, raw_mask = _load_reference_pair(ROOT, row)
-        padded_image, transform = preprocessor.letterbox_resize(raw_image, is_mask=False)
-        enhanced_image = preprocessor.clahe.apply(padded_image)
+        anh_tho, mat_na_tho = _load_reference_pair(ROOT, row)
+        anh_da_dem, transform = preprocessor.letterbox_resize(anh_tho, is_mask=False)
+        enhanced_image = preprocessor.clahe.apply(anh_da_dem)
         tensor_image = torch.from_numpy(enhanced_image).unsqueeze(0).unsqueeze(0).float().to(device) / 255.0
 
         with torch.inference_mode():
-            logits = model(tensor_image)
+            logits = mo_hinh(tensor_image)
             if logits.shape != (1, 1, 512, 512):
                 raise ValueError(f"Model returned unexpected segmentation shape: {tuple(logits.shape)}")
             prediction_512 = (torch.sigmoid(logits) >= 0.5).squeeze().cpu().numpy().astype(np.uint8)
 
         restored_mask = preprocessor.inverse_letterbox_mask(prediction_512, transform)
-        metrics = compute_sample_clinical_metrics(restored_mask, raw_mask)
+        metrics = compute_sample_clinical_metrics(restored_mask, mat_na_tho)
         sample_results.append(metrics)
-        case_predictions.append(
+        danh_sach_du_doan_ca_benh.append(
             {
                 "label": f"Sample {index}",
-                "image": raw_image,
-                "mask": raw_mask,
+                "image": anh_tho,
+                "mask": mat_na_tho,
                 "prediction": restored_mask,
                 "dice": metrics["dice"],
                 "iou": metrics["iou"],
@@ -203,14 +203,14 @@ def evaluate_test_set(
     output_metrics.parent.mkdir(parents=True, exist_ok=True)
     output_metrics.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    lesion_cases = sorted((case for case in case_predictions if not case["is_empty"]), key=lambda case: case["dice"])
-    if len(lesion_cases) >= 9:
-        mid = len(lesion_cases) // 2
+    danh_sach_ca_benh_ton_thuong = sorted((case for case in danh_sach_du_doan_ca_benh if not case["is_empty"]), key=lambda case: case["dice"])
+    if len(danh_sach_ca_benh_ton_thuong) >= 9:
+        mid = len(danh_sach_ca_benh_ton_thuong) // 2
         visualizations = Path(vis_dir)
         visualizations.mkdir(parents=True, exist_ok=True)
-        _save_grid(lesion_cases[:3], visualizations / "best_matches.png", "Top 3 Best Segmentation Matches")
-        _save_grid(lesion_cases[mid - 1 : mid + 2], visualizations / "average_matches.png", "Median Segmentation Cases")
-        _save_grid(lesion_cases[-3:], visualizations / "worst_matches.png", "Lowest Segmentation Matches")
+        _save_grid(danh_sach_ca_benh_ton_thuong[:3], visualizations / "best_matches.png", "Top 3 Best Segmentation Matches")
+        _save_grid(danh_sach_ca_benh_ton_thuong[mid - 1 : mid + 2], visualizations / "average_matches.png", "Median Segmentation Cases")
+        _save_grid(danh_sach_ca_benh_ton_thuong[-3:], visualizations / "worst_matches.png", "Lowest Segmentation Matches")
 
     print(f"Held-out research replay evaluated {summary['total_cases_evaluated']} samples.")
     print(f"Foreground Dice: {summary['foreground_dice_mean']:.4f} ± {summary['foreground_dice_std']:.4f}")

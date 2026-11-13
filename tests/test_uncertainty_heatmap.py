@@ -11,11 +11,11 @@ def test_heatmap_encodes_entropy_as_alpha_on_512_canvas():
     encoded = InferenceEngine.encode_uncertainty_heatmap_png(probabilities)
 
     assert isinstance(encoded, bytes)
-    image = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
-    assert image.shape == (512, 512, 4)
-    assert image[100, 100, 3] == 0
-    assert image[100, 300, 3] == 255
-    blue, green, red, _alpha = image[100, 300]
+    anh = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    assert anh.shape == (512, 512, 4)
+    assert anh[100, 100, 3] == 0
+    assert anh[100, 300, 3] == 255
+    blue, green, red, _alpha = anh[100, 300]
     assert red > green > blue
 
 
@@ -48,10 +48,10 @@ def test_run_inference_returns_the_uncertainty_heatmap(monkeypatch):
     engine.device = "cpu"
     engine.model_checksum = None
     probabilities = np.full((512, 512), 0.1, dtype=np.float32)
-    empty_mask = np.zeros((512, 512), dtype=np.uint8)
+    mat_na_rong = np.zeros((512, 512), dtype=np.uint8)
 
     monkeypatch.setattr(InferenceEngine, "forward_probabilities", lambda self, _tensor: probabilities)
-    monkeypatch.setattr(InferenceEngine, "post_process_mask", lambda self, _probs: empty_mask)
+    monkeypatch.setattr(InferenceEngine, "post_process_mask", lambda self, _probs: mat_na_rong)
     monkeypatch.setattr(
         InferenceEngine,
         "calculate_uncertainty",
@@ -65,7 +65,7 @@ def test_run_inference_returns_the_uncertainty_heatmap(monkeypatch):
     monkeypatch.setattr(
         InferenceEngine,
         "extract_calipers_and_measurements",
-        lambda self, _mask, pixel_spacing_mm=None: {"has_lesion": False, "lesions": []},
+        lambda self, _mask, pixel_spacing_mm=None, **_kwargs: {"has_lesion": False, "lesions": []},
     )
     monkeypatch.setattr(InferenceEngine, "mask_to_rle", lambda self, _mask: {"counts": [512 * 512]})
     monkeypatch.setattr(InferenceEngine, "generate_overlay_base64", lambda self, *_args: None)

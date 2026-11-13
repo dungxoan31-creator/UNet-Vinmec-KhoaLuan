@@ -17,14 +17,14 @@ export const autofillState = {
     pixelSpacing: { value: null, source: "manual", confidence: 1.0, confirmed: false, updatedAt: null },
     deviceVendor: { value: "", source: "manual", confidence: 1.0, confirmed: false, updatedAt: null },
   },
-  set(field, value, source = "manual", confidence = 1.0) {
+  set(field, value, nguon = "manual", doTinCay = 1.0) {
     if (!this.fields[field]) {
       this.fields[field] = { value: null, source: "manual", confidence: 1.0, confirmed: false, updatedAt: null };
     }
     this.fields[field].value = value;
-    this.fields[field].source = source;
-    this.fields[field].confidence = Number(confidence);
-    this.fields[field].confirmed = (source === "user" || source === "manual");
+    this.fields[field].source = nguon;
+    this.fields[field].confidence = Number(doTinCay);
+    this.fields[field].confirmed = (nguon === "user" || nguon === "manual");
     this.fields[field].updatedAt = Date.now();
   },
   confirm(field) {
@@ -85,12 +85,10 @@ export const caseState = {
 
 export const state = {
   user: null,
-  token:
-    typeof sessionStorage !== "undefined"
-      ? sessionStorage.getItem("ova.token")
-      : null,
+  sessionVersion: 0,
   pendingVerificationEmail: "",
   route: "",
+  contextSelection: null,
   online: typeof navigator !== "undefined" ? navigator.onLine : true,
   case: null,
   hitl_session: null,
@@ -123,58 +121,92 @@ export function setBusy(value) {
       window.dispatchEvent(new BusyEvent("ova:busy-changed"));
   }
 }
-export const roles = {
-  DOCTOR: "BS",
-  BS: "BS",
-  SENIOR: "TK",
-  TK: "TK",
-  ADMIN: "QT",
-  QT: "QT",
-  TECHNICIAN: "KT",
-  KT: "KT",
-  KTV: "KT",
+export const roleLabels = {
+  DOCTOR: "Bác sĩ",
+  ADMIN: "Quản trị viên",
 };
-export const role = () => roles[state.user?.role] ?? null;
+export const userRoles = (nguoiDung = state.user) => {
+  const assigned = Array.isArray(nguoiDung?.roles) ? nguoiDung.roles : [nguoiDung?.role];
+  return Object.keys(roleLabels).filter((value) => assigned.includes(value));
+};
+export const hasRole = (name, nguoiDung = state.user) => userRoles(nguoiDung).includes(name);
+export const role = () => userRoles().map((name) => roleLabels[name]).join(" · ") || null;
+const contextStorageKey = (maNguoiDung) => `ova.context.${encodeURIComponent(String(maNguoiDung))}`;
+const contextRoles = { doctor: "DOCTOR", admin: "ADMIN" };
+const contextLabels = { doctor: "Bác sĩ", admin: "Quản trị" };
+export const availableContexts = (nguoiDung = state.user) =>
+  ["doctor", "admin"].filter((context) => hasRole(contextRoles[context], nguoiDung));
+export function activeContext(nguoiDung = state.user) {
+  const contexts = availableContexts(nguoiDung);
+  const maNguoiDung = nguoiDung?.id == null ? null : String(nguoiDung.id);
+  let stored;
+  if (maNguoiDung) {
+    try { stored = localStorage.getItem(contextStorageKey(maNguoiDung)); } catch {}
+  }
+  if (!contexts.length) {
+    if (maNguoiDung && stored != null) {
+      try { localStorage.removeItem(contextStorageKey(maNguoiDung)); } catch {}
+    }
+    if (state.contextSelection?.userId === maNguoiDung) state.contextSelection = null;
+    return null;
+  }
+  if (contexts.length === 1) {
+    if (maNguoiDung && stored != null && !contexts.includes(stored)) {
+      try { localStorage.removeItem(contextStorageKey(maNguoiDung)); } catch {}
+    }
+    if (state.contextSelection?.userId === maNguoiDung &&
+        !contexts.includes(state.contextSelection.context))
+      state.contextSelection = null;
+    return contexts[0];
+  }
+
+  if (maNguoiDung && state.contextSelection?.userId === maNguoiDung &&
+      contexts.includes(state.contextSelection.context))
+    return state.contextSelection.context;
+
+  if (maNguoiDung) {
+    if (contexts.includes(stored)) {
+      state.contextSelection = { userId: maNguoiDung, context: stored };
+      return stored;
+    }
+    if (stored != null) {
+      try { localStorage.removeItem(contextStorageKey(maNguoiDung)); } catch {}
+    }
+  }
+
+  state.contextSelection = maNguoiDung ? { userId: maNguoiDung, context: "doctor" } : null;
+  return "doctor";
+}
+export const contextLabel = (nguoiDung = state.user) => contextLabels[activeContext(nguoiDung)] || null;
+export function setActiveContext(context, nguoiDung = state.user) {
+  const contexts = availableContexts(nguoiDung);
+  if (contexts.length < 2 || !contexts.includes(context)) return false;
+  const maNguoiDung = nguoiDung?.id == null ? null : String(nguoiDung.id);
+  state.contextSelection = maNguoiDung ? { userId: maNguoiDung, context } : null;
+  if (maNguoiDung) {
+    try { localStorage.setItem(contextStorageKey(maNguoiDung), context); } catch {}
+  }
+  return true;
+}
 export const permissions = {
-  BS: [
+  DOCTOR: [
     "dashboard",
     "intake",
     "cases",
     "viewer",
     "case",
     "report",
-    "profile",
-    "preferences",
     "notifications",
-    "help",
   ],
-  TK: [
-    "dashboard",
-    "cases",
-    "viewer",
-    "case",
-    "report",
-    "approval",
-    "evaluation",
-    "profile",
-    "preferences",
-    "notifications",
-    "help",
-  ],
-  QT: ["dashboard", "admin", "profile", "preferences", "notifications", "help"],
-  KT: [
-    "dashboard",
-    "intake",
-    "cases",
-    "viewer",
-    "case",
-    "profile",
-    "preferences",
-    "notifications",
-    "help",
-  ],
+  ADMIN: ["dashboard", "admin", "evaluation"],
+  SHARED: ["profile", "preferences", "help"],
 };
-export const can = (route) => permissions[role()]?.includes(route) ?? false;
+export const can = (route) => {
+  if (!userRoles().length) return false;
+  if (permissions.SHARED.includes(route)) return true;
+  const context = activeContext();
+  return permissions[context === "doctor" ? "DOCTOR" : "ADMIN"]?.includes(route) ?? false;
+};
 export function preferences(value) {
   Object.assign(state.preferences, value);
   localStorage.setItem("ova.preferences", JSON.stringify(state.preferences));
@@ -182,23 +214,44 @@ export function preferences(value) {
 export function draftKey(id) {
   return `ova.draft.live.${state.user?.id}.${id}`;
 }
-export function maskDraftKey(studyId, sideOrImageId, userId = state.user?.id) {
-  if (userId == null || studyId == null || sideOrImageId == null) return null;
-  return `draft_mask_v2:${JSON.stringify([String(userId), String(studyId), String(sideOrImageId)])}`;
+export function maskDraftKey(studyId, sideOrImageId, maNguoiDung = state.user?.id) {
+  if (maNguoiDung == null || studyId == null || sideOrImageId == null) return null;
+  return `draft_mask_v2:${JSON.stringify([String(maNguoiDung), String(studyId), String(sideOrImageId)])}`;
 }
-function removeCaseMaskDrafts(caseRecord) {
-  const userId = state.user?.id;
-  if (userId == null || !caseRecord?.study_id) return;
+function removeCaseMaskDrafts(banGhiCaBenh) {
+  const maNguoiDung = state.user?.id;
+  if (maNguoiDung == null || !banGhiCaBenh?.study_id) return;
   const identifiers = new Set(["L", "R"]);
-  for (const image of caseRecord.images || []) if (image?.image_id) identifiers.add(image.image_id);
-  for (const identifier of identifiers) localStorage.removeItem(maskDraftKey(caseRecord.study_id, identifier, userId));
+  for (const anh of banGhiCaBenh.images || []) if (anh?.image_id) identifiers.add(anh.image_id);
+  for (const identifier of identifiers) localStorage.removeItem(maskDraftKey(banGhiCaBenh.study_id, identifier, maNguoiDung));
 }
-function hasUnattributedMaskDraft(caseRecord) {
+function caseMaskDraftSnapshots(banGhiCaBenh) {
   const identifiers = new Set(["L", "R"]);
-  for (const image of caseRecord.images || []) if (image?.image_id) identifiers.add(image.image_id);
+  for (const anh of banGhiCaBenh.images || []) if (anh?.image_id) identifiers.add(anh.image_id);
+  const snapshots = [];
+  for (const identifier of identifiers) {
+    const key = maskDraftKey(banGhiCaBenh.study_id, identifier);
+    const raw = localStorage.getItem(key);
+    if (raw == null) continue;
+    let draft;
+    try { draft = JSON.parse(raw); } catch { draft = null; }
+    snapshots.push({ key, raw, draft });
+  }
+  return snapshots;
+}
+function archiveDraftConflict(banGhiCaBenh, draft) {
+  const prefix = draftKey(banGhiCaBenh.study_id) + ".conflict." + Date.now();
+  let key = prefix, suffix = 0;
+  while (localStorage.getItem(key) !== null) key = prefix + "." + ++suffix;
+  localStorage.setItem(key, JSON.stringify(draft));
+  return key;
+}
+function hasUnattributedMaskDraft(banGhiCaBenh) {
+  const identifiers = new Set(["L", "R"]);
+  for (const anh of banGhiCaBenh.images || []) if (anh?.image_id) identifiers.add(anh.image_id);
   for (const identifier of identifiers) {
     try {
-      if (localStorage.getItem(`draft_mask_${caseRecord.study_id}_${identifier}`) !== null) return true;
+      if (localStorage.getItem(`draft_mask_${banGhiCaBenh.study_id}_${identifier}`) !== null) return true;
     } catch {
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ova:storage-error"));
       return false;
@@ -206,50 +259,50 @@ function hasUnattributedMaskDraft(caseRecord) {
   }
   return false;
 }
-function validManualCalipers(value, image) {
+function validManualCalipers(value, anh) {
   if (!Array.isArray(value) || value.length > 2) return false;
-  const labels = new Set();
-  const width = image.width || image.dimensions?.[0] || 512;
-  const height = image.height || image.dimensions?.[1] || 512;
+  const danhSachNhan = new Set();
+  const chieuRong = anh.width || anh.dimensions?.[0] || 512;
+  const chieuCao = anh.height || anh.dimensions?.[1] || 512;
   for (const caliper of value) {
-    if (!caliper || !["D1", "D2"].includes(caliper.label) || labels.has(caliper.label) ||
+    if (!caliper || !["D1", "D2"].includes(caliper.label) || danhSachNhan.has(caliper.label) ||
         (caliper.coordinate_space != null && caliper.coordinate_space !== "decoded-source-image") ||
         !Array.isArray(caliper.points) || caliper.points.length !== 2 ||
         caliper.points.some(point => !Array.isArray(point) || point.length !== 2 ||
-          point.some((coordinate, axis) => !Number.isFinite(coordinate) || coordinate < 0 || coordinate >= (axis === 0 ? width : height))))
+          point.some((coordinate, axis) => !Number.isFinite(coordinate) || coordinate < 0 || coordinate >= (axis === 0 ? chieuRong : chieuCao))))
       return false;
     const [a, b] = caliper.points;
     if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1) return false;
-    labels.add(caliper.label);
+    danhSachNhan.add(caliper.label);
   }
   return true;
 }
-export function saveMaskDraft(caseRecord, image) {
-  const side = image?.laterality;
-  const userId = state.user?.id;
+export function saveMaskDraft(banGhiCaBenh, anh) {
+  const side = anh?.laterality;
+  const maNguoiDung = state.user?.id;
   if (
-    userId == null ||
-    !caseRecord?.study_id ||
-    !image?.image_id ||
+    maNguoiDung == null ||
+    !banGhiCaBenh?.study_id ||
+    !anh?.image_id ||
     !["L", "R"].includes(side) ||
-    !(image.mask instanceof Uint8Array) ||
-    image.mask.length !== 512 * 512 ||
-    state.draftConflict?.caseId === caseRecord.study_id
+    !(anh.mask instanceof Uint8Array) ||
+    anh.mask.length !== 512 * 512 ||
+    state.draftConflict?.caseId === banGhiCaBenh.study_id
   ) return false;
   try {
-    const key = maskDraftKey(caseRecord.study_id, image.image_id, userId);
+    const key = maskDraftKey(banGhiCaBenh.study_id, anh.image_id, maNguoiDung);
     if (!key) return false;
     localStorage.setItem(
       key,
       JSON.stringify({
         schema_version: 2,
-        study_id: caseRecord.study_id,
-        image_id: image.image_id,
+        study_id: banGhiCaBenh.study_id,
+        image_id: anh.image_id,
         side,
-        base_version: caseRecord.version ?? null,
-        base_review_id: image.review?.review_id ?? null,
+        base_version: banGhiCaBenh.version ?? null,
+        base_review_id: anh.review?.review_id ?? null,
         saved_at: Date.now(),
-        mask_rle: encode(image.mask),
+        mask_rle: encode(anh.mask),
       }),
     );
     return true;
@@ -258,40 +311,60 @@ export function saveMaskDraft(caseRecord, image) {
     return false;
   }
 }
-export function restoreMaskDrafts(caseRecord) {
+export function restoreMaskDrafts(banGhiCaBenh) {
   state.unattributedMaskDraft = false;
   if (
     state.user?.id == null ||
-    !caseRecord?.study_id ||
-    !Array.isArray(caseRecord.images)
+    !banGhiCaBenh?.study_id ||
+    !Array.isArray(banGhiCaBenh.images)
   ) return [];
-  state.unattributedMaskDraft = hasUnattributedMaskDraft(caseRecord);
-  if (state.draftConflict?.caseId === caseRecord.study_id) return [];
+  state.unattributedMaskDraft = hasUnattributedMaskDraft(banGhiCaBenh);
+  const pending = [];
   const restored = [];
-  for (const image of caseRecord.images) {
-    const side = image?.laterality;
-    if (!image?.image_id || !["L", "R"].includes(side)) continue;
+  let maskConflict = false;
+  for (const anh of banGhiCaBenh.images) {
+    const side = anh?.laterality;
+    if (!anh?.image_id || !["L", "R"].includes(side)) continue;
     try {
-      const sideImages = caseRecord.images.filter((candidate) => candidate?.laterality === side);
-      const imageKey = maskDraftKey(caseRecord.study_id, image.image_id);
-      const legacyKey = sideImages.length === 1 ? maskDraftKey(caseRecord.study_id, side) : null;
+      const sideImages = banGhiCaBenh.images.filter((candidate) => candidate?.laterality === side);
+      const imageKey = maskDraftKey(banGhiCaBenh.study_id, anh.image_id);
+      const legacyKey = sideImages.length === 1 ? maskDraftKey(banGhiCaBenh.study_id, side) : null;
       const raw = localStorage.getItem(imageKey) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
       if (!raw) continue;
       const draft = JSON.parse(raw);
       if (
         draft?.schema_version !== 2 ||
-        draft.study_id !== caseRecord.study_id ||
-        draft.image_id !== image.image_id ||
-        draft.side !== side ||
-        draft.base_version !== (caseRecord.version ?? null) ||
-        draft.base_review_id !== (image.review?.review_id ?? null)
+        draft.study_id !== banGhiCaBenh.study_id ||
+        draft.image_id !== anh.image_id ||
+        draft.side !== side
       ) continue;
-      image.mask = decode(draft.mask_rle);
-      restored.push(sideImages.length === 1 ? side : `${side}:${image.image_id}`);
+      if (draft.base_version !== (banGhiCaBenh.version ?? null) ||
+          draft.base_review_id !== (anh.review?.review_id ?? null)) {
+        maskConflict = true;
+        continue;
+      }
+      pending.push({ image: anh, mask: decode(draft.mask_rle) });
+      restored.push(sideImages.length === 1 ? side : `${side}:${anh.image_id}`);
     } catch {
       continue;
     }
   }
+  if (maskConflict || state.draftConflict?.caseId === banGhiCaBenh.study_id) {
+    const existing = state.draftConflict?.caseId === banGhiCaBenh.study_id ? state.draftConflict : null;
+    const conflict = state.draftConflict = {
+      caseId: banGhiCaBenh.study_id,
+      draft: { ...existing?.draft },
+    };
+    try {
+      conflict.draft.mask_drafts = caseMaskDraftSnapshots(banGhiCaBenh);
+      conflict.archiveKey = archiveDraftConflict(banGhiCaBenh, conflict.draft);
+    } catch {
+      // Keep the conflict blocked and the original keys intact if storage is full.
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ova:storage-error"));
+    }
+    return [];
+  }
+  for (const { image: anh, mask: matNa } of pending) anh.mask = matNa;
   if (restored.length) state.dirty = true;
   return restored;
 }
@@ -358,10 +431,10 @@ export function restoreDraft(c) {
       typeof saved !== "object" ||
       typeof saved.image_id !== "string" ||
       savedById.has(saved.image_id) ||
-      !c.images.some((image) => image.image_id === saved.image_id) ||
+      !c.images.some((anh) => anh.image_id === saved.image_id) ||
       ["notes", "morphology", "morphologyDesc", "orads"].some(
         (field) => saved[field] != null && typeof saved[field] !== "string",
-      ) || (saved.manual_calipers != null && !validManualCalipers(saved.manual_calipers, c.images.find((image) => image.image_id === saved.image_id)))
+      ) || (saved.manual_calipers != null && !validManualCalipers(saved.manual_calipers, c.images.find((anh) => anh.image_id === saved.image_id)))
     )
       return conflict();
     savedById.set(saved.image_id, saved);
@@ -369,10 +442,10 @@ export function restoreDraft(c) {
 
   const restored = [];
   try {
-    for (const image of c.images) {
-      const saved = savedById.get(image.image_id);
+    for (const anh of c.images) {
+      const saved = savedById.get(anh.image_id);
       if (!saved) return conflict();
-      let mask = image.mask;
+      let matNa = anh.mask;
       if (saved.mask != null) {
         if (Array.isArray(saved.mask)) {
           if (
@@ -380,37 +453,39 @@ export function restoreDraft(c) {
             saved.mask.some((value) => value !== 0 && value !== 1)
           )
             return conflict();
-          mask = Uint8Array.from(saved.mask);
+          matNa = Uint8Array.from(saved.mask);
         } else {
-          mask = decode(saved.mask);
+          matNa = decode(saved.mask);
         }
       }
-      restored.push({ image, saved, mask });
+      restored.push({ image: anh, saved, mask: matNa });
     }
   } catch {
     return conflict();
   }
 
-  for (const { image, saved, mask } of restored) {
-    image.mask = mask;
-    image.notes = saved.notes ?? "";
-    image.morphology = saved.morphology ?? "";
-    image.morphologyDesc = saved.morphologyDesc || "";
-    image.orads = saved.orads || "";
-    if (Array.isArray(saved.manual_calipers)) image.manualCalipers = saved.manual_calipers;
+  for (const { image: anh, saved, mask: matNa } of restored) {
+    anh.mask = matNa;
+    anh.notes = saved.notes ?? "";
+    anh.morphology = saved.morphology ?? "";
+    anh.morphologyDesc = saved.morphologyDesc || "";
+    anh.orads = saved.orads || "";
+    if (Array.isArray(saved.manual_calipers)) anh.manualCalipers = saved.manual_calipers;
   }
   return true;
 }
 export function keepServerVersion() {
   if (!state.case || state.draftConflict?.caseId !== state.case.study_id)
     return;
-  const key = draftKey(state.case.study_id);
-  localStorage.setItem(
-    key + ".conflict." + Date.now(),
-    JSON.stringify(state.draftConflict.draft),
-  );
-  localStorage.removeItem(key);
-  removeCaseMaskDrafts(state.case);
+  try {
+    const draft = { ...state.draftConflict.draft, mask_drafts: caseMaskDraftSnapshots(state.case) };
+    archiveDraftConflict(state.case, draft);
+    localStorage.removeItem(draftKey(state.case.study_id));
+    removeCaseMaskDrafts(state.case);
+  } catch {
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ova:storage-error"));
+    return;
+  }
   state.draftConflict = null;
   state.dirty = false;
 }

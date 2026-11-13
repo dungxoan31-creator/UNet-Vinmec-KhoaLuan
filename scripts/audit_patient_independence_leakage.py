@@ -55,14 +55,14 @@ def audit_splits(splits_dir: str) -> dict[str, Any]:
     missing_files: list[dict[str, str]] = []
     csv_files = [f for f in splits_path.rglob("*.csv") if "all_samples" not in f.stem and "mapping" not in f.stem]
 
-    for file in csv_files:
-        folder_name = file.parent.name
-        name = file.stem.lower()
+    for tep in csv_files:
+        folder_name = tep.parent.name
+        name = tep.stem.lower()
         if folder_name not in folders:
             folders[folder_name] = {}
 
         hashes = set()
-        with open(file, encoding="utf-8") as f:
+        with open(tep, encoding="utf-8") as f:
             reader = csv.DictReader(f)
             hash_col = next(
                 (c for c in reader.fieldnames or [] if "hash" in c.lower() or "sha256" in c.lower()),
@@ -83,7 +83,7 @@ def audit_splits(splits_dir: str) -> dict[str, Any]:
                     if p.is_file():
                         resolved = p
                     else:
-                        for base_dir in [file.parent, splits_path, Path(".")]:
+                        for base_dir in [tep.parent, splits_path, Path(".")]:
                             cand = base_dir / p
                             if cand.is_file():
                                 resolved = cand

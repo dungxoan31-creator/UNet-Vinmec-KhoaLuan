@@ -21,9 +21,9 @@ def test_is_feature_enabled_default():
 
 def test_capabilities_endpoint_includes_feature_flags():
     client = TestClient(app)
-    response = client.get("/api/capabilities")
-    assert response.status_code == 200
-    data = response.json()
+    phan_hoi = client.get("/api/capabilities")
+    assert phan_hoi.status_code == 200
+    data = phan_hoi.json()
 
     assert "feature_autofill" in data
     assert "feature_fast_review" in data

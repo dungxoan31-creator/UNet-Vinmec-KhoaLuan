@@ -1,5 +1,6 @@
 import { renderAudit } from "./admin-audit.js";
 import { renderDepartments } from "./admin-directory.js";
+import { renderFacilities } from "./admin-facilities.js";
 import { renderMetadata } from "./admin-metadata.js";
 import { renderModels } from "./admin-models.js?v=20261102-loaded-models";
 import { renderReports } from "./admin-reports.js";
@@ -27,6 +28,7 @@ import {
 const sections = {
   reports: "Báo cáo quản trị",
   users: "Người dùng",
+  facilities: "Cơ sở",
   departments: "Khoa / phòng",
   models: "Danh mục mô hình",
   audit: "Nhật ký truy cập",
@@ -55,6 +57,8 @@ export async function renderAdmin(root, section = "reports") {
       return await renderReports(target);
     } else if (section === "users") {
       return await renderUsers(target);
+    } else if (section === "facilities") {
+      return await renderFacilities(target);
     } else if (section === "departments") {
       return await renderDepartments(target);
     } else if (section === "models") {
@@ -65,19 +69,19 @@ export async function renderAdmin(root, section = "reports") {
       return await renderMetadata(target);
     } else if (section === "settings") {
       const isGlobalAdmin = Boolean(state.user?.is_global_admin && !state.user?.facility_id);
-      const facilities = isGlobalAdmin ? await request("/api/v1/facilities") : [];
-      let selectedFacilityId = state.user?.facility_id || facilities[0]?.id || "";
-      if (isGlobalAdmin && facilities.length === 0) {
+      const danhSachCoSo = isGlobalAdmin ? await request("/api/v1/facilities") : [];
+      let selectedFacilityId = state.user?.facility_id || danhSachCoSo[0]?.id || "";
+      if (isGlobalAdmin && danhSachCoSo.length === 0) {
         target.innerHTML = empty("Chưa có cơ sở hoạt động", "Tạo hoặc kích hoạt cơ sở trước khi cấu hình.");
         return;
       }
 
-      const settingsFor = (facilityId) =>
-        request(`/api/admin/settings${facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : ""}`);
+      const settingsFor = (maCoSo) =>
+        request(`/api/admin/settings${maCoSo ? `?facility_id=${encodeURIComponent(maCoSo)}` : ""}`);
       const renderSettingsForm = (config) => {
         const facilitySelector = isGlobalAdmin
-          ? `<label class="field">Cơ sở áp dụng<select name="facility_id" id="settingsFacility" required>${facilities
-              .map((facility) => `<option value="${esc(facility.id)}" ${facility.id === selectedFacilityId ? "selected" : ""}>${esc(facility.name)} (${esc(facility.facility_code)})</option>`)
+          ? `<label class="field">Cơ sở áp dụng<select name="facility_id" id="settingsFacility" required>${danhSachCoSo
+              .map((coSo) => `<option value="${esc(coSo.id)}" ${coSo.id === selectedFacilityId ? "selected" : ""}>${esc(coSo.name)} (${esc(coSo.facility_code)})</option>`)
               .join("")}</select></label>`
           : "";
         target.innerHTML = `<section class="panel"><form id="settingsForm" class="panel-body" style="max-width:600px">${facilitySelector}<p class="muted small">Chất lượng ảnh được kiểm tra bằng các quy tắc kỹ thuật cố định; cấu hình này không thay đổi ngưỡng đánh giá.</p>${field("Tên đơn vị trên phiếu", "report_header", "text", config.report_header, "required")}<label class="field">Đơn vị<select name="unit"><option value="auto" ${config.unit === "auto" ? "selected" : ""}>Theo hiệu chuẩn; thiếu spacing chỉ dùng pixel</option></select></label><button class="btn primary" type="submit">Lưu cấu hình</button></form></section>`;

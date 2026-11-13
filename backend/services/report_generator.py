@@ -109,9 +109,8 @@ class MedicalReportGenerator:
         if not isinstance(raw_data, dict):
             raise ValueError("Report data must be an object.")
         raw_pid = raw_data.get("patientId") or raw_data.get("anonymized_pid") or raw_data.get("pid")
-        if not raw_pid or not str(raw_pid).strip():
-            raise ValueError("Thiếu mã định danh bệnh nhân (patientId/anonymized_pid) bắt buộc để khởi tạo phiếu kết quả.")
-        pid = str(raw_pid).strip()
+        # Patientless studies are valid in this project; never invent an identifier.
+        pid = str(raw_pid).strip() if raw_pid is not None and str(raw_pid).strip() else "Không cung cấp"
 
         pname = raw_data.get("patientName") or raw_data.get("full_name") or "Chưa ghi nhận"
         pgender = raw_data.get("patientGender") or "Chưa ghi nhận"
@@ -125,8 +124,8 @@ class MedicalReportGenerator:
         rpid = raw_data.get("rpid") or "Chưa ghi nhận"
         technique = raw_data.get("technique") or "Chưa ghi nhận"
 
-        raw_measurements = raw_data.get("measurements")
-        meas = raw_measurements if isinstance(raw_measurements, dict) else {}
+        danh_sach_phep_do_tho = raw_data.get("measurements")
+        meas = danh_sach_phep_do_tho if isinstance(danh_sach_phep_do_tho, dict) else {}
         d1 = meas.get("max_diameter_mm")
         d2 = meas.get("ortho_diameter_mm")
         area = meas.get("total_area_cm2")
@@ -144,8 +143,7 @@ class MedicalReportGenerator:
 
         has_measurements = any(value is not None for value in (d1_text, d2_text, area_text))
         measurement_text = (
-            f"- Số đo AI đề xuất: D1 = {d1_str}, "
-            f"D2 = {d2_str}, diện tích = {area_str}."
+            f"- Số đo AI đề xuất: D1 = {d1_str}, D2 = {d2_str}, diện tích = {area_str}."
             if has_measurements
             else "- Số đo: chờ ghi nhận."
         )
@@ -333,7 +331,6 @@ class MedicalReportGenerator:
         return buffer.getvalue()
 
 
-
 REPORT_RUO_DISCLAIMER = (
     "TÀI LIỆU NGHIÊN CỨU RUO · Phạm vi: đánh giá kỹ thuật · Bác sĩ phụ trách rà soát nội dung · "
     "Xác thực chữ ký số: ngoài phạm vi phiên bản RUO."
@@ -427,8 +424,8 @@ def build_structured_findings_report(f: dict) -> str:
 
     fo = findings.get("follicles")
     if not isinstance(fo, dict):
-        measurements = findings.get("measurements")
-        fo = measurements.get("follicles") if isinstance(measurements, dict) else None
+        danh_sach_phep_do = findings.get("measurements")
+        fo = danh_sach_phep_do.get("follicles") if isinstance(danh_sach_phep_do, dict) else None
     if not isinstance(fo, dict):
         fo = {}
     if fo.get("analysis_status") == "FAILED":
@@ -438,11 +435,7 @@ def build_structured_findings_report(f: dict) -> str:
     elif type(fo.get("count")) is int and 0 < fo["count"] <= MAX_DECODED_IMAGE_PIXELS:
         count = fo["count"]
         in_range = fo.get("count_in_range")
-        if (
-            not pixel_spacing_valid
-            or type(in_range) is not int
-            or not 0 <= in_range <= count
-        ):
+        if not pixel_spacing_valid or type(in_range) is not int or not 0 <= in_range <= count:
             in_range = None
         lines.append(
             f"- Số vùng ứng viên trên mask (chưa xác nhận là nang): {count} "
@@ -489,15 +482,11 @@ def build_patient_friendly_summary(_findings: dict) -> dict:
         "side": "chưa xác định",
         "status_color": "GRAY",
         "status_label": "Nội dung trao đổi cùng bác sĩ",
-        "explanation": (
-            "Bác sĩ phụ trách giải thích thông tin hình ảnh trong buổi trao đổi kết quả."
-        ),
+        "explanation": ("Bác sĩ phụ trách giải thích thông tin hình ảnh trong buổi trao đổi kết quả."),
         "size_description": "Thông tin kích thước được bác sĩ trình bày theo phép đo và thông số hiệu chuẩn của ảnh.",
         "follicles_note": "Số nang được bác sĩ đánh giá theo toàn bộ hình ảnh và bối cảnh chuyên môn.",
         "lifestyle_advice": [],
-        "disclaimer": (
-            "Tài liệu nghiên cứu RUO · Thông tin chuyên môn do bác sĩ phụ trách đánh giá và xác nhận."
-        ),
+        "disclaimer": ("Tài liệu nghiên cứu RUO · Thông tin chuyên môn do bác sĩ phụ trách đánh giá và xác nhận."),
     }
 
 

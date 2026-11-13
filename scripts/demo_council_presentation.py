@@ -54,15 +54,15 @@ def demo_part_1_patient_split():
     print("\n[Lệnh Thực thi]:", " ".join(cmd[-4:]))
     print("[Kết quả Đầu ra]:", res.stdout.strip())
 
-    report_path = output_dir / "split_verification_report.json"
-    if report_path.exists():
-        report = json.loads(report_path.read_text(encoding="utf-8"))
+    duong_dan_bao_cao = output_dir / "split_verification_report.json"
+    if duong_dan_bao_cao.exists():
+        bao_cao = json.loads(duong_dan_bao_cao.read_text(encoding="utf-8"))
         print("\n[Báo cáo Xác thực Rò rỉ Dữ liệu - Split Verification Report]:")
-        print(f" • Trạng thái Phân chia:       {report.get('status')}")
-        print(f" • Không trùng lặp Bệnh nhân:  {report.get('zero_patient_overlap')} (100% Phân lập)")
-        print(f" • Bệnh nhân trùng Train-Val:  {report.get('overlaps', {}).get('train_val')} (Trống)")
-        print(f" • Bệnh nhân trùng Train-Test: {report.get('overlaps', {}).get('train_test')} (Trống)")
-        print(f" • Bệnh nhân trùng Val-Test:   {report.get('overlaps', {}).get('val_test')} (Trống)")
+        print(f" • Trạng thái Phân chia:       {bao_cao.get('status')}")
+        print(f" • Không trùng lặp Bệnh nhân:  {bao_cao.get('zero_patient_overlap')} (100% Phân lập)")
+        print(f" • Bệnh nhân trùng Train-Val:  {bao_cao.get('overlaps', {}).get('train_val')} (Trống)")
+        print(f" • Bệnh nhân trùng Train-Test: {bao_cao.get('overlaps', {}).get('train_test')} (Trống)")
+        print(f" • Bệnh nhân trùng Val-Test:   {bao_cao.get('overlaps', {}).get('val_test')} (Trống)")
 
 
 def demo_part_2_caliper_and_volume():
@@ -72,16 +72,16 @@ def demo_part_2_caliper_and_volume():
     # 1. Trạng thái Chưa hiệu chuẩn (Uncalibrated)
     print("\n--- GIAI ĐOẠN 1: KHI ẢNH CHƯA ĐƯỢC HIỆU CHUẨN THƯỚC ĐO ---")
     img_path = REPO_ROOT / "dataset" / "2d" / "images" / "293.JPG"
-    mask_path = REPO_ROOT / "dataset" / "2d" / "masks" / "293_binary.PNG"
+    duong_dan_mat_na = REPO_ROOT / "dataset" / "2d" / "masks" / "293_binary.PNG"
 
-    mask_raw = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+    mat_na_tho = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
     img_bgr = cv2.imread(str(img_path))
-    if img_bgr is None or mask_raw is None:
+    if img_bgr is None or mat_na_tho is None:
         print(f"Lỗi: Không tìm thấy ảnh hoặc mask tại {img_path}")
         return
 
     img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-    mask_bin = (mask_raw > 0).astype(np.uint8)
+    mask_bin = (mat_na_tho > 0).astype(np.uint8)
 
     uncalib_res = separate_and_count_follicles_gradient(
         mask_bin, img_gray=img_gray, pixel_spacing_mm=None

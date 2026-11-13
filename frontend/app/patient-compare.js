@@ -1,10 +1,10 @@
 import { state } from "./state.js";
 import { request, protectedImage } from "./api.js";
 import { $, $$, esc, loading, errorBox } from "./ui.js";
-export async function renderComparison(root, cases) {
-  if (cases.length < 2) return;
+export async function renderComparison(root, danhSachCaBenh) {
+  if (danhSachCaBenh.length < 2) return;
   // Sort chronologically ascending: older study first (Baseline), newer study second (Follow-up)
-  const sorted = [...cases].sort((a, b) =>
+  const sorted = [...danhSachCaBenh].sort((a, b) =>
     (a.study_date || "").localeCompare(b.study_date || "") ||
     (a.created_at || "").localeCompare(b.created_at || "")
   );
@@ -23,13 +23,13 @@ export async function renderComparison(root, cases) {
       const studies = await Promise.all(
         ids.map((id) => request("/api/cases/" + encodeURIComponent(id))),
       );
-      const images = studies.map((c) =>
+      const danhSachAnh = studies.map((c) =>
         c.images.find((i) => i.laterality === side),
       );
-      if (images.some((i) => !i))
+      if (danhSachAnh.some((i) => !i))
         throw Error("Một lần khảo sát chưa có ảnh bên được chọn.");
       const assets = await Promise.all(
-        images.map(async (i) => {
+        danhSachAnh.map(async (i) => {
           const url = await protectedImage(
             "/api/images/" + i.image_id + "/source.png",
           );
@@ -38,8 +38,8 @@ export async function renderComparison(root, cases) {
         }),
       );
       if (!root.isConnected || version !== generation) return;
-      const measurements = await Promise.all(
-        images.map((i) =>
+      const danhSachPhepDo = await Promise.all(
+        danhSachAnh.map((i) =>
           request("/api/images/" + i.image_id + "/measurements", {
             method: "POST",
             body: {
@@ -49,12 +49,12 @@ export async function renderComparison(root, cases) {
         ),
       );
       if (!root.isConnected || version !== generation) return;
-      const samePhysical = measurements.every((m) => m.calibrated === true);
+      const samePhysical = danhSachPhepDo.every((m) => m.calibrated === true);
       const value = (m, key) => m[samePhysical ? key + "_mm" : key + "_px"];
       const number = (v) => (typeof v === "number" ? v.toFixed(2) : "Chưa có");
       const delta = (key) => {
-        const a = value(measurements[0], key),
-          b = value(measurements[1], key);
+        const a = value(danhSachPhepDo[0], key),
+          b = value(danhSachPhepDo[1], key);
         return typeof a === "number" && typeof b === "number"
           ? (b - a).toFixed(2)
           : "Chưa có";
@@ -64,8 +64,8 @@ export async function renderComparison(root, cases) {
         ["ortho_diameter", "d₂"],
       ]
         .map(
-          ([key, label]) =>
-            `<tr><td>${label}</td><td>${number(value(measurements[0], key))}</td><td>${number(value(measurements[1], key))}</td><td>${delta(key)} ${samePhysical ? "mm" : "px"}</td></tr>`,
+          ([key, nhan]) =>
+            `<tr><td>${nhan}</td><td>${number(value(danhSachPhepDo[0], key))}</td><td>${number(value(danhSachPhepDo[1], key))}</td><td>${delta(key)} ${samePhysical ? "mm" : "px"}</td></tr>`,
         )
         .join(
           "",

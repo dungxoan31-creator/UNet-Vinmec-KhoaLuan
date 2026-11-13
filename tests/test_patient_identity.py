@@ -1,16 +1,17 @@
 import logging
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import numpy as np
-
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.app.config import UPLOAD_DIR
 from backend.app.main import app
-from backend.core.patient_identity import patient_id_digest
+from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
 from backend.db.database import PatientModel, SessionLocal, StudyModel
 from backend.services.patient_identity import get_or_create_patient
 from tests.helpers.fixture_factory import create_test_facility
@@ -34,6 +35,143 @@ def test_same_source_id_in_two_facilities_has_distinct_patient_records():
         assert patient_b.source_pid_hmac == patient_id_digest(source_pid, facility_id=facility_b.id)
 
 
+def test_hmac_key_rotation_fails_closed_before_creating_duplicate_patient(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from backend.db.database import Base
+
+    old_secret = "old-identity-key-" + "a" * 48
+    new_secret = "new-identity-key-" + "b" * 48
+    ma_co_so = f"FAC-ROTATION-{uuid4().hex[:8]}"
+    source_pid = f"SOURCE-ROTATION-{uuid4().hex}"
+    engine = create_engine(f"sqlite:///{tmp_path / 'identity-key-rotation.db'}")
+    Base.metadata.create_all(engine)
+    monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", old_secret)
+
+    try:
+        with Session(engine) as db:
+            co_so = create_test_facility(db, ma_co_so)
+            original = get_or_create_patient(db, source_pid, facility_id=co_so.id)
+            original_id = original.id
+            db.commit()
+
+        monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", new_secret)
+        with Session(engine) as db:
+            with pytest.raises(RuntimeError, match="existing patient identity"):
+                get_or_create_patient(db, source_pid, facility_id=ma_co_so)
+            db.rollback()
+            danh_sach_benh_nhan = db.query(PatientModel).filter_by(facility_id=ma_co_so).all()
+            assert len(danh_sach_benh_nhan) == 1
+            assert danh_sach_benh_nhan[0].id == original_id
+    finally:
+        engine.dispose()
+
+
+def test_missing_source_patient_id_does_not_create_patient_row():
+    with SessionLocal() as db:
+        co_so = create_test_facility(db, f"fac-no-pid-{uuid4().hex[:8]}")
+        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
+
+        benh_nhan = get_or_create_patient(db, None, facility_id=co_so.id)
+
+        assert benh_nhan is None
+        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
+
+
+def test_synthetic_source_id_only_resolves_an_existing_legacy_patient():
+    with SessionLocal() as db:
+        co_so = create_test_facility(db, f"fac-legacy-syn-{uuid4().hex[:8]}")
+        legacy = PatientModel(
+            id=str(uuid4()),
+            anonymized_pid="SYN-LEGACY-001",
+            facility_id=co_so.id,
+        )
+        db.add(legacy)
+        db.commit()
+        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
+
+        assert get_or_create_patient(db, legacy.anonymized_pid, facility_id=co_so.id).id == legacy.id
+        with pytest.raises(ValueError, match="synthetic patient ID"):
+            get_or_create_patient(db, "SYN-NOT-STORED", facility_id=co_so.id)
+        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
+
+
+def test_source_id_resolution_does_not_rekey_existing_legacy_patient():
+    source_pid = f"LEGACY-{uuid4().hex}"
+    with SessionLocal() as db:
+        co_so = create_test_facility(db, f"fac-legacy-map-{uuid4().hex[:8]}")
+        legacy = PatientModel(
+            id=str(uuid4()),
+            anonymized_pid="LEGACY-ANONYMIZED-VALUE",
+            legacy_source_pid_hmac=patient_id_digest(source_pid),
+            pid_hmac_key_id=patient_pid_key_id(),
+            pid_hmac_scope_version=0,
+            facility_id=co_so.id,
+            age_bucket="40-49",
+        )
+        db.add(legacy)
+        db.commit()
+        legacy_id = legacy.id
+
+        resolved = get_or_create_patient(
+            db,
+            source_pid,
+            age_bucket="50-59",
+            facility_id=co_so.id,
+        )
+
+        assert resolved is not None and resolved.id == legacy_id
+        assert legacy.anonymized_pid == "LEGACY-ANONYMIZED-VALUE"
+        assert legacy.source_pid_hmac is None
+        assert legacy.legacy_source_pid_hmac == patient_id_digest(source_pid)
+        assert legacy.pid_hmac_scope_version == 0
+        assert legacy.age_bucket == "40-49"
+
+
+def test_patient_display_id_requires_current_hmac_and_matching_facility():
+    from backend.services.patient_identity import patient_display_id
+
+    digest = "a" * 64
+    valid = SimpleNamespace(
+        anonymized_pid=digest,
+        source_pid_hmac=digest,
+        pid_hmac_key_id=patient_pid_key_id(),
+        pid_hmac_scope_version=1,
+        facility_id="FAC-001",
+    )
+    assert patient_display_id(valid, facility_id="FAC-001") == digest
+    assert patient_display_id(valid, facility_id="FAC-002") is None
+
+    invalid_records = [
+        SimpleNamespace(**{**vars(valid), "pid_hmac_scope_version": 0}),
+        SimpleNamespace(**{**vars(valid), "source_pid_hmac": None}),
+        SimpleNamespace(**{**vars(valid), "pid_hmac_key_id": None}),
+        SimpleNamespace(**{**vars(valid), "anonymized_pid": "SYN-LEGACY-001"}),
+        SimpleNamespace(**{**vars(valid), "source_pid_hmac": "not-a-digest"}),
+    ]
+    assert all(patient_display_id(record, facility_id="FAC-001") is None for record in invalid_records)
+
+
+def test_patient_display_id_does_not_create_hmac_secret_on_read(monkeypatch, tmp_path):
+    from backend.app import config
+    from backend.services.patient_identity import patient_display_id
+
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("APP_ENVIRONMENT", "LOCAL")
+    monkeypatch.delenv("APP_PATIENT_PID_HMAC_SECRET", raising=False)
+    benh_nhan = SimpleNamespace(
+        anonymized_pid="a" * 64,
+        source_pid_hmac="a" * 64,
+        pid_hmac_key_id="b" * 64,
+        pid_hmac_scope_version=1,
+        facility_id="FAC-001",
+    )
+
+    assert patient_display_id(benh_nhan, facility_id="FAC-001") is None
+    assert not (tmp_path / ".patient_pid_hmac_secret").exists()
+
+
 def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, caplog):
     source_pid = "937142809"
 
@@ -53,7 +191,6 @@ def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, c
     assert url_search.status_code == 200, url_search.text
     first_data = first.json()
     second_data = second.json()
-    assert first_data["patient_id"].startswith("SYN-")
     assert first_data["patient_id"] != source_pid
     assert second_data["patient_id"] == first_data["patient_id"]
     assert first_data["visit_no"].isascii() and first_data["visit_no"].isdigit()
@@ -71,6 +208,7 @@ def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, c
 
     with SessionLocal() as db:
         patient = db.query(PatientModel).filter_by(anonymized_pid=first_data["patient_id"]).one()
+        assert patient.anonymized_pid == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
         assert patient.source_pid_hmac == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
         assert patient.pid_hmac_key_id
         persisted_values = " ".join(str(value) for value in vars(patient).values())
@@ -97,39 +235,58 @@ def test_legacy_upload_path_pseudonymizes_source_patient_id(doctor_access):
         assert study is not None
         patient = db.get(PatientModel, study.patient_id)
         assert patient is not None
-        assert patient.anonymized_pid.startswith("SYN-")
+        assert patient.anonymized_pid == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
         assert patient.source_pid_hmac == patient_id_digest(source_pid, facility_id="FAC-DEFAULT-TEST")
         assert source_pid not in " ".join(str(value) for value in vars(patient).values())
+
+
+def test_legacy_upload_without_source_patient_id_keeps_study_patientless(doctor_access):
+    buffer = BytesIO()
+    Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(buffer, format="PNG")
+    with SessionLocal() as db:
+        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
+
+    with TestClient(app) as client:
+        phan_hoi = client.post(
+            "/api/upload",
+            files={"file": ("patient-image.png", buffer.getvalue(), "image/png")},
+        )
+
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    with SessionLocal() as db:
+        study = db.get(StudyModel, phan_hoi.json()["study_id"])
+        assert study is not None
+        assert study.patient_id is None
+        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
 
 
 def test_legacy_upload_rejects_whitespace_only_pid_without_side_effects(doctor_access):
     buffer = BytesIO()
     Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(buffer, format="PNG")
     upload_dir = Path(UPLOAD_DIR)
-    files_before = {path.name for path in upload_dir.iterdir()}
+    danh_sach_tep_truoc = {path.name for path in upload_dir.iterdir()}
     with SessionLocal() as db:
-        patients_before = db.query(PatientModel).count()
+        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
         studies_before = db.query(StudyModel).count()
 
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/upload",
             data={"anonymized_pid": " \t\r\n "},
             files={"file": ("patient-image.png", buffer.getvalue(), "image/png")},
         )
 
-    assert response.status_code == 422
-    assert "PID" in response.json()["detail"]
-    assert {path.name for path in upload_dir.iterdir()} == files_before
+    assert phan_hoi.status_code == 422
+    assert "PID" in phan_hoi.json()["detail"]
+    assert {path.name for path in upload_dir.iterdir()} == danh_sach_tep_truoc
     with SessionLocal() as db:
-        assert db.query(PatientModel).count() == patients_before
+        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
         assert db.query(StudyModel).count() == studies_before
 
 
 def test_patient_pid_key_requires_a_separate_strong_secret(monkeypatch, tmp_path):
-    from backend.core.patient_identity import patient_pid_secret
-
     from backend.app import config
+    from backend.core.patient_identity import patient_pid_secret
 
     monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APP_ENVIRONMENT", "PRODUCTION")

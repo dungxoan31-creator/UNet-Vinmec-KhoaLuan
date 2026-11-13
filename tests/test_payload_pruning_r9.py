@@ -8,12 +8,12 @@ Verifies:
 """
 
 from unittest.mock import MagicMock
+
 import numpy as np
-import pytest
 import torch
 import torch.nn as nn
 
-from backend.schemas.schemas import InferenceResponse, PredictionResponse
+from backend.schemas.schemas import InferenceResponse
 from backend.services.inference_engine import InferenceEngine
 
 
@@ -63,9 +63,9 @@ def _minimal_prediction_dict(**overrides):
 def test_schema_allows_none_overlay_and_original_image():
     """Verify InferenceResponse allows overlay_base64=None and original_image_base64=None."""
     payload = _minimal_prediction_dict(overlay_base64=None, original_image_base64=None)
-    response = InferenceResponse.model_validate(payload)
-    assert response.overlay_base64 is None
-    assert response.original_image_base64 is None
+    phan_hoi = InferenceResponse.model_validate(payload)
+    assert phan_hoi.overlay_base64 is None
+    assert phan_hoi.original_image_base64 is None
 
     # Defaults should be None if omitted
     omitted = _minimal_prediction_dict()
@@ -82,9 +82,9 @@ def test_schema_backward_compatibility_with_string_base64():
         overlay_base64="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
         original_image_base64="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
     )
-    response = InferenceResponse.model_validate(payload)
-    assert response.overlay_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
-    assert response.original_image_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
+    phan_hoi = InferenceResponse.model_validate(payload)
+    assert phan_hoi.overlay_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
+    assert phan_hoi.original_image_base64 == "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
 
 
 def test_inference_engine_allows_omitting_overlay_base64():
@@ -152,6 +152,7 @@ def test_inference_engine_defaults_to_omitting_overlay():
 def test_router_run_ai_prediction_parameter_signature():
     """Verify inference router has parameter support for skipping overlay generation."""
     import inspect
+
     from backend.app.routers import inference
 
     sig = inspect.signature(inference.run_ai_prediction)
@@ -164,17 +165,18 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
+
     from backend.app import security
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.routers import auth, inference
     from backend.db.database import Base, FacilityModel, UserModel, get_db
-    from tests.test_vinmec_api_smoke import synthetic_fixture_image
     from tests.helpers.synthetic_inference import enable_synthetic_inference
+    from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
     enable_synthetic_inference(monkeypatch, model_registry)
 
-    image_path = synthetic_fixture_image()
+    duong_dan_anh = synthetic_fixture_image()
     db_engine = create_engine(
         f"sqlite:///{tmp_path / 'r9_test.db'}", connect_args={"check_same_thread": False}
     )
@@ -210,10 +212,10 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     app.dependency_overrides[security.get_current_user] = mock_current_user
     try:
         with TestClient(app) as client:
-            with image_path.open("rb") as image:
-                uploaded = client.post("/api/upload", files={"file": (image_path.name, image, "image/png")})
+            with duong_dan_anh.open("rb") as anh:
+                uploaded = client.post("/api/upload", files={"file": (duong_dan_anh.name, anh, "image/png")})
             assert uploaded.status_code == 200, uploaded.text
-            image_id = uploaded.json()["image_id"]
+            ma_anh = uploaded.json()["image_id"]
             study_id = uploaded.json()["study_id"]
             with Session(db_engine) as db:
                 s = db.get(inference.StudyModel, study_id)
@@ -224,18 +226,20 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
             lease_headers = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
             }
 
             # 1. When generate_overlay=false -> overlay_base64 is None
-            predicted = client.post(f"/api/predict/{image_id}?generate_overlay=false", headers=lease_headers)
+            predicted = client.post(f"/api/predict/{ma_anh}?generate_overlay=false", headers=lease_headers)
             assert predicted.status_code == 200, predicted.text
-            prediction = predicted.json()
-            assert prediction["overlay_base64"] is None
-            assert prediction["rle_mask"] is not None
+            du_doan = predicted.json()
+            assert du_doan["overlay_base64"] is None
+            assert du_doan["rle_mask"] is not None
+            lease_headers["X-Case-Expected-Revision"] = str(du_doan["review_revision"])
 
             # 2. Upload a second image to test default generate_overlay=true
-            with image_path.open("rb") as image:
-                uploaded2 = client.post("/api/upload", files={"file": (image_path.name, image, "image/png")})
+            with duong_dan_anh.open("rb") as anh:
+                uploaded2 = client.post("/api/upload", files={"file": (duong_dan_anh.name, anh, "image/png")})
             image_id2 = uploaded2.json()["image_id"]
             study_id2 = uploaded2.json()["study_id"]
             with Session(db_engine) as db:
@@ -247,12 +251,14 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
             lease_headers2 = {
                 "X-Case-Lease-Token": lease2["lease_token"],
                 "X-Case-Page-Instance-Id": lease2["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
             }
 
             predicted2 = client.post(f"/api/predict/{image_id2}", headers=lease_headers2)
             assert predicted2.status_code == 200, predicted2.text
             prediction2 = predicted2.json()
             assert prediction2["overlay_base64"] is None
+            lease_headers2["X-Case-Expected-Revision"] = str(prediction2["review_revision"])
 
             # Explicit generate_overlay=true returns overlay
             predicted_ov = client.post(f"/api/predict/{image_id2}?generate_overlay=true", headers=lease_headers2)

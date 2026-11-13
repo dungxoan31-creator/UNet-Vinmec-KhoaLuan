@@ -20,10 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def image_fingerprint(path: Path) -> str:
-    image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-    if image is None:
+    anh = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if anh is None:
         raise ValueError(f"Unreadable image: {path}")
-    return hashlib.sha256(str(image.shape).encode() + image.tobytes()).hexdigest()
+    return hashlib.sha256(str(anh.shape).encode() + anh.tobytes()).hexdigest()
 
 
 def binary_prediction(probability: np.ndarray, threshold: float) -> np.ndarray:
@@ -46,12 +46,12 @@ def select_unseen_pairs(
         if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}
     }
     pairs = []
-    for image in sorted(source_images.glob("*.JPG")):
-        mask = source_masks / f"{image.stem}.PNG"
-        if not mask.is_file():
-            raise ValueError(f"Missing mask: {mask}")
-        if image_fingerprint(image) not in seen:
-            pairs.append((image, mask))
+    for anh in sorted(source_images.glob("*.JPG")):
+        mat_na = source_masks / f"{anh.stem}.PNG"
+        if not mat_na.is_file():
+            raise ValueError(f"Missing mask: {mat_na}")
+        if image_fingerprint(anh) not in seen:
+            pairs.append((anh, mat_na))
     return pairs
 
 
@@ -64,10 +64,10 @@ def _development_image_dirs(root: Path, split_dir: Path) -> list[Path]:
             if "image_path" not in (reader.fieldnames or []):
                 raise ValueError(f"Development {split}.csv is missing image_path")
             for row_number, row in enumerate(reader, start=2):
-                image_path = (row.get("image_path") or "").strip()
-                if not image_path:
+                duong_dan_anh = (row.get("image_path") or "").strip()
+                if not duong_dan_anh:
                     raise ValueError(f"Development image path is empty at {csv_path}:{row_number}")
-                resolved = resolve_dataset_path(root, image_path).resolve()
+                resolved = resolve_dataset_path(root, duong_dan_anh).resolve()
                 if not resolved.is_file():
                     raise ValueError(f"Development image is missing: {resolved}")
                 directories.add(resolved.parent)
@@ -106,38 +106,38 @@ def evaluate(source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs
     if not np.isfinite(threshold) or not 0.0 < threshold < 1.0:
         raise ValueError("Threshold must be between 0 and 1")
 
-    images_dir = source_dir / "images"
-    masks_dir = source_dir / "labels"
-    pairs = select_unseen_pairs(images_dir, masks_dir, all_training_dirs)
+    thu_muc_anh = source_dir / "images"
+    thu_muc_mat_na = source_dir / "labels"
+    pairs = select_unseen_pairs(thu_muc_anh, thu_muc_mat_na, all_training_dirs)
     if not pairs:
         raise ValueError("No unseen image-mask pairs remain after overlap screening")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
-    model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
     if hashlib.sha256(checkpoint.read_bytes()).hexdigest() != checkpoint_hash:
         raise ValueError("Checkpoint changed after provenance verification")
-    model.eval()
+    mo_hinh.eval()
     preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
     rows = []
-    for index, (image_path, mask_path) in enumerate(pairs, start=1):
-        image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if image is None or mask is None or image.shape != mask.shape:
-            raise ValueError(f"Invalid image-mask pair: {image_path.name}")
-        invalid_mask_values = set(np.unique(mask).tolist()) - {0, 1, 255}
+    for index, (duong_dan_anh, duong_dan_mat_na) in enumerate(pairs, start=1):
+        anh = cv2.imread(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
+        mat_na = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+        if anh is None or mat_na is None or anh.shape != mat_na.shape:
+            raise ValueError(f"Invalid image-mask pair: {duong_dan_anh.name}")
+        invalid_mask_values = set(np.unique(mat_na).tolist()) - {0, 1, 255}
         if invalid_mask_values:
-            raise ValueError(f"Invalid reference mask values for {image_path.name}: {invalid_mask_values}")
-        padded, transform = preprocessor.letterbox_resize(image, is_mask=False)
+            raise ValueError(f"Invalid reference mask values for {duong_dan_anh.name}: {invalid_mask_values}")
+        padded, transform = preprocessor.letterbox_resize(anh, is_mask=False)
         enhanced = preprocessor.clahe.apply(padded)
         tensor = torch.from_numpy(enhanced).unsqueeze(0).unsqueeze(0).float().to(device) / 255.0
         with torch.inference_mode():
-            probability = torch.sigmoid(model(tensor)).squeeze().cpu().numpy()
-            prediction = binary_prediction(probability, threshold)
-        restored = preprocessor.inverse_letterbox_mask(prediction, transform)
-        metrics = compute_sample_clinical_metrics(restored, (mask > 0).astype(np.uint8))
-        if restored.shape != mask.shape:
-            raise ValueError(f"Prediction and reference mask shapes differ for {image_path.name}")
+            probability = torch.sigmoid(mo_hinh(tensor)).squeeze().cpu().numpy()
+            du_doan = binary_prediction(probability, threshold)
+        restored = preprocessor.inverse_letterbox_mask(du_doan, transform)
+        metrics = compute_sample_clinical_metrics(restored, (mat_na > 0).astype(np.uint8))
+        if restored.shape != mat_na.shape:
+            raise ValueError(f"Prediction and reference mask shapes differ for {duong_dan_anh.name}")
         rows.append({"sample_id": f"sample-{index}", **metrics})
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -154,7 +154,7 @@ def evaluate(source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs
         "checkpoint_sha256": checkpoint_hash,
         "training_split_manifest_sha256": split_hash,
         "training_patient_identity_verified": True,
-        "source_images": len(list(images_dir.glob("*.JPG"))),
+        "source_images": len(list(thu_muc_anh.glob("*.JPG"))),
         "training_images": sum(len(list(folder.glob("*.JPG"))) for folder in training_dirs),
         "unseen_images": len(rows),
         "screening": "exact decoded grayscale image SHA-256; patient identity unavailable",

@@ -22,8 +22,8 @@ def test_mmotu_class_ids_follow_global_category_annotation_order():
 
 
 def test_build_classifier_model_accepts_color_images():
-    model = classifier.build_classifier_model(pretrained=False)
-    output = model(torch.randn(2, 3, 64, 64))
+    mo_hinh = classifier.build_classifier_model(pretrained=False)
+    output = mo_hinh(torch.randn(2, 3, 64, 64))
     assert output.shape == (2, 8)
 
 
@@ -43,67 +43,67 @@ def test_compute_multiclass_metrics_returns_per_class_results_without_malignancy
 def _make_color_images(images_dir, count=8):
     images_dir.mkdir(parents=True)
     for index in range(count):
-        image = np.zeros((80, 120, 3), dtype=np.uint8)
-        image[:, :, index % 3] = 30 + index * 20
-        assert cv2.imwrite(str(images_dir / f"{index + 1}.JPG"), image)
+        anh = np.zeros((80, 120, 3), dtype=np.uint8)
+        anh[:, :, index % 3] = 30 + index * 20
+        assert cv2.imwrite(str(images_dir / f"{index + 1}.JPG"), anh)
 
 
 def test_parse_class_labels_reads_official_filename_id_format_and_hashes_images(tmp_path):
-    images_dir = tmp_path / "images"
-    _make_color_images(images_dir)
-    labels = tmp_path / "labels.txt"
-    labels.write_text("1.JPG 0\n2.JPG 1\n", encoding="utf-8")
+    thu_muc_anh = tmp_path / "images"
+    _make_color_images(thu_muc_anh)
+    danh_sach_nhan = tmp_path / "labels.txt"
+    danh_sach_nhan.write_text("1.JPG 0\n2.JPG 1\n", encoding="utf-8")
 
-    records = classifier.parse_class_labels(labels, images_dir)
+    danh_sach_ban_ghi = classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
 
-    assert [record["label_name"] for record in records] == ["chocolate_cyst", "serous_cystadenoma"]
-    assert all(len(record["image_sha256"]) == 64 for record in records)
+    assert [record["label_name"] for record in danh_sach_ban_ghi] == ["chocolate_cyst", "serous_cystadenoma"]
+    assert all(len(record["image_sha256"]) == 64 for record in danh_sach_ban_ghi)
 
 
 @pytest.mark.parametrize("line", ["1.JPG 8", "../1.JPG 0", "1.JPG nope", "1.JPG 0 extra"])
 def test_parse_class_labels_rejects_invalid_entries(tmp_path, line):
-    images_dir = tmp_path / "images"
-    _make_color_images(images_dir)
-    labels = tmp_path / "labels.txt"
-    labels.write_text(line + "\n", encoding="utf-8")
+    thu_muc_anh = tmp_path / "images"
+    _make_color_images(thu_muc_anh)
+    danh_sach_nhan = tmp_path / "labels.txt"
+    danh_sach_nhan.write_text(line + "\n", encoding="utf-8")
     with pytest.raises(ValueError):
-        classifier.parse_class_labels(labels, images_dir)
+        classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
 
 
 def test_parse_class_labels_rejects_missing_labeled_images(tmp_path):
-    images_dir = tmp_path / "images"
-    images_dir.mkdir()
-    labels = tmp_path / "labels.txt"
-    labels.write_text("missing.JPG 0\n", encoding="utf-8")
+    thu_muc_anh = tmp_path / "images"
+    thu_muc_anh.mkdir()
+    danh_sach_nhan = tmp_path / "labels.txt"
+    danh_sach_nhan.write_text("missing.JPG 0\n", encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="Labeled MMOTU image"):
-        classifier.parse_class_labels(labels, images_dir)
+        classifier.parse_class_labels(danh_sach_nhan, thu_muc_anh)
 
 
 def test_image_level_partition_audit_requires_unique_image_content(tmp_path):
-    train_records = [
+    danh_sach_ban_ghi_huan_luyen = [
         {"image_id": f"{index + 1}.JPG", "image_sha256": str(index), "label": index}
         for index in range(8)
     ]
-    val_records = [
+    danh_sach_ban_ghi_kiem_dinh = [
         {"image_id": f"val_{index + 1}.JPG", "image_sha256": f"val_{index}", "label": index}
         for index in range(8)
     ]
-    audit = classifier.validate_image_level_partitions(train_records, val_records)
+    audit = classifier.validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, danh_sach_ban_ghi_kiem_dinh)
     assert audit["split_level"] == "image-level"
     assert audit["patient_level_independence_verified"] is False
 
-    duplicate_image = dict(train_records[0], image_id="copy.JPG")
+    duplicate_image = dict(danh_sach_ban_ghi_huan_luyen[0], image_id="copy.JPG")
     with pytest.raises(ValueError, match="image-content overlap"):
-        classifier.validate_image_level_partitions(train_records, [duplicate_image, *val_records[1:]])
+        classifier.validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, [duplicate_image, *danh_sach_ban_ghi_kiem_dinh[1:]])
 
 
 def test_dataset_preserves_three_channels_and_reports_label(tmp_path):
-    images_dir = tmp_path / "images"
-    _make_color_images(images_dir)
-    records = classifier.parse_class_labels(
-        _write_labels(tmp_path, "1.JPG 7\n"), images_dir
+    thu_muc_anh = tmp_path / "images"
+    _make_color_images(thu_muc_anh)
+    danh_sach_ban_ghi = classifier.parse_class_labels(
+        _write_labels(tmp_path, "1.JPG 7\n"), thu_muc_anh
     )
-    sample = classifier.MMOTUClassificationDataset(records, image_size=64)[0]
+    sample = classifier.MMOTUClassificationDataset(danh_sach_ban_ghi, image_size=64)[0]
 
     assert sample["image"].shape == (3, 64, 64)
     assert sample["target"].item() == 7
@@ -111,9 +111,9 @@ def test_dataset_preserves_three_channels_and_reports_label(tmp_path):
 
 
 def _write_labels(tmp_path, contents):
-    labels = tmp_path / "labels.txt"
-    labels.write_text(contents, encoding="utf-8")
-    return labels
+    danh_sach_nhan = tmp_path / "labels.txt"
+    danh_sach_nhan.write_text(contents, encoding="utf-8")
+    return danh_sach_nhan
 
 
 def test_classifier_cli_passes_image_level_training_configuration(monkeypatch, tmp_path):

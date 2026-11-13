@@ -1,8 +1,17 @@
-import { state, role, can, preferences } from "./state.js";
+import {
+  state,
+  role,
+  activeContext,
+  availableContexts,
+  contextLabel,
+  can,
+  setActiveContext,
+  preferences,
+} from "./state.js";
 import { BRAND_NAME, BRAND_CLASS, BRAND_LOGO_SRC, BRAND_ALT } from "./branding.js";
 import { t } from "./i18n.js";
 import { $, $$, esc, icon, button, modal, toast } from "./ui.js";
-import { renderAuth, bindAuth, logout } from "./auth.js?v=20261108-v5-remediated";
+import { renderAuth, bindAuth, logout } from "./auth.js?v=20261113-google-button";
 import {
   renderDashboard,
   renderCases,
@@ -11,7 +20,6 @@ import {
 } from "./cases.js";
 import { renderIntake } from "./intake.js?v=20261104-directory";
 import { renderViewer } from "./viewer.js";
-import { renderApproval } from "./approval.js";
 import { renderEvaluation } from "./evaluation.js";
 import { renderAdmin } from "./admin.js";
 import { renderNotifications } from "./notifications.js";
@@ -25,15 +33,13 @@ const routes = {
   dashboard: "grid",
   intake: "upload",
   cases: "list",
-  approval: "check",
-  evaluation: "chart",
   admin: "settings",
   notifications: "bell",
   help: "help",
   preferences: "settings",
   profile: "users",
 };
-const authRoutes = ["login", "register", "verify-email", "forgot", "reset", "first", "expired"];
+const authRoutes = ["login", "expired"];
 let generation = 0;
 let noticeLayoutBound = false;
 function syncNoticeStackHeight() {
@@ -42,13 +48,13 @@ function syncNoticeStackHeight() {
     document.querySelector("#environmentUnknownBanner"),
     document.querySelector("#syntheticDemoBanner"),
   ].filter(Boolean);
-  const height = notices.reduce((total, notice) => {
+  const chieuCao = notices.reduce((total, notice) => {
     if (notice.hidden || getComputedStyle(notice).display === "none") return total;
     return total + notice.getBoundingClientRect().height;
   }, 0);
   document.documentElement.style.setProperty(
     "--notice-stack-height",
-    `${Math.ceil(height)}px`,
+    `${Math.ceil(chieuCao)}px`,
   );
 }
 function bindNoticeStackLayout() {
@@ -86,24 +92,21 @@ export function applyTheme(route) {
 }
 function shell(route) {
   const language = state.preferences.language;
+  const contexts = availableContexts();
   document.body.classList.remove("nav-open");
   const navLinks = Object.entries(routes)
     .filter(
-      ([key]) =>
-        can(key) &&
-        !["preferences", "profile"].includes(key) &&
-        !(role() === "BS" && key === "evaluation"),
+      ([key]) => can(key) && !["preferences", "profile"].includes(key),
     )
     .map(
       ([key, ico]) =>
         `<a href="#${key}" title="${esc(t(key, language))}" class="${route === key ? "active" : ""}"${route === key ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(t(key, language))}</span></a>`,
     )
     .join("");
-  const roleLabel = {
-    BS: "Bác sĩ",
-    TK: "Chuyên gia rà soát",
-    QT: "Quản trị",
-  }[role()];
+  const nhanVaiTro = `${contextLabel() || "Người dùng"} · ${role() || ""}`.trim();
+  const contextSwitcher = contexts.length > 1
+    ? `<label class="top-context-switch"><span>Đang làm việc</span><select id="activeContext" aria-label="Đang làm việc"><option value="doctor">Bác sĩ</option><option value="admin">Quản trị</option></select></label>`
+    : "";
   $("#app").innerHTML = `
     <header class="topbar">
       <button class="icon-btn" id="collapseNav" type="button" aria-label="Thu gọn điều hướng" aria-expanded="true" aria-controls="primaryNav" title="Điều hướng">${icon("menu")}</button>
@@ -111,21 +114,21 @@ function shell(route) {
         <img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async">
         <span class="brand-product">Siêu âm<small>Buồng trứng</small></span>
       </a>
-      <button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã ca <kbd>Ctrl K</kbd></button>
+      ${can("cases") ? `<button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã ca <kbd>Ctrl K</kbd></button>` : ""}
+      ${contextSwitcher}
       <span class="spacer"></span>
-      ${role() !== "QT" ? `<a class="btn quiet next-label" href="#${role() === "TK" ? "approval" : "cases"}">Ca tiếp theo</a>` : ""}
+      ${activeContext() === "doctor" ? '<a class="btn quiet next-label" href="#cases">Ca tiếp theo</a>' : ""}
       <button class="icon-btn" id="themeToggle" type="button" aria-label="Chuyển giao diện sáng tối">${icon("sun")}</button>
-      <a class="icon-btn" href="#notifications" aria-label="Thông báo">${icon("bell")}</a>
-      <button class="btn quiet account-menu" id="accountMenu" type="button" aria-label="Mở tài khoản của ${esc(state.user.full_name || state.user.username)}" aria-haspopup="dialog"><span class="avatar" aria-hidden="true">${esc((state.user.full_name || state.user.username).slice(0, 1))}</span><span class="account-name">${esc(state.user.full_name || state.user.username)}</span></button>
+      ${can("notifications") ? `<a class="icon-btn" href="#notifications" aria-label="Thông báo">${icon("bell")}</a>` : ""}
+      <button class="btn quiet account-menu" id="accountMenu" type="button" aria-label="Mở tài khoản của ${esc(state.user.full_name || state.user.email || state.user.username)}" aria-haspopup="dialog"><span class="avatar" aria-hidden="true">${esc((state.user.full_name || state.user.email || state.user.username).slice(0, 1))}</span><span class="account-name">${esc(state.user.full_name || state.user.email || state.user.username)}</span></button>
     </header>
     <button class="nav-scrim" id="navScrim" type="button" aria-label="Đóng điều hướng" hidden></button>
     <nav class="sidebar" id="primaryNav" aria-label="Điều hướng chính">
       <p class="nav-label">Công việc</p>
       ${navLinks}
       <div class="nav-bottom">
-        <button type="button" class="sidebar-action" id="capabilitiesTrigger" title="Năng lực AI & Trích dẫn khoa học" aria-label="Năng lực AI & Trích dẫn khoa học">${icon("chart")}<span>Năng lực AI & Trích dẫn khoa học</span></button>
         <a href="#preferences" aria-label="${esc(t("preferences", language))}" title="${esc(t("preferences", language))}">${icon("settings")}<span>${esc(t("preferences", language))}</span></a>
-        <p class="nav-label">${roleLabel}</p>
+        <p class="nav-label">${nhanVaiTro}</p>
       </div>
     </nav>
     <main class="main" id="main" tabindex="-1"><div id="globalBanners"></div><div id="page"></div></main>`;
@@ -201,10 +204,42 @@ function shell(route) {
     });
     applyTheme(route);
   };
-  $("#quickSearch").onclick = quickSearch;
-  $("#capabilitiesTrigger")?.addEventListener("click", () => {
-    showCapabilitiesModal();
-  });
+  $("#quickSearch")?.addEventListener("click", quickSearch);
+  const contextSelect = $("#activeContext");
+  if (contextSelect) {
+    contextSelect.value = activeContext();
+    contextSelect.onchange = () => {
+      const nextContext = contextSelect.value;
+      const restoreSelection = () => { contextSelect.value = activeContext(); };
+      if (nextContext === activeContext()) return;
+      if (state.busy) {
+        restoreSelection();
+        toast("Đang lưu thao tác. Vui lòng chờ trước khi chuyển ngữ cảnh.", true);
+        return;
+      }
+      const applyContext = () => {
+        if (!setActiveContext(nextContext)) {
+          restoreSelection();
+          toast("Ngữ cảnh này không còn được cấp cho tài khoản.", true);
+          return;
+        }
+        if (location.hash === "#dashboard") void navigate();
+        else location.hash = "#dashboard";
+      };
+      if (!state.dirty) {
+        applyContext();
+        return;
+      }
+      const dialog = modal(
+        "Chuyển ngữ cảnh khi còn bản nháp",
+        '<p>Các thay đổi chưa lưu sẽ được giữ dưới dạng bản nháp cục bộ trên thiết bị này.</p><div class="actions"><button class="btn" type="button" value="cancel">Ở lại</button><button class="btn primary" type="button" value="confirm">Chuyển và giữ bản nháp</button></div>',
+      );
+      dialog.addEventListener("close", () => {
+        if (dialog.returnValue === "confirm") applyContext();
+        else restoreSelection();
+      }, { once: true });
+    };
+  }
   $(".next-label")?.addEventListener("click", (e) => {
     e.preventDefault();
     nextCase();
@@ -212,7 +247,7 @@ function shell(route) {
   $("#accountMenu").onclick = () => {
     const d = modal(
       "Tài khoản",
-      `<p>${esc(state.user.username)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
+      `<p>${esc(state.user.email || state.user.username)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
     );
     $("#profileLink").onclick = () => d.close();
     $("[data-action=logout]").onclick = () => {
@@ -222,8 +257,7 @@ function shell(route) {
   };
 }
 export async function quickSearch() {
-  if (role() === "QT")
-    return toast("Tra cứu hồ sơ không dành cho vai trò quản trị.");
+  if (!can("cases")) return;
   modal(
     "Tìm nhanh",
     '<input id="quickQuery" type="search" class="wide" placeholder="Mã ca, tên hồ sơ hoặc mã nghiên cứu" aria-label="Từ khóa"><div id="quickResults" style="margin-top:16px"></div>',
@@ -299,15 +333,8 @@ export async function navigate() {
     history.replaceState(null, "", "#dashboard");
   }
   route = route || "dashboard";
-  if (route === "evaluation" && role() === "BS") {
+  if (route === "evaluation" && !can("evaluation")) {
     location.hash = "#dashboard";
-    return;
-  }
-  if (
-    state.mustChangePassword &&
-    !["first", "login", "expired"].includes(route)
-  ) {
-    location.hash = "#first";
     return;
   }
   state.route = route;
@@ -348,7 +375,6 @@ export async function navigate() {
     else if (route === "viewer") cleanup = await renderViewer(root, id);
     else if (route === "case") cleanup = await renderCaseDetail(root, id);
     else if (route === "report") cleanup = await renderReport(root, id);
-    else if (route === "approval") cleanup = await renderApproval(root, id);
     else if (route === "evaluation") cleanup = await renderEvaluation(root);
     else if (route === "admin") cleanup = await renderAdmin(root, id);
     else if (route === "notifications")
@@ -387,7 +413,7 @@ export function bindGlobal() {
     state.case = null;
     state.dirty = false;
     state.user = null;
-    state.token = null;
+    state.sessionVersion += 1;
     sessionStorage.removeItem("ova.token");
     location.hash = "#expired";
   });
@@ -414,10 +440,13 @@ export function bindGlobal() {
       }
     });
   window.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      if (state.user) quickSearch();
-    }
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k" || e.defaultPrevented) return;
+    const target = e.target;
+    const editingField = target instanceof Element &&
+      target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
+    if (!state.user || editingField || document.querySelector("dialog[open]") || !can("cases")) return;
+    e.preventDefault();
+    quickSearch();
   });
   window.addEventListener("beforeunload", (e) => {
     if (state.dirty || state.busy) {

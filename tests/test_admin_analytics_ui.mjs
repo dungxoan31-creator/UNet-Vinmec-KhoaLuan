@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyticsShare, renderChartDrilldownButton, renderExecutiveMetrics } from '../frontend/app/admin-reports.js';
+import {
+  analyticsShare,
+  renderAggregateBar,
+  renderExecutiveMetrics,
+  startAdminReportsAutoRefresh,
+} from '../frontend/app/admin-reports.js';
 
 test('admin metrics show N/A for missing measurements and preserve measured zero with denominators', () => {
   const empty = renderExecutiveMetrics({
@@ -43,22 +48,67 @@ test('analytics shares distinguish an empty denominator from a measured zero', (
   assert.equal(analyticsShare(1, 4), 25);
 });
 
-test('admin chart drilldowns render native buttons with selected state and useful accessible names', () => {
-  const markup = renderChartDrilldownButton({
-    type: 'ORADS', value: 'O-RADS 2', label: 'Lành tính cao (<1%)',
-    count: 1, percentage: 100, color: '#0284c7', selected: true,
+test('admin charts render aggregate bars without case-level drilldown controls', () => {
+  const markup = renderAggregateBar({
+    value: 'O-RADS 2', label: 'Lành tính cao (<1%)',
+    count: 4, percentage: 100, color: '#0284c7',
   });
-  assert.match(markup, /<button type="button"/);
-  assert.match(markup, /data-orads="O-RADS 2"/);
-  assert.match(markup, /aria-pressed="true"/);
-  assert.match(markup, /aria-label="Lọc danh sách ca theo O-RADS 2/);
-  assert.doesNotMatch(markup, /<div/);
+  assert.match(markup, /<div/);
+  assert.match(markup, /O-RADS 2/);
+  assert.match(markup, /4 ca/);
+  assert.doesNotMatch(markup, /<button|data-orads|aria-pressed|Lọc danh sách ca/);
 
-  const noData = renderChartDrilldownButton({
-    type: 'LESION', value: 'Nang đơn giản', label: '',
-    count: 0, percentage: null, color: '#10b981', selected: false,
+  const noData = renderAggregateBar({
+    value: 'Nang đơn giản', label: '',
+    count: 0, percentage: null, color: '#10b981',
   });
-  assert.match(noData, /data-lesion="Nang đơn giản"/);
-  assert.match(noData, /aria-pressed="false"/);
-  assert.match(noData, /tỷ lệ chưa có số liệu/);
+  assert.match(noData, /Chưa có tỷ lệ/);
+  assert.doesNotMatch(noData, /<button|data-lesion/);
+});
+
+test('admin reports refresh on a short interval, pause while hidden, and stop after leaving the page', async () => {
+  const scheduled = [];
+  const cleared = [];
+  const timers = {
+    setInterval(callback, milliseconds) {
+      scheduled.push({ callback, milliseconds });
+      return 7;
+    },
+    clearInterval(id) {
+      cleared.push(id);
+    },
+  };
+  let connected = true;
+  let visible = false;
+  let refreshCount = 0;
+  let finishRefresh;
+  const refresh = () => {
+    refreshCount += 1;
+    return new Promise((resolve) => { finishRefresh = resolve; });
+  };
+
+  startAdminReportsAutoRefresh(refresh, {
+    isConnected: () => connected,
+    isVisible: () => visible,
+  }, timers);
+
+  assert.equal(scheduled[0].milliseconds, 5000);
+  await scheduled[0].callback();
+  assert.equal(refreshCount, 0);
+
+  visible = true;
+  const firstRefresh = scheduled[0].callback();
+  await scheduled[0].callback();
+  assert.equal(refreshCount, 1);
+  finishRefresh();
+  await firstRefresh;
+
+  const nextRefresh = scheduled[0].callback();
+  assert.equal(refreshCount, 2);
+  finishRefresh();
+  await nextRefresh;
+
+  connected = false;
+  await scheduled[0].callback();
+  assert.deepEqual(cleared, [7]);
 });

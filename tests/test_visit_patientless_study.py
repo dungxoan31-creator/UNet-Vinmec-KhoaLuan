@@ -1,19 +1,20 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from datetime import datetime, UTC
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
-    PatientModel,
     SessionLocal,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
     VisitModel,
 )
 from backend.services.patient_identity import get_or_create_patient
@@ -33,7 +34,7 @@ def visit_sync_env():
     test_db.add(fac)
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
 
     doc = UserModel(
         id=f"doc-vs-{prefix}",
@@ -45,6 +46,7 @@ def visit_sync_env():
         is_active=True,
     )
     test_db.add(doc)
+    test_db.add(UserRoleGrantModel(user_id=doc.id, role="DOCTOR"))
     test_db.commit()
 
     token_doc = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
@@ -96,15 +98,15 @@ def test_visit_for_patientless_study_with_pid(visit_sync_env):
     data = resp.json()
 
     # Check visit
-    visit_id = data["id"]
-    visit = db.get(VisitModel, visit_id)
-    assert visit is not None
-    assert visit.patient_id is not None
+    ma_luot_kham = data["id"]
+    luot_kham = db.get(VisitModel, ma_luot_kham)
+    assert luot_kham is not None
+    assert luot_kham.patient_id is not None
 
     # Check study updated with the same patient
     db.refresh(study)
-    assert study.patient_id == visit.patient_id
-    assert study.visit_id == visit.id
+    assert study.patient_id == luot_kham.patient_id
+    assert study.visit_id == luot_kham.id
 
 
 def test_visit_for_patientless_study_without_pid(visit_sync_env):
@@ -142,9 +144,9 @@ def test_visit_for_patientless_study_without_pid(visit_sync_env):
     assert study.patient_id is None
     assert study.visit_id is not None
 
-    visit = db.get(VisitModel, study.visit_id)
-    assert visit is not None
-    assert visit.patient_id is None
+    luot_kham = db.get(VisitModel, study.visit_id)
+    assert luot_kham is not None
+    assert luot_kham.patient_id is None
 
 
 def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
@@ -156,14 +158,14 @@ def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
     prefix = visit_sync_env["prefix"]
 
     raw_pid = f"PATIENT-REAL-{prefix}"
-    patient = get_or_create_patient(db, raw_pid, facility_id=fac.id)
+    benh_nhan = get_or_create_patient(db, raw_pid, facility_id=fac.id)
 
     study = StudyModel(
         id=f"study-pl-3-{prefix}",
         study_code=f"ST-PL-3-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
-        patient_id=patient.id,
+        patient_id=benh_nhan.id,
         status="PENDING",
     )
     db.add(study)

@@ -64,15 +64,15 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
     with open(val_csv_path, encoding="utf-8") as f:
         reader = list(csv.DictReader(f))
 
-    valid_images = []
+    danh_sach_anh_hop_le = []
     for row in reader:
         resolved = resolve_dataset_path(ROOT, row["image_path"])
         if resolved and resolved.is_file():
-            valid_images.append(resolved)
-        if len(valid_images) >= sample_size:
+            danh_sach_anh_hop_le.append(resolved)
+        if len(danh_sach_anh_hop_le) >= sample_size:
             break
 
-    print(f"Selected {len(valid_images)} representative validation images for benchmarking.")
+    print(f"Selected {len(danh_sach_anh_hop_le)} representative validation images for benchmarking.")
     print("-" * 70)
 
     # 4. Warm-up GPU
@@ -98,7 +98,7 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
 
     engine = adapter.engine
 
-    for img_idx, img_path in enumerate(valid_images):
+    for img_idx, img_path in enumerate(danh_sach_anh_hop_le):
         for rep in range(repeats_per_image):
             t_total_start = time.perf_counter()
 
@@ -127,18 +127,18 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
             # Stage 4: Post-processing Mask
             t0 = time.perf_counter()
             mask_512 = engine.post_process_mask(probs_512)
-            clean_mask = preprocessor.inverse_letterbox_mask(mask_512, scale_params)
+            mat_na_sach = preprocessor.inverse_letterbox_mask(mask_512, scale_params)
             t_post = (time.perf_counter() - t0) * 1000
 
             # Stage 5: Caliper & Morphology Extraction
             t0 = time.perf_counter()
-            measurements = engine.extract_calipers_and_measurements(clean_mask, pixel_spacing_mm=0.2)
+            danh_sach_phep_do = engine.extract_calipers_and_measurements(mat_na_sach, pixel_spacing_mm=0.2)
             t_calipers = (time.perf_counter() - t0) * 1000
 
             # Stage 6: RLE & Overlay Base64 Encoding
             t0 = time.perf_counter()
-            _ = engine.mask_to_rle(clean_mask)
-            _ = engine.generate_overlay_base64(img_gray, clean_mask, measurements)
+            _ = engine.mask_to_rle(mat_na_sach)
+            _ = engine.generate_overlay_base64(img_gray, mat_na_sach, danh_sach_phep_do)
             t_rle = (time.perf_counter() - t0) * 1000
 
             t_total = (time.perf_counter() - t_total_start) * 1000
@@ -164,11 +164,11 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
             "max": round(float(np.max(vals)), 2),
         }
 
-    report = {
+    bao_cao = {
         "benchmark_metadata": {
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "device": device_name if cuda_available else "CPU",
-            "samples": len(valid_images),
+            "samples": len(danh_sach_anh_hop_le),
             "repeats_per_sample": repeats_per_image,
             "total_runs": total_runs,
             "model_version": manifest_meta.get("model_version"),
@@ -191,9 +191,9 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
         ("RLE + Overlay Base64", "rle_overlay_ms"),
         ("TOTAL END-TO-END", "end_to_end_ms"),
     ]
-    for label, key in stage_names:
-        s = report["gpu_breakdown_ms"][key]
-        print(f"{label:<28} | {s['mean']:<10} | {s['median_p50']:<10} | {s['p95']:<10} | {s['std']:<8}")
+    for nhan, key in stage_names:
+        s = bao_cao["gpu_breakdown_ms"][key]
+        print(f"{nhan:<28} | {s['mean']:<10} | {s['median_p50']:<10} | {s['p95']:<10} | {s['std']:<8}")
     print("-" * 75)
 
     # 6. Save JSON report
@@ -201,7 +201,7 @@ def run_benchmark(sample_size: int = 15, repeats_per_image: int = 5):
     out_dir.mkdir(exist_ok=True)
     out_file = out_dir / "latency_benchmark_breakdown.json"
     with open(out_file, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
+        json.dump(bao_cao, f, indent=2, ensure_ascii=False)
     print(f"\n[OK] Latency benchmark report exported to: {out_file}")
 
 

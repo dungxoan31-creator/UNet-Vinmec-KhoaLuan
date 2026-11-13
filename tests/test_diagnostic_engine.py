@@ -180,12 +180,12 @@ def test_invalid_or_missing_pcos_measurements_do_not_become_negative():
 def test_estimate_orads_features_grayscale_synthetic():
     engine = DiagnosticReasoningEngine()
     img = np.full((512, 512), 40, dtype=np.uint8)
-    mask = np.zeros((512, 512), dtype=np.uint8)
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
     # Cystic area (dark, near 0)
     img[200:300, 200:300] = 5
-    mask[200:300, 200:300] = 1
+    mat_na[200:300, 200:300] = 1
 
-    features = engine.estimate_orads_features(img, mask)
+    features = engine.estimate_orads_features(img, mat_na)
     for name in ("locules", "solid_component", "papillary_projections", "acoustic_shadowing", "fluid_echogenicity"):
         assert features[name]["value"] is None
         assert features[name]["source"] == "unavailable"

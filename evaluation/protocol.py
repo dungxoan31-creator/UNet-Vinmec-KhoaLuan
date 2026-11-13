@@ -21,15 +21,15 @@ except ImportError:
         parts = relative.split("/")
         if len(parts) < 4 or parts[0] != "dataset":
             return original
-        source = "/".join(parts[1:-1])
+        nguon = "/".join(parts[1:-1])
         name = parts[-1]
-        if source in {"Vinmec/Vinmec_2d/images", "Vinmec_2D/train/train_image", "Vinmec_2D/test/image"}:
+        if nguon in {"Vinmec/Vinmec_2d/images", "Vinmec_2D/train/train_image", "Vinmec_2D/test/image"}:
             return root / "dataset/2d/images" / name
-        if source in {"Vinmec/Vinmec_2d/annotations", "Vinmec_2D/train/train_label/label", "Vinmec_2D/test/label/black_write"}:
+        if nguon in {"Vinmec/Vinmec_2d/annotations", "Vinmec_2D/train/train_label/label", "Vinmec_2D/test/label/black_write"}:
             return root / "dataset/2d/masks" / name
-        if source == "Vinmec/Vinmec_3d/images":
+        if nguon == "Vinmec/Vinmec_3d/images":
             return root / "dataset/3d/images" / name
-        if source == "Vinmec/Vinmec_3d/annotations":
+        if nguon == "Vinmec/Vinmec_3d/annotations":
             return root / "dataset/3d/masks" / (name.removesuffix("_binary.PNG") + ".PNG")
         return original
 
@@ -55,7 +55,7 @@ def load_cases(root: Path, manifest: Path) -> list[dict[str, Any]]:
     if not manifest.is_file():
         raise FileNotFoundError(f"Manifest file not found: {manifest}")
 
-    cases = []
+    danh_sach_ca_benh = []
     seen_sample_ids = set()
 
     with open(manifest, encoding="utf-8-sig") as f:
@@ -71,9 +71,9 @@ def load_cases(root: Path, manifest: Path) -> list[dict[str, Any]]:
             if sample_id in seen_sample_ids:
                 raise ValueError(f"Row {row_idx}: duplicate sample_id '{sample_id}'")
             seen_sample_ids.add(sample_id)
-            cases.append(row)
+            danh_sach_ca_benh.append(row)
 
-    return cases
+    return danh_sach_ca_benh
 
 
 def normalize_reference(mask: np.ndarray) -> np.ndarray:
@@ -146,13 +146,13 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
     }
 
     seen_patients = set()
-    train_val_patients = set()
+    danh_sach_benh_nhan_huan_luyen_kiem_dinh = set()
 
     # Pre-check for independent_test
     if run_kind == "independent_test":
         checked_development_files = set()
-        for case in cases:
-            dev_evidence = case.get("development_history_evidence")
+        for ca_benh in cases:
+            dev_evidence = ca_benh.get("development_history_evidence")
             if dev_evidence and dev_evidence.strip():
                 dev_path = _check_safe_relative_path(root, dev_evidence.strip())
                 if dev_path and dev_path.is_file():
@@ -169,41 +169,41 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
                         continue
                     development_sets = {}
                     for key in ("train_patients", "val_patients"):
-                        patient_ids = content.get(key)
+                        danh_sach_ma_benh_nhan = content.get(key)
                         if (
-                            not isinstance(patient_ids, list)
-                            or not patient_ids
-                            or any(not isinstance(value, str) or not value.strip() for value in patient_ids)
+                            not isinstance(danh_sach_ma_benh_nhan, list)
+                            or not danh_sach_ma_benh_nhan
+                            or any(not isinstance(value, str) or not value.strip() for value in danh_sach_ma_benh_nhan)
                         ):
                             errors.append(
                                 f"Development history evidence requires a non-empty {key} list: {dev_path}"
                             )
                         else:
-                            development_sets[key] = {value.strip() for value in patient_ids}
+                            development_sets[key] = {value.strip() for value in danh_sach_ma_benh_nhan}
                     if len(development_sets) == 2:
-                        train_val_patients.update(development_sets["train_patients"])
-                        train_val_patients.update(development_sets["val_patients"])
+                        danh_sach_benh_nhan_huan_luyen_kiem_dinh.update(development_sets["train_patients"])
+                        danh_sach_benh_nhan_huan_luyen_kiem_dinh.update(development_sets["val_patients"])
         if not checked_development_files:
             errors.append("Independent Test requires readable development history evidence")
 
-    for idx, case in enumerate(cases):
-        sample_id = case.get("sample_id", f"sample_{idx}")
-        image_path_str = case.get("image_path", "")
-        mask_path_str = case.get("mask_path", "")
-        patient_id = (case.get("patient_id") or "").strip()
+    for idx, ca_benh in enumerate(cases):
+        sample_id = ca_benh.get("sample_id", f"sample_{idx}")
+        image_path_str = ca_benh.get("image_path", "")
+        mask_path_str = ca_benh.get("mask_path", "")
+        ma_benh_nhan = (ca_benh.get("patient_id") or "").strip()
 
         case_errors = []
 
         if run_kind == "independent_test":
-            if not patient_id:
+            if not ma_benh_nhan:
                 case_errors.append(f"Sample '{sample_id}' has empty patient_id; required for independent_test")
             else:
-                seen_patients.add(patient_id)
-                if patient_id in train_val_patients:
-                    case_errors.append(f"Sample '{sample_id}' patient_id '{patient_id}' overlaps with development history")
+                seen_patients.add(ma_benh_nhan)
+                if ma_benh_nhan in danh_sach_benh_nhan_huan_luyen_kiem_dinh:
+                    case_errors.append(f"Sample '{sample_id}' patient_id '{ma_benh_nhan}' overlaps with development history")
 
             for ev_key in ["identity_evidence", "label_evidence", "development_history_evidence"]:
-                ev_val = (case.get(ev_key) or "").strip()
+                ev_val = (ca_benh.get(ev_key) or "").strip()
                 if not ev_val:
                     case_errors.append(f"Sample '{sample_id}' missing required '{ev_key}'")
                 else:
@@ -228,10 +228,10 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
         if not case_errors:
             # Check SHA256 if recorded
             img_bytes = img_resolved.read_bytes()
-            mask_bytes = mask_resolved.read_bytes()
+            byte_mat_na = mask_resolved.read_bytes()
 
-            rec_img_sha = (case.get("image_sha256") or "").strip().lower()
-            rec_mask_sha = (case.get("mask_sha256") or "").strip().lower()
+            rec_img_sha = (ca_benh.get("image_sha256") or "").strip().lower()
+            rec_mask_sha = (ca_benh.get("mask_sha256") or "").strip().lower()
 
             if rec_img_sha:
                 calc_img_sha = hashlib.sha256(img_bytes).hexdigest().lower()
@@ -239,13 +239,13 @@ def audit_inputs(root: Path, cases: list[dict[str, Any]], protocol: dict[str, An
                     case_errors.append(f"Sample '{sample_id}': Image SHA256 mismatch (expected {rec_img_sha}, got {calc_img_sha})")
 
             if rec_mask_sha:
-                calc_mask_sha = hashlib.sha256(mask_bytes).hexdigest().lower()
+                calc_mask_sha = hashlib.sha256(byte_mat_na).hexdigest().lower()
                 if calc_mask_sha != rec_mask_sha:
                     case_errors.append(f"Sample '{sample_id}': Mask SHA256 mismatch (expected {rec_mask_sha}, got {calc_mask_sha})")
 
             # Decode image and mask
             img_arr = cv2.imdecode(np.frombuffer(img_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
-            mask_arr = cv2.imdecode(np.frombuffer(mask_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+            mask_arr = cv2.imdecode(np.frombuffer(byte_mat_na, np.uint8), cv2.IMREAD_GRAYSCALE)
 
             if img_arr is None:
                 case_errors.append(f"Sample '{sample_id}': Could not decode image as grayscale")
@@ -315,9 +315,9 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     protocol = load_protocol(args.protocol)
-    cases = load_cases(root, args.manifest)
+    danh_sach_ca_benh = load_cases(root, args.manifest)
 
-    audit = audit_inputs(root, cases, protocol, args.run_kind)
+    audit = audit_inputs(root, danh_sach_ca_benh, protocol, args.run_kind)
 
     args.output.mkdir(parents=True, exist_ok=True)
     with open(args.output / "audit.json", "w", encoding="utf-8") as f:

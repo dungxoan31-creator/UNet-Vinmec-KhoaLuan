@@ -11,18 +11,19 @@ Verifies:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
-from typing import List
 
 import cv2
 import numpy as np
 import pytest
 
+import scripts.prepare_mmotu_for_nnunet as nnunet_prep
 from scripts.prepare_mmotu_for_nnunet import (
     ROOT,
+    convert_single_case,
     generate_nnunet_dataset_json,
     generate_splits_final_json,
-    load_split_records,
     prepare_mmotu_dataset,
 )
 
@@ -38,18 +39,18 @@ def sample_splits() -> tuple[Path, Path]:
 
 def test_dataset_json_specification(tmp_path: Path):
     """Test that generated dataset.json satisfies all nnU-Net v2 requirements."""
-    dataset_dir = tmp_path / "Dataset101_MMOTU"
-    dataset_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_tap_du_lieu = tmp_path / "Dataset101_MMOTU"
+    thu_muc_tap_du_lieu.mkdir(parents=True, exist_ok=True)
 
     dataset_json = generate_nnunet_dataset_json(
-        output_folder=dataset_dir,
+        output_folder=thu_muc_tap_du_lieu,
         num_training_cases=1000,
         dataset_name="MMOTU",
         channel_name="US",
         file_ending=".png",
     )
 
-    json_file = dataset_dir / "dataset.json"
+    json_file = thu_muc_tap_du_lieu / "dataset.json"
     assert json_file.exists()
 
     loaded = json.loads(json_file.read_text(encoding="utf-8"))
@@ -76,12 +77,12 @@ def test_dataset_json_specification(tmp_path: Path):
 
 def test_splits_final_json_structure(tmp_path: Path):
     """Test that generated splits_final.json adheres to nnU-Net manual split contract."""
-    train_ids = [f"case_{i}" for i in range(10)]
-    val_ids = [f"case_{i}" for i in range(10, 15)]
+    danh_sach_ma_huan_luyen = [f"case_{i}" for i in range(10)]
+    danh_sach_ma_kiem_dinh = [f"case_{i}" for i in range(10, 15)]
 
-    splits = generate_splits_final_json(
-        train_ids=train_ids,
-        val_ids=val_ids,
+    generate_splits_final_json(
+        train_ids=danh_sach_ma_huan_luyen,
+        val_ids=danh_sach_ma_kiem_dinh,
         output_folder=tmp_path,
         num_folds=5,
     )
@@ -94,12 +95,12 @@ def test_splits_final_json_structure(tmp_path: Path):
 
     # Fold 0 must strictly match official train and val IDs
     fold_0 = loaded[0]
-    assert set(fold_0["train"]) == set(train_ids)
-    assert set(fold_0["val"]) == set(val_ids)
+    assert set(fold_0["train"]) == set(danh_sach_ma_huan_luyen)
+    assert set(fold_0["val"]) == set(danh_sach_ma_kiem_dinh)
     assert len(set(fold_0["train"]) & set(fold_0["val"])) == 0
 
     # Every fold must be a dict with 'train' and 'val' without mutual leakage
-    all_cases = set(train_ids) | set(val_ids)
+    all_cases = set(danh_sach_ma_huan_luyen) | set(danh_sach_ma_kiem_dinh)
     for fold in loaded:
         assert "train" in fold
         assert "val" in fold
@@ -133,12 +134,13 @@ def test_sample_dataset_conversion_and_nnunet_integrity(
     sample_splits: tuple[Path, Path], tmp_path: Path
 ):
     """Test end-to-end dataset generation on 8 sample cases and verify with nnU-Net v2."""
+    pytest.importorskip("nnunetv2.experiment_planning.verify_dataset_integrity")
     from nnunetv2.experiment_planning.verify_dataset_integrity import verify_dataset_integrity
 
     train_csv, val_csv = sample_splits
     output_dir = tmp_path / "Dataset101_MMOTU"
 
-    manifest = prepare_mmotu_dataset(
+    prepare_mmotu_dataset(
         train_csv=train_csv,
         val_csv=val_csv,
         output_dir=output_dir,
@@ -153,17 +155,17 @@ def test_sample_dataset_conversion_and_nnunet_integrity(
     assert images_tr.exists()
     assert labels_tr.exists()
 
-    image_files = list(images_tr.glob("*.png"))
-    label_files = list(labels_tr.glob("*.png"))
-    assert len(image_files) == 8
-    assert len(label_files) == 8
+    danh_sach_tep_anh = list(images_tr.glob("*.png"))
+    danh_sach_tep_nhan = list(labels_tr.glob("*.png"))
+    assert len(danh_sach_tep_anh) == 8
+    assert len(danh_sach_tep_nhan) == 8
 
     # Verify each image and label properties
-    for img_p in image_files:
+    for img_p in danh_sach_tep_anh:
         assert img_p.name.endswith("_0000.png")
-        case_id = img_p.name[:-9]
-        lbl_p = labels_tr / f"{case_id}.png"
-        assert lbl_p.exists(), f"Missing label for {case_id}"
+        ma_ca_benh = img_p.name[:-9]
+        lbl_p = labels_tr / f"{ma_ca_benh}.png"
+        assert lbl_p.exists(), f"Missing label for {ma_ca_benh}"
 
         # Read image with cv2 to verify 1-channel grayscale
         img = cv2.imread(str(img_p), cv2.IMREAD_UNCHANGED)
@@ -207,3 +209,66 @@ def test_val_as_test_mode(sample_splits: tuple[Path, Path], tmp_path: Path):
     assert len(tr_imgs) + len(ts_imgs) == 8
     assert manifest["num_training_cases"] == len(tr_imgs)
     assert manifest["num_testing_cases"] == len(ts_imgs)
+
+
+def test_partial_hardlink_fallback_does_not_modify_source_image(tmp_path: Path, monkeypatch):
+    anh_nguon = tmp_path / "source.jpg"
+    mat_na_nguon = tmp_path / "source_mask.png"
+    assert cv2.imwrite(
+        str(anh_nguon),
+        np.full((8, 8), 25, dtype=np.uint8),
+        [cv2.IMWRITE_JPEG_QUALITY, 91],
+    )
+    assert cv2.imwrite(str(mat_na_nguon), np.pad(np.ones((2, 2), dtype=np.uint8), ((3, 3), (3, 3))))
+    original_image_bytes = anh_nguon.read_bytes()
+    original_link = os.link
+    link_calls = 0
+
+    def fail_mask_link(src, dst):
+        nonlocal link_calls
+        link_calls += 1
+        if link_calls == 2:
+            raise OSError("synthetic mask link failure")
+        original_link(src, dst)
+
+    monkeypatch.setattr(nnunet_prep.os, "link", fail_mask_link)
+    output_image = tmp_path / "output" / "case_001_0000.png"
+    output_mask = tmp_path / "output" / "case_001.png"
+
+    result = convert_single_case(
+        "case_001", anh_nguon, mat_na_nguon, output_image, output_mask, file_mode="hardlink"
+    )
+
+    assert result == ("case_001", True, None)
+    assert anh_nguon.read_bytes() == original_image_bytes
+    assert output_image.is_file()
+    assert output_mask.is_file()
+
+
+@pytest.mark.parametrize(("failed_write", "expected_error"), [(1, "image"), (2, "mask")])
+def test_failed_cv2_write_is_reported_as_conversion_failure(
+    tmp_path: Path, monkeypatch, failed_write: int, expected_error: str
+):
+    anh_nguon = tmp_path / "source.png"
+    mat_na_nguon = tmp_path / "source_mask.png"
+    assert cv2.imwrite(str(anh_nguon), np.full((8, 8), 25, dtype=np.uint8))
+    assert cv2.imwrite(str(mat_na_nguon), np.pad(np.ones((2, 2), dtype=np.uint8), ((3, 3), (3, 3))))
+    original_imwrite = cv2.imwrite
+    write_calls = 0
+
+    def fail_selected_write(path, image, *args, **kwargs):
+        nonlocal write_calls
+        write_calls += 1
+        if write_calls == failed_write:
+            return False
+        return original_imwrite(path, image, *args, **kwargs)
+
+    monkeypatch.setattr(nnunet_prep.cv2, "imwrite", fail_selected_write)
+    output_image = tmp_path / "output" / "case_002_0000.png"
+    output_mask = tmp_path / "output" / "case_002.png"
+
+    result = convert_single_case("case_002", anh_nguon, mat_na_nguon, output_image, output_mask)
+
+    assert result[0] == "case_002"
+    assert result[1] is False
+    assert expected_error in (result[2] or "").lower()

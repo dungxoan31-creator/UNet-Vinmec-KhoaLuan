@@ -41,7 +41,7 @@ from backend.schemas.schemas import (
     SegmentationCandidateResponse,
 )
 from backend.services.case_lease_service import require_active_case_lease
-from backend.services.facility_service import check_facility_access
+from backend.services.correction_access import require_case_read_access
 from backend.services.image_service import (
     decode_ultrasound_image,
     get_image_calibration,
@@ -66,12 +66,12 @@ def create_segmentation_candidate_v1(
 ):
     """Return an explicit research candidate without changing clinical state."""
     study = db.query(StudyModel).filter(StudyModel.id == req.study_id).first()
-    image = (
+    anh = (
         db.query(ImageModel)
         .filter(ImageModel.id == req.image_id, ImageModel.study_id == req.study_id)
         .first()
     )
-    prediction = (
+    du_doan = (
         db.query(PredictionModel)
         .filter(
             PredictionModel.id == req.prediction_id,
@@ -79,19 +79,19 @@ def create_segmentation_candidate_v1(
         )
         .first()
     )
-    if study is None or image is None or prediction is None:
+    if study is None or anh is None or du_doan is None:
         raise HTTPException(status_code=404, detail="Candidate source not found.")
-    check_facility_access(current_user, study.facility_id)
+    require_case_read_access(db, current_user, study)
 
     try:
-        baseline_mask = InferenceEngine.rle_to_mask(prediction.raw_mask_rle)
+        baseline_mask = InferenceEngine.rle_to_mask(du_doan.raw_mask_rle)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="Stored prediction mask is invalid.") from exc
     if baseline_mask.shape != (512, 512):
         raise HTTPException(status_code=422, detail="Stored prediction mask must be 512x512.")
 
     try:
-        candidate_mask = build_mask_candidate(
+        mat_na_ung_vien = build_mask_candidate(
             baseline_mask,
             min_component_area=req.min_component_area,
             closing_kernel_size=req.closing_kernel_size,
@@ -103,7 +103,7 @@ def create_segmentation_candidate_v1(
         # masks/parameters must never be silently transformed.
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    source_provenance = prediction.provenance_json
+    source_provenance = du_doan.provenance_json
     checkpoint_sha256 = None
     if isinstance(source_provenance, dict):
         candidate_digest = source_provenance.get("checkpoint_sha256")
@@ -116,8 +116,8 @@ def create_segmentation_candidate_v1(
 
     return {
         "success": True,
-        "baseline_mask_rle": prediction.raw_mask_rle,
-        "candidate_mask_rle": InferenceEngine.mask_to_rle(candidate_mask),
+        "baseline_mask_rle": du_doan.raw_mask_rle,
+        "candidate_mask_rle": InferenceEngine.mask_to_rle(mat_na_ung_vien),
         "candidate_parameters": {
             "min_component_area": req.min_component_area,
             "closing_kernel_size": req.closing_kernel_size,
@@ -125,8 +125,8 @@ def create_segmentation_candidate_v1(
             "smoothing_kernel_size": req.smoothing_kernel_size,
         },
         "provenance": {
-            "prediction_id": prediction.id,
-            "model_version": prediction.model_version,
+            "prediction_id": du_doan.id,
+            "model_version": du_doan.model_version,
             "checkpoint_sha256": checkpoint_sha256,
             "algorithm": "explicit_morphology_candidate",
             "algorithm_version": "1.0.0",
@@ -165,7 +165,7 @@ async def segment_image_v1(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     img_np = None
     target_image_id = image_id or str(uuid.uuid4())
-    calibration_source = "MANUAL" if pixel_spacing_mm is not None else "NONE"
+    nguon_hieu_chuan = "MANUAL" if pixel_spacing_mm is not None else "NONE"
 
     if file:
         contents = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -217,9 +217,9 @@ async def segment_image_v1(
         if img_np is None:
             raise HTTPException(status_code=400, detail="Không thể đọc nội dung file ảnh y tế.")
         if pixel_spacing_mm is None:
-            calibration = get_image_calibration(img_rec)
-            pixel_spacing_mm = calibration["pixel_spacing_mm"]
-            calibration_source = calibration["calibration_source"]
+            hieu_chuan = get_image_calibration(img_rec)
+            pixel_spacing_mm = hieu_chuan["pixel_spacing_mm"]
+            nguon_hieu_chuan = hieu_chuan["calibration_source"]
     else:
         raise HTTPException(status_code=400, detail="Vui lòng cung cấp file ảnh (file) hoặc image_id.")
 
@@ -244,16 +244,16 @@ async def segment_image_v1(
         model_registry.predict,
         tensor, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=v1_scale
     )
-    measurements = inference_result["measurements"]
-    if isinstance(measurements, dict):
-        measurements["calibration_source"] = calibration_source
-        measurements["pixel_spacing_mm"] = pixel_spacing_mm
+    danh_sach_phep_do = inference_result["measurements"]
+    if isinstance(danh_sach_phep_do, dict):
+        danh_sach_phep_do["calibration_source"] = nguon_hieu_chuan
+        danh_sach_phep_do["pixel_spacing_mm"] = pixel_spacing_mm
     provenance = dict(inference_result.get("provenance") or {})
     provenance["pixel_spacing_mm"] = pixel_spacing_mm
-    provenance["calibration_source"] = calibration_source
+    provenance["calibration_source"] = nguon_hieu_chuan
 
-    clean_mask = inference_result["binary_mask_np"]  # 512x512 uint8 binary mask (0 or 1)
-    mask_255 = (clean_mask * 255).astype(np.uint8)
+    mat_na_sach = inference_result["binary_mask_np"]  # 512x512 uint8 binary mask (0 or 1)
+    mask_255 = (mat_na_sach * 255).astype(np.uint8)
 
     # Encode binary mask to Base64 PNG
     _, mask_buf = cv2.imencode(".png", mask_255)
@@ -265,7 +265,7 @@ async def segment_image_v1(
         "rle_mask": inference_result["rle_mask"],
         "binary_mask_base64": binary_mask_base64,
         "confidence_score": inference_result["confidence_score"],
-        "measurements": measurements,
+        "measurements": danh_sach_phep_do,
         "quality_gate": inference_result.get("quality_gate"),
         "uncertainty": inference_result.get("uncertainty"),
         "provenance": provenance,
@@ -307,14 +307,18 @@ def evaluate_cdss_multi_v1(req: CDSSMultiLesionEvaluateRequest):
     )
 
 
-@router.post("/cases/confirm")
+@router.post(
+    "/cases/confirm",
+    deprecated=True,
+    summary="[DEPRECATED] Confirm single case review (Use /api/reviews/batch instead)",
+)
 def confirm_case_v1(
     req: CaseConfirmRequest,
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(get_current_user),
 ):
-    """Use the same validation and audit flow as /api/review."""
-    review = persist_single_review(
+    """[DEPRECATED: Use /api/reviews/batch instead]. Use the same validation and audit flow as /api/review."""
+    ban_xem_xet = persist_single_review(
         db,
         req,
         current_user,
@@ -323,12 +327,12 @@ def confirm_case_v1(
     )
     return {
         "success": True,
-        "review_id": review["review_id"],
+        "review_id": ban_xem_xet["review_id"],
         "image_id": req.image_id,
         "study_id": req.study_id,
         "status": "REVIEWED",
-        "message": review["message"],
-        "is_ground_truth": review["is_ground_truth"],
+        "message": ban_xem_xet["message"],
+        "is_ground_truth": ban_xem_xet["is_ground_truth"],
     }
 
 

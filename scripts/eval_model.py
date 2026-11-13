@@ -168,7 +168,7 @@ def create_golden_manifest(
             continue
 
         img_sha = compute_file_sha256(img_rel)
-        mask_sha = compute_file_sha256(mask_rel)
+        ma_bam_mat_na = compute_file_sha256(mask_rel)
 
         # Baseline morphological categorization
         gt_mask = cv2.imread(mask_rel, cv2.IMREAD_GRAYSCALE)
@@ -195,7 +195,7 @@ def create_golden_manifest(
             "image_path": img_rel,
             "mask_path": mask_rel,
             "image_sha256": img_sha,
-            "mask_sha256": mask_sha,
+            "mask_sha256": ma_bam_mat_na,
             "has_lesion": has_lesion,
             "lesion_type": lesion_type,
             "reference_orads": ref_orads,

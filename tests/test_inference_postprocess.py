@@ -89,8 +89,8 @@ def test_post_process_mask_morphology_closing():
     # Punch a 1x1 micro-hole in the center
     prob_map[22, 22] = 0.0
 
-    raw_mask = engine.post_process_mask(prob_map, apply_morphology=False)
-    assert raw_mask[22, 22] == 0
+    mat_na_tho = engine.post_process_mask(prob_map, apply_morphology=False)
+    assert mat_na_tho[22, 22] == 0
 
     closed_mask = engine.post_process_mask(prob_map, apply_morphology=True, morph_kernel_size=3)
     # The 1x1 micro-hole is sealed

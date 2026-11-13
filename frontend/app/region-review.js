@@ -127,15 +127,15 @@ export function bindRegionReview(root, { request, getContext, onSaved, onCandida
     });
     mount.querySelectorAll("[data-region-select]").forEach((button) => {
       button.addEventListener("click", () => {
-        const regionId = button.dataset.regionSelect;
+        const maVung = button.dataset.regionSelect;
         const componentIndex = Number(button.dataset.componentIndex);
         const currentAssignment = latest?.assignment;
-        if (!alreadyConfirmed || !regionId || !currentAssignment?.assignment_request_id || latest?.stale) {
+        if (!alreadyConfirmed || !maVung || !currentAssignment?.assignment_request_id || latest?.stale) {
           error = "Snapshot vùng đã cũ hoặc thiếu ID lưu máy chủ; tải lại trước khi chọn.";
           render();
           return;
         }
-        selectedRegionId = regionId;
+        selectedRegionId = maVung;
         onHighlight?.(componentIndex);
         onSelectRegion?.({
           studyId: context.studyId,
@@ -144,7 +144,7 @@ export function bindRegionReview(root, { request, getContext, onSaved, onCandida
           reviewRevision: currentAssignment.review_revision,
           maskSha256: currentAssignment.mask_sha256,
           assignmentRequestId: currentAssignment.assignment_request_id,
-          regionId,
+          regionId: maVung,
           componentIndex,
         });
         render();

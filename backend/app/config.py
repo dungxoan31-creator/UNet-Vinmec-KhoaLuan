@@ -4,6 +4,7 @@ Application configuration, storage directory paths, baseline statistics, and sha
 
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -23,6 +24,10 @@ if _env_data_dir:
     DATA_DIR = os.path.abspath(_env_data_dir) if os.path.isabs(_env_data_dir) else os.path.abspath(os.path.join(PROJECT_ROOT, _env_data_dir))
 else:
     DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CALLBACK_URI = os.environ.get("GOOGLE_CALLBACK_URI", "").strip()
+APP_ADMIN_EMAIL = os.environ.get("APP_ADMIN_EMAIL", "").strip().lower()
+APP_ADMIN_FULL_NAME = os.environ.get("APP_ADMIN_FULL_NAME", "Quản trị viên").strip()
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 REPORTS_DIR = os.path.join(DATA_DIR, "reports")
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
@@ -40,6 +45,9 @@ _CORE_SCOPE_LOSSES = {
     "bce+dice",
     "dice+bce",
 }
+
+_MODEL_EVIDENCE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_MAX_MODEL_EVIDENCE_BYTES = 1024 * 1024
 
 
 def _normalized_loss(value: object) -> str | None:
@@ -74,12 +82,125 @@ def _has_verified_core_loss(manifest_path: Path, selection: dict) -> bool:
     return evidence_loss == declared_loss
 
 
+def _read_hashed_json_evidence(manifest_path: Path, reference: object) -> dict | None:
+    """Load a bounded JSON evidence artifact only when its manifest hash matches."""
+    if not isinstance(reference, dict):
+        return None
+    expected_hash = reference.get("sha256")
+    evidence_path = _manifest_reference(manifest_path, reference.get("path"))
+    if (
+        evidence_path is None
+        or not isinstance(expected_hash, str)
+        or not _MODEL_EVIDENCE_SHA256.fullmatch(expected_hash)
+    ):
+        return None
+    try:
+        if not evidence_path.is_file() or evidence_path.stat().st_size > _MAX_MODEL_EVIDENCE_BYTES:
+            return None
+        evidence_bytes = evidence_path.read_bytes()
+        if len(evidence_bytes) > _MAX_MODEL_EVIDENCE_BYTES:
+            return None
+        if hashlib.sha256(evidence_bytes).hexdigest() != expected_hash:
+            return None
+        evidence = json.loads(evidence_bytes.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return evidence if isinstance(evidence, dict) else None
+
+
+def _has_finite_numeric_metrics(metrics: object) -> bool:
+    if not isinstance(metrics, dict) or not metrics:
+        return False
+    for key, value in metrics.items():
+        if not isinstance(key, str) or not key.strip() or isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            if not math.isfinite(float(value)):
+                return False
+        except (OverflowError, TypeError, ValueError):
+            return False
+    return True
+
+
+def _has_serving_readiness(manifest_path: Path, selection: dict) -> bool:
+    """Require hash-linked independent evaluation and clinician evidence.
+
+    Manifest booleans are necessary declarations but are not sufficient proof.
+    A valid result also requires bounded evidence artifacts tied to this exact
+    checkpoint/model version and an explicit verification record.
+    """
+    test_evaluation = selection.get("test_evaluation")
+    if (
+        selection.get("candidate_only") is not False
+        or selection.get("selection_is_validation_tuned") is not False
+        or selection.get("independent_test_status") != "PASS"
+        or selection.get("independent_gate_status") != "PASS"
+        or not isinstance(test_evaluation, dict)
+        or not _has_finite_numeric_metrics(test_evaluation.get("metrics"))
+        or selection.get("source_patient_identity_verified") is not True
+        or selection.get("patient_independence_verified") is not True
+        or selection.get("clinician_validation") is not True
+    ):
+        return False
+
+    model_version = selection.get("model_version")
+    checkpoint_sha256 = selection.get("checkpoint_sha256")
+    tap_du_lieu = test_evaluation.get("dataset")
+    unit_of_analysis = test_evaluation.get("unit_of_analysis")
+    if not all(isinstance(value, str) and value.strip() for value in (model_version, checkpoint_sha256, tap_du_lieu, unit_of_analysis)):
+        return False
+
+    independent_evidence = _read_hashed_json_evidence(
+        manifest_path, selection.get("independent_evaluation_evidence")
+    )
+    clinician_evidence = _read_hashed_json_evidence(
+        manifest_path, selection.get("clinician_validation_evidence")
+    )
+    if independent_evidence is None or clinician_evidence is None:
+        return False
+
+    verification = independent_evidence.get("independent_verification")
+    nguoi_xem_xet = clinician_evidence.get("reviewer")
+    metrics = test_evaluation["metrics"]
+    return (
+        independent_evidence.get("evidence_type") == "independent_test_evaluation"
+        and independent_evidence.get("status") == "PASS"
+        and independent_evidence.get("model_version") == model_version
+        and independent_evidence.get("checkpoint_sha256") == checkpoint_sha256
+        and independent_evidence.get("dataset") == tap_du_lieu
+        and independent_evidence.get("unit_of_analysis") == unit_of_analysis
+        and independent_evidence.get("metrics") == metrics
+        and independent_evidence.get("label_provenance_verified") is True
+        and independent_evidence.get("source_patient_identity_verified") is True
+        and independent_evidence.get("patient_independence_verified") is True
+        and isinstance(verification, dict)
+        and verification.get("status") == "PASS"
+        and isinstance(verification.get("verified_by"), str)
+        and bool(verification["verified_by"].strip())
+        and clinician_evidence.get("evidence_type") == "clinician_validation"
+        and clinician_evidence.get("status") == "PASS"
+        and clinician_evidence.get("model_version") == model_version
+        and clinician_evidence.get("checkpoint_sha256") == checkpoint_sha256
+        and isinstance(nguoi_xem_xet, dict)
+        and isinstance(nguoi_xem_xet.get("id"), str)
+        and bool(nguoi_xem_xet["id"].strip())
+        and isinstance(nguoi_xem_xet.get("credential"), str)
+        and bool(nguoi_xem_xet["credential"].strip())
+        and isinstance(clinician_evidence.get("protocol"), str)
+        and bool(clinician_evidence["protocol"].strip())
+    )
+
+
 def selected_checkpoint_path(manifest_path: str | Path) -> str | None:
-    """Use only hash-matched checkpoints with verified Dice+BCE training provenance."""
+    """Return only a hash-matched checkpoint with provenance and serving gates."""
     manifest_path = Path(manifest_path)
     try:
         selection = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if not isinstance(selection, dict) or not _has_verified_core_loss(manifest_path, selection):
+        if (
+            not isinstance(selection, dict)
+            or not _has_verified_core_loss(manifest_path, selection)
+            or not _has_serving_readiness(manifest_path, selection)
+        ):
             return None
         candidate = _manifest_reference(manifest_path, selection["checkpoint"])
         if candidate is None:

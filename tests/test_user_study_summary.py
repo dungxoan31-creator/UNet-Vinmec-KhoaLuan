@@ -206,7 +206,7 @@ def test_questionnaire_cli_accepts_only_verified_consented_clinician_registry(tm
     registry_path = tmp_path / "registry.csv"
     output_dir = tmp_path / "study_output"
 
-    for path, fields, row in [
+    for duong_dan, fields, row in [
         (
             participants_path,
             ["participant_code", "role", "source", "consent_status"],
@@ -223,7 +223,7 @@ def test_questionnaire_cli_accepts_only_verified_consented_clinician_registry(tm
             {"participant_code": "CL-01", "role_verified": "verified_clinician", "consent_status": "CONSENTED", "source_evidence": "verified-consent-record:1", "data_origin": "live", "disposition": "included"},
         ),
     ]:
-        with path.open("w", newline="", encoding="utf-8") as stream:
+        with duong_dan.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=fields)
             writer.writeheader()
             writer.writerow(row)

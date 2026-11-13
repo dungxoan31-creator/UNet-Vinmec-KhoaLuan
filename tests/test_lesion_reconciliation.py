@@ -53,10 +53,10 @@ def test_disappeared_and_new_region_are_not_silently_linked():
 
 
 def test_overlapping_prior_regions_are_rejected():
-    mask = np.zeros((32, 32), np.uint8)
-    mask[4:10, 4:10] = 1
+    mat_na = np.zeros((32, 32), np.uint8)
+    mat_na[4:10, 4:10] = 1
     with pytest.raises(ValueError):
-        propose_component_links({"a": mask, "b": mask}, mask)
+        propose_component_links({"a": mat_na, "b": mat_na}, mat_na)
 
 
 def test_diagonal_contacts_use_the_same_eight_connectivity_as_viewer():
@@ -69,11 +69,11 @@ def test_diagonal_contacts_use_the_same_eight_connectivity_as_viewer():
 
 
 def test_invalid_identifiers_and_nonbinary_masks_are_rejected():
-    mask = np.zeros((32, 32), np.uint8)
-    mask[1, 1] = 1
+    mat_na = np.zeros((32, 32), np.uint8)
+    mat_na[1, 1] = 1
     with pytest.raises(ValueError):
-        propose_component_links({"a": mask, 5: mask}, mask)
-    invalid = mask.copy()
+        propose_component_links({"a": mat_na, 5: mat_na}, mat_na)
+    invalid = mat_na.copy()
     invalid[2, 2] = 2
     with pytest.raises(ValueError):
         propose_component_links({}, invalid)

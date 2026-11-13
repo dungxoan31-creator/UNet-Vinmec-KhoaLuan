@@ -1,309 +1,167 @@
-from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.db.database import AuthRateLimitModel, Base, UserModel, get_db
+from backend.db.database import AuthRateLimitModel, Base, get_db
+from backend.services.google_identity import VerifiedGoogleIdentity
 
 
-def test_login_rate_limit_persists_and_expires_after_window(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-rate-limit-123456")
+def test_auth_rate_limit_upsert_compiles_for_postgresql(monkeypatch):
+    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-postgres-rate-limit-123456")
     from backend.app.routers import auth
 
-    now = [datetime(2026, 10, 21, 0, 0, tzinfo=UTC).replace(tzinfo=None)]
-    monkeypatch.setattr(auth, "_utc_now_naive", lambda: now[0])
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'auth-rate-limit.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
-    Base.metadata.create_all(engine)
+    class CompileOnlyQuery:
+        def filter(self, *_criteria):
+            return self
 
-    with Session(engine) as db:
-        db.add(
-            AuthRateLimitModel(
-                subject_key="e" * 64,
-                window_started_at=now[0] - timedelta(seconds=120),
-                attempt_count=2,
-            )
-        )
-        db.commit()
+        def delete(self, **_kwargs):
+            return 0
 
-    def temporary_db():
-        with Session(engine) as db:
-            yield db
+    class CompileOnlySession:
+        def __init__(self):
+            self.dialect = postgresql.dialect()
+            self.reads = 0
+            self.compiled_sql = None
 
-    app.dependency_overrides[get_db] = temporary_db
-    payload = {"username": "unknown-rate-limit", "password": "wrong-password"}
-    try:
-        with TestClient(app) as first_client:
-            for _ in range(5):
-                assert first_client.post("/api/auth/login", json=payload).status_code == 401
+        def get(self, _model, _key):
+            self.reads += 1
+            return None if self.reads == 1 else SimpleNamespace()
 
-        with TestClient(app) as second_client:
-            assert second_client.post("/api/auth/login", json=payload).status_code == 429
+        def get_bind(self):
+            return SimpleNamespace(dialect=self.dialect)
 
-        with Session(engine) as db:
-            rate_records = db.query(AuthRateLimitModel).all()
-            assert len(rate_records) == 2
-            assert all(len(record.subject_key) == 64 for record in rate_records)
-            assert all(record.subject_key != payload["username"] for record in rate_records)
-            assert sorted(record.attempt_count for record in rate_records) == [5, 6]
+        def query(self, _model):
+            return CompileOnlyQuery()
 
-        now[0] += timedelta(seconds=61)
-        with TestClient(app) as client_after_window:
-            assert client_after_window.post("/api/auth/login", json=payload).status_code == 401
-        with Session(engine) as db:
-            assert sorted(record.attempt_count for record in db.query(AuthRateLimitModel)) == [1, 1]
-            assert db.query(AuthRateLimitModel).count() == 2
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
+        def execute(self, statement):
+            self.compiled_sql = str(statement.compile(dialect=self.dialect))
+            return SimpleNamespace(rowcount=1)
+
+        def commit(self):
+            pass
+
+    db = CompileOnlySession()
+    subject_key = auth._reserve_auth_attempt("clinician@example.org", db)
+
+    assert len(subject_key) == 64
+    assert db.compiled_sql is not None
+    assert "ON CONFLICT (subject_key) DO UPDATE" in db.compiled_sql
 
 
-def test_successful_login_clears_persistent_failure_window(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-rate-limit-123456")
-    from backend.app.routers.auth import hash_password
-
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'auth-rate-limit-reset.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        db.add(
-            UserModel(
-                id="doctor-1",
-                username="doctor",
-                full_name="Research Clinician",
-                role="DOCTOR",
-                password_hash=hash_password("secure-password"),
-                is_active=True,
-            )
-        )
-        db.commit()
-
-    def temporary_db():
-        with Session(engine) as db:
-            yield db
-
-    app.dependency_overrides[get_db] = temporary_db
-    try:
-        with TestClient(app) as client:
-            for _ in range(4):
-                assert (
-                    client.post(
-                        "/api/auth/login",
-                        json={"username": "doctor", "password": "wrong-password"},
-                    ).status_code
-                    == 401
-                )
-            assert (
-                client.post(
-                    "/api/auth/login",
-                    json={"username": "doctor", "password": "secure-password"},
-                ).status_code
-                == 200
-            )
-            with Session(engine) as db:
-                assert [record.attempt_count for record in db.query(AuthRateLimitModel)] == [5]
-            assert (
-                client.post(
-                    "/api/auth/login",
-                    json={"username": "doctor", "password": "wrong-password"},
-                ).status_code
-                == 401
-            )
-            with Session(engine) as db:
-                assert sorted(record.attempt_count for record in db.query(AuthRateLimitModel)) == [1, 6]
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
-
-
-def test_forgot_password_rate_limit_is_separate_from_login_limit(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-password-recovery-limit-123456")
+def test_google_callback_rate_limit_is_keyed_by_verified_email(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-google-auth-rate-limit-123456")
+    monkeypatch.setattr("backend.app.config.GOOGLE_CLIENT_ID", "test-google-client")
     from backend.app.routers import auth
 
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'password-recovery-rate-limit.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        db.add(
-            UserModel(
-                id="doctor-recovery-id",
-                username="doctor-recovery",
-                full_name="Doctor Recovery",
-                role="DOCTOR",
-                email="doctor@example.org",
-                email_verified=True,
-                is_active=True,
-            )
-        )
-        db.commit()
-
-    def temporary_db():
-        with Session(engine) as db:
-            yield db
-
-    sent_emails = []
-    monkeypatch.setattr(auth, "ensure_password_reset_delivery_configured", lambda: None)
     monkeypatch.setattr(
         auth,
-        "send_password_reset_email",
-        lambda email, token: sent_emails.append((email, token)),
+        "verify_google_id_token",
+        lambda *_: VerifiedGoogleIdentity(
+            subject="google-subject-unknown",
+            email="unknown@example.test",
+            email_verified=True,
+            hosted_domain=None,
+        ),
     )
-    app.dependency_overrides[get_db] = temporary_db
-    try:
-        with TestClient(app) as client:
-            login_payload = {"username": "doctor-recovery", "password": "wrong-password"}
-            for _ in range(5):
-                assert client.post("/api/auth/login", json=login_payload).status_code == 401
-            assert client.post("/api/auth/login", json=login_payload).status_code == 429
-
-            recovery_payload = {"username": "doctor-recovery"}
-            for _ in range(5):
-                response = client.post("/api/auth/forgot-password", json=recovery_payload)
-                assert response.status_code == 200
-                assert "doctor@example.org" not in response.text
-            assert client.post("/api/auth/forgot-password", json=recovery_payload).status_code == 429
-
-        assert len(sent_emails) == 5
-        assert all(email == "doctor@example.org" for email, _token in sent_emails)
-        with Session(engine) as db:
-            limits = db.query(AuthRateLimitModel).all()
-            assert len(limits) == 3
-            assert sorted(limit.attempt_count for limit in limits) == [5, 5, 12]
-            assert all("doctor-recovery" not in limit.subject_key for limit in limits)
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
-
-
-def test_concurrent_login_attempts_are_counted_atomically(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-concurrent-rate-limit-123456")
     engine = create_engine(
-        f"sqlite:///{tmp_path / 'concurrent-auth-rate-limit.db'}",
+        f"sqlite:///{tmp_path / 'google-subject-rate-limit.db'}",
         connect_args={"check_same_thread": False, "timeout": 30},
     )
     Base.metadata.create_all(engine)
 
     def temporary_db():
-        with Session(engine) as db:
-            yield db
+        with Session(engine) as session:
+            yield session
 
     app.dependency_overrides[get_db] = temporary_db
-
-    def attempt_login():
-        with TestClient(app, raise_server_exceptions=False) as client:
-            return client.post(
-                "/api/auth/login",
-                json={"username": "parallel-unknown", "password": "wrong-password"},
-            ).status_code
-
     try:
-        with ThreadPoolExecutor(max_workers=8) as executor:
-            statuses = list(executor.map(lambda _index: attempt_login(), range(8)))
-
-        assert all(status in {401, 429} for status in statuses)
-        assert statuses.count(429) >= 3
-        with Session(engine) as db:
-            limits = db.query(AuthRateLimitModel).all()
-            assert len(limits) == 2
-            assert sorted(limit.attempt_count for limit in limits) == [5, 8]
-            assert all(limit.subject_key != "parallel-unknown" for limit in limits)
-    finally:
-        app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
-
-
-def test_public_auth_rate_limit_uses_socket_peer_across_routes_and_ignores_forwarded_headers(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-ip-limit-123456")
-    from backend.app.routers import auth
-
-    monkeypatch.setattr(auth, "ensure_password_reset_delivery_configured", lambda: None)
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'auth-ip-rate-limit.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
-    Base.metadata.create_all(engine)
-
-    def temporary_db():
-        with Session(engine) as db:
-            yield db
-
-    app.dependency_overrides[get_db] = temporary_db
-    peer = ("192.0.2.10", 55100)
-    try:
-        with TestClient(app, client=peer) as client:
-            for index in range(30):
-                response = client.post(
-                    "/api/auth/login",
-                    headers={"X-Forwarded-For": f"198.51.100.{index + 1}"},
-                    json={"username": f"unknown-user-{index}", "password": "wrong-password"},
+        with TestClient(app, follow_redirects=False) as client:
+            client.cookies.set("g_csrf_token", "same-csrf-token")
+            for _ in range(5):
+                phan_hoi = client.post(
+                    "/api/auth/google/callback",
+                    data={"credential": "fixture-credential", "g_csrf_token": "same-csrf-token"},
                 )
-                assert response.status_code == 401
+                assert phan_hoi.status_code == 303
+                assert "ova_access_token" not in phan_hoi.cookies
 
-            # The same source must be throttled across auth endpoints even when
-            # the caller changes X-Forwarded-For on every request.
             throttled = client.post(
-                "/api/auth/forgot-password",
-                headers={"X-Forwarded-For": "203.0.113.44"},
-                json={"username": "unknown-recovery-user"},
+                "/api/auth/google/callback",
+                data={"credential": "fixture-credential", "g_csrf_token": "same-csrf-token"},
             )
             assert throttled.status_code == 429
-            repeated_throttle = client.post(
-                "/api/auth/login",
-                headers={"X-Forwarded-For": "203.0.113.45"},
-                json={"username": "another-unknown-user", "password": "wrong-password"},
-            )
-            assert repeated_throttle.status_code == 429
-
-        # A different socket peer is independent even when it claims the
-        # throttled address in an untrusted forwarding header.
-        with TestClient(app, client=("192.0.2.11", 55101)) as other_client:
-            response = other_client.post(
-                "/api/auth/forgot-password",
-                headers={"X-Forwarded-For": "192.0.2.10"},
-                json={"username": "unknown-recovery-user"},
-            )
-            assert response.status_code == 200
 
         with Session(engine) as db:
-            records = db.query(AuthRateLimitModel).all()
-            assert any(record.attempt_count == 30 for record in records)
-            assert all(record.attempt_count <= 30 for record in records)
-            assert all(len(record.subject_key) == 64 for record in records)
-            assert all("192.0.2." not in record.subject_key for record in records)
+            danh_sach_ban_ghi = db.query(AuthRateLimitModel).all()
+            assert sorted(record.attempt_count for record in danh_sach_ban_ghi) == [5, 6]
+            assert all(len(record.subject_key) == 64 for record in danh_sach_ban_ghi)
+            assert all("unknown@example.test" not in record.subject_key for record in danh_sach_ban_ghi)
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
 
 
-def test_public_auth_socket_limit_can_be_disabled_when_edge_proxy_enforces_it(
+def test_google_callback_public_limit_uses_socket_peer_not_forwarded_headers(tmp_path, monkeypatch):
+    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-ip-limit-123456")
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'google-ip-rate-limit.db'}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+    )
+    Base.metadata.create_all(engine)
+
+    def temporary_db():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = temporary_db
+    try:
+        with TestClient(app, client=("192.0.2.10", 55100), follow_redirects=False) as client:
+            for index in range(30):
+                phan_hoi = client.post(
+                    "/api/auth/google/callback",
+                    headers={"X-Forwarded-For": f"198.51.100.{index + 1}"},
+                    data={},
+                )
+                assert phan_hoi.status_code == 303
+            throttled = client.post(
+                "/api/auth/google/callback",
+                headers={"X-Forwarded-For": "203.0.113.44"},
+                data={},
+            )
+            assert throttled.status_code == 429
+
+        with TestClient(app, client=("192.0.2.11", 55101), follow_redirects=False) as other_client:
+            assert other_client.post("/api/auth/google/callback", data={}).status_code == 303
+
+        with Session(engine) as db:
+            danh_sach_ban_ghi = db.query(AuthRateLimitModel).all()
+            assert sorted(record.attempt_count for record in danh_sach_ban_ghi) == [1, 30]
+            assert all(len(record.subject_key) == 64 for record in danh_sach_ban_ghi)
+            assert all("192.0.2." not in record.subject_key for record in danh_sach_ban_ghi)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+
+
+def test_public_google_callback_rate_limit_can_be_disabled_when_edge_proxy_enforces_it(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("APP_AUTH_IP_RATE_LIMIT_ENABLED", "false")
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-ip-limit-toggle-123456")
     from backend.app.routers import auth
 
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'auth-ip-rate-limit-disabled.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'auth-ip-rate-limit-disabled.db'}")
     Base.metadata.create_all(engine)
     request = Request(
         {
             "type": "http",
             "method": "POST",
-            "path": "/api/auth/login",
+            "path": "/api/auth/google/callback",
             "headers": [],
             "client": ("192.0.2.12", 55102),
             "server": ("testserver", 443),
@@ -320,29 +178,23 @@ def test_public_auth_socket_limit_can_be_disabled_when_edge_proxy_enforces_it(
         engine.dispose()
 
 
-def test_public_auth_rate_limit_storage_failure_returns_503(tmp_path, monkeypatch):
+def test_google_callback_rate_limit_storage_failure_returns_503(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_AUTH_IP_RATE_LIMIT_ENABLED", "true")
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-auth-ip-limit-storage-123456")
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'auth-ip-rate-limit-storage-error.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'auth-ip-rate-limit-storage-error.db'}")
     app_tables = [table for table in Base.metadata.sorted_tables if table.name != "auth_rate_limits"]
     Base.metadata.create_all(engine, tables=app_tables)
 
     def temporary_db():
-        with Session(engine) as db:
-            yield db
+        with Session(engine) as session:
+            yield session
 
     app.dependency_overrides[get_db] = temporary_db
     try:
-        with TestClient(app, raise_server_exceptions=False) as client:
-            response = client.post(
-                "/api/auth/login",
-                json={"username": "unknown-user", "password": "wrong-password"},
-            )
-        assert response.status_code == 503
-        assert response.json() == {"detail": "Authentication is temporarily unavailable."}
+        with TestClient(app, raise_server_exceptions=False, follow_redirects=False) as client:
+            phan_hoi = client.post("/api/auth/google/callback", data={})
+        assert phan_hoi.status_code == 503
+        assert phan_hoi.json() == {"detail": "Authentication is temporarily unavailable."}
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()

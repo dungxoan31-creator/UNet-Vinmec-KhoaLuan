@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
 function crc32(bytes) {
   let crc = 0xffffffff;
@@ -14,13 +15,13 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function addPngTextChunk(source, targetSize, label) {
-  assert.equal(source.subarray(-8, -4).toString('ascii'), 'IEND');
-  const extraBytes = targetSize - source.length;
+function addPngTextChunk(nguon, targetSize, nhan) {
+  assert.equal(nguon.subarray(-8, -4).toString('ascii'), 'IEND');
+  const extraBytes = targetSize - nguon.length;
   assert.ok(extraBytes >= 20, 'test fixture must have room for its PNG text chunk');
   const dataLength = extraBytes - 12;
   const data = Buffer.alloc(dataLength, 0x20);
-  data.write(`Comment\0${label}`, 'ascii');
+  data.write(`Comment\0${nhan}`, 'ascii');
   const type = Buffer.from('tEXt', 'ascii');
   const crcInput = Buffer.concat([type, data]);
   const header = Buffer.alloc(4);
@@ -28,7 +29,7 @@ function addPngTextChunk(source, targetSize, label) {
   const checksum = Buffer.alloc(4);
   checksum.writeUInt32BE(crc32(crcInput));
   const chunk = Buffer.concat([header, type, data, checksum]);
-  return Buffer.concat([source.subarray(0, -12), chunk, source.subarray(-12)]);
+  return Buffer.concat([nguon.subarray(0, -12), chunk, nguon.subarray(-12)]);
 }
 
 async function selectFiles(page, side, payloads, name, lastModified) {
@@ -87,13 +88,14 @@ async function main() {
   try {
     const page = await server.browser.newPage();
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(server.base + '/#login');
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
+    await signInWithGoogle(page, server.base, 'doctor');
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-select="0"]').click();
+    const selectFirst = page.locator('[data-select="0"]');
+    if (await selectFirst.count() > 0) {
+      await selectFirst.click();
+    } else {
+      await page.locator('[data-action="anonymous-study"]').click();
+    }
     let delayMetadataResponses = false;
     let activeMetadataRequests = 0;
     let maxMetadataRequests = 0;

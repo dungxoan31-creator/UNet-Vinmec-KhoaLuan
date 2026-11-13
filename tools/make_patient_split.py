@@ -97,8 +97,8 @@ def group_split_patients(
     target_train_images = int(round(total_images * train_ratio))
     target_val_images = int(round(total_images * val_ratio))
 
-    train_patients: set[str] = set()
-    val_patients: set[str] = set()
+    danh_sach_benh_nhan_huan_luyen: set[str] = set()
+    danh_sach_benh_nhan_kiem_dinh: set[str] = set()
     test_patients: set[str] = set()
 
     current_train_count = 0
@@ -107,38 +107,38 @@ def group_split_patients(
     for pid in shuffled_patients:
         p_img_count = len(patient_to_rows[pid])
         # Ensure at least 1 patient in val and test
-        if len(train_patients) == 0 or (current_train_count + p_img_count <= target_train_images and len(unique_patients) - len(train_patients) > 2):
-            train_patients.add(pid)
+        if len(danh_sach_benh_nhan_huan_luyen) == 0 or (current_train_count + p_img_count <= target_train_images and len(unique_patients) - len(danh_sach_benh_nhan_huan_luyen) > 2):
+            danh_sach_benh_nhan_huan_luyen.add(pid)
             current_train_count += p_img_count
-        elif len(val_patients) == 0 or (current_val_count + p_img_count <= target_val_images and len(unique_patients) - len(train_patients) - len(val_patients) > 1):
-            val_patients.add(pid)
+        elif len(danh_sach_benh_nhan_kiem_dinh) == 0 or (current_val_count + p_img_count <= target_val_images and len(unique_patients) - len(danh_sach_benh_nhan_huan_luyen) - len(danh_sach_benh_nhan_kiem_dinh) > 1):
+            danh_sach_benh_nhan_kiem_dinh.add(pid)
             current_val_count += p_img_count
         else:
             test_patients.add(pid)
 
     # Safety: guarantee every split has at least 1 patient
-    if not val_patients and len(train_patients) > 1:
-        moved = sorted(train_patients)[-1]
-        train_patients.remove(moved)
-        val_patients.add(moved)
-    if not test_patients and len(train_patients) > 1:
-        moved = sorted(train_patients)[-1]
-        train_patients.remove(moved)
+    if not danh_sach_benh_nhan_kiem_dinh and len(danh_sach_benh_nhan_huan_luyen) > 1:
+        moved = sorted(danh_sach_benh_nhan_huan_luyen)[-1]
+        danh_sach_benh_nhan_huan_luyen.remove(moved)
+        danh_sach_benh_nhan_kiem_dinh.add(moved)
+    if not test_patients and len(danh_sach_benh_nhan_huan_luyen) > 1:
+        moved = sorted(danh_sach_benh_nhan_huan_luyen)[-1]
+        danh_sach_benh_nhan_huan_luyen.remove(moved)
         test_patients.add(moved)
 
     # Strict assertion of zero patient overlap
-    overlap_tv = train_patients & val_patients
-    overlap_tt = train_patients & test_patients
-    overlap_vt = val_patients & test_patients
+    overlap_tv = danh_sach_benh_nhan_huan_luyen & danh_sach_benh_nhan_kiem_dinh
+    overlap_tt = danh_sach_benh_nhan_huan_luyen & test_patients
+    overlap_vt = danh_sach_benh_nhan_kiem_dinh & test_patients
     if overlap_tv or overlap_tt or overlap_vt:
         raise RuntimeError(
             f"Patient leakage detected! Overlaps: train-val={overlap_tv}, train-test={overlap_tt}, val-test={overlap_vt}"
         )
 
     splits: dict[str, list[dict[str, str]]] = {"train": [], "val": [], "test": []}
-    for pid in train_patients:
+    for pid in danh_sach_benh_nhan_huan_luyen:
         splits["train"].extend(patient_to_rows[pid])
-    for pid in val_patients:
+    for pid in danh_sach_benh_nhan_kiem_dinh:
         splits["val"].extend(patient_to_rows[pid])
     for pid in test_patients:
         splits["test"].extend(patient_to_rows[pid])
@@ -210,8 +210,8 @@ def write_split_manifests(
         "split_sha256": split_hashes,
     }
 
-    report_path = output_dir / "split_verification_report.json"
-    with report_path.open("w", encoding="utf-8") as f:
+    duong_dan_bao_cao = output_dir / "split_verification_report.json"
+    with duong_dan_bao_cao.open("w", encoding="utf-8") as f:
         json.dump(verification_report, f, indent=2)
         f.write("\n")
 
@@ -236,10 +236,10 @@ def main() -> int:
         test_ratio=args.test_ratio,
         seed=args.seed,
     )
-    report = write_split_manifests(splits, args.output_dir, seed=args.seed)
+    bao_cao = write_split_manifests(splits, args.output_dir, seed=args.seed)
 
     print(f"Successfully generated patient-isolated split at: {args.output_dir}")
-    print(f"Status: {report['status']} | Zero Patient Overlap: {report['zero_patient_overlap']}")
+    print(f"Status: {bao_cao['status']} | Zero Patient Overlap: {bao_cao['zero_patient_overlap']}")
     return 0
 
 

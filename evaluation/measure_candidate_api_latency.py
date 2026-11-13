@@ -32,29 +32,29 @@ def measure(base_url: str, validation_csv: Path, image_path: Path, manifest_path
     client = httpx.Client(base_url=base_url, timeout=120)
     study_id = None
     try:
-        with image_path.open("rb") as image_file:
-            uploaded = client.post("/api/upload", files={"file": (image_path.name, image_file, "image/jpeg")})
+        with image_path.open("rb") as tep_anh:
+            uploaded = client.post("/api/upload", files={"file": (image_path.name, tep_anh, "image/jpeg")})
         uploaded.raise_for_status()
         upload_data = uploaded.json()
-        image_id, study_id = upload_data["image_id"], upload_data["study_id"]
+        ma_anh, study_id = upload_data["image_id"], upload_data["study_id"]
 
-        warmup = client.post(f"/api/predict/{image_id}")
+        warmup = client.post(f"/api/predict/{ma_anh}")
         warmup.raise_for_status()
-        prediction = warmup.json()
-        checksum = prediction["provenance"]["model_checksum"]
+        du_doan = warmup.json()
+        checksum = du_doan["provenance"]["model_checksum"]
         if checksum != selection["checkpoint_sha256"]:
             raise RuntimeError(f"API checkpoint mismatch: {checksum}")
 
         api_ms, end_to_end_ms = [], []
         for _ in range(repeats):
             started = time.perf_counter()
-            response = client.post(f"/api/predict/{image_id}")
+            phan_hoi = client.post(f"/api/predict/{ma_anh}")
             elapsed = (time.perf_counter() - started) * 1000
-            response.raise_for_status()
-            prediction = response.json()
-            if prediction["provenance"]["model_checksum"] != checksum:
+            phan_hoi.raise_for_status()
+            du_doan = phan_hoi.json()
+            if du_doan["provenance"]["model_checksum"] != checksum:
                 raise RuntimeError("Checkpoint changed during latency sampling")
-            api_ms.append(float(prediction["inference_time_ms"]))
+            api_ms.append(float(du_doan["inference_time_ms"]))
             end_to_end_ms.append(elapsed)
     finally:
         if study_id:

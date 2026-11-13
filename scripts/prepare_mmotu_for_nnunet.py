@@ -55,12 +55,12 @@ def load_split_records(csv_path: Path) -> list[dict[str, str]]:
     """Load case records from a split CSV file."""
     if not csv_path.exists():
         raise FileNotFoundError(f"Split CSV not found: {csv_path}")
-    records = []
+    danh_sach_ban_ghi = []
     with csv_path.open("r", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
         for row in reader:
-            records.append(dict(row))
-    return records
+            danh_sach_ban_ghi.append(dict(row))
+    return danh_sach_ban_ghi
 
 
 def convert_single_case(
@@ -72,7 +72,7 @@ def convert_single_case(
     file_mode: str = "copy",
     dry_run: bool = False,
 ) -> tuple[str, bool, str | None]:
-    """Process a single image and mask case for nnU-Net.
+    """Process one image/mask pair for nnU-Net without risking source files.
 
     Ensures:
     1. Image is written as single-channel grayscale PNG (matching channel_names: {"0": "US"}).
@@ -85,9 +85,13 @@ def convert_single_case(
         dst_image_path.parent.mkdir(parents=True, exist_ok=True)
         dst_mask_path.parent.mkdir(parents=True, exist_ok=True)
 
+        def remove_partial_links() -> None:
+            for output_path in (dst_image_path, dst_mask_path):
+                if output_path.is_symlink() or output_path.exists():
+                    output_path.unlink()
+
         if file_mode == "symlink":
-            # Attempt symbolic link. Note: If source is JPG, it's not a true PNG byte-stream,
-            # but NaturalImage2DIO reads through skimage/PIL. Grayscale conversion is safer via copy.
+            # Grayscale conversion is safer than linking JPG bytes to a PNG-named output.
             try:
                 if dst_image_path.exists() or dst_image_path.is_symlink():
                     dst_image_path.unlink()
@@ -96,42 +100,45 @@ def convert_single_case(
                 os.symlink(src_image_path.resolve(), dst_image_path)
                 os.symlink(src_mask_path.resolve(), dst_mask_path)
                 return case_id, True, None
-            except OSError:
-                # Fall back to copy if symlink privilege is not held (common on Windows)
-                pass
+            except OSError as link_error:
+                try:
+                    remove_partial_links()
+                except OSError as cleanup_error:
+                    return case_id, False, f"Failed to clean partial links after {link_error}: {cleanup_error}"
 
         elif file_mode == "hardlink":
             try:
-                if dst_image_path.exists():
+                if dst_image_path.exists() or dst_image_path.is_symlink():
                     dst_image_path.unlink()
-                if dst_mask_path.exists():
+                if dst_mask_path.exists() or dst_mask_path.is_symlink():
                     dst_mask_path.unlink()
                 os.link(src_image_path.resolve(), dst_image_path)
                 os.link(src_mask_path.resolve(), dst_mask_path)
                 return case_id, True, None
-            except OSError:
-                pass
+            except OSError as link_error:
+                try:
+                    remove_partial_links()
+                except OSError as cleanup_error:
+                    return case_id, False, f"Failed to clean partial links after {link_error}: {cleanup_error}"
 
-        # Standard file_mode == 'copy' or fallback
-        # 1. Read ultrasound image as grayscale
+        # Standard file_mode == "copy" or a link-mode fallback.
         raw_img = cv2.imread(str(src_image_path), cv2.IMREAD_GRAYSCALE)
         if raw_img is None:
             return case_id, False, f"Failed to read image: {src_image_path}"
 
-        # 2. Read mask and enforce binary values: 0 for background, 1 for lesion
-        raw_mask = cv2.imread(str(src_mask_path), cv2.IMREAD_GRAYSCALE)
-        if raw_mask is None:
+        mat_na_tho = cv2.imread(str(src_mask_path), cv2.IMREAD_GRAYSCALE)
+        if mat_na_tho is None:
             return case_id, False, f"Failed to read mask: {src_mask_path}"
 
-        if raw_img.shape != raw_mask.shape:
-            return case_id, False, f"Geometry mismatch: img={raw_img.shape}, mask={raw_mask.shape}"
+        if raw_img.shape != mat_na_tho.shape:
+            return case_id, False, f"Geometry mismatch: img={raw_img.shape}, mask={mat_na_tho.shape}"
 
-        # Normalize binary mask to strictly {0, 1}
-        binary_mask = (raw_mask > 0).astype(np.uint8)
+        mat_na_nhi_phan = (mat_na_tho > 0).astype(np.uint8)
 
-        # 3. Save as PNG
-        cv2.imwrite(str(dst_image_path), raw_img)
-        cv2.imwrite(str(dst_mask_path), binary_mask)
+        if not cv2.imwrite(str(dst_image_path), raw_img):
+            return case_id, False, f"Failed to write image: {dst_image_path}"
+        if not cv2.imwrite(str(dst_mask_path), mat_na_nhi_phan):
+            return case_id, False, f"Failed to write mask: {dst_mask_path}"
 
         return case_id, True, None
     except Exception as exc:
@@ -229,16 +236,16 @@ def prepare_mmotu_dataset(
     num_workers: int = 4,
 ) -> dict[str, Any]:
     """Execute complete dataset transformation into nnU-Net v2 format."""
-    train_records = load_split_records(train_csv)
-    val_records = load_split_records(val_csv)
+    danh_sach_ban_ghi_huan_luyen = load_split_records(train_csv)
+    danh_sach_ban_ghi_kiem_dinh = load_split_records(val_csv)
 
     if limit is not None and limit > 0:
         # Distribute limit proportionally between train and val
-        total_orig = len(train_records) + len(val_records)
-        train_lim = max(1, int(round(limit * len(train_records) / total_orig)))
+        total_orig = len(danh_sach_ban_ghi_huan_luyen) + len(danh_sach_ban_ghi_kiem_dinh)
+        train_lim = max(1, int(round(limit * len(danh_sach_ban_ghi_huan_luyen) / total_orig)))
         val_lim = max(1, limit - train_lim)
-        train_records = train_records[:train_lim]
-        val_records = val_records[:val_lim]
+        danh_sach_ban_ghi_huan_luyen = danh_sach_ban_ghi_huan_luyen[:train_lim]
+        danh_sach_ban_ghi_kiem_dinh = danh_sach_ban_ghi_kiem_dinh[:val_lim]
 
     images_tr = output_dir / "imagesTr"
     labels_tr = output_dir / "labelsTr"
@@ -254,12 +261,12 @@ def prepare_mmotu_dataset(
 
     # Determine assignments based on val_mode
     tasks = []
-    train_case_ids: list[str] = []
-    val_case_ids: list[str] = []
+    danh_sach_ma_ca_benh_huan_luyen: list[str] = []
+    danh_sach_ma_ca_benh_kiem_dinh: list[str] = []
 
-    for row in train_records:
+    for row in danh_sach_ban_ghi_huan_luyen:
         cid = row["case_id"]
-        train_case_ids.append(cid)
+        danh_sach_ma_ca_benh_huan_luyen.append(cid)
         img_src = (ROOT / row["image_path"]).resolve()
         mask_src = (ROOT / row["mask_path"]).resolve()
         dst_img = images_tr / f"{cid}_0000.png"
@@ -267,27 +274,27 @@ def prepare_mmotu_dataset(
         tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
 
     if val_mode == "train_with_split":
-        for row in val_records:
+        for row in danh_sach_ban_ghi_kiem_dinh:
             cid = row["case_id"]
-            val_case_ids.append(cid)
+            danh_sach_ma_ca_benh_kiem_dinh.append(cid)
             img_src = (ROOT / row["image_path"]).resolve()
             mask_src = (ROOT / row["mask_path"]).resolve()
             dst_img = images_tr / f"{cid}_0000.png"
             dst_mask = labels_tr / f"{cid}.png"
             tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
-        num_training = len(train_records) + len(val_records)
+        num_training = len(danh_sach_ban_ghi_huan_luyen) + len(danh_sach_ban_ghi_kiem_dinh)
         num_testing = 0
     elif val_mode == "test":
-        for row in val_records:
+        for row in danh_sach_ban_ghi_kiem_dinh:
             cid = row["case_id"]
-            val_case_ids.append(cid)
+            danh_sach_ma_ca_benh_kiem_dinh.append(cid)
             img_src = (ROOT / row["image_path"]).resolve()
             mask_src = (ROOT / row["mask_path"]).resolve()
             dst_img = images_ts / f"{cid}_0000.png"
             dst_mask = labels_ts / f"{cid}.png"
             tasks.append((cid, img_src, mask_src, dst_img, dst_mask, file_mode, dry_run))
-        num_training = len(train_records)
-        num_testing = len(val_records)
+        num_training = len(danh_sach_ban_ghi_huan_luyen)
+        num_testing = len(danh_sach_ban_ghi_kiem_dinh)
     else:
         raise ValueError(f"Unknown val_mode: {val_mode}. Choose 'train_with_split' or 'test'.")
 
@@ -327,8 +334,8 @@ def prepare_mmotu_dataset(
 
     # Create splits_final.json
     generate_splits_final_json(
-        train_ids=train_case_ids,
-        val_ids=val_case_ids,
+        train_ids=danh_sach_ma_ca_benh_huan_luyen,
+        val_ids=danh_sach_ma_ca_benh_kiem_dinh,
         output_folder=output_dir,
         dry_run=dry_run,
     )
@@ -346,8 +353,8 @@ def prepare_mmotu_dataset(
         "dry_run": dry_run,
         "num_training_cases": num_training,
         "num_testing_cases": num_testing,
-        "train_cases_count": len(train_records),
-        "val_cases_count": len(val_records),
+        "train_cases_count": len(danh_sach_ban_ghi_huan_luyen),
+        "val_cases_count": len(danh_sach_ban_ghi_kiem_dinh),
         "channel_names": dataset_json["channel_names"],
         "labels": dataset_json["labels"],
         "source_splits": {

@@ -24,18 +24,18 @@ from backend.services.inference_engine import InferenceEngine
 @pytest.fixture
 def candidate_case():
     db = next(database.get_db())
-    patient_id = str(uuid.uuid4())
+    ma_benh_nhan = str(uuid.uuid4())
     study_id = str(uuid.uuid4())
     image_left_id = str(uuid.uuid4())
     image_right_id = str(uuid.uuid4())
     prediction_left_id = str(uuid.uuid4())
     prediction_right_id = str(uuid.uuid4())
-    mask = {"shape": [512, 512], "first_val": 0, "counts": [1000, 200, 260944]}
+    mat_na = {"shape": [512, 512], "first_val": 0, "counts": [1000, 200, 260944]}
     try:
-        db.add(PatientModel(id=patient_id, anonymized_pid=f"CANDIDATE_{uuid.uuid4().hex[:12]}"))
+        db.add(PatientModel(id=ma_benh_nhan, anonymized_pid=f"CANDIDATE_{uuid.uuid4().hex[:12]}"))
         study = StudyModel(
             id=study_id,
-            patient_id=patient_id,
+            patient_id=ma_benh_nhan,
             study_code=f"CAND_{uuid.uuid4().hex[:8]}",
             study_date="2026-10-25",
             status="ANALYZED",
@@ -65,14 +65,14 @@ def candidate_case():
                 id=prediction_left_id,
                 image_id=image_left_id,
                 model_version="CandidateTest-v1",
-                raw_mask_rle=mask,
+                raw_mask_rle=mat_na,
                 measurements={},
             ),
             PredictionModel(
                 id=prediction_right_id,
                 image_id=image_right_id,
                 model_version="CandidateTest-v1",
-                raw_mask_rle=mask,
+                raw_mask_rle=mat_na,
                 measurements={},
             ),
         ])
@@ -80,25 +80,25 @@ def candidate_case():
     finally:
         db.close()
 
-    case = {
+    ca_benh = {
         "study_id": study_id,
         "img_l_id": image_left_id,
         "img_r_id": image_right_id,
         "pred_l_id": prediction_left_id,
         "pred_r_id": prediction_right_id,
-        "ai_mask": mask,
+        "ai_mask": mat_na,
     }
     try:
-        yield case
+        yield ca_benh
     finally:
         db = next(database.get_db())
         try:
             study = db.query(StudyModel).filter_by(id=study_id).first()
             if study is not None:
                 db.delete(study)
-            patient = db.query(PatientModel).filter_by(id=patient_id).first()
-            if patient is not None:
-                db.delete(patient)
+            benh_nhan = db.query(PatientModel).filter_by(id=ma_benh_nhan).first()
+            if benh_nhan is not None:
+                db.delete(benh_nhan)
             db.commit()
         finally:
             db.close()
@@ -122,7 +122,7 @@ def stored_rows(case):
     db = next(database.get_db())
     try:
         study = db.query(StudyModel).filter(StudyModel.id == case["study_id"]).one()
-        predictions = {
+        danh_sach_du_doan = {
             prediction.id: prediction
             for prediction in db.query(PredictionModel)
             .filter(PredictionModel.id.in_([case["pred_l_id"], case["pred_r_id"]]))
@@ -136,8 +136,8 @@ def stored_rows(case):
             "audit_logs": db.query(AuditLogModel).count(),
             "hitl_sessions": db.query(HITLSessionModel).count(),
             "hitl_events": db.query(HITLEventModel).count(),
-            "raw_masks": {key: copy.deepcopy(value.raw_mask_rle) for key, value in predictions.items()},
-            "provenance": {key: copy.deepcopy(value.provenance_json) for key, value in predictions.items()},
+            "raw_masks": {key: copy.deepcopy(value.raw_mask_rle) for key, value in danh_sach_du_doan.items()},
+            "provenance": {key: copy.deepcopy(value.provenance_json) for key, value in danh_sach_du_doan.items()},
         }
     finally:
         db.close()
@@ -192,10 +192,10 @@ def test_candidate_uses_prediction_bound_to_image_and_study(
         )
 
     assert valid.status_code == 200, valid.text
-    response = valid.json()
+    phan_hoi = valid.json()
     expected = InferenceEngine.mask_to_rle(left_mask)
-    assert response["baseline_mask_rle"] == expected
-    assert response["candidate_mask_rle"] == expected
+    assert phan_hoi["baseline_mask_rle"] == expected
+    assert phan_hoi["candidate_mask_rle"] == expected
     assert cross_linked.status_code == 404
     assert cross_linked.json()["detail"] == "Candidate source not found."
 
@@ -203,26 +203,26 @@ def test_candidate_uses_prediction_bound_to_image_and_study(
 def test_candidate_returns_baseline_candidate_and_provenance(candidate_case, doctor_access):
     db = next(database.get_db())
     try:
-        prediction = db.query(PredictionModel).filter_by(id=candidate_case["pred_l_id"]).one()
-        prediction.provenance_json = {
+        du_doan = db.query(PredictionModel).filter_by(id=candidate_case["pred_l_id"]).one()
+        du_doan.provenance_json = {
             "checkpoint_sha256": "a" * 64,
             "patient_id": "must-not-be-returned",
             "device": "private-runtime-detail",
         }
         db.commit()
-        expected_mask = copy.deepcopy(prediction.raw_mask_rle)
-        expected_version = prediction.model_version
+        expected_mask = copy.deepcopy(du_doan.raw_mask_rle)
+        expected_version = du_doan.model_version
     finally:
         db.close()
 
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/segment/candidate",
             json=candidate_payload(candidate_case),
         )
 
-    assert response.status_code == 200, response.text
-    body = response.json()
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    body = phan_hoi.json()
     assert body["success"] is True
     assert body["baseline_mask_rle"] == expected_mask
     np.testing.assert_array_equal(
@@ -242,12 +242,12 @@ def test_candidate_returns_baseline_candidate_and_provenance(candidate_case, doc
         "algorithm": "explicit_morphology_candidate",
         "algorithm_version": "1.0.0",
     }
-    assert "patient_id" not in response.text
-    assert "private-runtime-detail" not in response.text
+    assert "patient_id" not in phan_hoi.text
+    assert "private-runtime-detail" not in phan_hoi.text
 
 
 def test_candidate_missing_or_cross_linked_prediction_is_rejected(candidate_case, doctor_access):
-    cases = [
+    danh_sach_ca_benh = [
         candidate_payload(candidate_case, study_id=str(uuid.uuid4())),
         candidate_payload(candidate_case, image_id=str(uuid.uuid4())),
         candidate_payload(candidate_case, prediction_id=str(uuid.uuid4())),
@@ -256,7 +256,7 @@ def test_candidate_missing_or_cross_linked_prediction_is_rejected(candidate_case
     with TestClient(app) as client:
         responses = [
             client.post("/api/v1/segment/candidate", json=body)
-            for body in cases
+            for body in danh_sach_ca_benh
         ]
 
     assert [response.status_code for response in responses] == [404, 404, 404, 404]
@@ -287,17 +287,17 @@ def test_candidate_missing_or_cross_linked_prediction_is_rejected(candidate_case
 )
 def test_candidate_parameters_are_bounded(candidate_case, doctor_access, overrides):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/segment/candidate",
             json=candidate_payload(candidate_case, **overrides),
         )
-    assert response.status_code == 422, response.text
+    assert phan_hoi.status_code == 422, phan_hoi.text
 
 
 def test_candidate_endpoint_does_not_write(candidate_case, doctor_access):
     before = stored_rows(candidate_case)
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/segment/candidate",
             json=candidate_payload(
                 candidate_case,
@@ -309,6 +309,6 @@ def test_candidate_endpoint_does_not_write(candidate_case, doctor_access):
         )
     after = stored_rows(candidate_case)
 
-    assert response.status_code == 200, response.text
-    assert response.json()["candidate_mask_rle"] != response.json()["baseline_mask_rle"]
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    assert phan_hoi.json()["candidate_mask_rle"] != phan_hoi.json()["baseline_mask_rle"]
     assert after == before

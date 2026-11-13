@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { adminDashboardMetricsMarkup } from '../frontend/app/cases.js';
+
+test('admin dashboard distinguishes missing metrics and failed API requests from measured zero', () => {
+  const failed = adminDashboardMetricsMarkup(null, null, {
+    summary: 'Không thể kết nối máy chủ.',
+    health: 'Quá thời gian chờ.',
+  });
+  assert.match(failed, /Thống kê quản trị/);
+  assert.match(failed, /Không tải được/);
+  assert.match(failed, /Quá thời gian chờ/);
+  assert.match(failed, /data-action="retry-summary"/);
+  assert.match(failed, /data-action="retry-health"/);
+  assert.doesNotMatch(failed, />0(?:%|<)/);
+  assert.doesNotMatch(failed, /Đã kết nối|Hoạt động/);
+
+  const zero = adminDashboardMetricsMarkup({
+    total_cases: 0,
+    completed_cases: 0,
+    overall_consensus_rate_pct: 0,
+    avg_iqa_score: 0,
+    iqa_pass_rate_pct: 0,
+  }, { status: 'healthy' });
+  assert.match(zero, /<strong>0<\/strong>/);
+  assert.match(zero, /<strong>0%<\/strong>/);
+  assert.match(zero, /<strong>Hoạt động<\/strong>/);
+  assert.match(zero, /không xác nhận mức sẵn sàng lâm sàng/);
+});
+
+test('admin dashboard marks incomplete fields instead of filling them with zero', () => {
+  const markup = adminDashboardMetricsMarkup({
+    total_cases: 0,
+    completed_cases: null,
+    overall_consensus_rate_pct: undefined,
+    avg_iqa_score: NaN,
+    iqa_pass_rate_pct: 0,
+  }, { status: 'degraded' });
+  assert.match(markup, /Chưa có số liệu/);
+  assert.match(markup, /<strong>0<\/strong>/);
+  assert.match(markup, /<strong>Suy giảm<\/strong>/);
+});

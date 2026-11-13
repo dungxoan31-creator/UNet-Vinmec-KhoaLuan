@@ -1,8 +1,11 @@
-export function patientRecordLabel(record) {
-  const name = String(record?.patient_name || "").trim();
+export function patientRecordLabel(banGhi) {
+  const name = String(banGhi?.patient_name || "").trim();
   if (name) return `Hồ sơ tại cơ sở: ${name}`;
-  const researchId = String(record?.patient_id || "").trim();
-  return researchId ? `Mã nghiên cứu (giả danh): ${researchId}` : "Không gắn hồ sơ bệnh nhân";
+  const researchId = String(banGhi?.patient_id || "").trim();
+  if (researchId) return `Mã nghiên cứu (giả danh): ${researchId}`;
+  return banGhi?.patient_linked === true
+    ? "Hồ sơ bệnh nhân đã liên kết; mã định danh chưa thể hiển thị"
+    : "Không gắn hồ sơ bệnh nhân";
 }
 
 export function researchIdentifierLabel(researchId) {

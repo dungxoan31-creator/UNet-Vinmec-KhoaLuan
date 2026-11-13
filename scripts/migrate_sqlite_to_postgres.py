@@ -85,6 +85,15 @@ def canonical_row_hash(row: dict[str, Any]) -> str:
     return hashlib.sha256(data_str.encode("utf-8")).hexdigest()
 
 
+def checksum_rows(rows) -> str:
+    """Hash a row set independently of the order a database returns its rows."""
+    row_hashes = sorted(canonical_row_hash(dict(row)) for row in rows)
+    hasher = hashlib.sha256()
+    for row_hash in row_hashes:
+        hasher.update(row_hash.encode("ascii"))
+    return hasher.hexdigest()
+
+
 def compute_sqlite_table_stats(conn: sqlite3.Connection, table: str) -> tuple[int, str]:
     """Compute row count and cumulative deterministic SHA-256 checksum for a table in SQLite."""
     conn.row_factory = sqlite3.Row
@@ -96,11 +105,7 @@ def compute_sqlite_table_stats(conn: sqlite3.Connection, table: str) -> tuple[in
 
     rows = cursor.fetchall()
     count = len(rows)
-    hasher = hashlib.sha256()
-    for row in rows:
-        row_dict = dict(row)
-        hasher.update(canonical_row_hash(row_dict).encode("ascii"))
-    return count, hasher.hexdigest()
+    return count, checksum_rows(rows)
 
 
 def setup_postgresql_schema(pg_url: str) -> bool:
@@ -158,7 +163,85 @@ def verify_postgresql_constraints_and_indexes(pg_conn) -> list[str]:
         if orphaned_studies > 0:
             errors.append(f"Found {orphaned_studies} studies referencing non-existent facility_id.")
 
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM (
+                SELECT s.id
+                FROM studies s
+                JOIN visits v ON v.id = s.visit_id
+                WHERE s.facility_id IS NOT NULL
+                  AND v.facility_id IS NOT NULL
+                  AND s.facility_id <> v.facility_id
+                UNION ALL
+                SELECT s.id
+                FROM studies s
+                JOIN patients p ON p.id = s.patient_id
+                WHERE s.facility_id IS NOT NULL
+                  AND p.facility_id IS NOT NULL
+                  AND s.facility_id <> p.facility_id
+                UNION ALL
+                SELECT s.id
+                FROM studies s
+                JOIN patient_directory pd ON pd.id = s.patient_directory_id
+                WHERE s.facility_id IS NOT NULL
+                  AND s.facility_id <> pd.facility_id
+                UNION ALL
+                SELECT v.id
+                FROM visits v
+                JOIN patients p ON p.id = v.patient_id
+                WHERE v.facility_id IS NOT NULL
+                  AND p.facility_id IS NOT NULL
+                  AND v.facility_id <> p.facility_id
+            ) AS cross_facility_references;
+            """
+        )
+        cross_facility_references = cur.fetchone()[0]
+        if cross_facility_references > 0:
+            errors.append(
+                f"Found {cross_facility_references} cross-facility relationship reference(s)."
+            )
+
     return errors
+
+
+class MigrationValidationError(RuntimeError):
+    """Raised inside the target transaction when migrated rows fail verification."""
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        super().__init__("; ".join(errors))
+
+
+def collect_postgresql_validation_errors(
+    pg_conn,
+    tables_to_migrate: list[str],
+    sqlite_stats: dict[str, tuple[int, str]],
+    row_factory,
+) -> list[str]:
+    """Compare target rows and constraints with source stats without committing writes."""
+    validation_errors = []
+    with pg_conn.cursor(row_factory=row_factory) as pg_cursor:
+        for table in tables_to_migrate:
+            expected_count, expected_chk = sqlite_stats[table]
+            pg_cursor.execute(f'SELECT * FROM "{table}"')
+            pg_rows = pg_cursor.fetchall()
+            pg_count = len(pg_rows)
+            pg_chk = checksum_rows(pg_rows)
+
+            if pg_count != expected_count:
+                validation_errors.append(
+                    f"Table '{table}' count mismatch: SQLite={expected_count}, Postgres={pg_count}"
+                )
+            elif expected_count > 0 and pg_chk != expected_chk:
+                validation_errors.append(
+                    f"Table '{table}' checksum mismatch: SQLite={expected_chk[:16]}, Postgres={pg_chk[:16]}"
+                )
+            else:
+                logger.info("Table '%s' validation PASSED (rows=%d, checksum=%s)", table, pg_count, pg_chk[:16])
+
+    validation_errors.extend(verify_postgresql_constraints_and_indexes(pg_conn))
+    return validation_errors
 
 
 def migrate(
@@ -290,38 +373,26 @@ def migrate(
                         except Exception:
                             pass
 
-                logger.info("Data insertion transaction committed successfully.")
+                    validation_errors = collect_postgresql_validation_errors(
+                        pg_conn,
+                        tables_to_migrate,
+                        sqlite_stats,
+                        dict_row,
+                    )
+                    if validation_errors:
+                        logger.error("Migration validation failed with %d error(s):", len(validation_errors))
+                        for err in validation_errors:
+                            logger.error("  - %s", err)
+                        raise MigrationValidationError(validation_errors)
 
-            # Verification Phase
-            with pg_conn.cursor(row_factory=dict_row) as pg_cursor:
-                validation_errors = []
-                for table in tables_to_migrate:
-                    expected_count, expected_chk = sqlite_stats[table]
-                    pg_cursor.execute(f'SELECT * FROM "{table}"')
-                    pg_rows = pg_cursor.fetchall()
-                    pg_count = len(pg_rows)
-
-                    hasher = hashlib.sha256()
-                    for row in pg_rows:
-                        hasher.update(canonical_row_hash(dict(row)).encode("ascii"))
-                    pg_chk = hasher.hexdigest()
-
-                    if pg_count != expected_count:
-                        validation_errors.append(
-                            f"Table '{table}' count mismatch: SQLite={expected_count}, Postgres={pg_count}"
-                        )
-                    elif expected_count > 0 and pg_chk != expected_chk:
-                        validation_errors.append(
-                            f"Table '{table}' checksum mismatch: SQLite={expected_chk[:16]}, Postgres={pg_chk[:16]}"
-                        )
-                    else:
-                        logger.info("Table '%s' validation PASSED (rows=%d, checksum=%s)", table, pg_count, pg_chk[:16])
-
-                # Check PostgreSQL constraints & immutability triggers
-                constraint_errors = verify_postgresql_constraints_and_indexes(pg_conn)
-                if constraint_errors:
-                    validation_errors.extend(constraint_errors)
-
+                logger.info("Data insertion and validation transaction committed successfully.")
+            else:
+                validation_errors = collect_postgresql_validation_errors(
+                    pg_conn,
+                    tables_to_migrate,
+                    sqlite_stats,
+                    dict_row,
+                )
                 if validation_errors:
                     logger.error("Migration validation failed with %d error(s):", len(validation_errors))
                     for err in validation_errors:
@@ -331,6 +402,8 @@ def migrate(
             logger.info("ALL TABLES & CLINICAL CONSTRAINTS PASSED VALIDATION.")
             return True
 
+    except MigrationValidationError:
+        return False
     except Exception as exc:
         logger.error("Migration encountered error: %s", exc)
         return False

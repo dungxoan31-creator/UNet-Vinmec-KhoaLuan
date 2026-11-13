@@ -34,17 +34,17 @@ def test_finetune_rejects_checkpoint_without_verified_training_provenance(tmp_pa
     split_dir.mkdir()
     counts = {}
     for index, split in enumerate(("train", "val", "test"), start=1):
-        image_path = split_dir / f"{split}.jpg"
-        mask_path = split_dir / f"{split}.png"
-        assert cv2.imwrite(str(image_path), np.full((24, 32), index, dtype=np.uint8))
-        assert cv2.imwrite(str(mask_path), np.zeros((24, 32), dtype=np.uint8))
+        duong_dan_anh = split_dir / f"{split}.jpg"
+        duong_dan_mat_na = split_dir / f"{split}.png"
+        assert cv2.imwrite(str(duong_dan_anh), np.full((24, 32), index, dtype=np.uint8))
+        assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 32), dtype=np.uint8))
         rows = [{
             "case_id": f"case-{split}",
             "patient_id": f"patient-{index}",
-            "image_sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
-            "mask_sha256": hashlib.sha256(mask_path.read_bytes()).hexdigest(),
-            "image_path": str(image_path),
-            "mask_path": str(mask_path),
+            "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
+            "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
+            "image_path": str(duong_dan_anh),
+            "mask_path": str(duong_dan_mat_na),
         }]
         with (split_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=rows[0].keys())

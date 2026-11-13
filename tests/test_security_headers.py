@@ -12,11 +12,11 @@ def test_unhandled_server_error_includes_security_headers():
     app.router.routes.append(route)
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
-            response = client.get("/_audit/unhandled-error")
+            phan_hoi = client.get("/_audit/unhandled-error")
     finally:
         app.router.routes.remove(route)
 
-    assert response.status_code == 500
-    assert response.headers.get("content-security-policy")
-    assert response.headers.get("x-content-type-options") == "nosniff"
-    assert response.headers.get("x-frame-options") == "DENY"
+    assert phan_hoi.status_code == 500
+    assert phan_hoi.headers.get("content-security-policy")
+    assert phan_hoi.headers.get("x-content-type-options") == "nosniff"
+    assert phan_hoi.headers.get("x-frame-options") == "DENY"

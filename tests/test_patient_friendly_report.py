@@ -20,23 +20,23 @@ def test_patient_summary_is_neutral_and_never_uses_case_findings():
     }
 
     summary = build_patient_friendly_summary(adversarial_findings)
-    report = build_patient_friendly_report_text(adversarial_findings)
+    bao_cao = build_patient_friendly_report_text(adversarial_findings)
 
     assert summary["status_color"] == "GRAY"
     assert summary["lifestyle_advice"] == []
     assert "bác sĩ phụ trách" in summary["explanation"].lower()
     assert "không tạo giải thích" not in summary["explanation"].lower()
     assert "RUO" in summary["disclaimer"]
-    assert "18.5" not in report
-    assert "78%" not in report
-    assert "O-RADS" not in report
-    assert "lành tính" not in report.lower()
-    assert "tái khám" not in report.lower()
-    assert "thông tin chuyên môn do bác sĩ phụ trách" in report.lower()
+    assert "18.5" not in bao_cao
+    assert "78%" not in bao_cao
+    assert "O-RADS" not in bao_cao
+    assert "lành tính" not in bao_cao.lower()
+    assert "tái khám" not in bao_cao.lower()
+    assert "thông tin chuyên môn do bác sĩ phụ trách" in bao_cao.lower()
 
 
 def test_untrusted_validation_flag_cannot_unlock_diagnosis_or_malignancy_claims():
-    report = build_structured_findings_report({
+    bao_cao = build_structured_findings_report({
         "side": "left",
         "pixel_spacing_mm": 0.1,
         "ai_diagnosis": {
@@ -47,7 +47,7 @@ def test_untrusted_validation_flag_cannot_unlock_diagnosis_or_malignancy_claims(
         },
     })
 
-    assert "phần kết luận, phân loại và định hướng chuyên môn do bác sĩ phụ trách hoàn thiện" in report.lower()
-    assert "99%" not in report
-    assert "78%" not in report
-    assert "Nguy cơ ác tính ước lượng" not in report
+    assert "phần kết luận, phân loại và định hướng chuyên môn do bác sĩ phụ trách hoàn thiện" in bao_cao.lower()
+    assert "99%" not in bao_cao
+    assert "78%" not in bao_cao
+    assert "Nguy cơ ác tính ước lượng" not in bao_cao

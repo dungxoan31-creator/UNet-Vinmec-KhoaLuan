@@ -1,10 +1,12 @@
 """Audit reproductions. Assertions document observed defects, not desired behavior."""
 import uuid
+
 import numpy as np
 from fastapi.testclient import TestClient
+
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
-from backend.db.database import SessionLocal, FacilityModel, UserModel, AuditLogModel
+from backend.app.security import create_access_token
+from backend.db.database import AuditLogModel, FacilityModel, SessionLocal, UserModel
 from scripts.ultrasound_preprocessing_enhancement import CaliperInpainter, SpeckleFilter
 
 
@@ -14,28 +16,30 @@ def test_audit_cross_facility_admin_can_reset_password(monkeypatch):
     with SessionLocal() as db:
         a = FacilityModel(id='audit-a-'+suffix, facility_code='a'+suffix, name='Synthetic A')
         b = FacilityModel(id='audit-b-'+suffix, facility_code='b'+suffix, name='Synthetic B')
-        db.add_all([a, b]); db.commit()
-        admin = UserModel(id='audit-admin-'+suffix, username='aa'+suffix, role='ADMIN', facility_id=a.id, is_active=True, must_change_password=False, password_hash=hash_password('AuditOnly123!'))
-        doctor = UserModel(id='audit-doc-'+suffix, username='ab'+suffix, role='DOCTOR', facility_id=b.id, is_active=True, must_change_password=False, password_hash=hash_password('BeforeAudit123!'))
-        admin.full_name = 'Synthetic Admin'
-        doctor.full_name = 'Synthetic Doctor'
-        db.add_all([admin, doctor]); db.commit()
-        token = create_access_token({'sub': admin.username, 'role':'ADMIN'})
-        previous = doctor.password_hash
+        db.add_all([a, b])
+        db.commit()
+        quan_tri_vien = UserModel(id='audit-admin-'+suffix, username='aa'+suffix, role='ADMIN', facility_id=a.id, is_active=True, must_change_password=False, password_hash=None)
+        bac_si = UserModel(id='audit-doc-'+suffix, username='ab'+suffix, role='DOCTOR', facility_id=b.id, is_active=True, must_change_password=False, password_hash=None)
+        quan_tri_vien.full_name = 'Synthetic Admin'
+        bac_si.full_name = 'Synthetic Doctor'
+        db.add_all([quan_tri_vien, bac_si])
+        db.commit()
+        token = create_access_token({'sub': quan_tri_vien.username, 'role':'ADMIN'})
+        previous = bac_si.password_hash
         with TestClient(app) as client:
-            response = client.post('/api/admin/users/'+doctor.id+'/reset-password', headers={'Authorization':'Bearer '+token}, json={'new_password':'AfterAudit123!'})
-        db.refresh(doctor)
-        assert response.status_code == 200, response.text
-        assert doctor.password_hash != previous
+            phan_hoi = client.post('/api/admin/users/'+bac_si.id+'/reset-password', headers={'Authorization':'Bearer '+token}, json={'new_password':'AfterAudit123!'})
+        db.refresh(bac_si)
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        assert bac_si.password_hash != previous
         print('REPRODUCED: facility A admin changed facility B doctor password')
 
 
 def test_audit_bright_thin_structure_without_caliper_is_removed():
-    image = np.full((128,128), 40, dtype=np.uint8)
-    image[64,40:80] = 250
-    result, mask = CaliperInpainter().inpaint(image)
-    assert np.count_nonzero(mask[64,40:80]) == 40
-    assert not np.array_equal(image, result)
+    anh = np.full((128,128), 40, dtype=np.uint8)
+    anh[64,40:80] = 250
+    result, mat_na = CaliperInpainter().inpaint(anh)
+    assert np.count_nonzero(mat_na[64,40:80]) == 40
+    assert not np.array_equal(anh, result)
     print('REPRODUCED: 40-pixel bright anatomical-proxy line classified as marker')
 
 
@@ -52,12 +56,15 @@ def test_audit_srad_color_input_raises():
 def test_audit_logs_can_be_modified_and_deleted():
     with SessionLocal() as db:
         row = AuditLogModel(entity_name='audit_probe', entity_id=uuid.uuid4().hex, action_type='PROBE', actor_id='synthetic-auditor')
-        db.add(row); db.commit()
+        db.add(row)
+        db.commit()
         key = row.id
-        row.action_type = 'MODIFIED'; db.commit()
+        row.action_type = 'MODIFIED'
+        db.commit()
         db.expire_all()
         assert db.get(AuditLogModel,key).action_type == 'MODIFIED'
-        db.delete(db.get(AuditLogModel,key)); db.commit()
+        db.delete(db.get(AuditLogModel,key))
+        db.commit()
         assert db.get(AuditLogModel,key) is None
         print('REPRODUCED: application DB role permits audit update and delete')
 

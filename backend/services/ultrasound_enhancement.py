@@ -203,20 +203,20 @@ class CaliperInpainter:
 
         # High-intensity thresholding for bright annotations & calipers
         _, bright_mask = cv2.threshold(gray, intensity_threshold, 255, cv2.THRESH_BINARY)
-        candidate_mask = cv2.bitwise_or(bright_mask, (color_marker_candidates.astype(np.uint8) * 255))
+        mat_na_ung_vien = cv2.bitwise_or(bright_mask, (color_marker_candidates.astype(np.uint8) * 255))
 
         # Geometric crosshair opening kernels (detects '+' and 'x' shapes)
         k_cross5 = cv2.getStructuringElement(cv2.MORPH_CROSS, (5, 5))
-        cross_hits = cv2.morphologyEx(candidate_mask, cv2.MORPH_OPEN, k_cross5)
+        cross_hits = cv2.morphologyEx(mat_na_ung_vien, cv2.MORPH_OPEN, k_cross5)
 
         k_diag5 = np.zeros((5, 5), dtype=np.uint8)
         np.fill_diagonal(k_diag5, 1)
         np.fill_diagonal(np.fliplr(k_diag5), 1)
-        diag_hits = cv2.morphologyEx(candidate_mask, cv2.MORPH_OPEN, k_diag5)
+        diag_hits = cv2.morphologyEx(mat_na_ung_vien, cv2.MORPH_OPEN, k_diag5)
         has_cross_feature = (cross_hits > 0) | (diag_hits > 0)
 
         # Connected component structural filtering
-        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(candidate_mask)
+        num_labels, danh_sach_nhan, stats, _ = cv2.connectedComponentsWithStats(mat_na_ung_vien)
         marker_mask = np.zeros_like(gray, dtype=np.uint8)
 
         for i in range(1, num_labels):
@@ -227,13 +227,13 @@ class CaliperInpainter:
             # True biological cyst walls typically span larger connected areas (> 800-2000 px).
             # Calipers, ticks, dotted lines, and characters are compact/small.
             if min_component_area <= area <= max_component_area and w <= 160 and h <= 80:
-                comp_binary = (labels == i).astype(np.uint8) * 255
+                comp_binary = (danh_sach_nhan == i).astype(np.uint8) * 255
                 # Distance transform to verify thin synthetic stroke (<= max_stroke_thickness)
                 dist = cv2.distanceTransform(comp_binary, cv2.DIST_L2, 3)
                 max_dist = dist.max()
 
                 elongation = max(w, h) / max(min(w, h), 1)
-                comp_has_cross = np.any(has_cross_feature[labels == i])
+                comp_has_cross = np.any(has_cross_feature[danh_sach_nhan == i])
 
                 # Anatomical structure preservation (F03 fix):
                 # Thin septations and cyst wall boundaries are continuous linear strokes.

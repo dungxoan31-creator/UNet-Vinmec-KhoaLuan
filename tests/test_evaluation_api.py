@@ -8,13 +8,16 @@ from backend.db.database import UserModel
 client = TestClient(app)
 
 @pytest.fixture(autouse=True)
-def evaluation_reviewer_access():
+def evaluation_reviewer_access(monkeypatch):
+    from backend.app.routers import evaluation
+
+    monkeypatch.setattr(evaluation, "SYNTHETIC_DEMO_MODE", False)
     previous = app.dependency_overrides.get(get_current_user)
     app.dependency_overrides[get_current_user] = lambda: UserModel(
-        id="evaluation-reviewer",
-        username="evaluation_reviewer",
-        full_name="Synthetic Evaluation Reviewer",
-        role="SENIOR",
+        id="evaluation-admin",
+        username="evaluation_admin",
+        full_name="Synthetic Evaluation Admin",
+        role="ADMIN",
         facility_id="FAC-DEFAULT-TEST",
     )
     try:
@@ -27,9 +30,9 @@ def evaluation_reviewer_access():
 
 
 def test_get_evaluation_metrics_withholds_unverified_legacy_archives():
-    response = client.get("/api/evaluation/metrics")
-    assert response.status_code == 200
-    data = response.json()
+    phan_hoi = client.get("/api/evaluation/metrics")
+    assert phan_hoi.status_code == 200
+    data = phan_hoi.json()
 
     assert data["archived_split_status"]["status"] == "BLOCKED"
     assert data["archived_split_status"]["metrics_available"] is False
@@ -54,24 +57,24 @@ def test_manifest_presence_alone_does_not_unlock_legacy_archives(tmp_path, monke
     )
     monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(manifest))
 
-    response = client.get("/api/evaluation/metrics")
-    assert response.status_code == 200
-    payload = response.json()
+    phan_hoi = client.get("/api/evaluation/metrics")
+    assert phan_hoi.status_code == 200
+    payload = phan_hoi.json()
     assert payload["archived_split_status"]["manifest_available"] is True
     assert payload["archived_split_status"]["status"] == "BLOCKED"
     assert payload["validation"]["dice_mean"] is None
 
 
 def test_get_evaluation_samples_withholds_legacy_archive():
-    response = client.get("/api/evaluation/samples?limit=10")
-    assert response.status_code == 503
-    assert "provenance" in response.json()["detail"].lower()
+    phan_hoi = client.get("/api/evaluation/samples?limit=10")
+    assert phan_hoi.status_code == 503
+    assert "provenance" in phan_hoi.json()["detail"].lower()
 
 
 def test_get_sample_workstation_bundle_withholds_legacy_archive():
-    response = client.get("/api/evaluation/samples/43/workstation-bundle")
-    assert response.status_code == 503
-    assert "provenance" in response.json()["detail"].lower()
+    phan_hoi = client.get("/api/evaluation/samples/43/workstation-bundle")
+    assert phan_hoi.status_code == 503
+    assert "provenance" in phan_hoi.json()["detail"].lower()
 
 
 def test_benchmark_sample_images_are_blocked_in_synthetic_demo(monkeypatch):
@@ -86,11 +89,11 @@ def test_benchmark_sample_images_are_blocked_in_synthetic_demo(monkeypatch):
     assert metrics_payload["validation"]["dice_mean"] is None
     assert metrics_payload["test"]["dice_mean"] is None
 
-    for path in (
+    for duong_dan in (
         "/api/evaluation/samples",
         "/api/evaluation/samples/43/workstation-bundle",
         "/api/evaluation/samples/43/download/image",
     ):
-        response = client.get(path)
-        assert response.status_code == 403, (path, response.text)
-        assert "synthetic-only demo mode" in response.text
+        phan_hoi = client.get(duong_dan)
+        assert phan_hoi.status_code == 403, (duong_dan, phan_hoi.text)
+        assert "synthetic-only demo mode" in phan_hoi.text

@@ -43,7 +43,10 @@ export async function renderPatients(root, pid) {
           : c.patient_id
             ? `research:${c.patient_id}`
             : `study:${c.study_id}`;
-        const entry = map.get(key) || { label: patientRecordLabel(c), items: [] };
+        const entry = map.get(key) || { label: patientRecordLabel(c), items: [], needsIdentityNotice: false };
+        entry.needsIdentityNotice ||= Boolean(
+          c.patient_linked && !c.patient_directory_id && !c.patient_id && !c.patient_name,
+        );
         entry.items.push(c);
         map.set(key, entry);
         return map;
@@ -52,8 +55,8 @@ export async function renderPatients(root, pid) {
       $("#patientData", root).innerHTML = rows.length
         ? entries
             .map(
-              ({ label, items }, index) =>
-                `<section class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>${esc(label)}</h2><span class="badge">${items.length} lượt trên trang</span></div><div class="panel-body"><ol class="timeline">${items.map((c) => `<li><strong><a href="#case/${c.study_id}">${esc(c.study_code)}</a></strong><small>${esc(c.study_date)}</small></li>`).join("")}</ol>${items.length >= 2 ? `<details data-comparison="${index}"><summary>So sánh hai lần khảo sát</summary><div class="comparison-content" style="margin-top:20px"></div></details>` : '<p class="muted">Cần ít nhất hai lần khảo sát để so sánh.</p>'}</div></section>`,
+              ({ label: nhan, items, needsIdentityNotice }, index) =>
+                `<section class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>${esc(nhan)}</h2><span class="badge">${items.length} lượt trên trang</span></div><div class="panel-body">${needsIdentityNotice ? '<p class="muted">Mã định danh chưa thể hiển thị; lịch sử chưa được gộp tự động.</p>' : ""}<ol class="timeline">${items.map((c) => `<li><strong><a href="#case/${c.study_id}">${esc(c.study_code)}</a></strong><small>${esc(c.study_date)}</small></li>`).join("")}</ol>${items.length >= 2 ? `<details data-comparison="${index}"><summary>So sánh hai lần khảo sát</summary><div class="comparison-content" style="margin-top:20px"></div></details>` : '<p class="muted">Cần ít nhất hai lần khảo sát để so sánh.</p>'}</div></section>`,
             )
             .join("")
         : empty("Chưa có khảo sát phù hợp", "Thử mã hồ sơ cơ sở hoặc mã nghiên cứu khác.");

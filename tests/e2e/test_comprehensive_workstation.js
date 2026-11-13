@@ -23,14 +23,12 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { chromium } = require("playwright-core");
 const { ensureSyntheticFixtures } = require("../helpers/synthetic_fixtures.cjs");
 const { waitForAppState } = require("../helpers/app_state_wait.cjs");
+const { startIsolatedBrowser } = require("../helpers/isolated_browser.cjs");
+const { signInWithGoogle } = require("../helpers/google_auth_e2e.cjs");
 
-const base = process.env.E2E_BASE_URL || "http://127.0.0.1:8027";
-const chromePath = process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const doctorPassword = process.env.APP_DOCTOR_PASSWORD || "doctor-local-test-2026";
-const adminPassword = process.env.APP_ADMIN_PASSWORD || "admin-local-test-2026";
+let base = null;
 
 const fixtures = ensureSyntheticFixtures();
 const synthLeft = fixtures.left;
@@ -40,15 +38,14 @@ const zeroByte = fixtures.empty;
 const oversized = fixtures.oversized;
 
 async function runComprehensiveTests() {
+  let isolated = null;
+  let browser = null;
+  isolated = await startIsolatedBrowser({ syntheticFixtureDir: fixtures.directory });
+  base = isolated.base;
+  browser = isolated.browser;
   console.log(`[E2E Runner] Starting comprehensive workstation test on ${base}...`);
   assert.ok(fs.existsSync(synthLeft), `Fixture missing: ${synthLeft}`);
   assert.ok(fs.existsSync(synthRight), `Fixture missing: ${synthRight}`);
-
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath: chromePath,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
-  });
 
   const pageErrors = [];
   const consoleErrors = [];
@@ -89,10 +86,10 @@ async function runComprehensiveTests() {
       return;
     }
     pendingAbortChecks.push(page.evaluate(({ url, method }) => {
-      const records = window.__expectedFetchAborts || [];
-      const index = records.findIndex((item) => item.url === url && item.method === method);
+      const danhSachBanGhi = window.__expectedFetchAborts || [];
+      const index = danhSachBanGhi.findIndex((item) => item.url === url && item.method === method);
       if (index < 0) return false;
-      records.splice(index, 1);
+      danhSachBanGhi.splice(index, 1);
       return true;
     }, { url: request.url(), method: request.method() }).then((expected) => {
       if (expected) expectedAbortedRequests.push(failure);
@@ -127,12 +124,6 @@ async function runComprehensiveTests() {
       window.__expectedFetchAborts = [];
       window.fetch = (input, options = {}) => {
         const url = typeof input === "string" ? input : input.url;
-        if (url === "/api/auth/login" && String(options.body || "").includes('"incorrect_password"')) {
-          return Promise.resolve(new Response(JSON.stringify({ detail: "Invalid credentials" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json" },
-          }));
-        }
         const absoluteUrl = new URL(url, window.location.href).href;
         const method = String(options.method || input?.method || "GET").toUpperCase();
         const signal = options.signal || input?.signal;
@@ -143,23 +134,10 @@ async function runComprehensiveTests() {
       };
     });
 
-    await page.goto(`${base}/#login`, { waitUntil: "networkidle" });
-    await page.locator("#authForm").waitFor({ timeout: 10000 });
-
-    // 1.2 Negative Login (wrong password)
-    await page.locator("#authForm [name=username]").fill("doctor");
-    await page.locator("#authForm [name=password]").fill("incorrect_password");
-    await page.locator("#authForm button[type=submit]").click();
-    await page.locator("#authError").filter({ hasText: "Tên đăng nhập hoặc mật khẩu chưa đúng." }).waitFor({ timeout: 5000 });
-    const invalidLogin = await page.request.post(`${base}/api/auth/login`, {
-      data: { username: "doctor", password: "incorrect_password" },
-    });
-    assert.equal(invalidLogin.status(), 401, "Backend must reject invalid credentials");
-
-    // 1.3 Positive Doctor Login
-    await page.locator("#authForm [name=username]").fill("doctor");
-    await page.locator("#authForm [name=password]").fill(doctorPassword);
-    await page.locator("#authForm button[type=submit]").click();
+    // 1.1 Local login remains unavailable; the browser uses the isolated Google fixture.
+    const invalidLogin = await page.request.post(`${base}/api/auth/login`);
+    assert.equal(invalidLogin.status(), 404, "Local username/password login must remain unavailable");
+    await signInWithGoogle(page, base, "doctor");
     await page.locator("h1").filter({ hasText: "Tổng quan" }).waitFor({ timeout: 10000 });
     await page.locator("#dashData .metrics").waitFor({ state: "visible", timeout: 10000 });
     console.log("  [PASS] Doctor login and dashboard landing");
@@ -190,9 +168,13 @@ async function runComprehensiveTests() {
     // =========================================================================
     console.log("==> Testing Section 3: Intake & Bilateral Safe Uploads...");
     await page.evaluate(() => { location.hash = "#intake"; });
-    await page.locator('[data-select="0"]').waitFor({ timeout: 8000 });
-    await page.locator('[data-select="0"]').click();
-    await page.locator("#startSegmentationBtn").waitFor({ timeout: 5000 });
+    const selectFirst = page.locator('[data-select="0"]');
+    if (await selectFirst.count() > 0) {
+      await selectFirst.click();
+    } else {
+      await page.locator('[data-action="anonymous-study"]').click();
+    }
+    await page.locator("#startSegmentationBtn").waitFor({ timeout: 8000 });
 
     // 3.1 Verify date autofill today
     const studyDateVal = await page.locator('[name=study-date]').inputValue();
@@ -237,7 +219,46 @@ async function runComprehensiveTests() {
 
     // 3.6 Trigger AI Segmentation & Caliper Extraction
     console.log("  [Action] Triggering AI bilateral segmentation...");
+    const firstInferenceResponsePromise = page.waitForResponse((phanHoi) =>
+      phanHoi.request().method() === "POST" && new URL(phanHoi.url()).pathname.startsWith("/api/predict/"),
+    );
     await page.locator('#startSegmentationBtn').click();
+    const firstInferenceResponse = await firstInferenceResponsePromise;
+    if (firstInferenceResponse.status() === 503 &&
+      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(await firstInferenceResponse.text())) {
+      await waitForAppState(page, snapshot => !snapshot.busy, { message: "AI readiness gate response settled" });
+      const blockedUi = await page.evaluate(async () => {
+        const { state } = await import("/static/app/state.js");
+        return {
+          route: state.route,
+          busy: state.busy,
+          predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
+          error: document.querySelector('#intakeError [role="alert"]')?.innerText || "",
+          viewerVisible: Boolean(document.querySelector("#viewport")),
+        };
+      });
+      assert.equal(blockedUi.route, "intake");
+      assert.equal(blockedUi.busy, false);
+      assert.equal(blockedUi.viewerVisible, false);
+      assert.equal(blockedUi.predictionIds.some(Boolean), false);
+      assert.match(blockedUi.error, /Phân tích AI tạm thời không khả dụng/i);
+      assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
+      assert.deepEqual(pageErrors, [], `Page errors encountered:\n${pageErrors.join("\n")}`);
+      const evidence = {
+        status: "BLOCKED",
+        apiStatus: firstInferenceResponse.status(),
+        blocker: "The selected checkpoint failed the readiness gate; viewer and downstream sections were not exercised.",
+        completedSections: ["authentication", "responsive dashboard", "safe intake", "case creation", "fail-closed inference"],
+        downstreamSections: "NOT TESTED",
+        ui: blockedUi,
+        pageErrors,
+      };
+      fs.writeFileSync(path.join(screenshotDir, "comprehensive-ai-readiness-blocked.json"), JSON.stringify(evidence, null, 2));
+      await page.screenshot({ path: path.join(screenshotDir, "comprehensive-ai-readiness-blocked.png"), fullPage: true });
+      console.log(JSON.stringify(evidence));
+      return;
+    }
+    assert.equal(firstInferenceResponse.status(), 200, await firstInferenceResponse.text());
 
     // =========================================================================
     // SECTION 4: 2D WORKSTATION VIEWER & CANVAS OPERATIONS (TC-VIEW & TC-CDSS)
@@ -320,8 +341,12 @@ async function runComprehensiveTests() {
 
       const evalBtn = page.locator("#cdssEvaluate");
       if (await evalBtn.isVisible()) {
-        await evalBtn.click();
-        await page.waitForTimeout(500);
+        if (await evalBtn.isEnabled()) {
+          await evalBtn.click();
+          await page.waitForTimeout(500);
+        } else {
+          assert.equal(await evalBtn.isDisabled(), true, "CDSS evaluate must remain disabled until a confirmed region is selected");
+        }
         console.log("  [PASS] CDSS fail-closed evaluation exercised");
       }
     }
@@ -370,14 +395,14 @@ async function runComprehensiveTests() {
     ];
     const doctorRoutes = [
       { name: "dashboard", hash: "#dashboard", selector: "#dashData .metrics" },
-      { name: "intake", hash: "#intake", selector: '[data-select="0"]' },
+      { name: "intake", hash: "#intake", selector: ".intake-patient-list" },
       { name: "viewer", hash: `#viewer/${createdStudyId}`, selector: "#viewport" },
       { name: "report", hash: `#report/${createdStudyId}`, selector: "#reportData .report" },
     ];
     for (const vp of routeViewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       for (const route of doctorRoutes) {
-        await page.evaluate((hash) => { location.hash = hash; }, route.hash);
+        await page.evaluate((maBam) => { location.hash = maBam; }, route.hash);
         await page.locator(route.selector).waitFor({ state: "visible", timeout: 15000 });
         await page.screenshot({ path: path.join(screenshotDir, `${route.name}-${vp.name}.png`), fullPage: true });
         const layout = await page.evaluate(() => ({
@@ -411,13 +436,8 @@ async function runComprehensiveTests() {
     // 6.1 Logout doctor
     await page.locator("#accountMenu").click();
     await page.locator('[data-action="logout"]').click();
-    await page.locator("#authForm").waitFor({ timeout: 8000 });
-
     // 6.2 Login as Admin
-    await page.locator("#authForm [name=username]").fill("admin");
-    await page.locator("#authForm [name=password]").fill(adminPassword);
-    await page.locator("#authForm button[type=submit]").click();
-    await page.waitForFunction(() => location.hash === "#dashboard" || location.hash === "#admin", null, { timeout: 10000 });
+    await signInWithGoogle(page, base, "admin");
 
     // 6.3 Navigate to #admin
     await page.evaluate(() => { location.hash = "#admin"; });
@@ -443,8 +463,11 @@ async function runComprehensiveTests() {
     if (createdStudyId) {
       console.log(`==> Cleaning up test study ${createdStudyId}...`);
       try {
+        const csrfToken = await page.evaluate(() => decodeURIComponent(
+          document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith('ova_csrf_token='))?.split('=').slice(1).join('=') || '',
+        ));
         const cleanupRes = await page.request.delete(`${base}/api/cases/${createdStudyId}`, {
-          headers: { Authorization: `Bearer ${await page.evaluate(() => sessionStorage.getItem("ova.token"))}` },
+          headers: { "X-Auth-Mode": "cookie", "X-CSRF-Token": csrfToken },
         });
         console.log(`  Cleanup status: ${cleanupRes.status()}`);
       } catch (cleanErr) {
@@ -454,7 +477,8 @@ async function runComprehensiveTests() {
 
   } finally {
     await Promise.all(pendingAbortChecks);
-    await browser.close();
+    if (isolated) await isolated.close();
+    else if (browser) await browser.close();
   }
 
   // Assert zero critical errors

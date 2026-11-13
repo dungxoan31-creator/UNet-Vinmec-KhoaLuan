@@ -128,9 +128,9 @@ def ensure_default_test_tenants():
             )
             db.commit()
 
-        doctor = db.query(UserModel).filter_by(username="doctor").first()
-        if not doctor:
-            doctor = UserModel(
+        bac_si = db.query(UserModel).filter_by(username="doctor").first()
+        if not bac_si:
+            bac_si = UserModel(
                 id="test-doctor",
                 username="doctor",
                 full_name="Bác sĩ Mặc định",
@@ -140,13 +140,13 @@ def ensure_default_test_tenants():
                 must_change_password=False,
                 token_version=1,
             )
-            db.add(doctor)
+            db.add(bac_si)
             db.flush()
-            if not db.query(UserRoleGrantModel).filter_by(user_id=doctor.id, role="DOCTOR").first():
-                db.add(UserRoleGrantModel(user_id=doctor.id, role="DOCTOR"))
+            if not db.query(UserRoleGrantModel).filter_by(user_id=bac_si.id, role="DOCTOR").first():
+                db.add(UserRoleGrantModel(user_id=bac_si.id, role="DOCTOR"))
             db.commit()
-        elif doctor.facility_id != "FAC-DEFAULT-TEST":
-            doctor.facility_id = "FAC-DEFAULT-TEST"
+        elif bac_si.facility_id != "FAC-DEFAULT-TEST":
+            bac_si.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
         bacsi = db.query(UserModel).filter_by(username="bacsi").first()
@@ -170,9 +170,9 @@ def ensure_default_test_tenants():
             bacsi.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        admin = db.query(UserModel).filter_by(username="admin").first()
-        if not admin:
-            admin = UserModel(
+        quan_tri_vien = db.query(UserModel).filter_by(username="admin").first()
+        if not quan_tri_vien:
+            quan_tri_vien = UserModel(
                 id="test-admin",
                 username="admin",
                 full_name="Quản trị viên",
@@ -183,13 +183,13 @@ def ensure_default_test_tenants():
                 must_change_password=False,
                 token_version=1,
             )
-            db.add(admin)
+            db.add(quan_tri_vien)
             db.flush()
             if not db.query(UserRoleGrantModel).filter_by(role="ADMIN").first():
-                db.add(UserRoleGrantModel(user_id=admin.id, role="ADMIN"))
+                db.add(UserRoleGrantModel(user_id=quan_tri_vien.id, role="ADMIN"))
             db.commit()
-        elif not admin.is_global_admin:
-            admin.is_global_admin = True
+        elif not quan_tri_vien.is_global_admin:
+            quan_tri_vien.is_global_admin = True
             db.commit()
     yield
 
@@ -258,14 +258,14 @@ def active_case_lease():
     def acquire(client, study_id, headers=None):
         tab_id = f"test-tab-{uuid.uuid4().hex}"
         page_instance_id = f"test-page-{uuid.uuid4().hex}"
-        response = client.post(
+        phan_hoi = client.post(
             f"/api/workspace/cases/{study_id}/lease",
             json={"tab_id": tab_id, "page_instance_id": page_instance_id},
             headers=headers,
         )
-        assert response.status_code == 200, response.text
-        lease = response.json()
-        assert lease["granted"] is True, response.text
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        lease = phan_hoi.json()
+        assert lease["granted"] is True, phan_hoi.text
         return {
             "lease_token": lease["lease_token"],
             "page_instance_id": page_instance_id,

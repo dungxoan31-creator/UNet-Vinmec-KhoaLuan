@@ -34,7 +34,7 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
     matches = db.query(UserModel).filter(func.lower(UserModel.email) == email).all()
     if len(matches) > 1:
         raise RuntimeError("Duplicate account emails prevent APP_ADMIN_EMAIL bootstrap; resolve them manually.")
-    user = matches[0] if matches else None
+    nguoi_dung = matches[0] if matches else None
 
     admins = (
         db.query(UserModel)
@@ -42,15 +42,15 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
         .filter(UserRoleGrantModel.role == "ADMIN")
         .all()
     )
-    conflicting = [candidate for candidate in admins if user is None or candidate.id != user.id]
+    conflicting = [candidate for candidate in admins if nguoi_dung is None or candidate.id != nguoi_dung.id]
     if conflicting:
         raise RuntimeError(
             "An existing ADMIN account does not match APP_ADMIN_EMAIL; resolve or explicitly migrate the "
             "existing administrator before startup. No account was demoted."
         )
 
-    if user is None:
-        user = UserModel(
+    if nguoi_dung is None:
+        nguoi_dung = UserModel(
             id=str(uuid.uuid4()),
             username=f"admin-{uuid.uuid4().hex[:12]}",
             email=email,
@@ -62,30 +62,30 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
             is_active=True,
             password_hash=None,
         )
-        db.add(user)
+        db.add(nguoi_dung)
         db.flush()
     else:
-        if not user.is_active:
+        if not nguoi_dung.is_active:
             raise RuntimeError(
                 "The APP_ADMIN_EMAIL account is inactive; reactivate it through an audited operator action."
             )
-        if user.role not in CANONICAL_ROLES:
+        if nguoi_dung.role not in CANONICAL_ROLES:
             raise RuntimeError(
                 "The APP_ADMIN_EMAIL account has a noncanonical legacy role; resolve it manually before startup."
             )
-        user.email = email
-        user.role = "ADMIN"
-        user.is_global_admin = True
-        user.facility_id = None
-        if not user.full_name.strip():
-            user.full_name = (full_name or "Quản trị viên").strip() or "Quản trị viên"
+        nguoi_dung.email = email
+        nguoi_dung.role = "ADMIN"
+        nguoi_dung.is_global_admin = True
+        nguoi_dung.facility_id = None
+        if not nguoi_dung.full_name.strip():
+            nguoi_dung.full_name = (full_name or "Quản trị viên").strip() or "Quản trị viên"
 
-    existing_roles = set(roles_for(user))
-    for role in ("ADMIN", "DOCTOR"):
-        if role not in existing_roles:
-            db.add(UserRoleGrantModel(user_id=user.id, role=role))
+    existing_roles = set(roles_for(nguoi_dung))
+    for vai_tro in ("ADMIN", "DOCTOR"):
+        if vai_tro not in existing_roles:
+            db.add(UserRoleGrantModel(user_id=nguoi_dung.id, role=vai_tro))
     db.flush()
-    return user
+    return nguoi_dung
 
 
 def roles_for(user: UserModel) -> tuple[str, ...]:
@@ -132,27 +132,27 @@ def migrate_auth_roles(bind) -> RoleMigrationReport:
             raise RuntimeError("Auth role migration found multiple legacy ADMIN users; resolve them manually.")
 
         unmapped_user_ids: list[str] = []
-        users = db.query(UserModel).order_by(UserModel.id).all()
-        for user in users:
-            if user.role not in CANONICAL_ROLES:
-                if user.role:
-                    unmapped_user_ids.append(user.id)
+        danh_sach_nguoi_dung = db.query(UserModel).order_by(UserModel.id).all()
+        for nguoi_dung in danh_sach_nguoi_dung:
+            if nguoi_dung.role not in CANONICAL_ROLES:
+                if nguoi_dung.role:
+                    unmapped_user_ids.append(nguoi_dung.id)
                 continue
 
             existing = (
                 db.query(UserRoleGrantModel.id)
                 .filter(
-                    UserRoleGrantModel.user_id == user.id,
-                    UserRoleGrantModel.role == user.role,
+                    UserRoleGrantModel.user_id == nguoi_dung.id,
+                    UserRoleGrantModel.role == nguoi_dung.role,
                 )
                 .first()
             )
             if existing is None:
-                if user.role == "ADMIN" and grant_admin_ids:
+                if nguoi_dung.role == "ADMIN" and grant_admin_ids:
                     continue
-                db.add(UserRoleGrantModel(user_id=user.id, role=user.role))
-                if user.role == "ADMIN":
-                    grant_admin_ids.add(user.id)
+                db.add(UserRoleGrantModel(user_id=nguoi_dung.id, role=nguoi_dung.role))
+                if nguoi_dung.role == "ADMIN":
+                    grant_admin_ids.add(nguoi_dung.id)
 
         try:
             db.flush()

@@ -21,9 +21,9 @@ def test_watershed_failure_is_not_zero(monkeypatch):
     def fail(*_args, **_kwargs):
         raise RuntimeError("synthetic failure")
     monkeypatch.setattr("backend.services.morphology_extractor.separate_and_count_follicles", fail)
-    mask = np.zeros((64, 64), np.uint8)
-    cv2.circle(mask, (30, 30), 10, 1, -1)
-    result = InferenceEngine.__new__(InferenceEngine).extract_calipers_and_measurements(mask, 0.1)["follicles"]
+    mat_na = np.zeros((64, 64), np.uint8)
+    cv2.circle(mat_na, (30, 30), 10, 1, -1)
+    result = InferenceEngine.__new__(InferenceEngine).extract_calipers_and_measurements(mat_na, 0.1)["follicles"]
     assert result["analysis_status"] == "FAILED"
     assert result["count"] is None
     assert result["count_in_range"] is None
@@ -31,29 +31,29 @@ def test_watershed_failure_is_not_zero(monkeypatch):
 
 @pytest.mark.parametrize("diameter,expected", [(1.999, 0), (2.0, 1), (2.001, 1), (8.999, 1), (9.0, 1), (9.001, 0)])
 def test_source_count_uses_unrounded_diameter(diameter, expected):
-    mask = np.zeros((512, 512), np.uint8)
-    cv2.circle(mask, (200, 200), 20, 1, -1)
-    pixels = separate_and_count_follicles(mask)["diameters_px"][0]
+    mat_na = np.zeros((512, 512), np.uint8)
+    cv2.circle(mat_na, (200, 200), 20, 1, -1)
+    diem_anh = separate_and_count_follicles(mat_na)["diameters_px"][0]
     engine = InferenceEngine.__new__(InferenceEngine)
-    result = measure_source_mask(mask, engine.mask_to_rle(mask), UltrasoundPreprocessor(), engine,
-        {"pixel_spacing_mm": diameter / pixels, "calibrated": True, "calibration_source": "MANUAL"})
+    result = measure_source_mask(mat_na, engine.mask_to_rle(mat_na), UltrasoundPreprocessor(), engine,
+        {"pixel_spacing_mm": diameter / diem_anh, "calibrated": True, "calibration_source": "MANUAL"})
     assert result["follicles"]["count_in_range"] == expected
 
 
 def test_uncalibrated_size_count_is_unknown():
-    mask = np.zeros((64, 64), np.uint8)
-    cv2.circle(mask, (30, 30), 10, 1, -1)
-    result = separate_and_count_follicles(mask)
+    mat_na = np.zeros((64, 64), np.uint8)
+    cv2.circle(mat_na, (30, 30), 10, 1, -1)
+    result = separate_and_count_follicles(mat_na)
     assert result["count_in_range"] is None
 
 
 def test_failed_region_analysis_is_not_reported_as_zero_or_follicles():
     from backend.services.report_generator import build_structured_findings_report
-    report = build_structured_findings_report({"measurements": {"follicles": {
+    bao_cao = build_structured_findings_report({"measurements": {"follicles": {
         "analysis_status": "FAILED", "count": None, "count_in_range": None,
     }}})
-    assert "Không thể phân tích" in report
-    assert "Số nang" not in report
+    assert "Không thể phân tích" in bao_cao
+    assert "Số nang" not in bao_cao
 
 
 @pytest.mark.usefixtures("doctor_access")
@@ -82,9 +82,14 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "s")
-            headers = {"X-Case-Lease-Token": lease["lease_token"], "X-Case-Page-Instance-Id": lease["page_instance_id"]}
+            headers = {
+                "X-Case-Lease-Token": lease["lease_token"],
+                "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
+            }
             content = make_dicom("US")
             first = client.post("/api/upload", headers=headers, data={"study_id": "s", "laterality": "R"}, files={"file": ("first.dcm", content, "application/dicom")})
+            headers["X-Case-Expected-Revision"] = "1"
             second = client.post("/api/upload", headers=headers, data={"study_id": "s", "laterality": "L"}, files={"file": ("second.dcm", content, "application/dicom")})
             assert first.status_code == 200, first.text
             assert second.status_code == 409, second.text
@@ -148,15 +153,19 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
     barrier = Barrier(2)
     decode = inference.decode_ultrasound_image
     def synchronized_decode(path):
-        image = decode(path)
+        anh = decode(path)
         barrier.wait(timeout=10)
-        return image
+        return anh
     monkeypatch.setattr(inference, "decode_ultrasound_image", synchronized_decode)
     content = make_dicom("US")
     try:
         with TestClient(app) as client:
             lease = active_case_lease(client, "s")
-        headers = {"X-Case-Lease-Token": lease["lease_token"], "X-Case-Page-Instance-Id": lease["page_instance_id"]}
+        headers = {
+            "X-Case-Lease-Token": lease["lease_token"],
+            "X-Case-Page-Instance-Id": lease["page_instance_id"],
+            "X-Case-Expected-Revision": "0",
+        }
         def upload(side):
             with TestClient(app) as client:
                 return client.post("/api/upload", headers=headers, data={"study_id": "s", "laterality": side},

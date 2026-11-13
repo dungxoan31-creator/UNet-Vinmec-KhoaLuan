@@ -64,14 +64,14 @@ def compute_batch_metrics(logits, targets):
     prediction = (torch.sigmoid(logits) > 0.5).flatten(1)
     truth = (targets > 0.5).flatten(1)
     tp = (prediction & truth).sum(dim=1).float()
-    predicted = prediction.sum(dim=1).float()
+    du_doan = prediction.sum(dim=1).float()
     labeled = truth.sum(dim=1).float()
-    union = predicted + labeled - tp
+    union = du_doan + labeled - tp
     return {
-        "dice": torch.where(predicted + labeled == 0, 1.0, 2 * tp / (predicted + labeled).clamp_min(1)).mean(),
+        "dice": torch.where(du_doan + labeled == 0, 1.0, 2 * tp / (du_doan + labeled).clamp_min(1)).mean(),
         "iou": torch.where(union == 0, 1.0, tp / union.clamp_min(1)).mean(),
         "recall": torch.where(labeled == 0, 1.0, tp / labeled.clamp_min(1)).mean(),
-        "precision": torch.where(predicted == 0, (labeled == 0).float(), tp / predicted.clamp_min(1)).mean(),
+        "precision": torch.where(du_doan == 0, (labeled == 0).float(), tp / du_doan.clamp_min(1)).mean(),
     }
 
 
@@ -87,14 +87,14 @@ def _resolve_training_file(splits_dir, recorded, field, csv_path, row_number):
     value = str(recorded or "").strip()
     if not value:
         raise ValueError(f"Missing {field} at {csv_path}:{row_number}")
-    path = Path(value)
-    if path.is_absolute():
-        candidates = (path,)
+    duong_dan = Path(value)
+    if duong_dan.is_absolute():
+        candidates = (duong_dan,)
     else:
         project_root = Path(__file__).resolve().parents[1]
         candidates = (
             resolve_dataset_path(project_root, value),
-            *(parent / path for parent in (Path(splits_dir), *Path(splits_dir).parents)),
+            *(parent / duong_dan for parent in (Path(splits_dir), *Path(splits_dir).parents)),
         )
     for candidate in candidates:
         if candidate.is_file():
@@ -106,15 +106,15 @@ def _resolve_source_artifact(splits_dir, recorded, field, manifest_path):
     value = str(recorded or "").strip()
     if not value:
         raise ValueError(f"Missing {field} in source identity evidence: {manifest_path}")
-    path = Path(value)
-    if path.is_absolute():
-        candidates = (path,)
+    duong_dan = Path(value)
+    if duong_dan.is_absolute():
+        candidates = (duong_dan,)
     else:
         split_dir = Path(splits_dir)
         candidates = (
-            split_dir / path,
-            *(parent / path for parent in split_dir.parents),
-            Path(__file__).resolve().parents[1] / path,
+            split_dir / duong_dan,
+            *(parent / duong_dan for parent in split_dir.parents),
+            Path(__file__).resolve().parents[1] / duong_dan,
         )
     for candidate in candidates:
         if candidate.is_file():
@@ -174,25 +174,25 @@ def _load_verified_source_metadata(splits_dir, manifest, manifest_path):
         source_rows = {}
         patient_splits = {}
         for row_number, row in enumerate(reader, start=2):
-            case_id = str(row.get("case_id") or "").strip()
-            patient_id = str(row.get("patient_id") or "").strip()
+            ma_ca_benh = str(row.get("case_id") or "").strip()
+            ma_benh_nhan = str(row.get("patient_id") or "").strip()
             split = str(row.get("split") or "").strip().upper()
-            image_path = str(row.get("image_path") or "").strip().replace("\\", "/")
-            mask_path = str(row.get("mask_path") or "").strip().replace("\\", "/")
-            if not patient_id:
+            duong_dan_anh = str(row.get("image_path") or "").strip().replace("\\", "/")
+            duong_dan_mat_na = str(row.get("mask_path") or "").strip().replace("\\", "/")
+            if not ma_benh_nhan:
                 raise ValueError(f"Source metadata contains empty patient_id at {metadata_path}:{row_number}")
-            if not case_id or case_id in source_rows:
+            if not ma_ca_benh or ma_ca_benh in source_rows:
                 raise ValueError(f"Source metadata case_id is empty or duplicated at {metadata_path}:{row_number}")
-            if split not in {"TRAIN", "VAL", "TEST"} or not image_path or not mask_path:
+            if split not in {"TRAIN", "VAL", "TEST"} or not duong_dan_anh or not duong_dan_mat_na:
                 raise ValueError(f"Source metadata row is incomplete at {metadata_path}:{row_number}")
-            prior_split = patient_splits.setdefault(patient_id, split)
+            prior_split = patient_splits.setdefault(ma_benh_nhan, split)
             if prior_split != split:
-                raise ValueError(f"Patient ID overlap in source metadata: {patient_id}")
-            source_rows[case_id] = {
-                "patient_id": patient_id,
+                raise ValueError(f"Patient ID overlap in source metadata: {ma_benh_nhan}")
+            source_rows[ma_ca_benh] = {
+                "patient_id": ma_benh_nhan,
                 "split": split,
-                "image_path": image_path,
-                "mask_path": mask_path,
+                "image_path": duong_dan_anh,
+                "mask_path": duong_dan_mat_na,
             }
     if not source_rows or {row["split"] for row in source_rows.values()} != {"TRAIN", "VAL", "TEST"}:
         raise ValueError(f"Source metadata must include non-empty TRAIN, VAL and TEST partitions: {metadata_path}")
@@ -270,87 +270,87 @@ def validate_training_split_identity(splits_dir):
     for split in ("train", "val", "test"):
         if split in expected_counts and (type(expected_counts[split]) is not int or expected_counts[split] < 1):
             raise ValueError(f"Invalid {split} split_counts value: {manifest_path}")
-        path = splits_dir / f"{split}.csv"
-        with path.open(newline="", encoding="utf-8-sig") as stream:
+        duong_dan = splits_dir / f"{split}.csv"
+        with duong_dan.open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
             fields = set(reader.fieldnames or [])
             if "image_sha256" not in fields:
-                raise ValueError(f"Split is missing image_sha256 column: {path}")
+                raise ValueError(f"Split is missing image_sha256 column: {duong_dan}")
             if "mask_sha256" not in fields:
-                raise ValueError(f"Split is missing mask_sha256 column: {path}")
+                raise ValueError(f"Split is missing mask_sha256 column: {duong_dan}")
             if "image_path" not in fields:
-                raise ValueError(f"Split is missing image_path column: {path}")
+                raise ValueError(f"Split is missing image_path column: {duong_dan}")
             if "mask_path" not in fields:
-                raise ValueError(f"Split is missing mask_path column: {path}")
+                raise ValueError(f"Split is missing mask_path column: {duong_dan}")
             if verified and "case_id" not in fields:
-                raise ValueError(f"Verified patient split is missing case_id column: {path}")
+                raise ValueError(f"Verified patient split is missing case_id column: {duong_dan}")
             if verified and "patient_id" not in fields:
-                raise ValueError(f"Verified patient split is missing patient_id column: {path}")
+                raise ValueError(f"Verified patient split is missing patient_id column: {duong_dan}")
             rows = list(reader)
 
         if not rows:
-            raise ValueError(f"Split contains no samples: {path}")
+            raise ValueError(f"Split contains no samples: {duong_dan}")
         if split in expected_counts and len(rows) != expected_counts[split]:
-            raise ValueError(f"{split} sample count does not match split manifest: {path}")
+            raise ValueError(f"{split} sample count does not match split manifest: {duong_dan}")
 
-        ids = set()
+        danh_sach_ma = set()
         for row_number, row in enumerate(rows, start=2):
-            patient_id = str(row.get("patient_id") or "").strip()
-            if verified and not patient_id:
-                raise ValueError(f"Verified patient split contains empty patient_id at {path}:{row_number}")
-            if patient_id:
-                ids.add(patient_id)
+            ma_benh_nhan = str(row.get("patient_id") or "").strip()
+            if verified and not ma_benh_nhan:
+                raise ValueError(f"Verified patient split contains empty patient_id at {duong_dan}:{row_number}")
+            if ma_benh_nhan:
+                danh_sach_ma.add(ma_benh_nhan)
 
-            case_id = str(row.get("case_id") or "").strip()
-            if not case_id or case_id in seen_case_ids:
-                raise ValueError(f"Verified patient split contains an empty or duplicate case_id at {path}:{row_number}")
-            seen_case_ids.add(case_id)
-            source_row = source_rows.get(case_id)
+            ma_ca_benh = str(row.get("case_id") or "").strip()
+            if not ma_ca_benh or ma_ca_benh in seen_case_ids:
+                raise ValueError(f"Verified patient split contains an empty or duplicate case_id at {duong_dan}:{row_number}")
+            seen_case_ids.add(ma_ca_benh)
+            source_row = source_rows.get(ma_ca_benh)
             if source_row is None:
-                raise ValueError(f"case_id does not exist in source metadata at {path}:{row_number}")
+                raise ValueError(f"case_id does not exist in source metadata at {duong_dan}:{row_number}")
             if (
-                patient_id != source_row["patient_id"]
+                ma_benh_nhan != source_row["patient_id"]
                 or source_row["split"] != split.upper()
             ):
-                raise ValueError(f"patient_id or split does not match source metadata at {path}:{row_number}")
+                raise ValueError(f"patient_id or split does not match source metadata at {duong_dan}:{row_number}")
             if (
                 str(row.get("image_path") or "").strip().replace("\\", "/") != source_row["image_path"]
                 or str(row.get("mask_path") or "").strip().replace("\\", "/") != source_row["mask_path"]
             ):
-                raise ValueError(f"Image/mask path does not match source metadata at {path}:{row_number}")
+                raise ValueError(f"Image/mask path does not match source metadata at {duong_dan}:{row_number}")
 
-            image_hash = str(row.get("image_sha256") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", image_hash):
-                raise ValueError(f"Invalid or missing image SHA-256 at {path}:{row_number}")
-            mask_hash = str(row.get("mask_sha256") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", mask_hash):
-                raise ValueError(f"Invalid or missing mask SHA-256 at {path}:{row_number}")
-            image_path = _resolve_training_file(splits_dir, row.get("image_path"), "image_path", path, row_number)
-            mask_path = _resolve_training_file(splits_dir, row.get("mask_path"), "mask_path", path, row_number)
-            actual_hash = _file_sha256(image_path)
-            if actual_hash != image_hash:
-                raise ValueError(f"Image SHA-256 does not match the source file at {path}:{row_number}")
-            actual_mask_hash = _file_sha256(mask_path)
-            if actual_mask_hash != mask_hash:
-                raise ValueError(f"Mask SHA-256 does not match the source file at {path}:{row_number}")
-            image = cv2_imread_unicode(str(image_path))
-            mask = cv2_imread_unicode(str(mask_path))
-            if image is None:
-                raise ValueError(f"Source image is unreadable at {path}:{row_number}: {image_path}")
-            if mask is None:
-                raise ValueError(f"Source mask is unreadable at {path}:{row_number}: {mask_path}")
-            if image.ndim != 2 or mask.ndim != 2 or image.shape != mask.shape:
+            ma_bam_anh = str(row.get("image_sha256") or "").strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_anh):
+                raise ValueError(f"Invalid or missing image SHA-256 at {duong_dan}:{row_number}")
+            ma_bam_mat_na = str(row.get("mask_sha256") or "").strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_mat_na):
+                raise ValueError(f"Invalid or missing mask SHA-256 at {duong_dan}:{row_number}")
+            duong_dan_anh = _resolve_training_file(splits_dir, row.get("image_path"), "image_path", duong_dan, row_number)
+            duong_dan_mat_na = _resolve_training_file(splits_dir, row.get("mask_path"), "mask_path", duong_dan, row_number)
+            actual_hash = _file_sha256(duong_dan_anh)
+            if actual_hash != ma_bam_anh:
+                raise ValueError(f"Image SHA-256 does not match the source file at {duong_dan}:{row_number}")
+            actual_mask_hash = _file_sha256(duong_dan_mat_na)
+            if actual_mask_hash != ma_bam_mat_na:
+                raise ValueError(f"Mask SHA-256 does not match the source file at {duong_dan}:{row_number}")
+            anh = cv2_imread_unicode(str(duong_dan_anh))
+            mat_na = cv2_imread_unicode(str(duong_dan_mat_na))
+            if anh is None:
+                raise ValueError(f"Source image is unreadable at {duong_dan}:{row_number}: {duong_dan_anh}")
+            if mat_na is None:
+                raise ValueError(f"Source mask is unreadable at {duong_dan}:{row_number}: {duong_dan_mat_na}")
+            if anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
                 raise ValueError(
                     f"Image/mask dimensions differ for case {row.get('case_id') or row_number}: "
-                    f"image {image.shape}, mask {mask.shape} at {path}:{row_number}"
+                    f"image {anh.shape}, mask {mat_na.shape} at {duong_dan}:{row_number}"
                 )
-            if not np.isin(np.unique(mask), (0, 1, 255)).all():
-                raise ValueError(f"Source mask contains non-binary pixel values at {path}:{row_number}")
-            prior_split = seen_hashes.get(image_hash)
+            if not np.isin(np.unique(mat_na), (0, 1, 255)).all():
+                raise ValueError(f"Source mask contains non-binary pixel values at {duong_dan}:{row_number}")
+            prior_split = seen_hashes.get(ma_bam_anh)
             if prior_split is not None:
                 raise ValueError(f"Image SHA-256 overlap between {prior_split} and {split}")
-            seen_hashes[image_hash] = split
-        patient_sets[split] = ids
+            seen_hashes[ma_bam_anh] = split
+        patient_sets[split] = danh_sach_ma
 
     if seen_case_ids != set(source_rows):
         raise ValueError(f"Split case IDs do not exactly match source metadata: {manifest_path}")
@@ -413,45 +413,45 @@ def validate_training_split_integrity(splits_dir):
             raise ValueError(f"{split} sample count does not match the split manifest: {csv_path}")
 
         for row_number, row in enumerate(rows, start=2):
-            case_id = str(row.get("case_id") or "").strip()
-            if case_id:
-                if case_id in seen_case_ids:
+            ma_ca_benh = str(row.get("case_id") or "").strip()
+            if ma_ca_benh:
+                if ma_ca_benh in seen_case_ids:
                     raise ValueError(f"Duplicate case_id across image-level splits at {csv_path}:{row_number}")
-                seen_case_ids.add(case_id)
+                seen_case_ids.add(ma_ca_benh)
 
-            image_path = _resolve_training_file(
+            duong_dan_anh = _resolve_training_file(
                 splits_dir, row.get("image_path"), "image_path", csv_path, row_number
             )
-            mask_path = _resolve_training_file(
+            duong_dan_mat_na = _resolve_training_file(
                 splits_dir, row.get("mask_path"), "mask_path", csv_path, row_number
             )
-            image_hash = _file_sha256(image_path)
-            mask_hash = _file_sha256(mask_path)
+            ma_bam_anh = _file_sha256(duong_dan_anh)
+            ma_bam_mat_na = _file_sha256(duong_dan_mat_na)
             recorded_image_hash = str(row.get("image_sha256") or "").strip().lower()
             recorded_mask_hash = str(row.get("mask_sha256") or "").strip().lower()
-            if recorded_image_hash and recorded_image_hash != image_hash:
+            if recorded_image_hash and recorded_image_hash != ma_bam_anh:
                 raise ValueError(f"Image SHA-256 does not match source file at {csv_path}:{row_number}")
-            if recorded_mask_hash and recorded_mask_hash != mask_hash:
+            if recorded_mask_hash and recorded_mask_hash != ma_bam_mat_na:
                 raise ValueError(f"Mask SHA-256 does not match source file at {csv_path}:{row_number}")
-            prior = seen_image_hashes.get(image_hash)
+            prior = seen_image_hashes.get(ma_bam_anh)
             if prior is not None:
                 prior_split, prior_case_id = prior
                 raise ValueError(
                     f"Duplicate image content between {prior_split} and {split} splits "
-                    f"({prior_case_id or 'unknown'} and {case_id or 'unknown'})"
+                    f"({prior_case_id or 'unknown'} and {ma_ca_benh or 'unknown'})"
                 )
-            seen_image_hashes[image_hash] = (split, case_id)
+            seen_image_hashes[ma_bam_anh] = (split, ma_ca_benh)
 
-            image = cv2_imread_unicode(str(image_path), cv2.IMREAD_GRAYSCALE)
-            mask = cv2_imread_unicode(str(mask_path), cv2.IMREAD_GRAYSCALE)
-            if image is None or mask is None:
+            anh = cv2_imread_unicode(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
+            mat_na = cv2_imread_unicode(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+            if anh is None or mat_na is None:
                 raise ValueError(f"Unreadable image/mask pair at {csv_path}:{row_number}")
-            if image.ndim != 2 or mask.ndim != 2 or image.shape != mask.shape:
+            if anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
                 raise ValueError(
                     f"Image/mask dimensions differ at {csv_path}:{row_number}: "
-                    f"image {image.shape}, mask {mask.shape}"
+                    f"image {anh.shape}, mask {mat_na.shape}"
                 )
-            if not np.isin(np.unique(mask), (0, 1, 255)).all():
+            if not np.isin(np.unique(mat_na), (0, 1, 255)).all():
                 raise ValueError(f"Source mask contains non-binary pixel values at {csv_path}:{row_number}")
         split_counts[split] = len(rows)
 
@@ -475,9 +475,9 @@ def load_train_val_datasets(splits_dir, seed=42):
     validate_training_split_integrity(splits_dir)
     splits_dir = Path(splits_dir)
     manifest = json.loads((splits_dir / "manifest.json").read_text(encoding="utf-8"))
-    train_dataset = OvarianUltrasoundDataset(str(splits_dir / "train.csv"), is_train=True, seed=seed)
-    val_dataset = OvarianUltrasoundDataset(str(splits_dir / "val.csv"), is_train=False)
-    return train_dataset, val_dataset, manifest
+    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(splits_dir / "train.csv"), is_train=True, seed=seed)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(splits_dir / "val.csv"), is_train=False)
+    return tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest
 
 
 def load_verified_train_val_datasets(splits_dir, seed=42):
@@ -530,41 +530,41 @@ def train_baseline(
     print(f"[DỮ LIỆU] Số batch Train: {len(train_loader)} | Số batch Val: {len(val_loader)} (Batch size: {batch_size})", flush=True)
 
     # 2. Model & Loss & Optimizer
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
     initial_checkpoint_sha256 = None
     if initial_checkpoint_path is not None:
-        initial_checkpoint_sha256 = load_initial_checkpoint(model, initial_checkpoint_path, device)
+        initial_checkpoint_sha256 = load_initial_checkpoint(mo_hinh, initial_checkpoint_path, device)
         if initial_checkpoint_sha256 != verified_initial_checkpoint_sha256:
             raise ValueError("Initial checkpoint changed after provenance verification")
     criterion = ComboLoss(bce_weight=0.5, dice_weight=0.5)
-    optimizer = optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    optimizer = optim.AdamW(mo_hinh.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler('cuda', enabled=(device.type == 'cuda'))
 
-    total_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    total_params = sum(p.numel() for p in mo_hinh.parameters() if p.requires_grad)
     print(f"[MÔ HÌNH] Standard U-Net (Base filters: 32) | Tổng tham số: {total_params:,} (~7.76M)", flush=True)
 
     best_val_dice = float("-inf")
-    history = []
+    lich_su = []
     epochs_without_improvement = 0
 
     start_time = time.time()
     for epoch in range(1, epochs + 1):
         # TRAIN
-        model.train()
+        mo_hinh.train()
         train_loss = 0.0
         train_dice = 0.0
         train_count = 0
         amp_skipped_steps = 0
         optimizer_steps = 0
         for batch in train_loader:
-            images = batch["image"].to(device, non_blocking=True)
-            masks = batch["mask"].to(device, non_blocking=True)
+            danh_sach_anh = batch["image"].to(device, non_blocking=True)
+            danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
             optimizer.zero_grad()
             with torch.amp.autocast('cuda', enabled=(device.type == 'cuda')):
-                logits = model(images)
-                loss = criterion(logits, masks)
+                logits = mo_hinh(danh_sach_anh)
+                loss = criterion(logits, danh_sach_mat_na)
 
             scaler.scale(loss).backward()
             previous_scale = scaler.get_scale()
@@ -575,16 +575,16 @@ def train_baseline(
             else:
                 optimizer_steps += 1
 
-            sample_count = images.shape[0]
+            sample_count = danh_sach_anh.shape[0]
             train_loss += loss.item() * sample_count
-            train_dice += compute_batch_dice(logits, masks) * sample_count
+            train_dice += compute_batch_dice(logits, danh_sach_mat_na) * sample_count
             train_count += sample_count
 
         train_loss /= train_count
         train_dice /= train_count
 
         # VALIDATION
-        model.eval()
+        mo_hinh.eval()
         val_loss = 0.0
         val_dice = 0.0
         val_iou = 0.0
@@ -592,15 +592,15 @@ def train_baseline(
         val_count = 0
         with torch.no_grad():
             for batch in val_loader:
-                images = batch["image"].to(device, non_blocking=True)
-                masks = batch["mask"].to(device, non_blocking=True)
+                danh_sach_anh = batch["image"].to(device, non_blocking=True)
+                danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
                 with torch.amp.autocast('cuda', enabled=(device.type == 'cuda')):
-                    logits = model(images)
-                    loss = criterion(logits, masks)
+                    logits = mo_hinh(danh_sach_anh)
+                    loss = criterion(logits, danh_sach_mat_na)
 
-                sample_count = images.shape[0]
-                batch_metrics = compute_batch_metrics(logits, masks)
+                sample_count = danh_sach_anh.shape[0]
+                batch_metrics = compute_batch_metrics(logits, danh_sach_mat_na)
                 val_loss += loss.item() * sample_count
                 val_dice += batch_metrics["dice"].item() * sample_count
                 val_iou += batch_metrics["iou"].item() * sample_count
@@ -619,7 +619,7 @@ def train_baseline(
         if is_best:
             best_val_dice = val_dice
             epochs_without_improvement = 0
-            torch.save(model.state_dict(), best_checkpoint_path)
+            torch.save(mo_hinh.state_dict(), best_checkpoint_path)
         else:
             epochs_without_improvement += 1
 
@@ -636,8 +636,8 @@ def train_baseline(
             "elapsed_seconds": round(time.time() - start_time, 3),
             "amp_skipped_steps": amp_skipped_steps,
         }
-        history.append(epoch_stat)
-        torch.save(model.state_dict(), last_checkpoint_path)
+        lich_su.append(epoch_stat)
+        torch.save(mo_hinh.state_dict(), last_checkpoint_path)
 
         star = " ★ [BEST SAVED]" if is_best else ""
         print(f"Epoch [{epoch:02d}/{epochs:02d}] - Train Loss: {train_loss:.4f} | Train Dice: {train_dice:.4f} || Val Loss: {val_loss:.4f} | Val Dice: {val_dice:.4f}{star}", flush=True)
@@ -653,7 +653,7 @@ def train_baseline(
     # Lưu log
     for filename in ("baseline_training_history.json", "vinmec_unet_best_history.json"):
         with open(os.path.join(checkpoint_dir, filename), "w", encoding="utf-8") as stream:
-            json.dump(history, stream, indent=2)
+            json.dump(lich_su, stream, indent=2)
     with (Path(checkpoint_dir) / "run_config.json").open("w", encoding="utf-8") as stream:
         json.dump({
             "seed": seed,
@@ -665,7 +665,7 @@ def train_baseline(
             "optimizer": "AdamW(weight_decay=1e-4)",
             "scheduler": "CosineAnnealingLR(eta_min=1e-6)",
             "architecture": "StandardUNet(base_filters=32)",
-            "augmentation": "HorizontalFlip, RandomBrightnessContrast, Affine; train only",
+            "augmentation": "HorizontalFlip, RandomBrightnessContrast; train only; no geometric deformation",
             "split_identity_status": split_identity_status,
             "split_level": "image-level",
             "patient_level_independence_verified": False,
@@ -679,7 +679,7 @@ def train_baseline(
             "test_samples_held_out": json.loads(
                 (Path(splits_dir) / "manifest.json").read_text(encoding="utf-8")
             ).get("split_counts", {}).get("test"),
-            "best_epoch": next((row["epoch"] for row in reversed(history) if row["is_best"]), None),
+            "best_epoch": next((row["epoch"] for row in reversed(lich_su) if row["is_best"]), None),
             "best_validation_dice": best_val_dice,
             "duration_seconds": round(total_duration, 3),
             "split_sha256": {

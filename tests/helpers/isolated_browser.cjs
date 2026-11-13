@@ -67,15 +67,14 @@ function removeRuntime(runtime) {
 
 exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
   const root = path.resolve(__dirname, '../..');
-  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'ova-safety-e2e-'));
+  const runtime = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ova-safety-e2e-')));
   const listener = net.createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const password = 'synthetic-safety-doctor-2026';
-  const adminPassword = 'synthetic-safety-admin-2026';
-  const reviewerPassword = 'synthetic-safety-reviewer-2026';
-  const python = process.env.PYTHON || path.join(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  const jwtSecret = 'synthetic-safety-jwt-secret-2026-10-25';
+  const defaultPython = path.resolve(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  const python = process.env.PYTHON || defaultPython;
   const readyFile = path.join(runtime, 'server-ready.json');
   const instanceToken = randomBytes(32).toString('hex');
   const child = spawn(python, ['tests/serve_isolated_app.py'], { cwd: root,
@@ -85,17 +84,20 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
       APP_SYNTHETIC_DEMO_MODE: syntheticFixtureDir ? 'true' : 'false',
       APP_SYNTHETIC_DEMO_FIXTURE_DIR: syntheticFixtureDir || '',
       APP_CORS_ORIGINS: '', DATABASE_URL: '',
-      APP_JWT_SECRET: 'synthetic-safety-jwt-secret-2026-10-25',
+      APP_JWT_SECRET: jwtSecret,
       APP_PATIENT_PID_HMAC_SECRET: 'synthetic-safety-hmac-secret-2026-10-25',
-      APP_DOCTOR_PASSWORD: password, APP_ADMIN_PASSWORD: adminPassword,
-      APP_E2E_REVIEWER_PASSWORD: reviewerPassword,
+      APP_ADMIN_EMAIL: 'admin@example.test',
+      GOOGLE_CLIENT_ID: 'isolated-e2e-google-client',
       APP_DOCTOR_FACILITY_ID: 'fac-vinmec-times-city',
       APP_FEATURES: 'autofill,fast_review,cdss_background,uncertainty_overlay',
       HOST: '127.0.0.1', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   // Startup diagnostics intentionally omit environment/credentials and database contents.
   let output = '';
   child.stdout.on('data', data => { output = (output + data).slice(-2000); });
-  child.stderr.on('data', data => { output = (output + data).slice(-2000); });
+  child.stderr.on('data', data => {
+    process.stderr.write(data);
+    output = (output + data).slice(-2000);
+  });
   const base = `http://127.0.0.1:${port}`;
   let browser;
   try {
@@ -115,14 +117,21 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
     if (!ready) throw Error('Isolated server did not become ready');
-    browser = await chromium.launch({ headless: process.env.E2E_HEADED !== 'true',
-      executablePath: process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : undefined) });
+    const chromeExecutable = process.env.CHROME_PATH
+      || ['C:/Program Files/Google/Chrome/Application/chrome.exe',
+          path.join(process.env.LOCALAPPDATA || '', 'ms-playwright/chromium-1248/chrome-win64/chrome.exe'),
+          path.join(process.env.LOCALAPPDATA || '', 'ms-playwright/chromium-1243/chrome-win64/chrome.exe'),
+          'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']
+          .find(p => fs.existsSync(p));
+    browser = await chromium.launch({
+      headless: process.env.E2E_HEADED !== 'true',
+      executablePath: chromeExecutable,
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    });
     return {
       browser,
       base,
-      password,
-      adminPassword,
-      reviewerPassword,
+      jwtSecret,
       runtime,
       close: async () => {
         const cleanupErrors = [];

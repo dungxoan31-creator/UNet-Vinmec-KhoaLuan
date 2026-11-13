@@ -2,8 +2,9 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from backend.schemas.schemas import VisitNumber
+
 from backend.db.database import Base, StudyModel
+from backend.schemas.schemas import VisitNumber
 
 
 @pytest.mark.parametrize('value', ['000001', '012345', '999999'])

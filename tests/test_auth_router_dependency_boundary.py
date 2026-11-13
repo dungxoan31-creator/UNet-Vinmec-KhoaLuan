@@ -11,13 +11,13 @@ def test_routers_do_not_import_security_dependencies_from_auth_router():
     modules = [*router_dir.glob("*.py"), ROOT / "backend" / "app" / "main.py"]
     violations = []
 
-    for path in modules:
-        if path.name in {"__init__.py", "auth.py"}:
+    for duong_dan in modules:
+        if duong_dan.name in {"__init__.py", "auth.py"}:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = ast.parse(duong_dan.read_text(encoding="utf-8"), filename=str(duong_dan))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "backend.app.routers.auth":
-                violations.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+                violations.append(f"{duong_dan.relative_to(ROOT)}:{node.lineno}")
 
     assert violations == [], "Routers import shared auth/security functions from auth router: " + ", ".join(violations)
 
@@ -30,8 +30,6 @@ def test_auth_router_reexports_moved_helpers_for_existing_consumers():
         "get_current_user",
         "require_admin",
         "require_clinical",
-        "hash_password",
-        "verify_password",
         "create_access_token",
     ):
         assert getattr(auth, name) is getattr(security, name)

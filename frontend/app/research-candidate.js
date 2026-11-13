@@ -10,8 +10,8 @@ const CANDIDATE_COLOR = [255, 193, 89];
 const BACKGROUND_COLOR = [20, 26, 36];
 const overlayCanvases = new WeakMap();
 
-function selectMarkup(name, label, options) {
-  return `<label class="field" for="researchCandidate-${name}">${label}
+function selectMarkup(name, nhan, options) {
+  return `<label class="field" for="researchCandidate-${name}">${nhan}
     <select id="researchCandidate-${name}" name="${name}" autocomplete="off" required>
       <option value="">-- Chưa chọn --</option>${options
         .map(([value, text]) => `<option value="${value}">${text}</option>`)
@@ -47,14 +47,14 @@ export function researchCandidateMarkup() {
   </details>`;
 }
 
-function isMask(mask) {
-  if (!(mask instanceof Uint8Array) || mask.length !== MASK_LENGTH) return false;
-  for (const value of mask) if (value !== 0 && value !== 1) return false;
+function isMask(matNa) {
+  if (!(matNa instanceof Uint8Array) || matNa.length !== MASK_LENGTH) return false;
+  for (const value of matNa) if (value !== 0 && value !== 1) return false;
   return true;
 }
 
-function cloneMask(mask) {
-  return isMask(mask) ? new Uint8Array(mask) : null;
+function cloneMask(matNa) {
+  return isMask(matNa) ? new Uint8Array(matNa) : null;
 }
 
 function sameMask(left, right) {
@@ -112,17 +112,17 @@ function readParameters(elements) {
   };
 }
 
-function paintMask(canvas, mask, color, sourceCanvas = null) {
+function paintMask(canvas, matNa, color, sourceCanvas = null) {
   const context = canvas?.getContext?.("2d");
   if (!context) return;
-  if (sourceCanvas && mask && typeof context.drawImage === "function") {
+  if (sourceCanvas && matNa && typeof context.drawImage === "function") {
     context.clearRect(0, 0, 512, 512);
     context.drawImage(sourceCanvas, 0, 0, 512, 512);
   }
   const frame = context.createImageData(512, 512);
   for (let pixel = 0; pixel < MASK_LENGTH; pixel++) {
     const offset = pixel * 4;
-    const foreground = Boolean(mask?.[pixel]);
+    const foreground = Boolean(matNa?.[pixel]);
     const tint = foreground ? color : BACKGROUND_COLOR;
     frame.data[offset] = tint[0];
     frame.data[offset + 1] = tint[1];
@@ -251,7 +251,7 @@ export function bindResearchCandidate(
     const abortOnRoute = () => controller.abort();
     signal?.addEventListener("abort", abortOnRoute, { once: true });
     try {
-      const response = await request("/api/v1/segment/candidate", {
+      const phanHoi = await request("/api/v1/segment/candidate", {
         method: "POST",
         body: {
           study_id: context.studyId,
@@ -268,9 +268,9 @@ export function bindResearchCandidate(
         !sameContext(context, contextNow())
       ) return;
 
-      const responseBaseline = decode(response?.baseline_mask_rle);
-      const candidateMask = decode(response?.candidate_mask_rle);
-      if (response?.success !== true || !sameMask(responseBaseline, baselineMask)) {
+      const responseBaseline = decode(phanHoi?.baseline_mask_rle);
+      const matNaUngVien = decode(phanHoi?.candidate_mask_rle);
+      if (phanHoi?.success !== true || !sameMask(responseBaseline, baselineMask)) {
         setStatus("Nguồn mask đã thay đổi hoặc phản hồi không khớp. Candidate bị loại bỏ; mask hiện tại được giữ nguyên.", "ERROR");
         return;
       }
@@ -278,14 +278,14 @@ export function bindResearchCandidate(
       preview = {
         context: { ...context },
         baselineMask,
-        candidateMask,
+        candidateMask: matNaUngVien,
         parameters,
-        provenance: response.provenance && typeof response.provenance === "object"
-          ? { ...response.provenance }
+        provenance: phanHoi.provenance && typeof phanHoi.provenance === "object"
+          ? { ...phanHoi.provenance }
           : {},
       };
       paintMask(baselineCanvas, baselineMask, BASELINE_COLOR, context.sourceCanvas);
-      paintMask(candidateCanvas, candidateMask, CANDIDATE_COLOR, context.sourceCanvas);
+      paintMask(candidateCanvas, matNaUngVien, CANDIDATE_COLOR, context.sourceCanvas);
       const provenance = preview.provenance;
       const modelVersion = typeof provenance.model_version === "string" && provenance.model_version.trim()
         ? provenance.model_version.trim().slice(0, 100)
@@ -294,7 +294,7 @@ export function bindResearchCandidate(
         provenance.algorithm_version === "1.0.0"
         ? "explicit_morphology_candidate v1.0.0"
         : "candidate không xác định phiên bản";
-      if (!candidateMask.some((value) => value === 1) && baselineMask.some((value) => value === 1))
+      if (!matNaUngVien.some((value) => value === 1) && baselineMask.some((value) => value === 1))
         setStatus(`Candidate đã loại toàn bộ vùng foreground; chỉ xem, không thể áp dụng. Nguồn prediction ${context.predictionId}; model ${modelVersion}; ${algorithmVersion}.`, "PREVIEW_ONLY");
       else
         setStatus(`Đang xem candidate cạnh mask AI gốc. Nguồn prediction ${context.predictionId}; model ${modelVersion}; ${algorithmVersion}. Chưa thay đổi mask chỉnh sửa hoặc lưu hồ sơ.`, "PREVIEW");

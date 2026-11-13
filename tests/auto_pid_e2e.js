@@ -1,6 +1,7 @@
 /* Verify that normal intake creates facility-directory records without inventing patient IDs. */
 const assert = require('node:assert/strict');
 const {startIsolatedBrowser} = require('./helpers/isolated_browser.cjs');
+const {signInWithGoogle} = require('./helpers/google_auth_e2e.cjs');
 
 (async () => {
   const server = await startIsolatedBrowser();
@@ -8,11 +9,7 @@ const {startIsolatedBrowser} = require('./helpers/isolated_browser.cjs');
     const page = await server.browser.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(server.base + '/#login');
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
+    await signInWithGoogle(page, server.base, 'doctor');
     await page.evaluate(() => {location.hash = '#intake';});
     await page.locator('.intake-patient-list').waitFor();
     assert.equal(await page.locator('[data-select]').count(), 0);

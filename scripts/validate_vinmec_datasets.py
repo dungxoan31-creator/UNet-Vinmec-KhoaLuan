@@ -62,11 +62,11 @@ def _paths_for_role(target_role: str, target: str) -> dict[str, str]:
 
 def _inventory(root: Path, name: str) -> dict:
     base = root / "dataset" / name
-    files = [p for p in base.rglob("*") if p.is_file()] if base.is_dir() else []
-    extensions = Counter(p.suffix.lower() or "<no-extension>" for p in files)
+    danh_sach_tep = [p for p in base.rglob("*") if p.is_file()] if base.is_dir() else []
+    extensions = Counter(p.suffix.lower() or "<no-extension>" for p in danh_sach_tep)
     return {
         "exists": base.is_dir(),
-        "file_count": len(files),
+        "file_count": len(danh_sach_tep),
         "extension_counts": dict(sorted(extensions.items())),
         "directories": sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_dir()),
     }
@@ -85,21 +85,21 @@ def _load_m1_source_warnings(root: Path) -> list[dict[str, str]]:
         if not csv_path.is_file():
             continue
         with csv_path.open(newline="", encoding="utf-8-sig") as stream:
-            for record in csv.DictReader(stream):
-                if record.get("is_empty_mask", "").lower() != "true":
+            for ban_ghi in csv.DictReader(stream):
+                if ban_ghi.get("is_empty_mask", "").lower() != "true":
                     continue
-                image = resolve_dataset_path(root, record["image_path"])
-                fallback_path = resolve_dataset_path(root, record["mask_path"])
+                anh = resolve_dataset_path(root, ban_ghi["image_path"])
+                fallback_path = resolve_dataset_path(root, ban_ghi["mask_path"])
                 fallback_array = read_image(fallback_path, -1) if fallback_path.is_file() else None
                 native = None
                 for image_part, target_part in adapters:
                     marker = f"/ {image_part}/".replace(" ", "")
-                    image_text = image.as_posix()
+                    image_text = anh.as_posix()
                     if marker in image_text:
                         native = Path(image_text.replace(marker, f"/{target_part}/")).with_suffix(".PNG")
                         break
                 native_array = read_image(native, -1) if native and native.is_file() else None
-                image_array = read_image(image, -1) if image.is_file() else None
+                image_array = read_image(anh, -1) if anh.is_file() else None
                 target_pixels = int(np.count_nonzero(native_array)) if native_array is not None else None
                 shape_matches = bool(
                     native_array is not None
@@ -109,12 +109,12 @@ def _load_m1_source_warnings(root: Path) -> list[dict[str, str]]:
                 rows.append({
                     "dataset": "vinmec_ovarian",
                     "group": "M1_derived_empty_mask",
-                    "case_id": record.get("case_id", ""),
-                    "sample_id": Path(record.get("image_path", "")).stem,
-                    "image_path": record.get("image_path", ""),
+                    "case_id": ban_ghi.get("case_id", ""),
+                    "sample_id": Path(ban_ghi.get("image_path", "")).stem,
+                    "image_path": ban_ghi.get("image_path", ""),
                     "annotation_path": "",
                     "label_path": native.relative_to(root).as_posix() if native else "",
-                    "mask_path": record.get("mask_path", ""),
+                    "mask_path": ban_ghi.get("mask_path", ""),
                     "fallback_mask_exists": str(fallback_path.is_file()).lower(),
                     "fallback_mask_readable": str(fallback_array is not None).lower(),
                     "fallback_mask_empty": str(fallback_array is not None and not np.any(fallback_array)).lower(),
@@ -123,7 +123,7 @@ def _load_m1_source_warnings(root: Path) -> list[dict[str, str]]:
                     "native_target_pixels": str(target_pixels) if target_pixels is not None else "",
                     "native_target_shape_matches": str(shape_matches).lower(),
                     "split": split,
-                    "patient_id": record.get("patient_id", ""),
+                    "patient_id": ban_ghi.get("patient_id", ""),
                     "status": "derived_empty_mask_requires_source_label_review",
                     "reason": "M1 split CSV explicitly maps the fallback mask to this image; the mapped native source label is recorded separately and is not replaced or treated as a verified ground truth.",
                 })
@@ -136,13 +136,13 @@ def _read_csv_assignments(root: Path, csv_path: Path, split: str, assignments: d
     with csv_path.open(newline="", encoding="utf-8-sig") as stream:
         for row in csv.DictReader(stream):
             rel = row.get("image_path", "")
-            image = resolve_dataset_path(root, rel).resolve() if rel and not Path(rel).is_absolute() else Path(rel)
-            if not image.is_file():
+            anh = resolve_dataset_path(root, rel).resolve() if rel and not Path(rel).is_absolute() else Path(rel)
+            if not anh.is_file():
                 continue
-            digest = sha256(image)
+            digest = sha256(anh)
             assignment = (split, csv_path.as_posix())
             assignments[digest].add(assignment)
-            details[digest].append({"split": split, "manifest": csv_path.relative_to(root).as_posix(), "image_path": image.relative_to(root).as_posix()})
+            details[digest].append({"split": split, "manifest": csv_path.relative_to(root).as_posix(), "image_path": anh.relative_to(root).as_posix()})
 
 
 def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[str, str]]]]:
@@ -169,7 +169,7 @@ def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[
     # only within their own modality directory; numeric IDs are never joined
     # between different roots or modalities.
     for modality in ("2d", "3d"):
-        image_dir = root / "dataset/Vinmec" / f"Vinmec_{modality}" / "images"
+        thu_muc_anh = root / "dataset/Vinmec" / f"Vinmec_{modality}" / "images"
         list_dir = root / "dataset/Vinmec" / f"Vinmec_{modality}"
         for split in ("train", "val"):
             split_file = list_dir / f"{split}.txt"
@@ -178,21 +178,21 @@ def _split_assignments(root: Path) -> tuple[dict[str, set], dict[str, list[dict[
             for line in split_file.read_text(encoding="utf-8-sig").splitlines():
                 token = line.strip().split()[0] if line.strip() else ""
                 stem = Path(token).stem
-                image = image_dir / f"{stem}.JPG"
-                if image.is_file():
-                    digest = sha256(image)
+                anh = thu_muc_anh / f"{stem}.JPG"
+                if anh.is_file():
+                    digest = sha256(anh)
                     assignments[digest].add((f"source_{split}", split_file.as_posix()))
-                    details[digest].append({"split": f"source_{split}", "manifest": split_file.relative_to(root).as_posix(), "image_path": image.relative_to(root).as_posix()})
+                    details[digest].append({"split": f"source_{split}", "manifest": split_file.relative_to(root).as_posix(), "image_path": anh.relative_to(root).as_posix()})
 
     # The materialized directory split provides exact per-image M1 membership.
     for split in ("train", "val", "test"):
-        image_dir = root / "dataset/vinmec_splits" / split / "images"
-        if image_dir.is_dir():
-            for image in image_dir.iterdir():
-                if image.is_file() and image.suffix.lower() in IMAGE_EXTENSIONS:
-                    digest = sha256(image)
+        thu_muc_anh = root / "dataset/vinmec_splits" / split / "images"
+        if thu_muc_anh.is_dir():
+            for anh in thu_muc_anh.iterdir():
+                if anh.is_file() and anh.suffix.lower() in IMAGE_EXTENSIONS:
+                    digest = sha256(anh)
                     assignments[digest].add((f"m1_{split}", "dataset/vinmec_splits"))
-                    details[digest].append({"split": f"m1_{split}", "manifest": "dataset/vinmec_splits", "image_path": image.relative_to(root).as_posix()})
+                    details[digest].append({"split": f"m1_{split}", "manifest": "dataset/vinmec_splits", "image_path": anh.relative_to(root).as_posix()})
     return assignments, details
 
 
@@ -219,8 +219,8 @@ def _source_test_row_count(rows: list[dict[str, str]] | None) -> int | None:
         return None
     count = 0
     for row in rows:
-        path = str(row.get("image_path") or "").replace("\\", "/").lower()
-        if "/test/" in f"/{path.strip('/')}/":
+        duong_dan = str(row.get("image_path") or "").replace("\\", "/").lower()
+        if "/test/" in f"/{duong_dan.strip('/')}/":
             count += 1
     return count
 
@@ -292,27 +292,27 @@ def _active_split_integrity(root: Path, observed_image_hashes: dict[Path, str] |
     for split, rows in rows_by_split.items():
         for row in rows or []:
             recorded_hash = str(row.get("image_sha256") or "").strip().lower()
-            valid_hash = len(recorded_hash) == 64 and all(char in "0123456789abcdef" for char in recorded_hash)
-            if valid_hash:
+            ma_bam_hop_le = len(recorded_hash) == 64 and all(char in "0123456789abcdef" for char in recorded_hash)
+            if ma_bam_hop_le:
                 declared_hashes[split].add(recorded_hash)
             else:
                 invalid_hash_rows += 1
-            patient_id = str(row.get("patient_id") or "").strip()
-            patient_ids_present += bool(patient_id)
-            if patient_id:
-                patient_ids_by_split[split].add(patient_id)
+            ma_benh_nhan = str(row.get("patient_id") or "").strip()
+            patient_ids_present += bool(ma_benh_nhan)
+            if ma_benh_nhan:
+                patient_ids_by_split[split].add(ma_benh_nhan)
 
-            image_path = resolve_dataset_path(root, str(row.get("image_path") or ""))
-            mask_path = resolve_dataset_path(root, str(row.get("mask_path") or ""))
-            image_exists, mask_exists = image_path.is_file(), mask_path.is_file()
+            duong_dan_anh = resolve_dataset_path(root, str(row.get("image_path") or ""))
+            duong_dan_mat_na = resolve_dataset_path(root, str(row.get("mask_path") or ""))
+            image_exists, mask_exists = duong_dan_anh.is_file(), duong_dan_mat_na.is_file()
             missing_images += not image_exists
             missing_masks += not mask_exists
             missing_pairs += not (image_exists and mask_exists)
             if image_exists:
-                resolved_image = image_path.resolve()
+                resolved_image = duong_dan_anh.resolve()
                 actual_hash = (observed_image_hashes or {}).get(resolved_image) or sha256(resolved_image)
                 actual_hashes[split].add(actual_hash)
-                if valid_hash and actual_hash.lower() != recorded_hash:
+                if ma_bam_hop_le and actual_hash.lower() != recorded_hash:
                     hash_mismatches += 1
 
     def overlap_count(hash_sets: dict[str, set[str]]) -> int:
@@ -447,17 +447,17 @@ def audit(root: Path, output_dir: Path) -> dict:
         root_role_counts[dataset_name][target_role] += counters["annotations"]
         for row in rows:
             image_rel_path, target_rel_path = row["image"], row["annotation"]
-            image_path = root / image_rel_path if image_rel_path and ";" not in image_rel_path else None
+            duong_dan_anh = root / image_rel_path if image_rel_path and ";" not in image_rel_path else None
             target_path = root / target_rel_path if target_rel_path and ";" not in target_rel_path else None
-            image_hash = sha256(image_path) if image_path and image_path.is_file() else ""
-            if image_hash:
-                image_occurrences[image_hash].append((dataset_name, image_rel_path))
-            if image_path and image_path.is_file():
-                image_array = read_image(image_path, -1)
+            ma_bam_anh = sha256(duong_dan_anh) if duong_dan_anh and duong_dan_anh.is_file() else ""
+            if ma_bam_anh:
+                image_occurrences[ma_bam_anh].append((dataset_name, image_rel_path))
+            if duong_dan_anh and duong_dan_anh.is_file():
+                image_array = read_image(duong_dan_anh, -1)
                 if image_array is not None:
                     channels = image_array.shape[2] if image_array.ndim == 3 else 1
                     channel_stats[group_name]["image_channels"][str(channels)] += 1
-                    channel_stats[group_name]["image_formats"][image_path.suffix.lower()] += 1
+                    channel_stats[group_name]["image_formats"][duong_dan_anh.suffix.lower()] += 1
             if target_path and target_path.is_file():
                 target_array = read_image(target_path, -1)
                 if target_array is not None:
@@ -474,7 +474,7 @@ def audit(root: Path, output_dir: Path) -> dict:
                 **_paths_for_role(target_role, target_rel_path),
                 "target_role": target_role,
                 "split": split,
-                "image_sha256": image_hash,
+                "image_sha256": ma_bam_anh,
                 "status": row["status"],
                 "issue": "",
             }

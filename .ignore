@@ -1,0 +1,12 @@
+# Search-context filter for ripgrep-based tools (Grep/Glob). Not a delete: files stay on disk and
+# remain readable by explicit path. Harness discovers skills by Python walk, not ripgrep, so this
+# does not hide skills from the harness.
+
+# Vendored harness docs (skill/rule text, read on demand by explicit path)
+harness/plugins/**/*.md
+
+# Generated, state, and dependency trees
+.harness/state/
+node_modules/
+graphify-out/converted/
+.superpowers/

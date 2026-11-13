@@ -78,12 +78,12 @@ def test_physiologic_policy_boundary_is_versioned_and_explicit(diameter, expecte
 
 def test_empty_api_request_does_not_use_example_schema_defaults():
     with TestClient(app) as client:
-        response = client.post("/api/v1/cdss/evaluate", json={})
-    assert response.status_code == 200
-    assert response.json()["orads_stratification"]["category"] is None
-    assert response.json()["status"] == "INSUFFICIENT_DATA"
-    assert response.json()["adnex_evaluation"]["status"] == "NOT_EVALUATED"
-    assert response.json()["adnex_evaluation"]["probabilities"] is None
+        phan_hoi = client.post("/api/v1/cdss/evaluate", json={})
+    assert phan_hoi.status_code == 200
+    assert phan_hoi.json()["orads_stratification"]["category"] is None
+    assert phan_hoi.json()["status"] == "INSUFFICIENT_DATA"
+    assert phan_hoi.json()["adnex_evaluation"]["status"] == "NOT_EVALUATED"
+    assert phan_hoi.json()["adnex_evaluation"]["probabilities"] is None
 
 
 def test_cdss_request_model_has_no_fabricated_clinical_defaults():
@@ -105,26 +105,26 @@ def test_engine_fails_closed_for_non_object_findings(findings):
 
 def test_cdss_api_rejects_findings_with_the_wrong_top_level_type():
     with TestClient(app) as client:
-        response = client.post("/api/v1/cdss/evaluate", json={"vision_findings": []})
+        phan_hoi = client.post("/api/v1/cdss/evaluate", json={"vision_findings": []})
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 def test_cdss_api_rejects_unknown_top_level_fields_instead_of_ignoring_typoed_inputs():
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={"adnex_input": {"model_variant": "WITH_CA125"}},
         )
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 def test_cdss_api_does_not_apply_iota_without_eligibility_context():
     descriptors = {feature: False for feature in IOTA_B_FEATURES + IOTA_M_FEATURES}
     descriptors["b3_acoustic_shadows"] = True
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={
                 "vision_findings": {
@@ -137,9 +137,9 @@ def test_cdss_api_does_not_apply_iota_without_eligibility_context():
             },
         )
 
-    assert response.status_code == 200
-    assert response.json()["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
-    assert response.json()["iota_evaluation"]["eligibility_status"] == "NOT_CONFIRMED"
+    assert phan_hoi.status_code == 200
+    assert phan_hoi.json()["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    assert phan_hoi.json()["iota_evaluation"]["eligibility_status"] == "NOT_CONFIRMED"
 
 
 def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
@@ -235,14 +235,14 @@ def test_unknown_vision_fields_block_adnex_probabilities():
 def test_cdss_api_fails_closed_for_unknown_nested_finding_fields():
     findings = _physiologic_follicle_findings(wall_irreglar=True)
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={"vision_findings": findings, "patient_context": {"is_premenopausal": True}},
         )
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "UNSUPPORTED_PATTERN"
-    assert response.json()["orads_stratification"]["category"] is None
+    assert phan_hoi.status_code == 200
+    assert phan_hoi.json()["status"] == "UNSUPPORTED_PATTERN"
+    assert phan_hoi.json()["orads_stratification"]["category"] is None
 
 
 def test_conflicting_special_lesion_types_fail_closed_instead_of_selecting_first_rule():
@@ -315,9 +315,9 @@ def test_simple_cyst_rule_rejects_size_boundaries_and_nonfinite_values():
         "has_ascites": False,
         "has_peritoneal_nodules": False,
     }
-    for diameter in (30.0, 0, -5, float("nan"), float("inf"), True):
+    for duong_kinh in (30.0, 0, -5, float("nan"), float("inf"), True):
         result = CDSSReasoningEngine().evaluate_case(
-            {**base, "max_diameter_mm": diameter}, {}
+            {**base, "max_diameter_mm": duong_kinh}, {}
         )
         assert result["orads_stratification"]["category"] is None
 
@@ -696,7 +696,7 @@ def test_cdss_api_fails_closed_for_malformed_iota_descriptor_types():
         "iota_simple_rules": {"m2_ascites": "true"},
     }
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={
                 "vision_findings": findings,
@@ -704,8 +704,8 @@ def test_cdss_api_fails_closed_for_malformed_iota_descriptor_types():
             },
         )
 
-    assert response.status_code == 200
-    result = response.json()
+    assert phan_hoi.status_code == 200
+    result = phan_hoi.json()
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
     assert result["iota_evaluation"]["invalid_feature_inputs"] == [
@@ -723,13 +723,13 @@ def test_confirmed_typical_dermoid_shadowing_matches_orads_two():
 
 def test_cdss_api_matches_only_explicitly_confirmed_typical_dermoid():
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={"vision_findings": _typical_dermoid_findings(), "patient_context": {}},
         )
 
-    assert response.status_code == 200
-    result = response.json()
+    assert phan_hoi.status_code == 200
+    result = phan_hoi.json()
     assert result["orads_stratification"]["category"] == "O-RADS 2"
     assert result["orads_stratification"]["requires_clinician_confirmation"] is True
 
@@ -770,7 +770,7 @@ def test_atypical_or_incomplete_dermoid_descriptions_do_not_get_orads_category(c
 @pytest.mark.parametrize("echogenicity", ["complex", "unrecognized_descriptor"])
 def test_cdss_api_fails_closed_for_noncanonical_cyst_content(echogenicity):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/cdss/evaluate",
             json={
                 "vision_findings": _typical_dermoid_findings(
@@ -780,8 +780,8 @@ def test_cdss_api_fails_closed_for_noncanonical_cyst_content(echogenicity):
             },
         )
 
-    assert response.status_code == 200
-    assert response.json()["orads_stratification"]["category"] is None
+    assert phan_hoi.status_code == 200
+    assert phan_hoi.json()["orads_stratification"]["category"] is None
 
 
 def test_acoustic_shadowing_alone_does_not_classify_a_dermoid():
@@ -1069,6 +1069,6 @@ def test_adnex_api_evaluates_typed_request_and_keeps_incomplete_request_fail_clo
 )
 def test_adnex_api_rejects_unknown_fields_and_wrong_scalar_types(payload):
     with TestClient(app) as client:
-        response = client.post("/api/v1/cdss/evaluate", json=payload)
+        phan_hoi = client.post("/api/v1/cdss/evaluate", json=payload)
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422

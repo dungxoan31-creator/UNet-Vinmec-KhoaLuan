@@ -96,16 +96,16 @@ export function validateStudyDate(dateStr) {
   return { valid: true, error: null };
 }
 
-export function validateMeasurement(val, { min = 0, max = 500, label = "Kích thước" } = {}) {
+export function validateMeasurement(val, { min = 0, max = 500, label: nhan = "Kích thước" } = {}) {
   if (val == null || val === "") {
     return { valid: true, error: null };
   }
   const num = Number(val);
   if (!Number.isFinite(num)) {
-    return { valid: false, error: `${label} phải là số hợp lệ.` };
+    return { valid: false, error: `${nhan} phải là số hợp lệ.` };
   }
   if (num < min || num > max) {
-    return { valid: false, error: `${label} phải nằm trong khoảng ${min} - ${max}.` };
+    return { valid: false, error: `${nhan} phải nằm trong khoảng ${min} - ${max}.` };
   }
   return { valid: true, error: null };
 }

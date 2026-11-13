@@ -2,16 +2,16 @@ import { state } from "./state.js";
 import { request } from "./api.js";
 import { modal, esc, toast } from "./ui.js";
 
-export async function inspectDicom(file, side) {
+export async function inspectDicom(tep, side) {
   if (state.capabilities.dicom_inspection !== true)
     return {
-      file,
+      file: tep,
       frame: null,
       label:
         "DICOM: máy chủ hiện chỉ nhận ảnh siêu âm một khung. Chưa có kiểm tra ẩn danh.",
     };
   const body = new FormData();
-  body.append("file", file);
+  body.append("file", tep);
   body.append("laterality", side);
   const result = await request("/api/uploads/inspect", {
     method: "POST",
@@ -25,19 +25,19 @@ export async function inspectDicom(file, side) {
     throw Error("Thông tin DICOM chưa đúng contract.");
   let frame = 0;
   if (result.number_of_frames > 1) {
-    const response = await request(
+    const phanHoi = await request(
       "/api/uploads/" + encodeURIComponent(result.upload_id) + "/frames",
     );
     if (
-      !Array.isArray(response.frames) ||
-      response.frames.length !== result.number_of_frames
+      !Array.isArray(phanHoi.frames) ||
+      phanHoi.frames.length !== result.number_of_frames
     )
       throw Error("Máy chủ chưa cung cấp đủ ảnh xem trước các khung.");
     frame = await new Promise((resolve) => {
       const d = modal(
         "Chọn khung DICOM · " + (side === "L" ? "Trái" : "Phải"),
         '<p>Mỗi bên dùng một ảnh tĩnh. Kiểm tra đúng mặt phẳng trước khi chọn.</p><div class="frame-grid">' +
-          response.frames
+          phanHoi.frames
             .map(
               (f, n) =>
                 `<label class="frame-option"><input type="radio" name="frame" value="${n}" ${n === 0 ? "checked" : ""}><img src="${esc(f.preview_base64)}" alt="Khung ${n + 1}"><span>Khung ${n + 1}</span></label>`,
@@ -68,7 +68,7 @@ export async function inspectDicom(file, side) {
       true,
     );
   return {
-    file,
+    file: tep,
     frame,
     upload_id: result.upload_id,
     anonymous_pid: result.anonymous_pid,

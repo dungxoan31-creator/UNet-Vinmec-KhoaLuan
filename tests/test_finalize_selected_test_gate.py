@@ -59,10 +59,10 @@ def test_partial_patient_evidence_does_not_attach_replay_to_official_selection(t
         encoding="utf-8",
     )
 
-    dataset_dir = tmp_path / "dataset"
-    dataset_dir.mkdir()
+    thu_muc_tap_du_lieu = tmp_path / "dataset"
+    thu_muc_tap_du_lieu.mkdir()
     for name in ("image.png", "mask.png"):
-        assert cv2.imwrite(str(dataset_dir / name), np.zeros((8, 8), dtype=np.uint8))
+        assert cv2.imwrite(str(thu_muc_tap_du_lieu / name), np.zeros((8, 8), dtype=np.uint8))
     for folder in (test_dir / "prediction_masks", test_dir / "comparison_panels"):
         assert cv2.imwrite(str(folder / "CASE-1.png"), np.zeros((8, 8), dtype=np.uint8))
     with (test_dir / "per_image.csv").open("w", newline="", encoding="utf-8") as stream:
@@ -91,5 +91,5 @@ def test_partial_patient_evidence_does_not_attach_replay_to_official_selection(t
     finalizer.main()
 
     assert json.loads(selection_path.read_text(encoding="utf-8")) == json.loads(original_selection)
-    report = json.loads((result_dir / "test_summary.json").read_text(encoding="utf-8"))
-    assert report["patient_level_independence_verified"] is False
+    bao_cao = json.loads((result_dir / "test_summary.json").read_text(encoding="utf-8"))
+    assert bao_cao["patient_level_independence_verified"] is False

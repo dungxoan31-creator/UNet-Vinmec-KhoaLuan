@@ -8,7 +8,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 
-test("frontend/app/navigation.js exposes capabilities modal trigger with accessible label", () => {
+test("navigation omits capabilities and evaluation menu entries while preserving direct routes", () => {
   const navCode = fs.readFileSync(path.join(rootDir, "frontend/app/navigation.js"), "utf8");
 
   // Verify import
@@ -18,29 +18,10 @@ test("frontend/app/navigation.js exposes capabilities modal trigger with accessi
     "navigation.js must import showCapabilitiesModal"
   );
 
-  // Verify trigger button presence in navigation
-  assert.match(
-    navCode,
-    /id="capabilitiesTrigger"/,
-    "navigation.js must contain #capabilitiesTrigger"
-  );
-  assert.match(
-    navCode,
-    /title="Năng lực AI & Trích dẫn khoa học"/,
-    "capabilitiesTrigger must have title tooltip"
-  );
-  assert.match(
-    navCode,
-    /aria-label="Năng lực AI & Trích dẫn khoa học"/,
-    "capabilitiesTrigger must have accessible aria-label"
-  );
-
-  // Verify click listener attached
-  assert.match(
-    navCode,
-    /\$\("#capabilitiesTrigger"\)\?\.addEventListener\("click",\s*\(\)\s*=>\s*\{\s*showCapabilitiesModal\(\);?\s*\}\)/,
-    "capabilitiesTrigger click listener must invoke showCapabilitiesModal()"
-  );
+  assert.doesNotMatch(navCode, /capabilitiesTrigger/);
+  const menuRoutes = navCode.match(/const routes = \{([\s\S]*?)\};/)[1];
+  assert.doesNotMatch(menuRoutes, /evaluation\s*:/);
+  assert.match(navCode, /renderEvaluation\(root\)/);
 
   // Verify capabilities route handling
   assert.match(

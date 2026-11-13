@@ -30,14 +30,14 @@ def main() -> None:
         raise ValueError("Missing or duplicate per-image results")
 
     def case_record(row: dict[str, str]) -> dict:
-        case_id = row["case_id"]
-        prediction = RESULT_DIR / "test/prediction_masks" / f"{case_id}.png"
-        panel = RESULT_DIR / "test/comparison_panels" / f"{case_id}.png"
-        if not prediction.is_file() or not panel.is_file() or not (ROOT / row["image_path"]).is_file() or not (ROOT / row["mask_path"]).is_file():
-            raise FileNotFoundError(f"Incomplete image, mask, prediction or panel for {case_id}")
+        ma_ca_benh = row["case_id"]
+        du_doan = RESULT_DIR / "test/prediction_masks" / f"{ma_ca_benh}.png"
+        panel = RESULT_DIR / "test/comparison_panels" / f"{ma_ca_benh}.png"
+        if not du_doan.is_file() or not panel.is_file() or not (ROOT / row["image_path"]).is_file() or not (ROOT / row["mask_path"]).is_file():
+            raise FileNotFoundError(f"Incomplete image, mask, prediction or panel for {ma_ca_benh}")
         fp, fn = int(row["fp"]), int(row["fn"])
         return {
-            "case_id": case_id,
+            "case_id": ma_ca_benh,
             "dice": float(row["dice"]),
             "iou": float(row["iou"]),
             "false_positive_pixels": fp,
@@ -45,14 +45,14 @@ def main() -> None:
             "dominant_pixel_error": "false_positive" if fp > fn else "false_negative" if fn > fp else "equal",
             "image_path": Path(row["image_path"]).as_posix(),
             "ground_truth_mask_path": Path(row["mask_path"]).as_posix(),
-            "prediction_mask_path": prediction.relative_to(ROOT).as_posix(),
+            "prediction_mask_path": du_doan.relative_to(ROOT).as_posix(),
             "comparison_panel_path": panel.relative_to(ROOT).as_posix(),
         }
 
     ranked = sorted(rows, key=lambda row: (-float(row["dice"]), row["case_id"]))
     worst = sorted(rows, key=lambda row: (float(row["dice"]), row["case_id"]))
     clinical = summary["clinical_summary"]
-    report = {
+    bao_cao = {
         "evidence_status": "PARTIALLY VERIFIED: image-level source Test; patient identity unavailable",
         "evaluation_scope": "retrospective_test_replay",
         "checkpoint_sha256": checksum,
@@ -79,9 +79,9 @@ def main() -> None:
         "full_metrics_path": "evaluation/retrain_2d_2026-10-03/test/summary.json",
         "per_image_metrics_path": "evaluation/retrain_2d_2026-10-03/test/per_image.csv",
     }
-    report_path = RESULT_DIR / "test_summary.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    duong_dan_bao_cao = RESULT_DIR / "test_summary.json"
+    duong_dan_bao_cao.write_text(json.dumps(bao_cao, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(bao_cao, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -82,8 +82,8 @@ def test_segment_returns_503_when_queue_full_without_blocking_event_loop(monkeyp
     from fastapi.testclient import TestClient
     from PIL import Image
 
-    from backend.app.main import app
     from backend.app.config import model_registry
+    from backend.app.main import app
     from backend.app.routers import v1_endpoints
     from tests.helpers.synthetic_inference import enable_synthetic_inference
 
@@ -101,7 +101,7 @@ def test_segment_returns_503_when_queue_full_without_blocking_event_loop(monkeyp
     output = BytesIO()
     Image.fromarray(np.full((128, 128), 64, dtype=np.uint8)).save(output, format="PNG")
     with TestClient(app) as client:
-        response = client.post("/api/v1/segment", files={"file": ("synthetic.png", output.getvalue(), "image/png")})
-    assert response.status_code == 503
-    assert response.headers["retry-after"] == "2"
-    assert "synthetic queue full" not in response.text
+        phan_hoi = client.post("/api/v1/segment", files={"file": ("synthetic.png", output.getvalue(), "image/png")})
+    assert phan_hoi.status_code == 503
+    assert phan_hoi.headers["retry-after"] == "2"
+    assert "synthetic queue full" not in phan_hoi.text

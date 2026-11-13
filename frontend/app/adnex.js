@@ -52,7 +52,7 @@ export function isRenderableAdnexEvaluation(evaluation) {
 
 export function adnexPanelMarkup(disabled = false) {
   return `<details id="adnexPanel" class="adnex-panel">
-    <summary><span>Mô hình IOTA ADNEX</span><span id="adnexSide" class="muted small"></span></summary>
+    <summary><span>Đánh giá nâng cao (IOTA ADNEX)</span><span id="adnexSide" class="muted small"></span></summary>
     <div class="adnex-content">
       <p class="adnex-ruo-note">Kết quả tính toán theo mô hình IOTA ADNEX từ các thông số siêu âm do bác sĩ ghi nhận.</p>
       <form id="adnexForm">
@@ -238,13 +238,13 @@ export function bindAdnexPanel(root, { getContext, canEvaluate, routeSignal }) {
     const list = document.createElement("dl");
     list.id = "adnexProbabilityList";
     list.className = "adnex-probabilities";
-    for (const [key, label] of OUTCOMES) {
+    for (const [key, nhan] of OUTCOMES) {
       const row = document.createElement("div");
       const term = document.createElement("dt");
       const value = document.createElement("dd");
       const probability = evaluation.probabilities[key];
       row.dataset.adnexProbability = String(probability);
-      term.textContent = label;
+      term.textContent = nhan;
       value.textContent = Number.isFinite(probability)
         ? new Intl.NumberFormat("vi-VN", {
             style: "percent",
@@ -312,11 +312,11 @@ export function bindAdnexPanel(root, { getContext, canEvaluate, routeSignal }) {
       }
       if (!form.reportValidity()) return;
 
-      const diameter = Number(form.elements.max_lesion_diameter_mm.value);
+      const duongKinh = Number(form.elements.max_lesion_diameter_mm.value);
       const solidDiameter = Number(form.elements.largest_solid_component_mm.value);
       const ca125Value = Number(caInput.value);
       form.elements.largest_solid_component_mm.setCustomValidity(
-        solidDiameter > diameter
+        solidDiameter > duongKinh
           ? "Đường kính phần đặc không thể lớn hơn đường kính toàn khối."
           : "",
       );
@@ -337,7 +337,7 @@ export function bindAdnexPanel(root, { getContext, canEvaluate, routeSignal }) {
         assessment_source: "clinician",
         modality: "ultrasound_2d",
         ultrasound_exam_complete: boolean("ultrasound_exam_complete"),
-        max_lesion_diameter_mm: diameter,
+        max_lesion_diameter_mm: duongKinh,
         largest_solid_component_mm: solidDiameter,
         cyst_locules_count: Number(form.elements.cyst_locules_count.value),
         papillary_projections_count: Number(
@@ -366,7 +366,7 @@ export function bindAdnexPanel(root, { getContext, canEvaluate, routeSignal }) {
       fields.disabled = true;
 
       try {
-        const response = await request("/api/v1/cdss/evaluate", {
+        const phanHoi = await request("/api/v1/cdss/evaluate", {
           method: "POST",
           body: { adnex_inputs: adnexInputs },
           signal: currentController.signal,
@@ -378,7 +378,7 @@ export function bindAdnexPanel(root, { getContext, canEvaluate, routeSignal }) {
           current.imageId !== context.imageId
         )
           return;
-        renderEvaluation(response.adnex_evaluation);
+        renderEvaluation(phanHoi.adnex_evaluation);
       } catch (error) {
         if (error.name !== "AbortError" && sequence === requestSequence) {
           showStatus(error.message || "Không tính được ADNEX; thử lại sau.", "ERROR");

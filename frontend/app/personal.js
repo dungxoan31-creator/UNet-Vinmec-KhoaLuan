@@ -1,5 +1,4 @@
 import { state, preferences } from "./state.js";
-import { applySessionResponse } from "./auth.js";
 import { request } from "./api.js";
 import { $, esc, field, pageHead, button, modal, toast } from "./ui.js";
 import { startTour } from "./onboarding.js";
@@ -31,50 +30,7 @@ export function renderPersonal(root, route) {
         "Hồ sơ cá nhân",
         "Thông tin tài khoản được đơn vị quản trị cấp.",
       ) +
-      `<section class="panel"><div class="panel-body" style="max-width:560px">${field("Tên hiển thị", "full_name", "text", state.user.full_name, "readonly")}${field("Tài khoản", "username", "text", state.user.username, "readonly")}${field("Khoa", "department", "text", state.user.department, "readonly")}${button("Đổi mật khẩu", "change-password")}</div></section>`;
-    $("[data-action=change-password]").onclick = () =>
-      modal(
-        "Đổi mật khẩu",
-        field(
-          "Mật khẩu hiện tại",
-          "current_password",
-          "password",
-          "",
-          'required autocomplete="current-password"',
-        ) +
-          field(
-            "Mật khẩu mới",
-            "new_password",
-            "password",
-            "",
-            'required minlength="10" autocomplete="new-password"',
-          ) +
-          field(
-            "Nhập lại mật khẩu mới",
-            "confirmation",
-            "password",
-            "",
-            'required autocomplete="new-password"',
-          ) +
-          '<button type="submit" class="btn primary">Đổi mật khẩu</button>',
-        async (e, d) => {
-          const data = Object.fromEntries(new FormData(e.target));
-          data.old_password = data.current_password;
-          if (data.new_password !== data.confirmation)
-            return toast("Mật khẩu xác nhận không trùng.", true);
-          try {
-            const result = await request("/api/auth/change-password", {
-              method: "POST",
-              body: data,
-            });
-            applySessionResponse(result);
-            d.close();
-            toast("Đã đổi mật khẩu.");
-          } catch (err) {
-            toast(err.message, true);
-          }
-        },
-      );
+      `<section class="panel"><div class="panel-body" style="max-width:560px">${field("Tên hiển thị", "full_name", "text", state.user.full_name, "readonly")}${field("Tài khoản", "username", "text", state.user.username, "readonly")}${field("Khoa", "department", "text", state.user.department, "readonly")}</div></section>`;
   } else if (route === "preferences") {
     root.innerHTML =
       pageHead("Tùy chọn", "Lưu riêng trên thiết bị này.") +

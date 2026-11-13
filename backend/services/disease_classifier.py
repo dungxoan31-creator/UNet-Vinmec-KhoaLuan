@@ -36,7 +36,7 @@ class DiseaseClassifierService:
         if image.ndim == 3 and image.shape[2] == 1:
             image = image[:, :, 0]
 
-        measurements = {
+        danh_sach_phep_do = {
             "lesion_detected": False, "area_px": 0,
             "equivalent_diameter_px": 0.0, "equivalent_diameter_mm": None,
             "max_diameter_mm": None, "area_cm2": None,
@@ -51,12 +51,12 @@ class DiseaseClassifierService:
             area = int(binary.sum())
             spacing = normalize_pixel_spacing(pixel_spacing_mm)
             equivalent = float(np.sqrt(4 * area / np.pi))
-            measurements.update(lesion_detected=area > 0, area_px=area, equivalent_diameter_px=round(equivalent, 2))
+            danh_sach_phep_do.update(lesion_detected=area > 0, area_px=area, equivalent_diameter_px=round(equivalent, 2))
             if spacing is not None and area > 0:
                 contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 dominant = max(contours, key=cv2.contourArea)
                 dimensions = cv2.minAreaRect(dominant)[1]
-                measurements.update(
+                danh_sach_phep_do.update(
                     equivalent_diameter_mm=round(equivalent * spacing, 2),
                     max_diameter_mm=round(max(dimensions) * spacing, 2),
                     area_cm2=round(area * spacing**2 / 100, 3),
@@ -64,10 +64,10 @@ class DiseaseClassifierService:
 
         result = self.classifier.predict(image)
         ranked = sorted(result.get("probabilities", {}).items(), key=lambda item: item[1], reverse=True)
-        label = result.get("suggested_label")
+        nhan = result.get("suggested_label")
         return {
             **result,
-            "suggested_label_vi": LESION_VI_MAP.get(label) if label else None,
+            "suggested_label_vi": LESION_VI_MAP.get(nhan) if nhan else None,
             "confidence": ranked[0][1] if ranked else 0.0,
             "top3": [(key, LESION_VI_MAP.get(key, key), value) for key, value in ranked[:3]],
             "abstain": result["status"] != "PREDICTED",
@@ -76,5 +76,5 @@ class DiseaseClassifierService:
             ),
             "pathology_category": None,
             "is_malignant_suspected": None,
-            "mask_measurements": measurements,
+            "mask_measurements": danh_sach_phep_do,
         }

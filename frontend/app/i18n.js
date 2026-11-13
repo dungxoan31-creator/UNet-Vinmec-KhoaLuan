@@ -57,6 +57,7 @@ export const statusLabels = {
   REVIEWED: "Đã lưu rà soát",
   SIGNED_PRELIM: "Chờ đối chiếu",
   APPROVED: "Đã duyệt",
+  PENDING_RECONFIRMATION: "Cần xác nhận lại",
   REJECTED: "Cần xem lại",
   LOCKED: "Đã khóa nội bộ",
 };

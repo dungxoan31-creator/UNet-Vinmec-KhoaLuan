@@ -37,9 +37,9 @@ def _follicle_case(diameter_mm: float) -> dict:
 def build_rows() -> list[dict[str, str]]:
     engine = CDSSReasoningEngine()
     rows = []
-    for diameter in (29.9, 30.0, 30.1):
-        result = engine.evaluate_case(_follicle_case(diameter), {"is_premenopausal": True})
-        if diameter <= 30.0:
+    for duong_kinh in (29.9, 30.0, 30.1):
+        result = engine.evaluate_case(_follicle_case(duong_kinh), {"is_premenopausal": True})
+        if duong_kinh <= 30.0:
             acr_descriptor = "Premenopausal physiologic follicle ≤3 cm; O-RADS 1 descriptor"
             proposed_effect = (
                 "Eligible only for the existing clinician-confirmed follicle path after local sign-off; "
@@ -50,7 +50,7 @@ def build_rows() -> list[dict[str, str]]:
             proposed_effect = "No inclusive-boundary change; do not infer another O-RADS category from size alone"
         rows.append(
             {
-                "diameter_mm": f"{diameter:.1f}",
+                "diameter_mm": f"{duong_kinh:.1f}",
                 "current_project_status": result["status"],
                 "current_project_category": result["orads_stratification"].get("category") or "",
                 "acr_v2022_descriptor": acr_descriptor,

@@ -1,17 +1,18 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
 from backend.app.routers import cases as cases_router_module
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     ImageModel,
-    PatientModel,
     SessionLocal,
     StudyModel,
     UserModel,
@@ -38,7 +39,7 @@ def r4_test_env():
         full_name="Dr. R4 Tester",
         role="DOCTOR",
         facility_id=fac.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     test_db.add(doc)
@@ -168,13 +169,13 @@ def test_case_detail_carries_facility_report_header_and_saved_laterality_status(
     env["study"].contralateral_status = "NOT_VISUALIZED"
     env["db"].commit()
 
-    response = env["client"].get(
+    phan_hoi = env["client"].get(
         f"/api/cases/{env['study'].id}",
         headers=env["headers"],
     )
 
-    assert response.status_code == 200, response.text
-    payload = response.json()
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    payload = phan_hoi.json()
     assert payload["report_header"] == "R4 Imaging Unit"
     assert payload["ovary_side"] == "LEFT"
     assert payload["contralateral_status"] == "NOT_VISUALIZED"

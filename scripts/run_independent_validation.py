@@ -47,14 +47,14 @@ def _inside(root: Path, path: Path, label: str) -> Path:
 
 
 def _resolve_data_path(root: Path, split_dir: Path, value: str) -> Path:
-    path = Path(value)
-    if path.is_absolute():
-        return path
+    duong_dan = Path(value)
+    if duong_dan.is_absolute():
+        return duong_dan
     for base in (root, split_dir):
-        candidate = base / path
+        candidate = base / duong_dan
         if candidate.is_file():
             return candidate.resolve()
-    return (root / path).resolve()
+    return (root / duong_dan).resolve()
 
 
 def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
@@ -74,17 +74,17 @@ def _audit_image_splits(root: Path, split_dir: Path) -> dict[str, Any]:
             raise ValueError(f"Invalid or empty {split}.csv")
         row_counts[split] = len(rows)
         for row in rows:
-            image_path = _resolve_data_path(root, split_dir, row["image_path"])
-            if not image_path.is_file():
+            duong_dan_anh = _resolve_data_path(root, split_dir, row["image_path"])
+            if not duong_dan_anh.is_file():
                 missing_count += 1
                 continue
-            image_hash = _sha256(image_path)
+            ma_bam_anh = _sha256(duong_dan_anh)
             stored_hash = (row.get("image_sha256") or "").strip().casefold()
-            if stored_hash and stored_hash != image_hash:
+            if stored_hash and stored_hash != ma_bam_anh:
                 hash_mismatch_count += 1
-            if image_hash in split_hashes[split]:
+            if ma_bam_anh in split_hashes[split]:
                 within_split_duplicate_counts[split] += 1
-            split_hashes[split].add(image_hash)
+            split_hashes[split].add(ma_bam_anh)
 
     cross_split_duplicate_counts = {
         "train_val": len(split_hashes["train"] & split_hashes["val"]),
@@ -169,7 +169,7 @@ def _base_report() -> dict[str, Any]:
 
 
 def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> dict[str, Any]:
-    report = _base_report()
+    bao_cao = _base_report()
     root = root.resolve()
     split_dir = _inside(root, split_dir, "split_dir")
     model_manifest_path = _inside(root, model_manifest_path, "model_manifest")
@@ -180,64 +180,64 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         if not isinstance(split_manifest, dict):
             raise ValueError("split manifest must be an object")
         if "sha-256" not in str(split_manifest.get("deduplication", "")).casefold():
-            report["status"] = "BLOCKED_SPLIT_PROVENANCE"
-            report["blockers"].append("SPLIT_SHA256_POLICY_MISSING")
-            return report
+            bao_cao["status"] = "BLOCKED_SPLIT_PROVENANCE"
+            bao_cao["blockers"].append("SPLIT_SHA256_POLICY_MISSING")
+            return bao_cao
         split_audit = _audit_image_splits(root, split_dir)
     except FileNotFoundError:
-        report["status"] = "BLOCKED_MISSING_ASSETS"
-        report["blockers"].append("SPLIT_OR_SOURCE_IMAGE_MISSING")
-        return report
+        bao_cao["status"] = "BLOCKED_MISSING_ASSETS"
+        bao_cao["blockers"].append("SPLIT_OR_SOURCE_IMAGE_MISSING")
+        return bao_cao
     except (OSError, json.JSONDecodeError, ValueError):
-        report["status"] = "BLOCKED_SPLIT_PROVENANCE"
-        report["blockers"].append("SPLIT_METADATA_INVALID")
-        return report
+        bao_cao["status"] = "BLOCKED_SPLIT_PROVENANCE"
+        bao_cao["blockers"].append("SPLIT_METADATA_INVALID")
+        return bao_cao
 
-    report["split_audit"] = split_audit
+    bao_cao["split_audit"] = split_audit
     if split_audit["missing_image_count"]:
-        report["status"] = "BLOCKED_MISSING_ASSETS"
-        report["blockers"].append("SOURCE_IMAGES_MISSING")
-        return report
+        bao_cao["status"] = "BLOCKED_MISSING_ASSETS"
+        bao_cao["blockers"].append("SOURCE_IMAGES_MISSING")
+        return bao_cao
     if split_audit["stored_image_hash_mismatch_count"]:
-        report["status"] = "BLOCKED_IMAGE_HASH_MISMATCH"
-        report["blockers"].append("STORED_IMAGE_SHA256_MISMATCH")
-        return report
+        bao_cao["status"] = "BLOCKED_IMAGE_HASH_MISMATCH"
+        bao_cao["blockers"].append("STORED_IMAGE_SHA256_MISMATCH")
+        return bao_cao
     if any(split_audit["within_split_duplicate_counts"].values()) or any(
         split_audit["cross_split_duplicate_counts"].values()
     ):
-        report["status"] = "BLOCKED_DUPLICATE_IMAGE"
-        report["blockers"].append("IMAGE_SHA256_OVERLAP")
-        return report
+        bao_cao["status"] = "BLOCKED_DUPLICATE_IMAGE"
+        bao_cao["blockers"].append("IMAGE_SHA256_OVERLAP")
+        return bao_cao
 
     try:
         selected = json.loads(model_manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        report["status"] = "BLOCKED_MODEL_MANIFEST"
-        report["blockers"].append("MODEL_MANIFEST_UNREADABLE")
-        return report
+        bao_cao["status"] = "BLOCKED_MODEL_MANIFEST"
+        bao_cao["blockers"].append("MODEL_MANIFEST_UNREADABLE")
+        return bao_cao
     if not isinstance(selected, dict):
-        report["status"] = "BLOCKED_MODEL_MANIFEST"
-        report["blockers"].append("MODEL_MANIFEST_INVALID")
-        return report
+        bao_cao["status"] = "BLOCKED_MODEL_MANIFEST"
+        bao_cao["blockers"].append("MODEL_MANIFEST_INVALID")
+        return bao_cao
     if selected.get("test_evaluation") is not None or selected.get("synthetic_test_benchmark"):
-        report["status"] = "BLOCKED_TEST_HISTORY"
-        report["blockers"].append("MODEL_OR_TEST_COHORT_HAS_PRIOR_TEST_BENCHMARK")
-        return report
+        bao_cao["status"] = "BLOCKED_TEST_HISTORY"
+        bao_cao["blockers"].append("MODEL_OR_TEST_COHORT_HAS_PRIOR_TEST_BENCHMARK")
+        return bao_cao
     if (
         selected.get("candidate_only") is not True
         or selected.get("selection_split") != "val"
         or selected.get("selection_is_validation_tuned") is not True
     ):
-        report["status"] = "BLOCKED_SELECTION_PROVENANCE"
-        report["blockers"].append("CANDIDATE_OR_VALIDATION_SELECTION_NOT_VERIFIED")
-        return report
+        bao_cao["status"] = "BLOCKED_SELECTION_PROVENANCE"
+        bao_cao["blockers"].append("CANDIDATE_OR_VALIDATION_SELECTION_NOT_VERIFIED")
+        return bao_cao
 
     checkpoint_value = selected.get("checkpoint")
     evidence_value = selected.get("training_evidence")
     if not isinstance(checkpoint_value, str) or not isinstance(evidence_value, str):
-        report["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
-        report["blockers"].append("CHECKPOINT_OR_TRAINING_EVIDENCE_MISSING")
-        return report
+        bao_cao["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
+        bao_cao["blockers"].append("CHECKPOINT_OR_TRAINING_EVIDENCE_MISSING")
+        return bao_cao
     try:
         checkpoint = _inside(root, root / checkpoint_value, "checkpoint")
         evidence_path = _inside(root, root / evidence_value, "training_evidence")
@@ -246,9 +246,9 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         if not isinstance(training_evidence, dict):
             raise ValueError("training evidence must be an object")
     except (OSError, ValueError, json.JSONDecodeError):
-        report["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
-        report["blockers"].append("CHECKPOINT_OR_TRAINING_EVIDENCE_UNAVAILABLE")
-        return report
+        bao_cao["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
+        bao_cao["blockers"].append("CHECKPOINT_OR_TRAINING_EVIDENCE_UNAVAILABLE")
+        return bao_cao
 
     expected_hash = selected.get("checkpoint_sha256")
     expected_split_hashes = training_evidence.get("split_sha256")
@@ -265,9 +265,9 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         or not manifest_hash_matches
         or not checkpoint_hash_matches
     ):
-        report["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
-        report["blockers"].append("TRAINING_EVIDENCE_DOES_NOT_LOCK_THIS_TEST_SPLIT_AND_CHECKPOINT")
-        return report
+        bao_cao["status"] = "BLOCKED_CHECKPOINT_PROVENANCE"
+        bao_cao["blockers"].append("TRAINING_EVIDENCE_DOES_NOT_LOCK_THIS_TEST_SPLIT_AND_CHECKPOINT")
+        return bao_cao
 
     try:
         architecture = selected.get("architecture")
@@ -292,8 +292,8 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         )
         if not engine.is_model_ready:
             raise RuntimeError("selected checkpoint did not load")
-        dataset = OvarianUltrasoundDataset(str(split_dir / "test.csv"), is_train=False)
-        if len(dataset) == 0:
+        tap_du_lieu = OvarianUltrasoundDataset(str(split_dir / "test.csv"), is_train=False)
+        if len(tap_du_lieu) == 0:
             raise ValueError("test split is empty")
 
         sample_metrics = []
@@ -305,24 +305,24 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
         brier_sum = 0.0
         pixel_count = 0
         with torch.inference_mode():
-            for index in range(len(dataset)):
-                sample = dataset[index]
+            for index in range(len(tap_du_lieu)):
+                sample = tap_du_lieu[index]
                 tensor = sample["image"].unsqueeze(0)
                 truth = (sample["mask"].squeeze(0).numpy() > 0.5).astype(np.uint8)
                 probabilities = np.asarray(engine.forward_probabilities(tensor), dtype=np.float32)
                 if probabilities.shape != truth.shape or not np.isfinite(probabilities).all():
                     raise ValueError("invalid model probability map")
-                prediction = (probabilities >= threshold).astype(np.uint8)
-                sample_metrics.append(compute_sample_clinical_metrics(prediction, truth))
+                du_doan = (probabilities >= threshold).astype(np.uint8)
+                sample_metrics.append(compute_sample_clinical_metrics(du_doan, truth))
                 brier_sum += _add_calibration(probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum)
                 pixel_count += int(probabilities.size)
 
                 # Follicle count & detection evaluation
-                ai_follicles = float(separate_and_count_follicles(prediction).get("count", 0))
+                ai_follicles = float(separate_and_count_follicles(du_doan).get("count", 0))
                 gt_follicles = float(separate_and_count_follicles(truth).get("count", 0))
                 ref_count = gt_follicles
-                if hasattr(dataset, "df") and "physician_follicle_count" in dataset.df.columns:
-                    val = dataset.df.iloc[index].get("physician_follicle_count")
+                if hasattr(tap_du_lieu, "df") and "physician_follicle_count" in tap_du_lieu.df.columns:
+                    val = tap_du_lieu.df.iloc[index].get("physician_follicle_count")
                     if val is not None and str(val).strip() != "" and not (isinstance(val, float) and np.isnan(val)):
                         ref_count = float(val)
 
@@ -332,7 +332,7 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
                 rec = (tp_foll / ref_count) if ref_count > 0 else (1.0 if ai_follicles == 0 else 0.0)
                 f1_foll = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
                 follicle_f1s.append(f1_foll)
-        report.update(
+        bao_cao.update(
             {
                 "status": "TECHNICAL_BENCHMARK_ONLY",
                 "benchmark_performed": True,
@@ -361,11 +361,11 @@ def run_validation(root: Path, split_dir: Path, model_manifest_path: Path) -> di
                 },
             }
         )
-        return report
+        return bao_cao
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
-        report["status"] = "BLOCKED_INFERENCE"
-        report["blockers"].append("INFERENCE_OR_TEST_LABELS_INVALID")
-        return report
+        bao_cao["status"] = "BLOCKED_INFERENCE"
+        bao_cao["blockers"].append("INFERENCE_OR_TEST_LABELS_INVALID")
+        return bao_cao
 
 
 def main() -> int:
@@ -389,19 +389,19 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        report = run_validation(root, split_dir, model_manifest)
+        bao_cao = run_validation(root, split_dir, model_manifest)
     except ValueError:
-        report = _base_report()
-        report["status"] = "BLOCKED_INPUT_PATH"
-        report["blockers"].append("INPUT_PATH_OUTSIDE_PROJECT_ROOT")
+        bao_cao = _base_report()
+        bao_cao["status"] = "BLOCKED_INPUT_PATH"
+        bao_cao["blockers"].append("INPUT_PATH_OUTSIDE_PROJECT_ROOT")
     try:
         with output.open("x", encoding="utf-8") as stream:
-            json.dump(report, stream, indent=2, allow_nan=False)
+            json.dump(bao_cao, stream, indent=2, allow_nan=False)
             stream.write("\n")
     except FileExistsError:
         parser.error(f"Refusing to overwrite existing output: {output}")
-    print(json.dumps({"status": report["status"], "blockers": report["blockers"], "output": str(output)}))
-    return 0 if report["status"] == "TECHNICAL_BENCHMARK_ONLY" else 2
+    print(json.dumps({"status": bao_cao["status"], "blockers": bao_cao["blockers"], "output": str(output)}))
+    return 0 if bao_cao["status"] == "TECHNICAL_BENCHMARK_ONLY" else 2
 
 
 if __name__ == "__main__":

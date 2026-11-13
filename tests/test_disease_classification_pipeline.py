@@ -4,6 +4,7 @@ Verifies ResNet-34 8-class MMOTU pathology inference, mask integration, and Diag
 """
 
 import sys
+
 import numpy as np
 import pytest
 
@@ -84,9 +85,9 @@ def test_predict_disease_empty_mask_fallback():
 
     service = DiseaseClassifierService()
     dummy_img = np.random.randint(20, 200, (256, 256, 3), dtype=np.uint8)
-    empty_mask = np.zeros((256, 256), dtype=np.uint8)
+    mat_na_rong = np.zeros((256, 256), dtype=np.uint8)
 
-    result = service.predict_disease(dummy_img, mask=empty_mask)
+    result = service.predict_disease(dummy_img, mask=mat_na_rong)
     assert result["status"] in ("PREDICTED", "ABSTAIN")
     assert result["mask_measurements"]["lesion_detected"] is False
 
@@ -119,8 +120,8 @@ def test_predict_disease_invalid_input_raises_value_error():
 def test_segmentation_does_not_classify_enhanced_letterboxed_input(monkeypatch):
     """Only the API boundary has the source pixels required by the classifier."""
     from backend.app.config import model_registry
-    from backend.services.preprocessor import UltrasoundPreprocessor
     from backend.services.image_classifier import image_classifier
+    from backend.services.preprocessor import UltrasoundPreprocessor
 
     def forbidden(_image):
         pytest.fail("Segmentation must not run classification on transformed pixels")
@@ -143,14 +144,16 @@ def test_segmentation_does_not_classify_enhanced_letterboxed_input(monkeypatch):
 
 def test_api_predict_returns_ai_diagnosis(monkeypatch):
     """Verify POST /api/predict/{image_id} returns populated ai_diagnosis in response."""
-    import uuid
     import tempfile
+    import uuid
+
     import cv2
     from fastapi.testclient import TestClient
+
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.security import create_access_token
-    from backend.db.database import SessionLocal, FacilityModel, UserModel, StudyModel, ImageModel
+    from backend.db.database import FacilityModel, ImageModel, SessionLocal, StudyModel, UserModel
     from tests.helpers.synthetic_inference import enable_synthetic_inference
 
     enable_synthetic_inference(monkeypatch, model_registry)
@@ -172,19 +175,19 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
         db.add(doc)
 
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            raw_path = tf.name
+            duong_dan_tho = tf.name
             dummy_img = np.random.randint(30, 220, (256, 256), dtype=np.uint8)
             cv2.circle(dummy_img, (128, 128), 50, 180, -1)
-            cv2.imwrite(raw_path, dummy_img)
+            cv2.imwrite(duong_dan_tho, dummy_img)
 
         study = StudyModel(id=f"std-diag-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-02")
         db.add(study)
-        img = ImageModel(id=f"img-diag-{suffix}", study_id=study.id, raw_path=raw_path, filename="diag_test.png")
+        img = ImageModel(id=f"img-diag-{suffix}", study_id=study.id, raw_path=duong_dan_tho, filename="diag_test.png")
         db.add(img)
         db.commit()
 
         study_id = study.id
-        image_id = img.id
+        ma_anh = img.id
         token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
 
     with TestClient(app) as client:
@@ -199,31 +202,34 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
 
         # Call predict
         resp = client.post(
-            f"/api/predict/{image_id}",
+            f"/api/predict/{ma_anh}",
             headers={
                 "Authorization": f"Bearer {token}",
                 "X-Case-Lease-Token": lease_data["lease_token"],
                 "X-Case-Page-Instance-Id": f"page-diag-{suffix}-long",
+                "X-Case-Expected-Revision": str(lease_data["expected_review_revision"]),
             },
         )
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert "ai_diagnosis" in data
         assert data["ai_diagnosis"] is not None
-        classification = data["ai_diagnosis"]
-        assert classification["suggested_label"] in MMOTU_8_CLASSES if classification["status"] == "PREDICTED" else classification["suggested_label"] is None
+        phan_loai = data["ai_diagnosis"]
+        assert phan_loai["suggested_label"] in MMOTU_8_CLASSES if phan_loai["status"] == "PREDICTED" else phan_loai["suggested_label"] is None
         assert data["ai_diagnosis"]["status"] in ("PREDICTED", "ABSTAIN")
 
 
 def test_api_classify_image_endpoint(monkeypatch):
     """Verify dedicated POST /api/images/{image_id}/classify endpoint."""
-    import uuid
     import tempfile
+    import uuid
+
     import cv2
     from fastapi.testclient import TestClient
+
     from backend.app.main import app
     from backend.app.security import create_access_token
-    from backend.db.database import SessionLocal, FacilityModel, UserModel, StudyModel, ImageModel
+    from backend.db.database import FacilityModel, ImageModel, SessionLocal, StudyModel, UserModel
 
     monkeypatch.setenv("APP_JWT_SECRET", "synthetic-audit-key-20261101-at-least-32-characters")
     suffix = uuid.uuid4().hex[:8]
@@ -242,24 +248,23 @@ def test_api_classify_image_endpoint(monkeypatch):
         db.add(doc)
 
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            raw_path = tf.name
+            duong_dan_tho = tf.name
             dummy_img = np.full((128, 128), 70, dtype=np.uint8)
-            cv2.imwrite(raw_path, dummy_img)
+            cv2.imwrite(duong_dan_tho, dummy_img)
 
         study = StudyModel(id=f"std-cls-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-02")
         db.add(study)
-        img = ImageModel(id=f"img-cls-{suffix}", study_id=study.id, raw_path=raw_path, filename="cls_test.png")
+        img = ImageModel(id=f"img-cls-{suffix}", study_id=study.id, raw_path=duong_dan_tho, filename="cls_test.png")
         db.add(img)
         db.commit()
 
-        study_id = study.id
-        image_id = img.id
+        ma_anh = img.id
         token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
 
     with TestClient(app) as client:
         # 1. Classify without mask
         resp = client.post(
-            f"/api/images/{image_id}/classify",
+            f"/api/images/{ma_anh}/classify",
             headers={"Authorization": f"Bearer {token}"},
             json={},
         )
@@ -271,7 +276,7 @@ def test_api_classify_image_endpoint(monkeypatch):
         # 2. Classify with custom RLE mask
         custom_rle = {"shape": [512, 512], "first_val": 0, "counts": [1000, 500, 260644]}
         resp2 = client.post(
-            f"/api/images/{image_id}/classify",
+            f"/api/images/{ma_anh}/classify",
             headers={"Authorization": f"Bearer {token}"},
             json={"mask_rle": custom_rle, "pixel_spacing_mm": 0.15},
         )
@@ -284,10 +289,11 @@ def test_api_classify_image_endpoint(monkeypatch):
 def test_cli_predict_image_mask_disease_execution(tmp_path):
     """Verify scripts/predict_image_mask_disease.py runs end-to-end via subprocess."""
     import subprocess
+
     import cv2
 
     img_path = tmp_path / "sample_us.png"
-    mask_path = tmp_path / "sample_mask.png"
+    duong_dan_mat_na = tmp_path / "sample_mask.png"
     json_path = tmp_path / "out_report.json"
     vis_path = tmp_path / "out_vis.png"
 
@@ -297,13 +303,13 @@ def test_cli_predict_image_mask_disease_execution(tmp_path):
 
     dummy_mask = np.zeros((256, 256), dtype=np.uint8)
     cv2.circle(dummy_mask, (128, 128), 40, 255, -1)
-    cv2.imwrite(str(mask_path), dummy_mask)
+    cv2.imwrite(str(duong_dan_mat_na), dummy_mask)
 
     cmd = [
         sys.executable,
         "scripts/predict_image_mask_disease.py",
         "--image", str(img_path),
-        "--mask", str(mask_path),
+        "--mask", str(duong_dan_mat_na),
         "--output-json", str(json_path),
         "--output-vis", str(vis_path),
     ]

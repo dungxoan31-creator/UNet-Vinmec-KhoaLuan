@@ -1,15 +1,15 @@
-export function letterbox(width, height, size = 512) {
-  const scale = Math.min(size / width, size / height);
-  const w = Math.floor(width * scale),
-    h = Math.floor(height * scale);
+export function letterbox(chieuRong, chieuCao, size = 512) {
+  const scale = Math.min(size / chieuRong, size / chieuCao);
+  const w = Math.floor(chieuRong * scale),
+    h = Math.floor(chieuCao * scale);
   return {
     scale,
     width: w,
     height: h,
     left: Math.floor((size - w) / 2),
     top: Math.floor((size - h) / 2),
-    sourceWidth: width,
-    sourceHeight: height,
+    sourceWidth: chieuRong,
+    sourceHeight: chieuCao,
   };
 }
 export const screenToModel = (x, y, rect, view) => ({
@@ -28,12 +28,12 @@ export const sourceToModel = (x, y, b) => ({
   x: (x * b.width) / b.sourceWidth + b.left,
   y: (y * b.height) / b.sourceHeight + b.top,
 });
-export function encode(mask) {
+export function encode(matNa) {
   const counts = [];
-  let current = mask[0] ? 1 : 0,
+  let current = matNa[0] ? 1 : 0,
     run = 0;
   const first = current;
-  for (const v of mask) {
+  for (const v of matNa) {
     const n = v ? 1 : 0;
     if (n === current) run++;
     else {

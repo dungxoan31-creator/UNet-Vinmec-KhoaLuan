@@ -1,18 +1,19 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     NotificationModel,
     SessionLocal,
-    StudyModel,
     UserModel,
 )
 
@@ -31,7 +32,7 @@ def notif_env():
     test_db.add(fac)
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
 
     user_a = UserModel(
         id=f"user-a-{prefix}",
@@ -85,6 +86,7 @@ def test_user_only_sees_own_notifications(notif_env):
     notif_a1 = NotificationModel(
         id=f"n-a1-{prefix}",
         recipient_id=user_a.id,
+        facility_id=user_a.facility_id,
         event_type="CASE_ASSIGNED",
         title="Notice A1",
         message="Message for A1",
@@ -94,6 +96,7 @@ def test_user_only_sees_own_notifications(notif_env):
     notif_b1 = NotificationModel(
         id=f"n-b1-{prefix}",
         recipient_id=user_b.id,
+        facility_id=user_b.facility_id,
         event_type="CORRECTION_REQUESTED",
         title="Notice B1",
         message="Message for B1",
@@ -125,7 +128,7 @@ def test_notifications_read_only_updates_own(notif_env):
     client = notif_env["client"]
     db = notif_env["db"]
     user_a = notif_env["user_a"]
-    user_b = notif_env["user_b"]
+    notif_env["user_b"]
     token_a = notif_env["token_a"]
     token_b = notif_env["token_b"]
     prefix = notif_env["prefix"]
@@ -133,6 +136,7 @@ def test_notifications_read_only_updates_own(notif_env):
     notif_a = NotificationModel(
         id=f"n-read-a-{prefix}",
         recipient_id=user_a.id,
+        facility_id=user_a.facility_id,
         event_type="CASE_ASSIGNED",
         title="Notice A",
         message="Message A",

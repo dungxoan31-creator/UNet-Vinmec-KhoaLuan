@@ -142,8 +142,8 @@ class AttentionUNet(nn.Module):
 
 
 def build_model(in_channels=1, num_classes=1, pretrained_weights_path=None):
-    model = AttentionUNet(in_channels=in_channels, num_classes=num_classes)
+    mo_hinh = AttentionUNet(in_channels=in_channels, num_classes=num_classes)
     if pretrained_weights_path:
-        model.load_state_dict(torch.load(pretrained_weights_path, map_location="cpu"))
+        mo_hinh.load_state_dict(torch.load(pretrained_weights_path, map_location="cpu"))
         print(f"Loaded pretrained weights from {pretrained_weights_path}")
-    return model
+    return mo_hinh

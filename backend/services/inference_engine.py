@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 def _build_model(model_kind, device, decoder_attention_type=None):
     if model_kind in ("unetplusplus", "unetplusplus_scse"):
-        model = smp.UnetPlusPlus(
+        mo_hinh = smp.UnetPlusPlus(
             encoder_name="resnet34",
             encoder_weights=None,
             in_channels=1,
@@ -41,10 +41,10 @@ def _build_model(model_kind, device, decoder_attention_type=None):
             decoder_attention_type=decoder_attention_type,
         )
     elif model_kind == "standard":
-        model = StandardUNet(in_channels=1, num_classes=1, base_filters=32)
+        mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32)
     else:
-        model = AttentionUNet(in_channels=1, num_classes=1, base_filters=32)
-    return model.to(device)
+        mo_hinh = AttentionUNet(in_channels=1, num_classes=1, base_filters=32)
+    return mo_hinh.to(device)
 
 
 def _is_cuda_runtime_failure(error):
@@ -61,8 +61,8 @@ def _load_verified_checkpoint(path, device, expected_checksum=None):
     """Hash a stable checkpoint snapshot and deserialize those exact bytes."""
     hasher = hashlib.sha256()
     with tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024, mode="w+b") as snapshot:
-        with open(path, "rb") as source:
-            while chunk := source.read(8 * 1024 * 1024):
+        with open(path, "rb") as nguon:
+            while chunk := nguon.read(8 * 1024 * 1024):
                 hasher.update(chunk)
                 snapshot.write(chunk)
 
@@ -357,16 +357,16 @@ class InferenceEngine:
         ):
             raise ValueError("RLE mask header is invalid.")
 
-        height, width = shape
-        if max(height, width) > MAX_DECODED_IMAGE_PIXELS:
+        chieu_cao, chieu_rong = shape
+        if max(chieu_cao, chieu_rong) > MAX_DECODED_IMAGE_PIXELS:
             raise ValueError("RLE mask dimension exceeds the decoded pixel limit.")
-        pixel_count = height * width
+        pixel_count = chieu_cao * chieu_rong
         if pixel_count > MAX_DECODED_IMAGE_PIXELS:
             raise ValueError("RLE mask exceeds the decoded pixel limit.")
         if pixel_count == 0:
             if counts != [] or first_val != 0:
                 raise ValueError("Empty RLE mask encoding is invalid.")
-            return np.zeros((height, width), dtype=np.uint8)
+            return np.zeros((chieu_cao, chieu_rong), dtype=np.uint8)
         if (
             not isinstance(counts, list)
             or not counts
@@ -414,16 +414,16 @@ class InferenceEngine:
             binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
 
         if min_area > 0 and binary.sum() > 0:
-            num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+            num_labels, danh_sach_nhan, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
             if num_labels > 1:
                 keep = np.zeros(num_labels, dtype=np.uint8)
-                valid_mask = stats[1:, cv2.CC_STAT_AREA] >= min_area
-                if np.any(valid_mask):
-                    keep[1:][valid_mask] = 1
+                mat_na_hop_le = stats[1:, cv2.CC_STAT_AREA] >= min_area
+                if np.any(mat_na_hop_le):
+                    keep[1:][mat_na_hop_le] = 1
                 else:
                     largest_idx = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
                     keep[largest_idx] = 1
-                binary = keep[labels]
+                binary = keep[danh_sach_nhan]
 
         return binary
 
@@ -618,7 +618,7 @@ class InferenceEngine:
                 outer_candidates.append((cnt, net_area))
 
         outer_candidates.sort(key=lambda x: x[1], reverse=True)
-        lesions = []
+        danh_sach_ton_thuong = []
         filtered_components = []
         total_area_px = 0.0
 
@@ -696,15 +696,15 @@ class InferenceEngine:
                 continue
 
             total_area_px += area_px
-            lesions.append(lesion_entry)
+            danh_sach_ton_thuong.append(lesion_entry)
 
         warning = None
         exclusion_reason = None
-        if lesions:
-            dominant = lesions[0]
+        if danh_sach_ton_thuong:
+            dominant = danh_sach_ton_thuong[0]
             max_d_overall = dominant["max_diameter_mm"]
             ortho_d_overall = dominant["ortho_diameter_mm"]
-            total_area_cm2 = float(sum(lesion["area_cm2"] for lesion in lesions)) if calibrated else None
+            total_area_cm2 = float(sum(lesion["area_cm2"] for lesion in danh_sach_ton_thuong)) if calibrated else None
             max_d_overall_px = dominant["max_diameter_px"]
             ortho_d_overall_px = dominant["ortho_diameter_px"]
             has_lesion = True
@@ -777,8 +777,8 @@ class InferenceEngine:
 
         return {
             "has_lesion": has_lesion,
-            "total_lesions": len(lesions) if lesions else len(filtered_components),
-            "lesions": lesions,
+            "total_lesions": len(danh_sach_ton_thuong) if danh_sach_ton_thuong else len(filtered_components),
+            "lesions": danh_sach_ton_thuong,
             "filtered_components": filtered_components,
             "follicles": follicles_data,
             "exclusion_reason": exclusion_reason,
@@ -821,8 +821,8 @@ class InferenceEngine:
         cv2.drawContours(blended, contours, -1, (0, 255, 100), 2)
 
         # Draw calipers and text
-        for lesion in measurements.get("lesions", []):
-            dmax_pts = lesion.get("caliper_dmax_points")
+        for ton_thuong in measurements.get("lesions", []):
+            dmax_pts = ton_thuong.get("caliper_dmax_points")
             if dmax_pts and len(dmax_pts) == 2:
                 pt1 = (int(dmax_pts[0][0]), int(dmax_pts[0][1]))
                 pt2 = (int(dmax_pts[1][0]), int(dmax_pts[1][1]))
@@ -831,11 +831,11 @@ class InferenceEngine:
                 cv2.circle(blended, pt2, 4, (0, 255, 255), -1)
 
             # Draw Dmax text with subtle shadow
-            cx, cy = int(lesion["center"][0]), int(lesion["center"][1])
-            if lesion.get("max_diameter_mm") is not None:
-                label = f"D1: {lesion['max_diameter_mm']}mm"
-                cv2.putText(blended, label, (cx - 30, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
-                cv2.putText(blended, label, (cx - 30, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+            cx, cy = int(ton_thuong["center"][0]), int(ton_thuong["center"][1])
+            if ton_thuong.get("max_diameter_mm") is not None:
+                nhan = f"D1: {ton_thuong['max_diameter_mm']}mm"
+                cv2.putText(blended, nhan, (cx - 30, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
+                cv2.putText(blended, nhan, (cx - 30, cy - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
 
         # Encode to Base64
         _, buffer = cv2.imencode(".png", blended)
@@ -858,20 +858,20 @@ class InferenceEngine:
         probs = self.forward_probabilities(tensor_512)
 
         # Clean binary mask via morphological filtering
-        clean_mask = self.post_process_mask(probs)
+        mat_na_sach = self.post_process_mask(probs)
 
         # Average confidence inside lesion area or whole image
-        if clean_mask.sum() > 0:
-            confidence = float(np.mean(probs[clean_mask > 0]))
+        if mat_na_sach.sum() > 0:
+            do_tin_cay = float(np.mean(probs[mat_na_sach > 0]))
         else:
-            confidence = float(1.0 - np.mean(probs))  # Confidence for normal empty mask
+            do_tin_cay = float(1.0 - np.mean(probs))  # Confidence for normal empty mask
 
         # Calculate Uncertainty & OOD Metric
-        uncertainty = self.calculate_uncertainty(probs, clean_mask)
+        uncertainty = self.calculate_uncertainty(probs, mat_na_sach)
 
         # Uncalibrated heuristic; never treat this as a clinical safety gate.
         is_quality_valid = bool(
-            confidence >= 0.70
+            do_tin_cay >= 0.70
             and not uncertainty.get("is_uncertain", False)
             and uncertainty.get("uncertainty_level") != "HIGH"
         )
@@ -881,7 +881,7 @@ class InferenceEngine:
             "validated": False,
             "score_type": "mean_mask_pixel_probability_uncalibrated",
             "min_confidence_required": 0.70,
-            "actual_confidence": round(float(confidence), 3),
+            "actual_confidence": round(float(do_tin_cay), 3),
             "uncertainty_level": uncertainty.get("uncertainty_level", "LOW"),
             "status": "HEURISTIC_PASS" if is_quality_valid else "HEURISTIC_REVIEW_FLAG",
             "alert": (
@@ -899,16 +899,16 @@ class InferenceEngine:
             if calibrated_spacing is not None and scale and scale > 0
             else calibrated_spacing
         )
-        measurements = self.extract_calipers_and_measurements(
-            clean_mask,
+        danh_sach_phep_do = self.extract_calipers_and_measurements(
+            mat_na_sach,
             pixel_spacing_mm=effective_spacing,
             img_gray=padded_gray,
             use_gradient_watershed=use_gradient_watershed,
         )
         if not is_quality_valid:
-            measurements["quality_alert"] = quality_gate["alert"]
+            danh_sach_phep_do["quality_alert"] = quality_gate["alert"]
         calibrated = calibrated_spacing is not None
-        measurements["calibrated"] = calibrated
+        danh_sach_phep_do["calibrated"] = calibrated
         if not calibrated:
             for key in (
                 "max_diameter_mm",
@@ -917,9 +917,9 @@ class InferenceEngine:
                 "total_volume_cm3",
                 "total_area_cm2",
             ):
-                measurements[key] = None
+                danh_sach_phep_do[key] = None
             for collection in ("lesions", "filtered_components"):
-                for lesion in measurements.get(collection, []):
+                for ton_thuong in danh_sach_phep_do.get(collection, []):
                     for key in (
                         "max_diameter_mm",
                         "ortho_diameter_mm",
@@ -928,7 +928,7 @@ class InferenceEngine:
                         "area_cm2",
                         "perimeter_mm",
                     ):
-                        lesion[key] = None
+                        ton_thuong[key] = None
 
         # Mask geometry alone cannot establish IOTA or O-RADS categories.
         morph_analysis = {}
@@ -939,9 +939,9 @@ class InferenceEngine:
         ai_diagnosis = None
 
         # Encode RLE and Overlay
-        rle = self.mask_to_rle(clean_mask)
+        rle = self.mask_to_rle(mat_na_sach)
         overlay_base64 = (
-            self.generate_overlay_base64(padded_gray, clean_mask, measurements)
+            self.generate_overlay_base64(padded_gray, mat_na_sach, danh_sach_phep_do)
             if generate_overlay
             else None
         )
@@ -959,18 +959,18 @@ class InferenceEngine:
 
         return {
             "rle_mask": rle,
-            "confidence_score": round(float(confidence), 3),
-            "mask_pixel_confidence": round(float(confidence), 3),
+            "confidence_score": round(float(do_tin_cay), 3),
+            "mask_pixel_confidence": round(float(do_tin_cay), 3),
             "score_type": "mean_mask_pixel_probability_uncalibrated",
             "uncertainty": uncertainty,
             "quality_gate": quality_gate,
-            "measurements": measurements,
+            "measurements": danh_sach_phep_do,
             "acoustic_profile": morph_analysis,
             "cdss_classification": cdss,
             "ai_diagnosis": ai_diagnosis,
             "overlay_base64": overlay_base64,
             "uncertainty_map_png": self.encode_uncertainty_heatmap_png(probs),
-            "binary_mask_np": clean_mask,
+            "binary_mask_np": mat_na_sach,
             "provenance": provenance,
             "timings": {
                 "model_forward_ms": round(float(getattr(self, "last_forward_ms", 0.0)), 2),

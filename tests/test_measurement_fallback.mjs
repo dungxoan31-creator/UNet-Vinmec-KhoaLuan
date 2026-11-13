@@ -29,17 +29,17 @@ test('missing or invalid physical scale cannot label pixels as millimeters', () 
 });
 
 test('calibration uses the committed server scale for both image and existing measurement', () => {
-  const image = { image_id: 'img-a', pixel_spacing_mm: 0.3,
+  const anh = { image_id: 'img-a', pixel_spacing_mm: 0.3,
     measurements: { calibrated: true, pixel_spacing_mm: 0.3 } };
-  applyCalibrationAck(image, { image_id: 'img-a', pixel_spacing_mm: 0.1235 });
-  assert.equal(image.pixel_spacing_mm, 0.1235);
-  assert.equal(image.measurements.pixel_spacing_mm, 0.1235);
-  assert.equal(manualCaliperLength({ points: [[0, 0], [100, 0]] }, true, image.measurements.pixel_spacing_mm), 12.35);
+  applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.1235 });
+  assert.equal(anh.pixel_spacing_mm, 0.1235);
+  assert.equal(anh.measurements.pixel_spacing_mm, 0.1235);
+  assert.equal(manualCaliperLength({ points: [[0, 0], [100, 0]] }, true, anh.measurements.pixel_spacing_mm), 12.35);
 });
 
 test('invalid or wrong-image calibration acknowledgement cannot change state', () => {
-  const image = { image_id: 'img-a', pixel_spacing_mm: 0.3, measurements: {} };
-  assert.throws(() => applyCalibrationAck(image, { image_id: 'img-b', pixel_spacing_mm: 0.2 }));
-  assert.throws(() => applyCalibrationAck(image, { image_id: 'img-a', pixel_spacing_mm: 0 }));
-  assert.equal(image.pixel_spacing_mm, 0.3);
+  const anh = { image_id: 'img-a', pixel_spacing_mm: 0.3, measurements: {} };
+  assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-b', pixel_spacing_mm: 0.2 }));
+  assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0 }));
+  assert.equal(anh.pixel_spacing_mm, 0.3);
 });

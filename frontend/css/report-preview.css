@@ -660,4 +660,492 @@
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+
+  #printRoot .vinmec-page {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  #printRoot .vinmec-toolbar,
+  #printRoot .vinmec-up,
+  #printRoot .vinmec-note,
+  #printRoot .vinmec-modal {
+    display: none !important;
+  }
+
+  #printRoot .vinmec-card.noimg {
+    display: none;
+  }
+
+  #printRoot .vinmec-card .vinmec-ph {
+    height: 118px;
+  }
+
+  #printRoot .vinmec-sign .vinmec-sp {
+    height: 28px;
+  }
+
+  #printRoot .vinmec-side-label.noimg {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Vinmec Clinical 1-Page A4 Report Styles
+   ========================================================================== */
+.vinmec-view-wrapper {
+  margin: 0 auto 32px;
+}
+
+.vinmec-toolbar {
+  max-width: 210mm;
+  margin: 0 auto 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.vinmec-page {
+  width: min(210mm, calc(100% - 32px));
+  min-height: 297mm;
+  margin: 0 auto 24px;
+  background: #fff;
+  padding: 13mm 15mm;
+  box-shadow: 0 2px 14px rgba(0,0,0,.12);
+  color: #16232e;
+  font-family: "Segoe UI", Inter, Roboto, Arial, sans-serif;
+  font-size: 10pt;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.vinmec-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #0068ab;
+}
+
+.vinmec-logo {
+  width: 62px;
+  height: auto;
+  flex: none;
+}
+
+.vinmec-hosp {
+  flex: 1;
+}
+
+.vinmec-hosp b {
+  display: block;
+  font-size: 11pt;
+  color: #0068ab;
+  letter-spacing: .2px;
+}
+
+.vinmec-hosp span {
+  font-size: 8.5pt;
+  color: #5b6b78;
+}
+
+.vinmec-rpid {
+  text-align: right;
+  font-size: 8pt;
+  color: #5b6b78;
+}
+
+.vinmec-rpid b {
+  display: block;
+  font-size: 10pt;
+  color: #16232e;
+  letter-spacing: .5px;
+}
+
+.vinmec-page h1 {
+  text-align: center;
+  font-size: 15pt;
+  color: #0068ab;
+  margin: 14px 0 2px;
+  letter-spacing: .3px;
+  font-weight: 700;
+}
+
+.vinmec-times {
+  text-align: center;
+  font-size: 8.5pt;
+  color: #5b6b78;
+  margin-bottom: 12px;
+}
+
+.vinmec-pt {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+  background: #f3f7fa;
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+}
+
+.vinmec-kv {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px dashed #dbe3e9;
+  font-size: 9.5pt;
+}
+
+.vinmec-kv:nth-last-child(-n+2) {
+  border-bottom: 0;
+}
+
+.vinmec-kv i {
+  font-style: normal;
+  color: #5b6b78;
+  width: 92px;
+  flex: none;
+}
+
+.vinmec-kv b {
+  font-weight: 600;
+}
+
+.vinmec-kv.vinmec-name b {
+  font-size: 11pt;
+}
+
+.vinmec-page h2 {
+  font-size: 9.5pt;
+  text-transform: uppercase;
+  letter-spacing: .8px;
+  color: #0068ab;
+  margin: 14px 0 6px;
+  font-weight: 700;
+}
+
+.vinmec-ind {
+  font-size: 9.5pt;
+  border-left: 3px solid #dbe3e9;
+  padding: 2px 0 2px 10px;
+}
+
+.vinmec-ind p {
+  margin: 1px 0;
+}
+
+.vinmec-ind i {
+  font-style: normal;
+  color: #5b6b78;
+}
+
+.vinmec-find {
+  border: 1px solid #dbe3e9;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vinmec-row {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  border-bottom: 1px solid #dbe3e9;
+}
+
+.vinmec-row:last-child {
+  border-bottom: 0;
+}
+
+.vinmec-row > .vinmec-lab {
+  background: #f3f7fa;
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 9.5pt;
+}
+
+.vinmec-row > .vinmec-lab small {
+  display: block;
+  font-weight: 400;
+  color: #5b6b78;
+  font-size: 8pt;
+}
+
+.vinmec-row > .vinmec-txt {
+  padding: 7px 12px;
+}
+
+.vinmec-row ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vinmec-row li {
+  display: flex;
+  gap: 8px;
+  padding: 1.5px 0;
+  font-size: 9.5pt;
+}
+
+.vinmec-row li i {
+  font-style: normal;
+  color: #5b6b78;
+  width: 86px;
+  flex: none;
+}
+
+.vinmec-row li span {
+  flex: 1;
+}
+
+.vinmec-hl {
+  color: #8a5a00;
+  font-weight: 600;
+}
+
+.vinmec-side-label {
+  font-size: 9pt;
+  font-weight: 700;
+  margin: 8px 0 4px;
+}
+
+.vinmec-side-label.noimg {
+  display: none;
+}
+
+.vinmec-imgs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.vinmec-card {
+  border: 1px solid #dbe3e9;
+  border-radius: 8px;
+  overflow: hidden;
+  break-inside: avoid;
+}
+
+.vinmec-card.noimg {
+  display: none;
+}
+
+.vinmec-card .vinmec-cap {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: #f3f7fa;
+  font-size: 8.5pt;
+  font-weight: 600;
+}
+
+.vinmec-card .vinmec-cap em {
+  font-style: normal;
+  font-weight: 400;
+  color: #5b6b78;
+}
+
+.vinmec-card .vinmec-ph {
+  height: 150px;
+  background: #0f1a23;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vinmec-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.vinmec-card .vinmec-empty {
+  color: #8a98a4;
+  font-size: 9pt;
+  background: #f4f6f8;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+}
+
+.vinmec-up {
+  display: block;
+  width: 100%;
+  font-size: 9px;
+  padding: 4px;
+  border-top: 1px solid #dbe3e9;
+}
+
+.vinmec-note {
+  font-size: 8pt;
+  color: #5b6b78;
+  margin-top: 5px;
+}
+
+.vinmec-concl {
+  margin-top: 14px;
+  border: 1.5px solid #0068ab;
+  border-radius: 8px;
+  background: #f0f7fc;
+  padding: 10px 14px;
+  break-inside: avoid;
+}
+
+.vinmec-concl h2 {
+  margin: 0 0 4px;
+}
+
+.vinmec-concl ol {
+  padding-left: 20px;
+  margin: 0;
+}
+
+.vinmec-concl li {
+  font-weight: 600;
+  font-size: 10.5pt;
+  margin: 3px 0;
+}
+
+.vinmec-concl .vinmec-follow {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: #fff8e6;
+  border-radius: 6px;
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+.vinmec-sign {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+  break-inside: avoid;
+}
+
+.vinmec-sign div {
+  width: 250px;
+  text-align: center;
+  font-size: 9.5pt;
+}
+
+.vinmec-sign .vinmec-d {
+  color: #5b6b78;
+  font-size: 9pt;
+}
+
+.vinmec-sign .vinmec-sp {
+  height: 42px;
+}
+
+.vinmec-sign b {
+  font-size: 10.5pt;
+}
+
+.vinmec-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(10,20,30,.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.vinmec-modal.on {
+  display: flex;
+}
+
+.vinmec-mc {
+  background: #fff;
+  border-radius: 10px;
+  width: min(720px, 94vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 32px rgba(0,0,0,.25);
+}
+
+.vinmec-mh, .vinmec-mf {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.vinmec-mh {
+  border-bottom: 1px solid #dbe3e9;
+  font-weight: 700;
+}
+
+.vinmec-mf {
+  border-top: 1px solid #dbe3e9;
+  justify-content: flex-end;
+}
+
+.vinmec-mb {
+  padding: 14px 16px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.vinmec-mb label {
+  font-size: 8.5pt;
+  color: #5b6b78;
+  display: block;
+  margin-bottom: 2px;
+}
+
+.vinmec-mb input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #dbe3e9;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 9.5pt;
+  box-sizing: border-box;
+}
+
+.vinmec-mb .vinmec-w {
+  grid-column: 1 / -1;
+}
+
+.technical-evidence-drawer {
+  width: min(210mm, calc(100% - 32px));
+  margin: 32px auto 24px;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  background: #fafafa;
+  overflow: hidden;
+}
+
+.technical-evidence-toggle {
+  padding: 12px 16px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #0068ab;
+  cursor: pointer;
+  background: #f0f7fc;
+  border-bottom: 1px solid #d9d9d9;
+  user-select: none;
+}
+
+.technical-evidence-drawer[open] .technical-evidence-toggle {
+  border-bottom: 1px solid #d9d9d9;
+}
+
+.technical-evidence-drawer .report {
+  margin-top: 16px;
+  box-shadow: none;
 }

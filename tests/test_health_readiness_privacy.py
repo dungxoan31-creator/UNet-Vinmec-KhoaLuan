@@ -12,12 +12,12 @@ def test_readiness_does_not_return_database_exception_details(monkeypatch, caplo
 
     monkeypatch.setattr(database.engine, "connect", failing_connect)
 
-    response = TestClient(app).get("/api/health/ready")
+    phan_hoi = TestClient(app).get("/api/health/ready")
 
-    assert response.status_code == 503
-    assert response.json()["database"] == "disconnected"
-    assert "database_error" not in response.json()
-    assert secret_detail not in response.text
+    assert phan_hoi.status_code == 503
+    assert phan_hoi.json()["database"] == "disconnected"
+    assert "database_error" not in phan_hoi.json()
+    assert secret_detail not in phan_hoi.text
     assert secret_detail not in caplog.text
 
 

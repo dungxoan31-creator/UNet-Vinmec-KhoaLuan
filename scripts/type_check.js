@@ -15,11 +15,11 @@ const targetDirs = [
 ];
 
 let checked = 0;
-for (const dir of targetDirs) {
-  if (!fs.existsSync(dir)) continue;
-  const files = fs.readdirSync(dir).filter(f => f.endsWith('.js') || f.endsWith('.mjs'));
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
+for (const thuMuc of targetDirs) {
+  if (!fs.existsSync(thuMuc)) continue;
+  const danhSachTep = fs.readdirSync(thuMuc).filter(f => f.endsWith('.js') || f.endsWith('.mjs'));
+  for (const tep of danhSachTep) {
+    const fullPath = path.join(thuMuc, tep);
     try {
       execFileSync(process.execPath, ['--check', fullPath], { stdio: 'pipe' });
       checked++;

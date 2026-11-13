@@ -691,8 +691,8 @@ class NNUNetAdapter(BaseModelAdapter):
         self.checksum = None
 
     def load_weights(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        path = weights_path or self.default_weights_path
-        if not path or not os.path.isfile(path):
+        duong_dan = weights_path or self.default_weights_path
+        if not duong_dan or not os.path.isfile(duong_dan):
             self.is_loaded = False
             self.ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
             return False
@@ -704,7 +704,7 @@ class NNUNetAdapter(BaseModelAdapter):
             from dynamic_network_architectures.architectures.unet import PlainConvUNet
             from safetensors.torch import load_file
 
-            model = PlainConvUNet(
+            mo_hinh = PlainConvUNet(
                 input_channels=1,
                 n_stages=8,
                 features_per_stage=[32, 64, 128, 256, 512, 512, 512, 512],
@@ -723,17 +723,17 @@ class NNUNetAdapter(BaseModelAdapter):
                 deep_supervision=True,
             )
 
-            state = load_file(path)
+            state = load_file(duong_dan)
             net_state = {
                 k: v for k, v in state.items() if not k.startswith("optimizer_state") and not k.startswith("__")
             }
-            model.load_state_dict(net_state, strict=False)
-            model.to(self.device)
-            model.eval()
+            mo_hinh.load_state_dict(net_state, strict=False)
+            mo_hinh.to(self.device)
+            mo_hinh.eval()
 
-            self.model = model
-            self.checkpoint = path
-            with open(path, "rb") as f:
+            self.model = mo_hinh
+            self.checkpoint = duong_dan
+            with open(duong_dan, "rb") as f:
                 self.checksum = hashlib.sha256(f.read()).hexdigest()
             self.is_loaded = True
             self.ADAPTER_MODE = "NATIVE"
@@ -784,33 +784,33 @@ class NNUNetAdapter(BaseModelAdapter):
         logits = out[0] if isinstance(out, (list, tuple)) else out
         probs = torch.softmax(logits, dim=1)
         fg_prob = probs[:, 1, :, :].squeeze(0).cpu().numpy()
-        binary_mask = (fg_prob >= self.threshold).astype(np.uint8)
+        mat_na_nhi_phan = (fg_prob >= self.threshold).astype(np.uint8)
 
-        if binary_mask.sum() > 0:
-            confidence = float(np.mean(fg_prob[binary_mask > 0]))
+        if mat_na_nhi_phan.sum() > 0:
+            do_tin_cay = float(np.mean(fg_prob[mat_na_nhi_phan > 0]))
         else:
-            confidence = float(1.0 - np.mean(fg_prob))
+            do_tin_cay = float(1.0 - np.mean(fg_prob))
 
         forward_ms = (time.perf_counter() - t0) * 1000.0
         processing_time_ms = int(round(forward_ms))
 
-        measurements = {}
+        danh_sach_phep_do = {}
         if self.fallback_engine is not None:
-            measurements = self.fallback_engine.extract_calipers_and_measurements(
-                binary_mask,
+            danh_sach_phep_do = self.fallback_engine.extract_calipers_and_measurements(
+                mat_na_nhi_phan,
                 pixel_spacing_mm=pixel_spacing_mm,
                 img_gray=padded_gray,
             )
-            rle = self.fallback_engine.mask_to_rle(binary_mask)
+            rle = self.fallback_engine.mask_to_rle(mat_na_nhi_phan)
         else:
-            rle = InferenceEngine.mask_to_rle(binary_mask)
+            rle = InferenceEngine.mask_to_rle(mat_na_nhi_phan)
 
         return {
-            "mask": binary_mask,
-            "binary_mask_np": binary_mask,
+            "mask": mat_na_nhi_phan,
+            "binary_mask_np": mat_na_nhi_phan,
             "rle_mask": rle,
-            "confidence": round(confidence, 3),
-            "confidence_score": round(confidence, 3),
+            "confidence": round(do_tin_cay, 3),
+            "confidence_score": round(do_tin_cay, 3),
             "processing_time_ms": processing_time_ms,
             "model_name": "nnunet_2d",
             "provenance": {
@@ -821,7 +821,7 @@ class NNUNetAdapter(BaseModelAdapter):
                 "threshold": self.threshold,
                 "architecture": self.architecture,
             },
-            "measurements": measurements,
+            "measurements": danh_sach_phep_do,
             "timings": {
                 "model_forward_ms": round(forward_ms, 2),
             },
@@ -1017,9 +1017,9 @@ class ModelRegistry:
             uses_cuda = str(selected_device).startswith("cuda")
         device_name = "CUDA (NVIDIA GPU)" if uses_cuda else "CPU Execution Provider"
         models_info = []
-        for model_id, adapter in self.adapters.items():
+        for ma_mo_hinh, adapter in self.adapters.items():
             model_info = adapter.get_info()
-            model_info["model_id"] = model_id
+            model_info["model_id"] = ma_mo_hinh
             model_info["is_candidate"] = isinstance(adapter, CandidateModelAdapter)
             models_info.append(model_info)
         architecture = primary.engine.architecture_name if primary and primary.is_loaded else None

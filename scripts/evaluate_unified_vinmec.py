@@ -87,45 +87,45 @@ def _write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
 
 def _write_error_panel(root: Path, output_path: Path, record: dict) -> None:
     def read(path_key: str) -> np.ndarray:
-        path = Path(record[path_key])
-        if not path.is_absolute():
-            path = root / path
-        image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-        if image is None:
-            raise FileNotFoundError(f"Could not read {path_key}: {path}")
-        return image
+        duong_dan = Path(record[path_key])
+        if not duong_dan.is_absolute():
+            duong_dan = root / duong_dan
+        anh = cv2.imread(str(duong_dan), cv2.IMREAD_GRAYSCALE)
+        if anh is None:
+            raise FileNotFoundError(f"Could not read {path_key}: {duong_dan}")
+        return anh
 
     truth = read("ground_truth_path") > 0
-    prediction = read("prediction_path") > 0
+    du_doan = read("prediction_path") > 0
     original = read("image_path")
     size = (truth.shape[1], truth.shape[0])
-    if prediction.shape != truth.shape:
-        prediction = cv2.resize(prediction.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+    if du_doan.shape != truth.shape:
+        du_doan = cv2.resize(du_doan.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
     if original.shape != truth.shape:
         original = cv2.resize(original, size, interpolation=cv2.INTER_AREA)
 
     truth_view = cv2.cvtColor(truth.astype(np.uint8) * 255, cv2.COLOR_GRAY2BGR)
     truth_view[:, :, 1] = np.maximum(truth_view[:, :, 1], truth_view[:, :, 0])
-    prediction_view = cv2.cvtColor(prediction.astype(np.uint8) * 255, cv2.COLOR_GRAY2BGR)
+    prediction_view = cv2.cvtColor(du_doan.astype(np.uint8) * 255, cv2.COLOR_GRAY2BGR)
     prediction_view[:, :, 1] = np.maximum(prediction_view[:, :, 1], prediction_view[:, :, 0])
     errors = cv2.cvtColor(original, cv2.COLOR_GRAY2BGR)
-    errors[prediction & ~truth] = (0, 0, 255)  # False positive: red
-    errors[truth & ~prediction] = (255, 160, 0)  # False negative: blue/orange in BGR
+    errors[du_doan & ~truth] = (0, 0, 255)  # False positive: red
+    errors[truth & ~du_doan] = (255, 160, 0)  # False negative: blue/orange in BGR
 
     panels = [cv2.cvtColor(original, cv2.COLOR_GRAY2BGR), truth_view, prediction_view, errors]
-    labels = ["Original", "Ground truth", "Prediction", "FP red / FN blue"]
-    for panel, label in zip(panels, labels):
-        cv2.putText(panel, label, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2, cv2.LINE_AA)
+    danh_sach_nhan = ["Original", "Ground truth", "Prediction", "FP red / FN blue"]
+    for panel, nhan in zip(panels, danh_sach_nhan):
+        cv2.putText(panel, nhan, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 0), 2, cv2.LINE_AA)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if not cv2.imwrite(str(output_path), np.hstack(panels)):
         raise OSError(f"Could not write error-analysis panel: {output_path}")
 
 
 def _write_error_analysis(root: Path, output_dir: Path, best: list[dict], errors: list[dict]) -> None:
-    for label, rows in (("best", best), ("fp_fn_errors", errors)):
-        for index, record in enumerate(rows, start=1):
-            filename = f"{label}_{index:02d}_dice_{record['dice']:.3f}.png"
-            _write_error_panel(root, output_dir / "error_analysis" / filename, record)
+    for nhan, rows in (("best", best), ("fp_fn_errors", errors)):
+        for index, ban_ghi in enumerate(rows, start=1):
+            filename = f"{nhan}_{index:02d}_dice_{ban_ghi['dice']:.3f}.png"
+            _write_error_panel(root, output_dir / "error_analysis" / filename, ban_ghi)
 
 
 def evaluate(
@@ -161,59 +161,59 @@ def evaluate(
     with (split_dir / "all_samples.csv").open(newline="", encoding="utf-8-sig") as stream:
         index_rows = list(csv.DictReader(stream))
     index_by_case = {row["case_id"]: row for row in index_rows}
-    dataset = OvarianUltrasoundDataset(test_csv, is_train=False)
-    if len(dataset) == 0:
+    tap_du_lieu = OvarianUltrasoundDataset(test_csv, is_train=False)
+    if len(tap_du_lieu) == 0:
         raise ValueError("Test split must not be empty")
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
+    loader = DataLoader(tap_du_lieu, batch_size=batch_size, shuffle=False, num_workers=0)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
-    model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
-    model.eval()
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
+    mo_hinh.eval()
     criterion = ComboLoss()
-    predictions_dir = output_dir / "predictions"
-    predictions_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_du_doan = output_dir / "predictions"
+    thu_muc_du_doan.mkdir(parents=True, exist_ok=True)
 
     per_image = []
     loss_sum = 0.0
     count = 0
     with torch.inference_mode():
         for batch in loader:
-            images = batch["image"].to(device)
-            masks = batch["mask"].to(device)
-            logits = model(images)
-            loss_sum += criterion(logits, masks).item() * images.shape[0]
+            danh_sach_anh = batch["image"].to(device)
+            danh_sach_mat_na = batch["mask"].to(device)
+            logits = mo_hinh(danh_sach_anh)
+            loss_sum += criterion(logits, danh_sach_mat_na).item() * danh_sach_anh.shape[0]
             probabilities = torch.sigmoid(logits).cpu().numpy()
-            ground_truth = masks.cpu().numpy()
-            for offset, case_id in enumerate(batch["case_id"]):
-                record = index_by_case[case_id]
-                predicted = (probabilities[offset, 0] > threshold).astype(np.uint8)
+            ground_truth = danh_sach_mat_na.cpu().numpy()
+            for offset, ma_ca_benh in enumerate(batch["case_id"]):
+                ban_ghi = index_by_case[ma_ca_benh]
+                du_doan = (probabilities[offset, 0] > threshold).astype(np.uint8)
                 truth = (ground_truth[offset, 0] > 0.5).astype(np.uint8)
-                metrics = compute_sample_clinical_metrics(predicted, truth)
-                filename = _prediction_filename(count + 1, str(case_id))
+                metrics = compute_sample_clinical_metrics(du_doan, truth)
+                filename = _prediction_filename(count + 1, str(ma_ca_benh))
                 prediction_rel = (output_rel / "predictions" / filename).as_posix()
-                prediction_path = root / prediction_rel
-                if not cv2.imwrite(str(prediction_path), predicted * 255):
-                    raise OSError(f"Could not write prediction mask: {prediction_path}")
+                duong_dan_du_doan = root / prediction_rel
+                if not cv2.imwrite(str(duong_dan_du_doan), du_doan * 255):
+                    raise OSError(f"Could not write prediction mask: {duong_dan_du_doan}")
                 per_image.append({
-                    "sample_id": case_id,
-                    "case_id": case_id,
+                    "sample_id": ma_ca_benh,
+                    "case_id": ma_ca_benh,
                     "patient_id": "",
-                    "source_datasets": record["source_datasets"],
+                    "source_datasets": ban_ghi["source_datasets"],
                     "split": "test",
-                    "image_path": record["image_path"],
-                    "ground_truth_path": record["mask_path"],
+                    "image_path": ban_ghi["image_path"],
+                    "ground_truth_path": ban_ghi["mask_path"],
                     "prediction_path": prediction_rel,
-                    "image_sha256": record["image_sha256"],
+                    "image_sha256": ban_ghi["image_sha256"],
                     **metrics,
                 })
                 count += 1
 
     metrics = summarize_samples(per_image)
     sources = defaultdict(list)
-    for record in per_image:
-        for source in record["source_datasets"].split(";"):
-            sources[source].append(record)
+    for ban_ghi in per_image:
+        for nguon in ban_ghi["source_datasets"].split(";"):
+            sources[nguon].append(ban_ghi)
     by_source = [{"dataset": name, "source_membership_count": len(rows), **summarize_samples(rows)} for name, rows in sorted(sources.items())]
 
     ranked = sorted(per_image, key=lambda row: row["dice"], reverse=True)

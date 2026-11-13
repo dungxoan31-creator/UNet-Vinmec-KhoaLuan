@@ -1,5 +1,5 @@
 import { state } from "./state.js";
-import { request } from "./api.js";
+import { cookieSessionHeaders, request } from "./api.js";
 let tabId = (() => {
   try {
     let id = sessionStorage.getItem("ova.tab_id");
@@ -37,15 +37,15 @@ const read = (key) => {
     return null;
   }
 };
-const heldByAnotherPage = (record) =>
+const heldByAnotherPage = (banGhi) =>
   Boolean(
-    record &&
-      record.expires_at > Date.now() + reloadGraceMs &&
-      (record.tab_id !== tabId || record.instance_id !== pageInstanceId),
+    banGhi &&
+      banGhi.expires_at > Date.now() + reloadGraceMs &&
+      (banGhi.tab_id !== tabId || banGhi.instance_id !== pageInstanceId),
   );
 // A cross-tab guard supplements a server lease; it cannot protect other devices.
-export async function acquireLease(caseId, onLost) {
-  const key = "ova.lease." + "live." + caseId,
+export async function acquireLease(maCaBenh, onLost) {
+  const key = "ova.lease." + "live." + maCaBenh,
     existing = read(key);
   if (heldByAnotherPage(existing))
     return {
@@ -55,7 +55,7 @@ export async function acquireLease(caseId, onLost) {
     };
   const session = {
       user: state.user?.id,
-      token: state.token,
+      version: state.sessionVersion,
     },
     remote = state.capabilities.case_leases === true;
   let serverLease = null,
@@ -63,16 +63,16 @@ export async function acquireLease(caseId, onLost) {
     timer,
     renewing = false;
   const current = () =>
-    session.user === state.user?.id && session.token === state.token;
+    session.user === state.user?.id && session.version === state.sessionVersion;
   if (remote) {
     let priorToken = null;
     try {
-      priorToken = sessionStorage.getItem("ova.server-lease." + caseId);
+      priorToken = sessionStorage.getItem("ova.server-lease." + maCaBenh);
     } catch {}
-    let response;
+    let phanHoi;
     try {
-      response = await request(
-        "/api/workspace/cases/" + encodeURIComponent(caseId) + "/lease",
+      phanHoi = await request(
+        "/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease",
         {
           method: "POST",
           body: {
@@ -84,10 +84,10 @@ export async function acquireLease(caseId, onLost) {
       );
       // A stored token can have expired while the page was closed. A fresh
       // acquire is separate from renewal and remains subject to server exclusivity.
-      if (!response.granted && priorToken && current()) {
-        try { sessionStorage.removeItem("ova.server-lease." + caseId); } catch {}
-        response = await request(
-          "/api/workspace/cases/" + encodeURIComponent(caseId) + "/lease",
+      if (!phanHoi.granted && priorToken && current()) {
+        try { sessionStorage.removeItem("ova.server-lease." + maCaBenh); } catch {}
+        phanHoi = await request(
+          "/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease",
           { method: "POST", body: { tab_id: tabId, page_instance_id: pageInstanceId } },
         );
       }
@@ -99,15 +99,15 @@ export async function acquireLease(caseId, onLost) {
         release: () => {},
       };
     }
-    if (!response.granted)
+    if (!phanHoi.granted)
       return {
         editable: false,
         label: "Ca đang được người khác chỉnh. Phiên này chỉ xem.",
         release: () => {},
       };
-    serverLease = response;
+    serverLease = phanHoi;
     try {
-      sessionStorage.setItem("ova.server-lease." + caseId, response.lease_token);
+      sessionStorage.setItem("ova.server-lease." + maCaBenh, phanHoi.lease_token);
     } catch {}
   }
   function lose() {
@@ -173,7 +173,7 @@ export async function acquireLease(caseId, onLost) {
     if (remote)
       try {
         const next = await request(
-          "/api/workspace/cases/" + encodeURIComponent(caseId) + "/lease",
+          "/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease",
           {
             method: "POST",
             body: {
@@ -190,7 +190,7 @@ export async function acquireLease(caseId, onLost) {
         }
         serverLease = next;
         try {
-          sessionStorage.setItem("ova.server-lease." + caseId, next.lease_token);
+          sessionStorage.setItem("ova.server-lease." + maCaBenh, next.lease_token);
         } catch {}
       } catch {
         lose();
@@ -214,10 +214,10 @@ export async function acquireLease(caseId, onLost) {
     )
       localStorage.removeItem(key);
     if (remote && serverLease)
-      fetch("/api/workspace/cases/" + encodeURIComponent(caseId) + "/lease", {
+      fetch("/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease", {
         method: "DELETE",
         headers: {
-          Authorization: "Bearer " + session.token,
+          ...cookieSessionHeaders("DELETE"),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -228,7 +228,7 @@ export async function acquireLease(caseId, onLost) {
       }).catch(() => {});
     if (remote && serverLease)
       try {
-        const key = "ova.server-lease." + caseId;
+        const key = "ova.server-lease." + maCaBenh;
         if (sessionStorage.getItem(key) === serverLease.lease_token)
           sessionStorage.removeItem(key);
       } catch {}
@@ -243,6 +243,14 @@ export async function acquireLease(caseId, onLost) {
   return {
     editable: !stopped,
     leaseToken: () => serverLease?.lease_token ?? null,
+    expectedRevision: () => Number.isInteger(serverLease?.expected_review_revision)
+      ? serverLease.expected_review_revision
+      : null,
+    acknowledgeRevision: (revision) => {
+      if (!serverLease || !Number.isInteger(revision) || revision < 0) return false;
+      serverLease = { ...serverLease, expected_review_revision: revision };
+      return true;
+    },
     pageInstanceId,
     label: "",
     handoff,

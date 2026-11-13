@@ -1,4 +1,4 @@
-import { state, role } from "./state.js";
+import { state, hasRole } from "./state.js";
 import { $, modal, button } from "./ui.js";
 export function showOnboardingPrompt() {
   const key = "ova.onboarding." + state.user?.id;
@@ -19,9 +19,8 @@ export function showOnboardingPrompt() {
   if (sessionStorage.getItem(key) === "later") prompt.remove();
 }
 export function startTour() {
-  const r = role();
-  const steps =
-    r === "BS"
+  const steps = [
+    ...(hasRole("DOCTOR")
       ? [
           [
             "Chuẩn bị cặp ảnh",
@@ -40,22 +39,9 @@ export function startTour() {
             "Thiếu spacing chỉ hiển thị pixel. Lưu rà soát không đồng nghĩa ký hoặc phê duyệt lâm sàng.",
           ],
         ]
-      : r === "TK"
-        ? [
-            [
-              "Hàng chờ rà soát",
-              "Mở các bản rà soát đã lưu để đối chiếu.",
-            ],
-            [
-              "Đối chiếu nội bộ",
-              "Đối chiếu ảnh gốc, mask AI và bản rà soát đã lưu; đây không phải xác nhận lâm sàng.",
-            ],
-            [
-              "Trạng thái quy trình",
-              "Trang đối chiếu chỉ đọc. Chuyển trạng thái và phê duyệt lâm sàng chưa được triển khai.",
-            ],
-          ]
-        : [
+      : []),
+    ...(hasRole("ADMIN")
+      ? [
             [
               "Quản trị truy cập",
               "Quản lý tài khoản, vai trò và khoa. QT chỉ làm việc với metadata, không đọc ảnh lâm sàng.",
@@ -68,7 +54,9 @@ export function startTour() {
               "Truy vết và vận hành",
               "Audit Trail chỉ ghi thêm. Kiểm tra sức khỏe hệ thống và bản sao lưu metadata.",
             ],
-          ];
+          ]
+      : []),
+  ];
   let index = 0;
   const draw = () => {
     const [title, text] = steps[index];

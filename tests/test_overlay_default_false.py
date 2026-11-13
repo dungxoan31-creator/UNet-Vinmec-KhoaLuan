@@ -1,15 +1,16 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from datetime import datetime, UTC
+
 import numpy as np
 import pytest
 import torch
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     ImageModel,
@@ -17,7 +18,6 @@ from backend.db.database import (
     StudyModel,
     UserModel,
 )
-from backend.services.inference_engine import InferenceEngine
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def overlay_test_env(tmp_path):
     test_db.add(fac)
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
     doc = UserModel(
         id=f"doc-ov-{prefix}",
         username=f"doctor_ov_{prefix}",
@@ -60,7 +60,7 @@ def overlay_test_env(tmp_path):
     test_db.add(study)
     test_db.commit()
 
-    image = ImageModel(
+    anh = ImageModel(
         id=f"img-ov-{prefix}",
         study_id=study.id,
         filename=f"img_{prefix}.png",
@@ -69,7 +69,7 @@ def overlay_test_env(tmp_path):
         file_hash=f"hash-{prefix}",
         source_content_sha256=f"dummy-sha-{prefix}",
     )
-    test_db.add(image)
+    test_db.add(anh)
     test_db.commit()
 
     token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
@@ -79,7 +79,7 @@ def overlay_test_env(tmp_path):
         yield {
             "client": client,
             "token": token,
-            "image": image,
+            "image": anh,
             "study": study,
             "db": test_db,
         }
@@ -113,7 +113,7 @@ def test_api_predict_default_no_overlay(overlay_test_env, monkeypatch):
     enable_synthetic_inference(monkeypatch, model_registry)
     client = overlay_test_env["client"]
     token = overlay_test_env["token"]
-    image = overlay_test_env["image"]
+    anh = overlay_test_env["image"]
     study = overlay_test_env["study"]
 
     page_inst_id = "test-page-inst-1"
@@ -123,25 +123,28 @@ def test_api_predict_default_no_overlay(overlay_test_env, monkeypatch):
         json={"tab_id": "test-tab-id-12345678", "page_instance_id": page_inst_id},
     )
     assert lease_resp.status_code == 200, lease_resp.text
-    lease_token = lease_resp.json()["lease_token"]
+    lease = lease_resp.json()
+    lease_token = lease["lease_token"]
 
     lease_headers = {
         "Authorization": f"Bearer {token}",
         "X-Case-Lease-Token": lease_token,
         "X-Case-Page-Instance-Id": page_inst_id,
+        "X-Case-Expected-Revision": str(lease["expected_review_revision"]),
         "Idempotency-Key": str(uuid.uuid4()),
     }
 
     # 1. Default call -> overlay_base64 is None
-    resp_default = client.post(f"/api/predict/{image.id}", headers=lease_headers)
+    resp_default = client.post(f"/api/predict/{anh.id}", headers=lease_headers)
     assert resp_default.status_code == 200, resp_default.text
     data_default = resp_default.json()
     assert data_default["overlay_base64"] is None, "API must not return overlay by default"
     assert data_default["rle_mask"] is not None
+    lease_headers["X-Case-Expected-Revision"] = str(data_default["review_revision"])
 
     # 2. Call with generate_overlay=true -> overlay_base64 is present
     headers_with_overlay = {**lease_headers, "Idempotency-Key": str(uuid.uuid4())}
-    resp_with_overlay = client.post(f"/api/predict/{image.id}?generate_overlay=true", headers=headers_with_overlay)
+    resp_with_overlay = client.post(f"/api/predict/{anh.id}?generate_overlay=true", headers=headers_with_overlay)
     assert resp_with_overlay.status_code == 200, resp_with_overlay.text
     data_with_overlay = resp_with_overlay.json()
     assert data_with_overlay["overlay_base64"] is not None

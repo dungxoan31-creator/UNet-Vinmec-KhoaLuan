@@ -1,60 +1,23 @@
 """Shared authentication dependencies and token/password primitives for the API."""
 
-import hashlib
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError
-from argon2.low_level import Type as Argon2Type
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from backend.db.database import UserModel, get_db
+from backend.services.audit_service import record_clinical_access
+from backend.services.user_roles import has_role, roles_for
 
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
-_ARGON2ID_HASHER = PasswordHasher(
-    time_cost=2,
-    memory_cost=19 * 1024,
-    parallelism=1,
-    hash_len=32,
-    salt_len=16,
-    type=Argon2Type.ID,
-)
-
-
-def hash_password(password: str) -> str:
-    return _ARGON2ID_HASHER.hash(password)
-
-
-def password_hash_needs_rehash(hashed: str) -> bool:
-    if not hashed.startswith("$argon2id$"):
-        return True
-    try:
-        return _ARGON2ID_HASHER.check_needs_rehash(hashed)
-    except (InvalidHashError, VerificationError, TypeError, ValueError):
-        return True
-
-
-def verify_password(password: str, hashed: str) -> bool:
-    try:
-        if not hashed:
-            return False
-        if hashed.startswith("$argon2id$"):
-            return _ARGON2ID_HASHER.verify(hashed, password)
-        if ":" not in hashed:
-            return False
-        salt, key_hex = hashed.split(":", 1)
-        expected_key = bytes.fromhex(key_hex)
-        key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
-        return secrets.compare_digest(key, expected_key)
-    except (InvalidHashError, VerificationError, TypeError, ValueError):
-        return False
-
-
+SUPPORTED_LOGIN_ROLES = frozenset({"DOCTOR", "ADMIN"})
+ACCESS_TOKEN_COOKIE_NAME = "ova_access_token"
+CSRF_COOKIE_NAME = "ova_csrf_token"
+CSRF_HEADER_NAME = "X-CSRF-Token"
 def _signing_key() -> str:
     key = os.environ.get("APP_JWT_SECRET", "")
     if len(key) < 32:
@@ -89,16 +52,60 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     return jwt.encode(payload, _signing_key(), algorithm=JWT_ALGORITHM)
 
 
+def is_cookie_session_request(request: Request) -> bool:
+    return request.headers.get("x-auth-mode", "").strip().lower() == "cookie"
+
+
+def _secure_auth_cookies() -> bool:
+    configured = os.environ.get("APP_COOKIE_SECURE")
+    if configured is not None:
+        return configured.strip().lower() in {"1", "true", "yes", "on"}
+    environment = os.environ.get("APP_ENVIRONMENT", "LOCAL").strip().upper()
+    return environment not in {"LOCAL", "TEST", "DEV", "DEVELOPMENT"}
+
+
+def set_auth_cookies(response: Response, access_token: str) -> None:
+    """Issue a host-only HttpOnly access cookie and a separate CSRF double-submit token."""
+    max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    common = {"max_age": max_age, "path": "/", "secure": _secure_auth_cookies(), "samesite": "strict"}
+    response.set_cookie(ACCESS_TOKEN_COOKIE_NAME, access_token, httponly=True, **common)
+    response.set_cookie(CSRF_COOKIE_NAME, secrets.token_urlsafe(32), httponly=False, **common)
+
+
+def clear_auth_cookies(response: Response) -> None:
+    secure = _secure_auth_cookies()
+    response.delete_cookie(
+        ACCESS_TOKEN_COOKIE_NAME, path="/", secure=secure, httponly=True, samesite="strict"
+    )
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=secure, httponly=False, samesite="strict")
+
+
 def get_current_user(
     request: Request,
     authorization: str | None = Header(None),
     db: Session = Depends(get_db),
 ) -> UserModel:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Sign in required.", headers={"WWW-Authenticate": "Bearer"})
+    if authorization:
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="Sign in required.", headers={"WWW-Authenticate": "Bearer"})
+        access_token = authorization[7:]
+    else:
+        access_token = request.cookies.get(ACCESS_TOKEN_COOKIE_NAME)
+        if not access_token:
+            raise HTTPException(status_code=401, detail="Sign in required.", headers={"WWW-Authenticate": "Bearer"})
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME)
+            csrf_header = request.headers.get(CSRF_HEADER_NAME)
+            if (
+                not isinstance(csrf_cookie, str)
+                or not isinstance(csrf_header, str)
+                or not csrf_cookie
+                or not secrets.compare_digest(csrf_cookie, csrf_header)
+            ):
+                raise HTTPException(status_code=403, detail="CSRF validation failed.")
     try:
         payload = jwt.decode(
-            authorization[7:],
+            access_token,
             _signing_key(),
             algorithms=[JWT_ALGORITHM],
             options={"require": ["exp", "iat", "sub"]},
@@ -109,54 +116,66 @@ def get_current_user(
     if payload.get("purpose") == "reset_password" or payload.get("type") == "reset":
         raise HTTPException(status_code=401, detail="Invalid token type.")
 
-    username = payload.get("sub")
+    ten_dang_nhap = payload.get("sub")
     uid = payload.get("uid")
     token_ver = payload.get("token_version")
     issued_at = payload.get("iat")
 
-    user = db.query(UserModel).filter(UserModel.username == username).first() if username else None
-    if not user or not user.is_active:
+    nguoi_dung = db.query(UserModel).filter(UserModel.username == ten_dang_nhap).first() if ten_dang_nhap else None
+    if not nguoi_dung or not nguoi_dung.is_active:
         raise HTTPException(status_code=401, detail="Account unavailable.")
-    if user.email and not user.email_verified:
+    if not roles_for(nguoi_dung):
+        raise HTTPException(status_code=403, detail="Vai trò tài khoản không được hỗ trợ.")
+    if nguoi_dung.email and not nguoi_dung.email_verified:
         raise HTTPException(status_code=401, detail="Account unavailable.")
 
-    if uid and user.id != uid:
+    if uid and nguoi_dung.id != uid:
         raise HTTPException(status_code=401, detail="Account identity changed.")
-    created_at = getattr(user, "created_at", None)
+    created_at = getattr(nguoi_dung, "created_at", None)
     if not uid and created_at is not None and issued_at is not None:
         created_ts = (created_at.replace(tzinfo=UTC) if created_at.tzinfo is None else created_at).timestamp()
         if float(issued_at) < (created_ts - 1.0):
             raise HTTPException(status_code=401, detail="Account identity changed.")
 
-    if token_ver is not None and getattr(user, "token_version", None) is not None:
-        if token_ver != user.token_version:
+    if token_ver is not None and getattr(nguoi_dung, "token_version", None) is not None:
+        if token_ver != nguoi_dung.token_version:
             raise HTTPException(status_code=401, detail="Token has been revoked.")
     else:
-        revoked_at = getattr(user, "tokens_revoked_at", None)
+        revoked_at = getattr(nguoi_dung, "tokens_revoked_at", None)
         if revoked_at is not None and issued_at is not None:
             revoked_ts = (revoked_at.replace(tzinfo=UTC) if revoked_at.tzinfo is None else revoked_at).timestamp()
             if float(issued_at) <= revoked_ts:
                 raise HTTPException(status_code=401, detail="Token has been revoked.")
 
-    password_setup_paths = {
-        "/api/auth/current-user",
-        "/api/auth/change-password",
-        "/api/auth/logout",
-    }
-    if getattr(user, "must_change_password", False) and request.url.path not in password_setup_paths:
-        raise HTTPException(status_code=403, detail="Phải đổi mật khẩu trước khi tiếp tục.")
-
-    return user
+    return nguoi_dung
 
 
 def require_admin(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    if current_user.role != "ADMIN":
+    if not has_role(current_user, "ADMIN"):
         raise HTTPException(status_code=403, detail="Admin role required.")
+    if not getattr(current_user, "facility_id", None) and getattr(current_user, "is_global_admin", False) is not True:
+        raise HTTPException(status_code=403, detail="Tài khoản quản trị chưa được gán cơ sở.")
     return current_user
 
 
-def require_clinical(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    if current_user.role != "DOCTOR":
+def require_clinical(
+    current_user: UserModel = Depends(get_current_user),
+    request: Request = None,
+    db: Session = Depends(get_db),
+) -> UserModel:
+    if not has_role(current_user, "DOCTOR"):
+        if request is not None and hasattr(db, "rollback"):
+            db.rollback()
+            route_template = getattr(request.scope.get("route"), "path", None)
+            record_clinical_access(
+                db,
+                current_user,
+                action_type="CLINICAL_API_ACCESS_DENIED",
+                entity_name="route",
+                entity_id="clinical",
+                outcome="DENIED",
+                route_template=route_template,
+            )
         raise HTTPException(
             status_code=403,
             detail="Tài khoản quản trị viên hoặc phi lâm sàng không có quyền truy cập hồ sơ và hình ảnh người bệnh.",
@@ -164,15 +183,24 @@ def require_clinical(current_user: UserModel = Depends(get_current_user)) -> Use
     return current_user
 
 
-def require_case_reader(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    """Allow clinical and reviewer roles to enter case-read endpoints."""
-    if current_user.role not in {"DOCTOR", "SENIOR", "TK"}:
+def require_case_reader(
+    current_user: UserModel = Depends(get_current_user),
+    request: Request = None,
+    db: Session = Depends(get_db),
+) -> UserModel:
+    """Allow only the canonical clinical role to enter case-read endpoints."""
+    if not has_role(current_user, "DOCTOR"):
+        if request is not None and hasattr(db, "rollback"):
+            db.rollback()
+            route_template = getattr(request.scope.get("route"), "path", None)
+            record_clinical_access(
+                db,
+                current_user,
+                action_type="CLINICAL_API_ACCESS_DENIED",
+                entity_name="route",
+                entity_id="clinical",
+                outcome="DENIED",
+                route_template=route_template,
+            )
         raise HTTPException(status_code=403, detail="Không có quyền xem hồ sơ ca bệnh.")
-    return current_user
-
-
-def require_evaluation_reviewer(current_user: UserModel = Depends(get_current_user)) -> UserModel:
-    """Limit model evaluation data to the reviewer role exposed by the UI."""
-    if current_user.role not in {"SENIOR", "TK"}:
-        raise HTTPException(status_code=403, detail="Chỉ chuyên gia rà soát được truy cập đánh giá mô hình.")
     return current_user

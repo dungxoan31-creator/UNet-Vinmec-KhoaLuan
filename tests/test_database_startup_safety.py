@@ -9,8 +9,8 @@ def test_legacy_studies_receive_stable_unique_visit_numbers(tmp_path):
 
     from backend.db.database import _migrate_visit_numbers_on_connection
 
-    path = tmp_path / "legacy-visit-numbers.sqlite3"
-    with sqlite3.connect(path) as connection:
+    duong_dan = tmp_path / "legacy-visit-numbers.sqlite3"
+    with sqlite3.connect(duong_dan) as connection:
         connection.execute("CREATE TABLE studies (id TEXT PRIMARY KEY)")
         connection.executemany(
             "INSERT INTO studies (id) VALUES (?)",
@@ -133,11 +133,10 @@ def test_concurrent_init_db_calls_create_one_consistent_schema(tmp_path, monkeyp
         engine.dispose()
 
 
-def test_init_db_preserves_user_changed_password_despite_old_bootstrap_environment(tmp_path, monkeypatch):
+def test_init_db_ignores_legacy_password_bootstrap_environment(tmp_path, monkeypatch):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    from backend.app.security import hash_password, verify_password
     from backend.db import database
 
     db_path = tmp_path / "bootstrap-password.sqlite3"
@@ -150,22 +149,19 @@ def test_init_db_preserves_user_changed_password_despite_old_bootstrap_environme
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.setenv("APP_DOCTOR_PASSWORD", "BootstrapOriginalPassword123!")
     monkeypatch.setenv("APP_DOCTOR_FACILITY_ID", "FAC-DEFAULT-TEST")
+    monkeypatch.setenv("APP_ADMIN_EMAIL", "configured-admin@example.test")
     monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", "bootstrap-password-test-hmac-secret-32-bytes")
     monkeypatch.delenv("APP_ADMIN_PASSWORD", raising=False)
 
     try:
         database.init_db()
         with database.SessionLocal() as db:
-            doctor = db.query(database.UserModel).filter_by(username="doctor").one()
-            doctor.password_hash = hash_password("UserChosenPassword2026!")
-            db.commit()
-
-        database.init_db()
-
-        with database.SessionLocal() as db:
-            doctor = db.query(database.UserModel).filter_by(username="doctor").one()
-            assert verify_password("UserChosenPassword2026!", doctor.password_hash)
-            assert not verify_password("BootstrapOriginalPassword123!", doctor.password_hash)
+            assert db.query(database.UserModel).filter_by(username="doctor").count() == 0
+            quan_tri_vien = db.query(database.UserModel).filter_by(email="configured-admin@example.test").one()
+            assert quan_tri_vien.roles == ["ADMIN", "DOCTOR"]
+            assert quan_tri_vien.password_hash is None
+            assert quan_tri_vien.is_global_admin is True
+            assert quan_tri_vien.facility_id is None
     finally:
         engine.dispose()
 
@@ -253,13 +249,12 @@ def test_init_db_rolls_back_schema_creation_when_migration_fails(tmp_path, monke
         engine.dispose()
 
 
-def test_init_db_pseudonymizes_legacy_patient_ids_atomically(tmp_path, monkeypatch):
+def test_init_db_preserves_legacy_patient_identity_values_without_rewriting(tmp_path, monkeypatch):
     import sqlite3
 
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session, sessionmaker
 
-    from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
     from backend.db import database
 
     db_path = tmp_path / "legacy-patient-identities.sqlite3"
@@ -285,6 +280,14 @@ def test_init_db_pseudonymizes_legacy_patient_ids_atomically(tmp_path, monkeypat
                 ("legacy-patient", "SOURCE-PID-DO-NOT-RETAIN", "40-49"),
             )
             connection.execute(
+                "INSERT INTO patients (id, anonymized_pid) VALUES (?, ?)",
+                ("patient-without-source-id", ""),
+            )
+            connection.execute(
+                "INSERT INTO patients (id, anonymized_pid) VALUES (?, ?)",
+                ("legacy-synthetic-patient", "SYN-" + "A" * 32),
+            )
+            connection.execute(
                 "INSERT INTO studies "
                 "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -294,32 +297,42 @@ def test_init_db_pseudonymizes_legacy_patient_ids_atomically(tmp_path, monkeypat
         database.init_db()
         database.init_db()
         with Session(engine) as db:
-            patient = db.get(database.PatientModel, "legacy-patient")
+            benh_nhan = db.get(database.PatientModel, "legacy-patient")
             study = db.get(database.StudyModel, "legacy-study")
-            assert patient is not None
-            assert patient.anonymized_pid.startswith("SYN-")
-            assert patient.source_pid_hmac is None
-            assert patient.legacy_source_pid_hmac == patient_id_digest("SOURCE-PID-DO-NOT-RETAIN")
-            assert patient.pid_hmac_key_id == patient_pid_key_id()
-            assert study is not None and study.patient_id == patient.id
-            stable_synthetic_id = patient.anonymized_pid
+            assert benh_nhan is not None
+            assert benh_nhan.anonymized_pid == "SOURCE-PID-DO-NOT-RETAIN"
+            assert benh_nhan.source_pid_hmac is None
+            assert benh_nhan.legacy_source_pid_hmac is None
+            assert benh_nhan.pid_hmac_key_id is None
+            assert study is not None and study.patient_id == benh_nhan.id
+
+            patient_without_id = db.get(database.PatientModel, "patient-without-source-id")
+            legacy_synthetic = db.get(database.PatientModel, "legacy-synthetic-patient")
+            assert patient_without_id is not None
+            assert patient_without_id.anonymized_pid == ""
+            assert patient_without_id.source_pid_hmac is None
+            assert patient_without_id.legacy_source_pid_hmac is None
+            assert patient_without_id.pid_hmac_key_id is None
+            assert legacy_synthetic is not None
+            assert legacy_synthetic.anonymized_pid == "SYN-" + "A" * 32
+            assert legacy_synthetic.source_pid_hmac is None
+            assert legacy_synthetic.legacy_source_pid_hmac is None
 
         with sqlite3.connect(db_path) as connection:
-            persisted = " ".join(str(value) for row in connection.execute(
+            persisted = connection.execute(
                 "SELECT anonymized_pid, source_pid_hmac, legacy_source_pid_hmac, pid_hmac_key_id FROM patients"
-            ) for value in row)
-            assert "SOURCE-PID-DO-NOT-RETAIN" not in persisted
+            ).fetchall()
+            assert ("SOURCE-PID-DO-NOT-RETAIN", None, None, None) in persisted
 
         monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", "rotated-migration-hmac-secret-at-least-32-bytes")
-        with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
-            database.init_db()
+        database.init_db()
         with Session(engine) as db:
-            patient = db.get(database.PatientModel, "legacy-patient")
-            assert patient is not None
-            assert patient.anonymized_pid == stable_synthetic_id
-            assert patient.legacy_source_pid_hmac == patient_id_digest(
-                "SOURCE-PID-DO-NOT-RETAIN", b"migration-test-hmac-secret-at-least-32-bytes"
-            )
+            benh_nhan = db.get(database.PatientModel, "legacy-patient")
+            assert benh_nhan is not None
+            assert benh_nhan.anonymized_pid == "SOURCE-PID-DO-NOT-RETAIN"
+            assert benh_nhan.source_pid_hmac is None
+            assert benh_nhan.legacy_source_pid_hmac is None
+            assert benh_nhan.pid_hmac_key_id is None
     finally:
         engine.dispose()
 
@@ -372,12 +385,67 @@ def test_init_db_stops_when_legacy_patient_is_linked_across_facilities(tmp_path,
             database.init_db()
 
         with Session(engine) as db:
-            patient = db.get(database.PatientModel, "legacy-shared-patient")
-            assert patient.source_pid_hmac == patient_id_digest(source_pid)
-            assert patient.legacy_source_pid_hmac is None
-            assert patient.facility_id is None
-            assert db.get(database.StudyModel, "legacy-study-a").patient_id == patient.id
-            assert db.get(database.StudyModel, "legacy-study-b").patient_id == patient.id
+            benh_nhan = db.get(database.PatientModel, "legacy-shared-patient")
+            assert benh_nhan.source_pid_hmac == patient_id_digest(source_pid)
+            assert benh_nhan.legacy_source_pid_hmac is None
+            assert benh_nhan.facility_id is None
+            assert db.get(database.StudyModel, "legacy-study-a").patient_id == benh_nhan.id
+            assert db.get(database.StudyModel, "legacy-study-b").patient_id == benh_nhan.id
+    finally:
+        engine.dispose()
+
+
+def test_init_db_does_not_infer_legacy_patient_facility_from_linked_study(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from backend.core.patient_identity import patient_id_digest, patient_pid_key_id
+    from backend.db import database
+
+    db_path = tmp_path / "legacy-patient-facility-not-inferred.sqlite3"
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    monkeypatch.setattr(database, "DB_PATH", str(db_path))
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", "migration-test-hmac-secret-at-least-32-bytes")
+    monkeypatch.delenv("APP_DOCTOR_PASSWORD", raising=False)
+    monkeypatch.delenv("APP_ADMIN_PASSWORD", raising=False)
+
+    try:
+        database.Base.metadata.create_all(engine)
+        source_pid = "LOCAL-LEGACY-SINGLE-FACILITY"
+        with Session(engine) as db:
+            co_so = database.FacilityModel(
+                id="FAC-LEGACY-SINGLE",
+                facility_code="LEG-SINGLE",
+                name="Legacy single facility",
+            )
+            benh_nhan = database.PatientModel(
+                id="legacy-single-patient",
+                anonymized_pid="SYN-" + "A" * 32,
+                source_pid_hmac=patient_id_digest(source_pid),
+                pid_hmac_key_id=patient_pid_key_id(),
+                pid_hmac_scope_version=0,
+            )
+            study = database.StudyModel(
+                id="legacy-single-study",
+                patient_id=benh_nhan.id,
+                facility_id=co_so.id,
+                study_date="2026-11-04",
+                status="PENDING",
+                ovary_side="LEFT",
+                contralateral_status="NOT_VISUALIZED",
+            )
+            db.add_all([co_so, benh_nhan, study])
+            db.commit()
+
+        database.init_db()
+
+        with Session(engine) as db:
+            benh_nhan = db.get(database.PatientModel, "legacy-single-patient")
+            study = db.get(database.StudyModel, "legacy-single-study")
+            assert benh_nhan is not None and benh_nhan.facility_id is None
+            assert study is not None and study.facility_id == "FAC-LEGACY-SINGLE"
     finally:
         engine.dispose()
 
@@ -438,14 +506,14 @@ def test_init_db_removes_legacy_client_filenames_from_image_and_upload_audit_met
         database.init_db()
         database.init_db()
         with Session(engine) as db:
-            image = db.get(database.ImageModel, "image-id")
+            anh = db.get(database.ImageModel, "image-id")
             audits = (
                 db.query(database.AuditLogModel)
                 .filter_by(action_type="UPLOAD_IMAGE")
                 .order_by(database.AuditLogModel.id)
                 .all()
             )
-            assert image.filename == f"{hashlib.sha256(b'image-id').hexdigest()}.png"
+            assert anh.filename == f"{hashlib.sha256(b'image-id').hexdigest()}.png"
             assert audits[0].details == {"dimensions": [512, 512], "study_id": "study"}
             assert audits[1].details is None
         with sqlite3.connect(db_path) as db:

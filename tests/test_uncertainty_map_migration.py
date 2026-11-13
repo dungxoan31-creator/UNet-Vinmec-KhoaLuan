@@ -22,20 +22,20 @@ def test_legacy_predictions_gain_nullable_heatmap_column_idempotently(tmp_path, 
             patient_id="patient-map",
             study_date="2026-10-24",
         )
-        image = database.ImageModel(
+        anh = database.ImageModel(
             id="image-map",
             study_id="study-map",
             filename="image-map.png",
             raw_path=str(tmp_path / "image-map.png"),
             laterality="L",
         )
-        prediction = database.PredictionModel(
+        du_doan = database.PredictionModel(
             id="prediction-map",
             image_id="image-map",
             raw_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [262144]},
             measurements={"has_lesion": False},
         )
-        db.add_all([study, image, prediction])
+        db.add_all([study, anh, du_doan])
         db.commit()
 
     with engine.begin() as connection:

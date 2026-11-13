@@ -39,6 +39,7 @@ ignore = [
 "ai_training/train_boosted_unetplusplus.py" = ["E402"]
 "ai_training/train_classifier_8class.py" = ["E402"]
 "ai_training/train_multi_source_boosted.py" = ["E402"]
+"ai_training/train_full_overfit.py" = ["E402"]
 "scripts/*" = ["E402"]
 "tests/seed_synthetic_signed_prelim_queue.py" = ["E402"]
 
@@ -50,6 +51,9 @@ testpaths = ["tests"]
 norecursedirs = [".venv", "artifacts", "node_modules", ".git", ".ruff_cache", ".pytest_cache", "data", "dataset"]
 pythonpath = ["."]
 asyncio_mode = "auto"
+markers = [
+    "e2e: end-to-end integration workflow tests",
+]
 filterwarnings = [
     "ignore::starlette.testclient.StarletteDeprecationWarning",
     "ignore:Using `httpx` with `starlette.testclient`:DeprecationWarning",

@@ -17,12 +17,12 @@ export function bindLocalDictation({
   let disposed = false;
   let pending = "";
   const setRecording = (recording) => {
-    const label = recording ? 'Dừng nhập giọng nói' : 'Nhập bằng giọng nói';
+    const nhan = recording ? 'Dừng nhập giọng nói' : 'Nhập bằng giọng nói';
     if (!compact) { recordButton.textContent = recording ? 'Dừng đọc chính tả' : 'Đọc chính tả cục bộ'; return; }
     recordButton.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>';
-    recordButton.setAttribute('aria-label', label);
+    recordButton.setAttribute('aria-label', nhan);
     recordButton.setAttribute('aria-pressed', String(recording));
-    recordButton.title = label;
+    recordButton.title = nhan;
   };
   if (compact) setRecording(false);
 

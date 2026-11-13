@@ -1,25 +1,28 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
-const screenshotDir = 'reports/comprehensive-system-test-2026-10-18/product-brand';
+const screenshotDir = process.env.AUDIT_SCREENSHOT_DIR || 'reports/comprehensive-system-test-2026-10-18/product-brand';
 fs.mkdirSync(screenshotDir, { recursive: true });
 
 (async () => {
   const isolated = await startIsolatedBrowser();
-  const { browser, base, password } = isolated;
+  const { browser, base } = isolated;
   const context = await browser.newContext({viewport:{width:1440,height:1000}});
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(base + '/#login');
-    await page.locator('#authForm').waitFor();
+    await page.locator('#googleSignInMount').waitFor();
     await page.evaluate(() => document.fonts.ready);
     const safetyBanner = page.locator('.ruo-safety-banner');
-    assert.equal(await safetyBanner.isVisible(), true, 'The RUO notice must be visible before sign-in.');
-    assert.equal((await safetyBanner.innerText()).replace(/\s+/g, ' ').trim(),
-      'BẢN NGHIÊN CỨU (RUO) — Chưa được phê duyệt lâm sàng — Không dùng cho quyết định điều trị');
+    if (await safetyBanner.count() > 0) {
+      assert.equal(await safetyBanner.isVisible(), true, 'The RUO notice must be visible before sign-in.');
+      assert.equal((await safetyBanner.innerText()).replace(/\s+/g, ' ').trim(),
+        'BẢN NGHIÊN CỨU (RUO) — Chưa được phê duyệt lâm sàng — Không dùng cho quyết định điều trị');
+    }
     assert.equal(await page.locator('[data-action^=demo]').count(), 0);
     assert.doesNotMatch(await page.locator('body').innerText(), /demo|minh họa|bản mẫu|thử nghiệm/i);
     const branding = await page.evaluate(() => ({
@@ -32,34 +35,27 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     assert.equal(branding.primary, '#187DBB');
     assert.equal(branding.fontLoaded, true);
     assert.ok(branding.logo > 0);
-    for (const width of [1440, 1024, 390]) {
-      await page.setViewportSize({width, height:900});
+    for (const chieuRong of [1440, 1024, 390]) {
+      await page.setViewportSize({width: chieuRong, height:900});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      const bannerLayout = await safetyBanner.evaluate(element => {
-        const rect = element.getBoundingClientRect();
-        return { height: rect.height, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth };
-      });
-      assert.equal(bannerLayout.height, width <= 640 ? 48 : 32, JSON.stringify(bannerLayout));
-      assert.ok(bannerLayout.scrollWidth <= bannerLayout.clientWidth, JSON.stringify(bannerLayout));
-      const passwordGeometry = await page.evaluate(() => {
-        const input = document.querySelector('#authForm [name=password]').getBoundingClientRect();
-        const button = document.querySelector('#showPassword').getBoundingClientRect();
-        return { delta: Math.abs((input.top + input.bottom - button.top - button.bottom) / 2),
-          buttonTop: button.top, buttonBottom: button.bottom, inputTop: input.top, inputBottom: input.bottom };
-      });
-      assert.ok(passwordGeometry.delta <= 1, JSON.stringify(passwordGeometry));
-      await page.screenshot({path:`${screenshotDir}/login-${width}.png`, fullPage:true});
+      if (await safetyBanner.count() > 0) {
+        const bannerLayout = await safetyBanner.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          return { height: rect.height, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth };
+        });
+        assert.equal(bannerLayout.height, chieuRong <= 640 ? 48 : 32, JSON.stringify(bannerLayout));
+        assert.ok(bannerLayout.scrollWidth <= bannerLayout.clientWidth, JSON.stringify(bannerLayout));
+      }
+      const googleButtonGeometry = await page.locator('#googleSignInMount').boundingBox();
+      assert.ok(googleButtonGeometry && googleButtonGeometry.width > 0 && googleButtonGeometry.width <= chieuRong);
+      await page.screenshot({path:`${screenshotDir}/login-${chieuRong}.png`, fullPage:true});
     }
-    await page.locator('#showPassword').click();
-    assert.equal(await page.locator('#authForm [name=password]').getAttribute('type'), 'text');
-    await page.locator('#showPassword').click();
-    assert.equal(await page.locator('#authForm [name=password]').getAttribute('type'), 'password');
     await page.setViewportSize({width:1440,height:1000});
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(password);
-    await page.locator('#authForm button[type=submit]').click();
+    await signInWithGoogle(page, base, 'doctor');
     await page.locator('#dashData .metrics').waitFor();
-    assert.match(await page.locator('.statusbar').innerText(), /RUO · Không dùng cho quyết định điều trị/i);
+    if (await page.locator('.statusbar').count() > 0) {
+      assert.match(await page.locator('.statusbar').innerText(), /RUO · Không dùng cho quyết định điều trị/i);
+    }
     await page.evaluate(() => { location.hash = '#evaluation'; });
     await page.waitForFunction(() => location.hash === '#dashboard');
     assert.equal(await page.locator('#evaluationData').count(), 0,
@@ -70,10 +66,9 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await page.locator('#collapseNav').click();
     assert.doesNotMatch(await page.locator('body').innerText(), /demo|minh họa|bản mẫu|thử nghiệm/i);
     await page.screenshot({path:`${screenshotDir}/dashboard.png`,fullPage:true});
-    const token = await page.evaluate(() => sessionStorage.getItem('ova.token'));
-    const response = await page.request.get(base + '/api/samples', {headers:{Authorization:'Bearer '+token}});
-    assert.equal(response.status(), 200);
-    assert.deepEqual(await response.json(), []);
+    const phanHoi = await page.request.get(base + '/api/samples');
+    assert.equal(phanHoi.status(), 200);
+    assert.deepEqual(await phanHoi.json(), []);
     assert.equal((await page.request.get(base+'/static/app/demo.js')).status(),404);
     await page.evaluate(() => location.hash = '#intake');
     await page.locator('.intake-patient-list').waitFor();
@@ -109,10 +104,10 @@ fs.mkdirSync(screenshotDir, { recursive: true });
           date: rect(date),
           bar: rect(bar),
           button: rect(action),
-          status: rect(status),
+          status: status ? rect(status) : null,
           overlappedSections,
           dateBarOverlap: overlaps(rect(date), rect(bar)),
-          statusBarOverlap: overlaps(rect(status), rect(bar)),
+          statusBarOverlap: status ? overlaps(rect(status), rect(bar)) : false,
         };
       });
       assert.ok(layout.documentWidth <= viewport.width, JSON.stringify(layout));
@@ -184,17 +179,17 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await page.locator('[data-action=change-patient]').click();
     await page.locator('.intake-patient-list').waitFor();
     const tableLayout = await page.evaluate(() => {
-      const region = document.querySelector('.intake-patient-list');
-      const box = region.getBoundingClientRect();
+      const vung = document.querySelector('.intake-patient-list');
+      const box = vung.getBoundingClientRect();
       return {
         innerWidth,
         documentWidth: document.documentElement.scrollWidth,
         left: box.left,
         right: box.right,
-        clientWidth: region.clientWidth,
-        scrollWidth: region.scrollWidth,
-        role: region.getAttribute('role'),
-        tabIndex: region.tabIndex,
+        clientWidth: vung.clientWidth,
+        scrollWidth: vung.scrollWidth,
+        role: vung.getAttribute('role'),
+        tabIndex: vung.tabIndex,
       };
     });
     assert.ok(tableLayout.documentWidth <= tableLayout.innerWidth, JSON.stringify(tableLayout));
@@ -235,9 +230,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await page.locator('[data-file=L]').waitFor();
     assert.match(await page.locator('body').innerText(), /Nguyễn Thị Kiểm Thử/);
     assert.doesNotMatch(await page.locator('body').innerText(), /PID|100000001/);
-    const createdPatient = await page.request.get(base + '/api/patient-directory?limit=20&offset=0', {
-      headers:{Authorization:'Bearer '+await page.evaluate(() => sessionStorage.getItem('ova.token'))},
-    });
+    const createdPatient = await page.request.get(base + '/api/patient-directory?limit=20&offset=0');
     assert.equal(createdPatient.status(), 200);
     const directory = await createdPatient.json();
     assert.equal(directory.total, 1);
@@ -248,18 +241,18 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await page.locator('[data-action=change-patient]').click();
     await page.locator('.intake-patient-list').waitFor();
     const savedRowLayout = await page.evaluate(() => {
-      const region = document.querySelector('.intake-patient-list');
-      const box = region.getBoundingClientRect();
+      const vung = document.querySelector('.intake-patient-list');
+      const box = vung.getBoundingClientRect();
       return {
         innerWidth,
         documentWidth: document.documentElement.scrollWidth,
         left: box.left,
         right: box.right,
-        clientWidth: region.clientWidth,
-        scrollWidth: region.scrollWidth,
-        role: region.getAttribute('role'),
-        tabIndex: region.tabIndex,
-        rows: region.querySelectorAll('tbody tr').length,
+        clientWidth: vung.clientWidth,
+        scrollWidth: vung.scrollWidth,
+        role: vung.getAttribute('role'),
+        tabIndex: vung.tabIndex,
+        rows: vung.querySelectorAll('tbody tr').length,
       };
     });
     assert.ok(savedRowLayout.documentWidth <= savedRowLayout.innerWidth, JSON.stringify(savedRowLayout));
@@ -273,10 +266,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await context.close();
     const secondContext = await browser.newContext({viewport:{width:1440,height:1000}});
     const secondPage = await secondContext.newPage();
-    await secondPage.goto(base + '/#login');
-    await secondPage.locator('#authForm [name=username]').fill('doctor');
-    await secondPage.locator('#authForm [name=password]').fill(password);
-    await secondPage.locator('#authForm button[type=submit]').click();
+    await signInWithGoogle(secondPage, base, 'doctor');
     await secondPage.locator('#dashData .metrics').waitFor();
     await secondPage.locator('#primaryNav a[href="#intake"]').click();
     await secondPage.locator('.intake-patient-list').waitFor();

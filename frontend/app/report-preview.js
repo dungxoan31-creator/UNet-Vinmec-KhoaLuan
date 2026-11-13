@@ -10,7 +10,7 @@ import { isVerifiedResearchEnvironment, updateEnvironmentNotices } from "./envir
 export const REPORT_IMAGE_MAX_DIMENSION = 2048;
 export const REPORT_IMAGE_CONCURRENCY = 2;
 export const REPORT_IMAGE_DECODE_TIMEOUT_MS = 45_000;
-const RUO_REPORT_DISCLOSURE = '<div class="report-ruo-banner"><strong>THÔNG TIN NGHIÊN CỨU RUO</strong><span>Phạm vi: nghiên cứu kỹ thuật · Rà soát nội dung: bác sĩ phụ trách · Xác thực chữ ký số: ngoài phạm vi tài liệu này</span></div>';
+const RUO_REPORT_DISCLOSURE = '<div class="report-ruo-banner"><strong>THÔNG TIN NGHIÊN CỨU RUO</strong><span>Chỉ dùng cho nghiên cứu kỹ thuật · Không phải kết quả chẩn đoán, không dùng cho quyết định điều trị · Xác thực chữ ký số ngoài phạm vi tài liệu này</span></div>';
 
 export async function withReportDecodeTimeout(decodePromise, timeoutMs = REPORT_IMAGE_DECODE_TIMEOUT_MS) {
   const timeout = Number.isFinite(timeoutMs) && timeoutMs > 0
@@ -32,23 +32,23 @@ export async function withReportDecodeTimeout(decodePromise, timeoutMs = REPORT_
   }
 }
 
-export function reportImageDimensions(width, height) {
-  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+export function reportImageDimensions(chieuRong, chieuCao) {
+  if (!Number.isSafeInteger(chieuRong) || chieuRong <= 0 || !Number.isSafeInteger(chieuCao) || chieuCao <= 0) {
     throw new Error("Kích thước ảnh báo cáo không hợp lệ.");
   }
-  const scale = Math.min(1, REPORT_IMAGE_MAX_DIMENSION / Math.max(width, height));
+  const scale = Math.min(1, REPORT_IMAGE_MAX_DIMENSION / Math.max(chieuRong, chieuCao));
   return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
+    width: Math.max(1, Math.round(chieuRong * scale)),
+    height: Math.max(1, Math.round(chieuCao * scale)),
     downscaled: scale < 1,
   };
 }
 
-export function reportImageSourceMatchesMetadata(image, width, height) {
-  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return false;
+export function reportImageSourceMatchesMetadata(anh, chieuRong, chieuCao) {
+  if (!Number.isSafeInteger(chieuRong) || chieuRong <= 0 || !Number.isSafeInteger(chieuCao) || chieuCao <= 0) return false;
   return [
-    [image?.width, width],
-    [image?.height, height],
+    [anh?.width, chieuRong],
+    [anh?.height, chieuCao],
   ].every(([stored, actual]) =>
     stored == null || (Number.isSafeInteger(stored) && stored === actual),
   );
@@ -104,13 +104,13 @@ function researchDraftPanel(study) {
   placeholder.value = "";
   placeholder.textContent = "Chọn bên…";
   sideSelect.append(placeholder);
-  for (const image of study.images) {
+  for (const anh of study.images) {
     const option = document.createElement("option");
-    option.value = image.image_id;
+    option.value = anh.image_id;
     option.textContent =
-      image.laterality === "L"
+      anh.laterality === "L"
         ? "Buồng trứng trái"
-        : image.laterality === "R"
+        : anh.laterality === "R"
           ? "Buồng trứng phải"
           : "Bên chưa xác định";
     sideSelect.append(option);
@@ -157,7 +157,7 @@ function researchDraftPanel(study) {
   sideSelect.addEventListener("change", () => {
     if (selectedImage) drafts.set(selectedImage.image_id, draftText.value);
     selectedImage =
-      study.images.find((image) => image.image_id === sideSelect.value) || null;
+      study.images.find((anh) => anh.image_id === sideSelect.value) || null;
     if (!selectedImage) {
       draftText.value = "";
       draftText.textContent = "";
@@ -207,48 +207,55 @@ function researchDraftPanel(study) {
   return panel;
 }
 
-export function formatOradsAttribution(image) {
+export function formatOradsAttribution(anh) {
   const value =
-    image?.review?.orads_score ||
-    image?.review?.orads ||
-    image?.orads ||
+    anh?.review?.orads_score ||
+    anh?.review?.orads ||
+    anh?.orads ||
     "Chưa ghi nhận";
   return `<strong>${esc(value)}</strong>`;
 }
 
-export function reportReviewStatus(image) {
-  const review = image?.review;
-  if (review?.verified_mask_rle) return "Mask đã được bác sĩ rà soát";
-  if (review?.review_id) return "Đã lưu lần rà soát · mask chưa xác nhận";
-  if (image?.prediction?.rle_mask) return "Mask AI chưa được rà soát";
+export function reportReviewStatus(anh) {
+  const banXemXet = anh?.review;
+  if (banXemXet?.verified_mask_rle) return "Mask đã được bác sĩ rà soát";
+  if (banXemXet?.review_id) return "Đã lưu lần rà soát · mask chưa xác nhận";
+  if (anh?.prediction?.rle_mask) return "Mask AI chưa được rà soát";
   return "Chưa có mask";
 }
 
-export function reportClinicalReviewStatus(image) {
-  const review = image?.review;
+export function hasCurrentReviewedRevision(banGhiCaBenh, requiredRevision) {
+  return Number.isSafeInteger(requiredRevision) && requiredRevision >= 0 &&
+    banGhiCaBenh?.review_revision === requiredRevision &&
+    Array.isArray(banGhiCaBenh.images) && banGhiCaBenh.images.length > 0 &&
+    banGhiCaBenh.images.every((anh) => anh?.review?.review_id && anh.review.doctor_id);
+}
+
+export function reportClinicalReviewStatus(anh) {
+  const banXemXet = anh?.review;
   const morphology = Boolean(
-    review?.morphology_description || image?.morphologyDesc || image?.morphology,
+    banXemXet?.morphology_description || anh?.morphologyDesc || anh?.morphology,
   );
-  const orads = Boolean(review?.orads_score || review?.orads || image?.orads);
+  const orads = Boolean(banXemXet?.orads_score || banXemXet?.orads || anh?.orads);
   return `Mô tả: ${morphology ? "đã ghi nhận" : "chưa ghi nhận"} · O-RADS: ${orads ? "đã ghi nhận" : "chưa ghi nhận"}`;
 }
 
-export function reportMaskSource(image) {
-  if (image?.review?.verified_mask_rle) return "Lớp phủ đã được rà soát";
-  if (image?.prediction?.rle_mask) return "Lớp phủ AI · chưa rà soát";
+export function reportMaskSource(anh) {
+  if (anh?.review?.verified_mask_rle) return "Lớp phủ đã được rà soát";
+  if (anh?.prediction?.rle_mask) return "Lớp phủ AI · chưa rà soát";
   return "Nguồn lớp phủ chưa xác định";
 }
 
 const formatReportNumber = (value) =>
   Number.isFinite(value) ? value.toFixed(2) : "Chưa ghi nhận";
 
-const hasTrustedCalibrationSource = (source) => ["MANUAL", "DICOM"].includes(source);
+const hasTrustedCalibrationSource = (nguon) => ["MANUAL", "DICOM"].includes(nguon);
 
-export function savedReviewMeasurements(image) {
-  const review = image?.review || {};
-  const context = review.hitl_feedback?.measurement_context;
+export function savedReviewMeasurements(anh) {
+  const banXemXet = anh?.review || {};
+  const context = banXemXet.hitl_feedback?.measurement_context;
   const contextKnown = context && context.version === 1 && context.status === "AVAILABLE";
-  const hasStoredPhysicalValues = [review.max_diameter_mm, review.ortho_diameter_mm, review.total_area_cm2]
+  const hasStoredPhysicalValues = [banXemXet.max_diameter_mm, banXemXet.ortho_diameter_mm, banXemXet.total_area_cm2]
     .some(Number.isFinite);
   const calibrated = Boolean(
     contextKnown && hasTrustedCalibrationSource(context.calibration_source) && hasStoredPhysicalValues,
@@ -262,9 +269,9 @@ export function savedReviewMeasurements(image) {
         : "Vùng loại khỏi phép đo: trạng thái lưu của lần rà soát này.";
   return {
     calibrated,
-    max_diameter_mm: calibrated ? review.max_diameter_mm : null,
-    ortho_diameter_mm: calibrated ? review.ortho_diameter_mm : null,
-    total_area_cm2: calibrated ? review.total_area_cm2 : null,
+    max_diameter_mm: calibrated ? banXemXet.max_diameter_mm : null,
+    ortho_diameter_mm: calibrated ? banXemXet.ortho_diameter_mm : null,
+    total_area_cm2: calibrated ? banXemXet.total_area_cm2 : null,
     calibration_source: calibrated
       ? context.calibration_source
       : hasStoredPhysicalValues ? "UNKNOWN" : "NONE",
@@ -272,51 +279,51 @@ export function savedReviewMeasurements(image) {
   };
 }
 
-function reportMeasurementValues(image) {
-  const manual = image?.review?.hitl_feedback?.manual_measurements || {};
+function reportMeasurementValues(anh) {
+  const manual = anh?.review?.hitl_feedback?.manual_measurements || {};
   const manualLabels = [...new Set([
     ...Object.keys(manual),
-    ...(image?.review?.hitl_feedback?.manual_calipers || []).map((caliper) => caliper?.label),
-  ])].filter((label) => ["D1", "D2"].includes(label));
+    ...(anh?.review?.hitl_feedback?.manual_calipers || []).map((caliper) => caliper?.label),
+  ])].filter((nhan) => ["D1", "D2"].includes(nhan));
   const hasManualCalipers = manualLabels.length > 0;
-  if (!image?.mask?.some(Boolean) && !hasManualCalipers) return null;
-  const measurements = image.measurements || {};
-  const trustedImageCalibration = measurements.calibrated === true &&
-    hasTrustedCalibrationSource(measurements.calibration_source);
+  if (!anh?.mask?.some(Boolean) && !hasManualCalipers) return null;
+  const danhSachPhepDo = anh.measurements || {};
+  const trustedImageCalibration = danhSachPhepDo.calibrated === true &&
+    hasTrustedCalibrationSource(danhSachPhepDo.calibration_source);
   const trustedManualMeasurement = (value) => value?.calibrated === true &&
     hasTrustedCalibrationSource(value.calibration_source) && Number.isFinite(value.diameter_mm);
   const trustedManualCalipers = hasManualCalipers &&
-    manualLabels.every((label) => trustedManualMeasurement(manual[label]));
+    manualLabels.every((nhan) => trustedManualMeasurement(manual[nhan]));
   const calibrated = hasManualCalipers
-    ? trustedManualCalipers && (!image?.mask?.some(Boolean) || trustedImageCalibration)
+    ? trustedManualCalipers && (!anh?.mask?.some(Boolean) || trustedImageCalibration)
     : trustedImageCalibration;
   const sources = new Set();
-  if (trustedImageCalibration) sources.add(measurements.calibration_source);
+  if (trustedImageCalibration) sources.add(danhSachPhepDo.calibration_source);
   if (trustedManualCalipers) {
-    for (const label of manualLabels) sources.add(manual[label].calibration_source);
+    for (const nhan of manualLabels) sources.add(manual[nhan].calibration_source);
   }
-  const calibrationSource = sources.size === 1 && ["DICOM", "MANUAL"].includes([...sources][0])
+  const nguonHieuChuan = sources.size === 1 && ["DICOM", "MANUAL"].includes([...sources][0])
     ? [...sources][0] : "UNKNOWN";
-  const manualValue = (label) => {
+  const manualValue = (nhan) => {
     if (!hasManualCalipers) return undefined;
-    const value = manual[label];
+    const value = manual[nhan];
     if (!value) return null;
     return calibrated ? value.diameter_mm : value.diameter_px;
   };
   const d1 = hasManualCalipers
     ? manualValue("D1")
-    : calibrated ? measurements.max_diameter_mm : measurements.max_diameter_px;
+    : calibrated ? danhSachPhepDo.max_diameter_mm : danhSachPhepDo.max_diameter_px;
   const d2 = hasManualCalipers
     ? manualValue("D2")
-    : calibrated ? measurements.ortho_diameter_mm : measurements.ortho_diameter_px;
-  const area = image?.mask?.some(Boolean)
+    : calibrated ? danhSachPhepDo.ortho_diameter_mm : danhSachPhepDo.ortho_diameter_px;
+  const area = anh?.mask?.some(Boolean)
     ? calibrated
-      ? Number.isFinite(measurements.total_area_mm2)
-        ? measurements.total_area_mm2
-        : Number.isFinite(measurements.total_area_cm2)
-          ? measurements.total_area_cm2 * 100
+      ? Number.isFinite(danhSachPhepDo.total_area_mm2)
+        ? danhSachPhepDo.total_area_mm2
+        : Number.isFinite(danhSachPhepDo.total_area_cm2)
+          ? danhSachPhepDo.total_area_cm2 * 100
           : Number.NaN
-      : measurements.total_area_px
+      : danhSachPhepDo.total_area_px
     : Number.NaN;
   const diameterUnit = calibrated ? "mm" : "px";
   const areaUnit = calibrated ? "mm²" : "px²";
@@ -328,19 +335,19 @@ function reportMeasurementValues(image) {
       : "Chưa ghi nhận",
     area: Number.isFinite(area) ? `${formatReportNumber(area)} ${areaUnit}` : "Chưa ghi nhận",
     calibrated,
-    source: reportMaskSource(image),
+    source: reportMaskSource(anh),
     manual: hasManualCalipers,
-    calibrationSource,
-    warning: typeof measurements.warning === "string"
-      ? measurements.warning
-      : (measurements.calibrated === true || Object.values(manual).some((value) => value?.calibrated === true)) && !calibrated
+    calibrationSource: nguonHieuChuan,
+    warning: typeof danhSachPhepDo.warning === "string"
+      ? danhSachPhepDo.warning
+      : (danhSachPhepDo.calibrated === true || Object.values(manual).some((value) => value?.calibrated === true)) && !calibrated
         ? "Hiệu chuẩn: cần xác nhận · số đo hiện hiển thị theo pixel."
         : null,
   };
 }
 
-export function formatReportMeasurements(image) {
-  const values = reportMeasurementValues(image);
+export function formatReportMeasurements(anh) {
+  const values = reportMeasurementValues(anh);
   if (!values) {
     return '<p class="report-no-measurement">Chưa có vùng phân đoạn trong mask để hiển thị số đo.</p>';
   }
@@ -361,10 +368,10 @@ export function formatReportMeasurements(image) {
   return `<dl class="report-measurements"><div><dt>Kích thước</dt><dd>${esc(values.diameter)}</dd></div><div><dt>Diện tích</dt><dd>${esc(values.area)}</dd></div></dl><p class="report-measurement-note">${measurementNotes}</p>`;
 }
 
-function reportLaterality(image) {
-  return image?.laterality === "L"
+function reportLaterality(anh) {
+  return anh?.laterality === "L"
     ? "Buồng trứng trái"
-    : image?.laterality === "R"
+    : anh?.laterality === "R"
       ? "Buồng trứng phải"
       : "Chưa xác định bên";
 }
@@ -389,18 +396,18 @@ export function reportContralateralStatus(study, side) {
   }[study?.contralateral_status] || null;
 }
 
-function reportSideOverview(images, side, study) {
+function reportSideOverview(danhSachAnh, side, study) {
   const recordedStatus = reportContralateralStatus(study, side);
-  const clinicalSummary = images.length
-    ? `<ul class="report-clinical-summary">${images.map((image, index) => {
-      const morphology = image.review?.morphology_description || image.review?.lesion_type || "Chưa ghi nhận";
-      const notes = image.review?.clinical_notes || image.notes;
+  const clinicalSummary = danhSachAnh.length
+    ? `<ul class="report-clinical-summary">${danhSachAnh.map((anh, index) => {
+      const morphology = anh.review?.morphology_description || anh.review?.lesion_type || "Chưa ghi nhận";
+      const notes = anh.review?.clinical_notes || anh.notes;
       const noteText = typeof notes === "string" && notes.trim() ? ` · Ghi chú bác sĩ: ${esc(notes.trim())}` : "";
-      return `<li><strong>Ảnh ${index + 1}</strong> · Mô tả do bác sĩ ghi nhận: ${esc(morphology)} · O-RADS do bác sĩ ghi nhận: ${formatOradsAttribution(image)}${noteText}</li>`;
+      return `<li><strong>Ảnh ${index + 1}</strong> · Mô tả do bác sĩ ghi nhận: ${esc(morphology)} · O-RADS do bác sĩ ghi nhận: ${formatOradsAttribution(anh)}${noteText}</li>`;
     }).join("")}</ul>`
     : "";
-  const summary = images.length
-    ? `<p>${images.length} ảnh tĩnh đã được gắn với bên này.</p>${clinicalSummary}<p class="report-side-detail-note">Ảnh gốc, lớp phủ và số đo theo từng ảnh được trình bày ở các trang sau.</p>`
+  const summary = danhSachAnh.length
+    ? `<p>${danhSachAnh.length} ảnh tĩnh đã được gắn với bên này.</p>${clinicalSummary}<p class="report-side-detail-note">Ảnh gốc, lớp phủ và số đo theo từng ảnh được trình bày ở các trang sau.</p>`
     : `<p class="report-missing-side">Chưa có ảnh khảo sát bên này.${recordedStatus ? ` Tình trạng đã ghi nhận: ${esc(recordedStatus)}.` : ""}</p>`;
   return `<section class="report-result-side"><h3>${esc(reportSideName(side))}</h3>${summary}</section>`;
 }
@@ -411,13 +418,13 @@ function reportEvidenceSide(entries, side) {
   }
 
   const evidence = entries
-    .map(({ image, assets, imageNumber }, index) => {
+    .map(({ image: anh, assets, imageNumber }, index) => {
       const itemLabel = `<p class="report-entry-index">Ảnh ${imageNumber || index + 1}</p>`;
       const [original, overlay, downscaled] = assets;
       const resolutionNote = downscaled
         ? " · BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong máy trạm"
         : "";
-      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(image))}</p><div class="report-image-pair"><figure><img src="${original}" alt="Ảnh gốc ${esc(reportLaterality(image))}"><figcaption>ẢNH GỐC${resolutionNote}</figcaption></figure><figure><img src="${overlay}" alt="Lớp phủ trên ảnh ${esc(reportLaterality(image))}"><figcaption>LỚP PHỦ${resolutionNote}</figcaption></figure></div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(image))}</p>${formatReportMeasurements(image)}</article>`;
+      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(anh))}</p><div class="report-image-pair"><figure><img src="${original}" alt="Ảnh gốc ${esc(reportLaterality(anh))}"><figcaption>ẢNH GỐC${resolutionNote}</figcaption></figure><figure><img src="${overlay}" alt="Lớp phủ trên ảnh ${esc(reportLaterality(anh))}"><figcaption>LỚP PHỦ${resolutionNote}</figcaption></figure></div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(anh))}</p>${formatReportMeasurements(anh)}</article>`;
     })
     .join("");
 
@@ -426,25 +433,25 @@ function reportEvidenceSide(entries, side) {
 
 function reportTechnicalValue(entries, getter) {
   if (!entries.length) return "Chưa có trong bản ghi";
-  const values = entries.map(({ image }) => getter(image) || "Chưa có trong bản ghi");
+  const values = entries.map(({ image: anh }) => getter(anh) || "Chưa có trong bản ghi");
   const distinct = [...new Set(values)];
   if (distinct.length === 1) return distinct[0];
   return `Có ${distinct.length} giá trị khác nhau trên ${values.length} ảnh`;
 }
 
 function reportTechnicalInformation(entries) {
-  const model = (image) =>
-    image.prediction?.provenance?.architecture ||
-    image.prediction?.provenance?.model_name ||
-    image.prediction?.model_version ||
+  const moHinh = (anh) =>
+    anh.prediction?.provenance?.architecture ||
+    anh.prediction?.provenance?.model_name ||
+    anh.prediction?.model_version ||
     null;
-  const checksum = (image) =>
-    image.prediction?.provenance?.checkpoint_sha256 ||
-    image.prediction?.provenance?.model_checksum ||
+  const checksum = (anh) =>
+    anh.prediction?.provenance?.checkpoint_sha256 ||
+    anh.prediction?.provenance?.model_checksum ||
     null;
-  const reviewer = (image) => image.review?.doctor_id || null;
+  const nguoiXemXet = (anh) => anh.review?.doctor_id || null;
 
-  return `<section class="report-support"><h2>THÔNG TIN HỖ TRỢ</h2><dl><div><dt>Model</dt><dd>${esc(reportTechnicalValue(entries, model))}</dd></div><div><dt>Checkpoint · SHA-256</dt><dd class="mono">${esc(reportTechnicalValue(entries, checksum))}</dd></div><div><dt>Reviewer ID</dt><dd>${esc(reportTechnicalValue(entries, reviewer))}</dd></div></dl></section>`;
+  return `<section class="report-support"><h2>THÔNG TIN HỖ TRỢ</h2><dl><div><dt>Model</dt><dd>${esc(reportTechnicalValue(entries, moHinh))}</dd></div><div><dt>Checkpoint · SHA-256</dt><dd class="mono">${esc(reportTechnicalValue(entries, checksum))}</dd></div><div><dt>Reviewer ID</dt><dd>${esc(reportTechnicalValue(entries, nguoiXemXet))}</dd></div></dl></section>`;
 }
 
 export function renderReportDocument(study, assets) {
@@ -453,7 +460,7 @@ export function renderReportDocument(study, assets) {
     ? '<div class="report-synthetic-demo-banner">CHẾ ĐỘ DEMO · DỮ LIỆU TỔNG HỢP — KHÔNG PHẢI HỒ SƠ BỆNH NHÂN THẬT</div>'
     : "";
   const orderedImages = study.images
-    .map((image, index) => ({ image, assets: assets[index] }))
+    .map((anh, index) => ({ image: anh, assets: assets[index] }))
     .sort((a, b) => {
       const rank = (side) => (side === "L" ? 0 : side === "R" ? 1 : 2);
       return rank(a.image.laterality) - rank(b.image.laterality);
@@ -464,9 +471,9 @@ export function renderReportDocument(study, assets) {
     const side = entry.image.laterality === "L" ? "L" : entry.image.laterality === "R" ? "R" : "U";
     sides[side].push(entry);
   }
-  const status = study.images?.length && study.images.every((image) => image.review?.review_id)
+  const status = study.images?.length && study.images.every((anh) => anh.review?.review_id)
     ? "Đã lưu rà soát cho các ảnh trong hồ sơ"
-    : study.images?.some((image) => image.review?.review_id)
+    : study.images?.some((anh) => anh.review?.review_id)
       ? "Đã lưu rà soát một phần"
       : "Chưa lưu rà soát";
   const caseCode = study.study_code || study.study_id || "Chưa ghi nhận";
@@ -499,8 +506,8 @@ export function renderReportDocument(study, assets) {
 
       <section class="report-block report-results-block">
         <h2>KẾT QUẢ GHI NHẬN</h2>
-        <div class="report-results-grid">${reportSideOverview(sides.L.map(({ image }) => image), "L", study)}${reportSideOverview(sides.R.map(({ image }) => image), "R", study)}</div>
-        ${sides.U.length ? `<div class="report-unassigned">${reportSideOverview(sides.U.map(({ image }) => image), "U", study)}</div>` : ""}
+        <div class="report-results-grid">${reportSideOverview(sides.L.map(({ image: anh }) => anh), "L", study)}${reportSideOverview(sides.R.map(({ image: anh }) => anh), "R", study)}</div>
+        ${sides.U.length ? `<div class="report-unassigned">${reportSideOverview(sides.U.map(({ image: anh }) => anh), "U", study)}</div>` : ""}
       </section>
 
       <section class="report-note-block">
@@ -521,20 +528,20 @@ export function renderReportDocument(study, assets) {
 
 async function reportImages(i) {
   const url = await protectedImage("/api/images/" + i.image_id + "/source.png");
-  let sourceImage;
+  let anhNguon;
   try {
-    sourceImage = new Image();
-    sourceImage.src = url;
-    await withReportDecodeTimeout(sourceImage.decode());
+    anhNguon = new Image();
+    anhNguon.src = url;
+    await withReportDecodeTimeout(anhNguon.decode());
     if (!i.mask || i.mask.length !== 512 * 512) {
       throw new Error("Mask báo cáo không có kích thước 512 × 512 đã kiểm tra.");
     }
-    const sourceWidth = sourceImage.naturalWidth;
-    const sourceHeight = sourceImage.naturalHeight;
-    if (!reportImageSourceMatchesMetadata(i, sourceWidth, sourceHeight)) {
+    const chieuRongNguon = anhNguon.naturalWidth;
+    const chieuCaoNguon = anhNguon.naturalHeight;
+    if (!reportImageSourceMatchesMetadata(i, chieuRongNguon, chieuCaoNguon)) {
       throw new Error("Kích thước ảnh nguồn khác với snapshot; không thể căn chỉnh caliper chính xác.");
     }
-    const dimensions = reportImageDimensions(sourceWidth, sourceHeight);
+    const dimensions = reportImageDimensions(chieuRongNguon, chieuCaoNguon);
     const c = document.createElement("canvas");
     c.width = dimensions.width;
     c.height = dimensions.height;
@@ -542,27 +549,27 @@ async function reportImages(i) {
     if (!g) throw new Error("Không thể khởi tạo canvas báo cáo.");
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
-    g.drawImage(sourceImage, 0, 0, dimensions.width, dimensions.height);
+    g.drawImage(anhNguon, 0, 0, dimensions.width, dimensions.height);
     const original = c.toDataURL();
-    const mask = document.createElement("canvas");
-    mask.width = mask.height = 512;
-    const mg = mask.getContext("2d");
+    const matNa = document.createElement("canvas");
+    matNa.width = matNa.height = 512;
+    const mg = matNa.getContext("2d");
     if (!mg) throw new Error("Không thể khởi tạo lớp phủ báo cáo.");
-    const pixels = mg.createImageData(512, 512);
+    const diemAnh = mg.createImageData(512, 512);
     for (let n = 0; n < i.mask.length; n++) {
       if (i.mask[n]) {
         const offset = n * 4;
-        pixels.data[offset] = 98;
-        pixels.data[offset + 1] = 233;
-        pixels.data[offset + 2] = 224;
-        pixels.data[offset + 3] = 255;
+        diemAnh.data[offset] = 98;
+        diemAnh.data[offset + 1] = 233;
+        diemAnh.data[offset + 2] = 224;
+        diemAnh.data[offset + 3] = 255;
       }
     }
-    mg.putImageData(pixels, 0, 0);
+    mg.putImageData(diemAnh, 0, 0);
     const box = letterbox(dimensions.width, dimensions.height);
     g.globalAlpha = 0.35;
     g.drawImage(
-      mask,
+      matNa,
       box.left,
       box.top,
       box.width,
@@ -582,8 +589,8 @@ async function reportImages(i) {
         (point) => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite),
       )) return;
       const scaledPoints = points.map(([x, y]) => [
-        x * dimensions.width / sourceWidth,
-        y * dimensions.height / sourceHeight,
+        x * dimensions.width / chieuRongNguon,
+        y * dimensions.height / chieuCaoNguon,
       ]);
       g.strokeStyle = color;
       g.lineWidth = lineWidth;
@@ -603,8 +610,8 @@ async function reportImages(i) {
           !["D1", "D2"].includes(caliper.label) || !Array.isArray(caliper.points) ||
           caliper.points.length !== 2 || caliper.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite))) continue;
       const points = caliper.points.map(([x, y]) => [
-        x * dimensions.width / sourceWidth,
-        y * dimensions.height / sourceHeight,
+        x * dimensions.width / chieuRongNguon,
+        y * dimensions.height / chieuCaoNguon,
       ]);
       drawCaliper(points, "#101820", Math.max(3, dimensions.width / 400));
       drawCaliper(points, "#ffbf47", Math.max(1.5, dimensions.width / 900));
@@ -618,10 +625,341 @@ async function reportImages(i) {
     const overlay = c.toDataURL();
     return [original, overlay, dimensions.downscaled];
   } finally {
-    if (sourceImage) sourceImage.src = "data:,";
+    if (anhNguon) anhNguon.src = "data:,";
     URL.revokeObjectURL(url);
   }
 }
+
+export const VINMEC_SVG_LOGO = `<svg class="vinmec-logo" version="1.1" viewBox="0 0 128 80" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="vmGoldGradReport" x1="85.38%" x2="46.35%" y1="86.27%" y2="46.41%">
+      <stop offset="0%" stop-color="#B57B31"></stop>
+      <stop offset="100%" stop-color="#F6BC2C"></stop>
+    </linearGradient>
+  </defs>
+  <g fill="none" fill-rule="evenodd" stroke="none" stroke-width="1">
+    <g fill-rule="nonzero">
+      <path d="M3.5731,48.3822 C2.9261,46.8352 2.4481,46.5252 1.4351,46.2432 C1.0131,46.1312 0.5631,46.1312 0.3381,46.1312 C0.0851,46.1312 0.0001,46.0462 0.0001,45.8782 C0.0001,45.6522 0.3101,45.6252 0.7321,45.6252 C2.2231,45.6252 3.8261,45.7092 4.8111,45.7092 C5.5141,45.7092 6.8641,45.6252 8.2711,45.6252 C8.6081,45.6252 8.9181,45.6812 8.9181,45.8782 C8.9181,46.0752 8.7491,46.1312 8.4961,46.1312 C8.0451,46.1312 7.6241,46.1592 7.3981,46.3282 C7.2011,46.4682 7.1171,46.6652 7.1171,46.9192 C7.1171,47.2842 7.3701,48.0722 7.7641,49.0852 L12.6031,61.8562 L12.7151,61.8562 C13.9251,58.7622 17.5821,49.7042 18.2571,47.8472 C18.3981,47.4812 18.5101,47.0592 18.5101,46.8062 C18.5101,46.5812 18.3981,46.3562 18.1451,46.2712 C17.8071,46.1592 17.3851,46.1312 17.0191,46.1312 C16.7661,46.1312 16.5411,46.1032 16.5411,45.9062 C16.5411,45.6812 16.7941,45.6252 17.3291,45.6252 C18.7351,45.6252 19.9171,45.7092 20.2831,45.7092 C20.7611,45.7092 22.0831,45.6252 22.9271,45.6252 C23.2931,45.6252 23.5181,45.6812 23.5181,45.8782 C23.5181,46.0752 23.3491,46.1312 23.0681,46.1312 C22.7861,46.1312 22.1961,46.1312 21.6891,46.4682 C21.3231,46.7222 20.9021,47.2002 20.1421,49.0012 C19.0451,51.6452 18.2851,53.1642 16.7661,56.6242 C14.9661,60.7312 13.6441,63.7972 13.0251,65.2042 C12.2931,66.8352 12.1241,67.2862 11.7311,67.2862 C11.3651,67.2862 11.1961,66.8922 10.6621,65.5702 L3.5731,48.3822 Z" fill="#0068ab"></path>
+      <path d="M26.8062,55.7243 C26.8062,52.0943 26.8062,51.4193 26.7782,50.6603 C26.7222,49.8443 26.4682,49.5633 25.9342,49.3943 C25.6532,49.3103 25.3432,49.2823 25.0342,49.2823 C24.7812,49.2823 24.6402,49.2253 24.6402,49.0013 C24.6402,48.8603 24.8372,48.8043 25.2312,48.8043 C26.1592,48.8043 27.8472,48.8603 28.5502,48.8603 C29.1692,48.8603 30.7732,48.8043 31.7292,48.8043 C32.0382,48.8043 32.2352,48.8603 32.2352,49.0013 C32.2352,49.2253 32.0952,49.2823 31.8412,49.2823 C31.5882,49.2823 31.3912,49.3103 31.1102,49.3663 C30.4352,49.4793 30.2382,49.8163 30.1822,50.6603 C30.1262,51.4193 30.1262,52.0943 30.1262,55.7243 L30.1262,59.9443 C30.1262,62.2503 30.1262,64.1633 30.2382,65.1763 C30.3232,65.8223 30.4912,66.1893 31.2232,66.3013 C31.5602,66.3573 32.1232,66.3863 32.4892,66.3863 C32.7702,66.3863 32.8822,66.5263 32.8822,66.6383 C32.8822,66.8073 32.6852,66.8923 32.4042,66.8923 C30.7732,66.8923 29.0852,66.8073 28.4092,66.8073 C27.8472,66.8073 26.1592,66.8923 25.1742,66.8923 C24.8652,66.8923 24.6962,66.8073 24.6962,66.6383 C24.6962,66.5263 24.7812,66.3863 25.0902,66.3863 C25.4562,66.3863 25.7372,66.3573 25.9622,66.3013 C26.4682,66.1893 26.6092,65.8513 26.6942,65.1473 C26.8062,64.1633 26.8062,62.2503 26.8062,59.9443 L26.8062,55.7243 Z" fill="#0068ab"></path>
+      <path d="M41.1795,63.6287 C41.2355,65.4847 41.5455,66.0487 42.0235,66.2167 C42.4455,66.3577 42.9235,66.3857 43.3175,66.3857 C43.5985,66.3857 43.7395,66.4977 43.7395,66.6387 C43.7395,66.8357 43.5145,66.8917 43.1765,66.8917 C41.5735,66.8917 40.4195,66.8077 39.9695,66.8077 C39.7445,66.8077 38.5635,66.8917 37.2975,66.8917 C36.9595,66.8917 36.7345,66.8647 36.7345,66.6387 C36.7345,66.4977 36.9035,66.3857 37.1285,66.3857 C37.4655,66.3857 37.9165,66.2727 38.2535,66.2727 C38.9005,66.1037 38.9855,65.4577 39.0135,63.3757 L39.2385,49.1977 C39.2385,48.7197 39.4075,48.3817 39.6605,48.3817 C39.9695,48.3817 40.3075,48.7477 40.7295,49.1697 C41.0385,49.4787 44.7525,53.2767 48.3525,56.7927 C50.0405,58.4527 53.3325,61.8277 53.6975,62.1657 L53.8105,62.1657 L53.5565,51.5327 C53.5285,50.0687 53.3035,49.6477 52.7125,49.4227 C52.3475,49.2817 51.7565,49.2817 51.4185,49.2817 C51.1095,49.2817 51.0255,49.1697 51.0255,49.0287 C51.0255,48.8317 51.2785,48.8037 51.6445,48.8037 C52.9385,48.8037 54.2605,48.8607 54.7945,48.8607 C55.0765,48.8607 56.0045,48.8037 57.2145,48.8037 C57.5515,48.8037 57.7765,48.8317 57.7765,49.0287 C57.7765,49.1697 57.6355,49.2817 57.3545,49.2817 C57.1015,49.2817 56.9045,49.2817 56.5955,49.3667 C55.9205,49.5637 55.7235,49.9847 55.6945,51.3357 L55.4135,66.4137 C55.4135,66.9487 55.2165,67.1727 55.0195,67.1727 C54.5975,67.1727 54.2605,66.9197 54.0065,66.6667 C52.4605,65.2327 49.3655,62.2787 46.7775,59.7747 C44.0765,57.1867 41.4605,54.2887 40.9825,53.8667 L40.8985,53.8667 L41.1795,63.6287 Z" fill="#0068ab"></path>
+      <path d="M66.2967,45.7377 C66.3817,45.2597 66.5497,45.0057 66.7757,45.0057 C66.9997,45.0057 67.1687,45.1467 67.5347,45.8787 L75.2147,61.7437 L82.8657,45.6817 C83.0917,45.2307 83.2317,45.0057 83.4847,45.0057 C83.7387,45.0057 83.9067,45.2877 83.9907,45.8787 L86.5517,63.2637 C86.8047,65.0357 87.0857,65.8517 87.9297,66.1037 C88.7457,66.3577 89.3087,66.3857 89.6737,66.3857 C89.9267,66.3857 90.1237,66.4137 90.1237,66.5817 C90.1237,66.8077 89.7867,66.8917 89.3927,66.8917 C88.6897,66.8917 84.8067,66.8077 83.6817,66.7237 C83.0347,66.6667 82.8657,66.5817 82.8657,66.4137 C82.8657,66.2727 82.9787,66.1887 83.1757,66.1037 C83.3447,66.0487 83.4287,65.6817 83.3157,64.8947 L81.6287,52.5167 L81.5157,52.5167 L75.3837,65.2877 C74.7367,66.6107 74.5957,66.8637 74.3427,66.8637 C74.0897,66.8637 73.8077,66.3007 73.3577,65.4577 C72.6827,64.1637 70.4607,59.8587 70.1227,59.0717 C69.8697,58.4807 68.1817,54.9357 67.1967,52.8267 L67.0847,52.8267 L65.6217,64.0227 C65.5657,64.5287 65.5377,64.8947 65.5377,65.3447 C65.5377,65.8787 65.9027,66.1327 66.3817,66.2447 C66.8877,66.3577 67.2817,66.3857 67.5627,66.3857 C67.7877,66.3857 67.9847,66.4417 67.9847,66.5817 C67.9847,66.8357 67.7317,66.8917 67.3097,66.8917 C66.1277,66.8917 64.8617,66.8077 64.3557,66.8077 C63.8217,66.8077 62.4717,66.8917 61.5707,66.8917 C61.2897,66.8917 61.0647,66.8357 61.0647,66.5817 C61.0647,66.4417 61.2327,66.3857 61.5147,66.3857 C61.7397,66.3857 61.9367,66.3857 62.3587,66.3007 C63.1467,66.1327 63.3707,65.0357 63.5117,64.0787 L66.2967,45.7377 Z" fill="#0068ab"></path>
+      <path d="M95.4082,55.7243 C95.4082,52.0943 95.4082,51.4193 95.3802,50.6603 C95.3242,49.8443 95.0992,49.5913 94.3112,49.3663 C94.1142,49.3103 93.6922,49.2823 93.3262,49.2823 C93.0732,49.2823 92.9052,49.1983 92.9052,49.0283 C92.9052,48.8603 93.1012,48.8043 93.4672,48.8043 C94.7612,48.8043 96.3372,48.8603 97.0402,48.8603 C97.8272,48.8603 103.3132,48.8883 103.7912,48.8603 C104.2412,48.8313 104.6352,48.7473 104.8322,48.7193 C104.9732,48.6913 105.1132,48.6073 105.2262,48.6073 C105.3662,48.6073 105.3952,48.7193 105.3952,48.8313 C105.3952,49.0013 105.2542,49.2823 105.1972,50.3793 C105.1702,50.6323 105.1132,51.6733 105.0572,51.9543 C105.0292,52.0673 104.9732,52.3483 104.7762,52.3483 C104.6072,52.3483 104.5792,52.2353 104.5792,52.0383 C104.5792,51.8703 104.5512,51.4483 104.4102,51.1673 C104.2132,50.7443 104.0162,50.4063 102.7782,50.2953 C102.3572,50.2383 99.4032,50.1823 98.8962,50.1823 C98.7842,50.1823 98.7282,50.2663 98.7282,50.4063 L98.7282,56.3143 C98.7282,56.4553 98.7562,56.5683 98.8962,56.5683 C99.4592,56.5683 102.6662,56.5683 103.2282,56.5113 C103.8192,56.4553 104.1852,56.3993 104.4102,56.1463 C104.6072,55.9763 104.6922,55.8363 104.8042,55.8363 C104.9162,55.8363 105.0012,55.9493 105.0012,56.0893 C105.0012,56.2303 104.9452,56.6243 104.8042,57.8343 C104.7482,58.3123 104.6922,59.2683 104.6922,59.4373 C104.6922,59.6343 104.6632,59.9713 104.4382,59.9713 C104.2692,59.9713 104.2132,59.8873 104.2132,59.7743 C104.1852,59.5223 104.1852,59.2123 104.1292,58.9023 C103.9882,58.4243 103.6792,58.0593 102.7502,57.9743 C102.3002,57.9183 99.4872,57.8613 98.8682,57.8613 C98.7562,57.8613 98.7282,57.9743 98.7282,58.1153 L98.7282,60.0283 C98.7282,60.8443 98.6992,62.8693 98.7282,63.5723 C98.7842,65.2043 99.5432,65.5703 102.0752,65.5703 C102.7222,65.5703 103.7632,65.5413 104.4102,65.2603 C105.0292,64.9793 105.3102,64.4723 105.4792,63.4883 C105.5352,63.2343 105.5922,63.1233 105.7602,63.1233 C105.9572,63.1233 105.9862,63.4313 105.9862,63.6853 C105.9862,64.2203 105.7892,65.8513 105.6482,66.3293 C105.4792,66.9483 105.2542,66.9483 104.3262,66.9483 C102.4692,66.9483 100.9782,66.9193 99.7692,66.8643 C98.5592,66.8353 97.6312,66.8073 96.8992,66.8073 C96.6182,66.8073 96.0832,66.8353 95.4932,66.8353 C94.9022,66.8643 94.2832,66.8923 93.7762,66.8923 C93.4672,66.8923 93.2982,66.8073 93.2982,66.6383 C93.2982,66.5263 93.3832,66.3863 93.6922,66.3863 C94.0582,66.3863 94.3392,66.3573 94.5642,66.3013 C95.0702,66.1893 95.2112,65.7383 95.2962,65.0353 C95.4082,64.0223 95.4082,62.1373 95.4082,59.9443 L95.4082,55.7243 Z" fill="#0068ab"></path>
+      <path d="M113.4095,64.6128 C110.9625,62.5598 110.3155,59.8588 110.3155,57.5528 C110.3155,55.9208 110.8495,53.1078 113.2125,50.9978 C115.0125,49.4228 117.3765,48.4658 121.0615,48.4658 C122.6085,48.4658 123.5365,48.5778 124.6615,48.7198 C125.5895,48.8608 126.4055,49.0288 127.1375,49.1128 C127.4185,49.1418 127.5035,49.2538 127.5035,49.3938 C127.5035,49.5908 127.4465,49.8718 127.3905,50.7168 C127.3345,51.5038 127.3345,52.8268 127.3065,53.3048 C127.2775,53.6418 127.1935,53.8958 126.9685,53.8958 C126.7715,53.8958 126.7155,53.6988 126.7155,53.3888 C126.6875,52.6298 126.3785,51.7858 125.7585,51.1668 C124.9155,50.3518 123.2555,49.7598 120.9765,49.7598 C118.8105,49.7598 117.4315,50.1548 116.3065,51.1108 C114.4785,52.6858 114.0285,54.9928 114.0285,57.3268 C114.0285,63.0098 118.4165,65.7108 121.7365,65.7108 C123.9305,65.7108 125.1395,65.5418 126.1245,64.4448 C126.5465,63.9668 126.8845,63.2908 126.9685,62.8408 C127.0245,62.4748 127.0805,62.3628 127.2775,62.3628 C127.4465,62.3628 127.5595,62.5878 127.5595,62.7848 C127.5595,63.0668 127.2775,65.1478 127.0245,65.9628 C126.9125,66.3858 126.7995,66.4978 126.3785,66.6668 C125.3935,67.0598 123.5085,67.2018 121.9055,67.2018 C118.5295,67.2018 115.6595,66.4978 113.4095,64.6128" fill="#0068ab"></path>
+      <path d="M78.736,0.431 C69.473,1.612 60.141,4.786 59.515,14.118 L59.515,14.118 C59.218,18.552 60.567,21.882 62.092,25.091 L62.092,25.091 C58.269,21.288 52.751,18.243 45.009,18.984 L45.009,18.984 C49.72,20.334 55.285,22.916 58.274,26.332 L58.274,26.332 C58.906,27.056 59.827,28.309 59.608,29.386 L59.608,29.386 C59.249,31.188 55.967,30.82 53.98,30.913 L53.98,30.913 C58.102,32.583 62.706,35.591 68.579,35.397 L68.579,35.397 C71.519,35.301 73.677,33.496 73.446,30.15 L73.446,30.15 C73.039,24.138 68.656,19.003 68.199,12.209 L68.199,12.209 C67.69,4.65 72.867,1.808 78.746,0.523 L78.746,0.523 C78.777,0.515 79.363,0.401 79.297,0.387 L79.297,0.387 C79.295,0.387 79.291,0.386 79.285,0.386 L79.285,0.386 C79.204,0.386 78.795,0.423 78.736,0.431" fill="url(#vmGoldGradReport)"></path>
+    </g>
+  </g>
+</svg>`;
+
+export const VINMEC_TEXT_FIELDS = [
+  "hospitalName", "departmentName", "rpid", "reportTitle", "orderDate", "completedDate",
+  "patientName", "patientId", "patientDob", "patientGender", "orderName", "clinicalDiagnosis",
+  "technique", "r_size", "r_lesion", "r_measure", "r_doppler", "l_size", "l_note",
+  "douglas", "c1", "c2", "follow", "signDate", "doctorTitle", "doctorName"
+];
+
+export const VINMEC_LABELS = {
+  hospitalName: "Tên bệnh viện / Cơ sở",
+  departmentName: "Khoa / Phòng",
+  rpid: "Mã phiếu / Mã ca",
+  reportTitle: "Tiêu đề phiếu",
+  orderDate: "Thời gian chỉ định",
+  completedDate: "Thời gian thực hiện",
+  patientName: "Họ và tên người bệnh",
+  patientId: "Mã người bệnh (PID)",
+  patientDob: "Ngày sinh / Năm sinh",
+  patientGender: "Giới tính",
+  orderName: "Chỉ định chuyên môn",
+  clinicalDiagnosis: "Chẩn đoán lâm sàng",
+  technique: "Kỹ thuật thực hiện",
+  r_size: "Buồng trứng phải: Kích thước",
+  r_lesion: "Buồng trứng phải: Tổn thương",
+  r_measure: "Buồng trứng phải: Số đo caliper/diện tích",
+  r_doppler: "Buồng trứng phải: Doppler màu",
+  l_size: "Buồng trứng trái: Kích thước",
+  l_note: "Buồng trứng trái: Nhận xét",
+  douglas: "Cùng đồ Douglas & tiểu khung",
+  c1: "Kết luận 1 (Tổn thương chính)",
+  c2: "Kết luận 2 (Đối bên / tiểu khung)",
+  follow: "Đề nghị / Kế hoạch theo dõi",
+  signDate: "Ngày ký phiếu",
+  doctorTitle: "Chức danh bác sĩ",
+  doctorName: "Bác sĩ thực hiện",
+};
+
+export const VINMEC_WIDE_FIELDS = [
+  "orderName", "clinicalDiagnosis", "technique", "r_lesion", "r_measure",
+  "r_doppler", "l_note", "douglas", "c1", "c2", "follow"
+];
+
+export function buildVinmecReportData(study, assets, orderedImages) {
+  const rightEntry = orderedImages?.find((e) => e.image.laterality === "R") || null;
+  const leftEntry = orderedImages?.find((e) => e.image.laterality === "L") || null;
+  const anyEntry = rightEntry || leftEntry || orderedImages?.[0] || null;
+
+  const rightValues = rightEntry ? reportMeasurementValues(rightEntry.image) : null;
+  const leftValues = leftEntry ? reportMeasurementValues(leftEntry.image) : null;
+
+  const formatSideSize = (entry, values) => {
+    if (!entry) return "Chưa có ảnh khảo sát";
+    if (values && values.diameter && values.diameter !== "Chưa ghi nhận") {
+      return values.diameter;
+    }
+    return "Chưa ghi nhận";
+  };
+
+  const formatSideMeasure = (values) => {
+    if (!values || !values.diameter || values.diameter === "Chưa ghi nhận") {
+      return "Chưa ghi nhận";
+    }
+    const areaStr = values.area && values.area !== "Chưa ghi nhận" ? `; diện tích ${values.area}` : "";
+    return `${values.diameter}${areaStr} (đo bằng phần mềm hỗ trợ)`;
+  };
+
+  const banXemXet = anyEntry?.image?.review;
+  const primaryOrads = banXemXet?.orads_score || banXemXet?.orads || null;
+  const primaryMorph = banXemXet?.morphology_description || banXemXet?.lesion_type || null;
+  const savedConclusion = [
+    primaryMorph,
+    primaryOrads ? `phân loại ${primaryOrads}` : null,
+  ].filter(Boolean).join(", ");
+  const studyDateStr = reportDate(study?.study_date);
+
+  const sourcedText = (...values) => values.find(
+    (value) => typeof value === "string" && value.trim(),
+  )?.trim() || "Chưa ghi nhận";
+
+  return {
+    hospitalName: sourcedText(study?.report_header, study?.facility_name),
+    departmentName: sourcedText(study?.department_name),
+    rpid: study?.study_code || study?.study_id || "Chưa cấp",
+    reportTitle: "BẢN THAM KHẢO NGHIÊN CỨU RUO · SIÊU ÂM BUỒNG TRỨNG",
+    orderDate: studyDateStr,
+    completedDate: sourcedText(study?.completed_at, study?.performed_at),
+    patientName: sourcedText(study?.patient_name),
+    patientId: sourcedText(study?.patient_id),
+    patientDob: sourcedText(study?.patient_birth_date, study?.patient_dob),
+    patientGender: sourcedText(study?.patient_gender),
+    orderName: sourcedText(study?.order_name),
+    clinicalDiagnosis: sourcedText(study?.clinical_diagnosis, study?.clinical_indication),
+    technique: sourcedText(study?.technique),
+    r_size: formatSideSize(rightEntry, rightValues),
+    r_lesion: sourcedText(rightEntry?.image?.review?.morphology_description, rightEntry?.image?.review?.lesion_type),
+    r_measure: rightEntry ? formatSideMeasure(rightValues) : "Chưa có ảnh khảo sát",
+    r_doppler: rightEntry?.image?.review?.doppler_score != null
+      ? `Điểm Doppler: ${rightEntry.image.review.doppler_score}`
+      : "Chưa ghi nhận",
+    l_size: formatSideSize(leftEntry, leftValues),
+    l_note: sourcedText(leftEntry?.image?.review?.morphology_description, leftEntry?.image?.review?.lesion_type),
+    douglas: sourcedText(study?.douglas_findings, study?.cul_de_sac_findings),
+    douglasStatus: sourcedText(study?.douglas_status),
+    c1: savedConclusion || "Chưa ghi nhận",
+    c2: sourcedText(study?.contralateral_findings),
+    follow: sourcedText(study?.follow_up_recommendation, study?.follow_up, banXemXet?.follow_up_recommendation),
+    signDate: sourcedText(study?.signed_at),
+    doctorTitle: sourcedText(study?.reviewer_title),
+    doctorName: sourcedText(study?.reviewer_name, study?.doctor_name),
+    right_raw: rightEntry?.assets?.[0] || "",
+    right_mask: rightEntry?.assets?.[1] || "",
+    left_raw: leftEntry?.assets?.[0] || "",
+    left_mask: leftEntry?.assets?.[1] || "",
+  };
+}
+
+export function renderVinmecCard(cur, side, kind, title, sub) {
+  const src = cur[`${side}_${kind}`];
+  return `<div class="vinmec-card ${src ? "" : "noimg"}" data-card-side="${side}" data-card-kind="${kind}">
+    <div class="vinmec-cap"><span>${title}</span><em>${sub}</em></div>
+    <div class="vinmec-ph">${src ? `<img alt="${title} - ${side === "right" ? "buồng trứng phải" : "buồng trứng trái"}" src="${src}">` : '<div class="vinmec-empty">Chưa có ảnh</div>'}</div>
+    <input class="vinmec-up" type="file" accept="image/*" aria-label="Chọn ${title} ${side}" data-upload-side="${side}" data-upload-kind="${kind}">
+  </div>`;
+}
+
+export function renderVinmecReportMarkup(data) {
+  return `
+    <header class="vinmec-head">
+      ${VINMEC_SVG_LOGO}
+      <div class="vinmec-hosp"><b id="vm_hospitalName">${esc(data.hospitalName)}</b><span id="vm_departmentName">${esc(data.departmentName)}</span></div>
+      <div class="vinmec-rpid">Mã phiếu<b id="vm_rpid">${esc(data.rpid)}</b></div>
+    </header>
+    ${RUO_REPORT_DISCLOSURE}
+
+    <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
+    <div class="vinmec-times">Chỉ định: <span id="vm_orderDate">${esc(data.orderDate)}</span> &nbsp;•&nbsp; Thực hiện: <span id="vm_completedDate">${esc(data.completedDate)}</span></div>
+
+    <section class="vinmec-pt">
+      <div class="vinmec-kv vinmec-name"><i>Họ và tên</i><b id="vm_patientName">${esc(data.patientName)}</b></div>
+      <div class="vinmec-kv"><i>Mã người bệnh</i><b id="vm_patientId">${esc(data.patientId)}</b></div>
+      <div class="vinmec-kv"><i>Ngày sinh</i><b id="vm_patientDob">${esc(data.patientDob)}</b></div>
+      <div class="vinmec-kv"><i>Giới tính</i><b id="vm_patientGender">${esc(data.patientGender)}</b></div>
+    </section>
+
+    <h2>Thông tin chỉ định</h2>
+    <div class="vinmec-ind">
+      <p><i>Chỉ định:</i> <span id="vm_orderName">${esc(data.orderName)}</span></p>
+      <p><i>Lý do khảo sát / chẩn đoán lâm sàng:</i> <span id="vm_clinicalDiagnosis">${esc(data.clinicalDiagnosis)}</span></p>
+      <p><i>Kỹ thuật:</i> <span id="vm_technique">${esc(data.technique)}</span></p>
+    </div>
+
+    <h2>Mô tả hình ảnh</h2>
+    <div class="vinmec-find">
+      <div class="vinmec-row">
+        <div class="vinmec-lab">Buồng trứng phải<small>${data.right_raw ? "Có khảo sát" : "Chưa có ảnh"}</small></div>
+        <div class="vinmec-txt">
+          <ul>
+            <li><i>Kích thước</i><span id="vm_r_size">${esc(data.r_size)}</span></li>
+            <li><i>Tổn thương</i><span id="vm_r_lesion">${esc(data.r_lesion)}</span></li>
+            <li><i>Số đo</i><span class="vinmec-hl" id="vm_r_measure">${esc(data.r_measure)}</span></li>
+            <li><i>Doppler màu</i><span id="vm_r_doppler">${esc(data.r_doppler)}</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="vinmec-row">
+        <div class="vinmec-lab">Buồng trứng trái<small>${data.left_raw ? "Có khảo sát" : "Chưa có ảnh"}</small></div>
+        <div class="vinmec-txt">
+          <ul>
+            <li><i>Kích thước</i><span id="vm_l_size">${esc(data.l_size)}</span></li>
+            <li><i>Nhận xét</i><span id="vm_l_note">${esc(data.l_note)}</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="vinmec-row">
+        <div class="vinmec-lab">Túi cùng Douglas &amp; tiểu khung<small>${esc(data.douglasStatus)}</small></div>
+        <div class="vinmec-txt">
+          <ul>
+            <li><span id="vm_douglas">${esc(data.douglas)}</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <h2>Hình ảnh siêu âm</h2>
+    <div class="vinmec-side-label ${data.right_raw || data.right_mask ? "" : "noimg"}" id="vm_lbl_right">Buồng trứng phải</div>
+    <div class="vinmec-imgs" id="vm_g_right">
+      ${renderVinmecCard(data, "right", "raw", "Ảnh siêu âm gốc", "B-mode")}
+      ${renderVinmecCard(data, "right", "mask", "Ảnh phân đoạn AI", "AI mask")}
+    </div>
+    <div class="vinmec-side-label ${data.left_raw || data.left_mask ? "" : "noimg"}" id="vm_lbl_left">Buồng trứng trái</div>
+    <div class="vinmec-imgs" id="vm_g_left">
+      ${renderVinmecCard(data, "left", "raw", "Ảnh siêu âm gốc", "B-mode")}
+      ${renderVinmecCard(data, "left", "mask", "Ảnh phân đoạn AI", "AI mask")}
+    </div>
+    <p class="vinmec-note">Chọn ảnh bằng nút “Chọn tệp” dưới mỗi khung. Ô chưa có ảnh sẽ tự ẩn khi in. Ảnh AI mask khớp với ảnh gốc cùng bên.</p>
+
+    <section class="vinmec-concl">
+      <h2>Kết luận</h2>
+      <ol>
+        <li id="vm_c1">${esc(data.c1)}</li>
+        <li id="vm_c2">${esc(data.c2)}</li>
+      </ol>
+      <div class="vinmec-follow" id="vm_follow">${esc(data.follow)}</div>
+    </section>
+
+    <section class="vinmec-sign">
+      <div>
+        <div class="vinmec-d" id="vm_signDate">${esc(data.signDate)}</div>
+        <div id="vm_doctorTitle">${esc(data.doctorTitle)}</div>
+        <div class="vinmec-sp"></div>
+        <b id="vm_doctorName">${esc(data.doctorName)}</b>
+      </div>
+    </section>
+  `;
+}
+
+function attachVinmecEditor(container, initialData, onPrint) {
+  let cur = { ...initialData };
+
+  const updateFields = () => {
+    VINMEC_TEXT_FIELDS.forEach((key) => {
+      const el = container.querySelector(`#vm_${key}`);
+      if (el) el.textContent = cur[key] || "";
+    });
+    ["right", "left"].forEach((side) => {
+      const gEl = container.querySelector(`#vm_g_${side}`);
+      if (gEl) {
+        gEl.innerHTML =
+          renderVinmecCard(cur, side, "raw", "Ảnh siêu âm gốc", "B-mode") +
+          renderVinmecCard(cur, side, "mask", "Ảnh phân đoạn AI", "AI mask");
+      }
+      const lbl = container.querySelector(`#vm_lbl_${side}`);
+      if (lbl) {
+        lbl.classList.toggle("noimg", !(cur[`${side}_raw`] || cur[`${side}_mask`]));
+      }
+    });
+    wireUploads();
+  };
+
+  const wireUploads = () => {
+    container.querySelectorAll(".vinmec-up").forEach((inp) => {
+      inp.onchange = () => {
+        const tep = inp.files && inp.files[0];
+        if (!tep) return;
+        if (!tep.type.startsWith("image/")) {
+          toast("Vui lòng chọn tệp hình ảnh.", true);
+          return;
+        }
+        const side = inp.getAttribute("data-upload-side");
+        const kind = inp.getAttribute("data-upload-kind");
+        const reader = new FileReader();
+        reader.onload = () => {
+          cur[`${side}_${kind}`] = reader.result;
+          updateFields();
+        };
+        reader.readAsDataURL(tep);
+      };
+    });
+  };
+
+  const modal = container.querySelector("#vinmecModal");
+  const modalBody = container.querySelector("#vinmecModalBody");
+
+  const openModal = () => {
+    if (!modal || !modalBody) return;
+    modalBody.innerHTML = VINMEC_TEXT_FIELDS.map((key) => {
+      const isWide = VINMEC_WIDE_FIELDS.includes(key);
+      const nhan = VINMEC_LABELS[key] || key;
+      const val = esc(cur[key] || "");
+      return `<div class="${isWide ? "vinmec-w" : ""}"><label for="in_vm_${key}">${esc(nhan)}</label><input id="in_vm_${key}" value="${val}"></div>`;
+    }).join("");
+    modal.classList.add("on");
+  };
+
+  const closeModal = () => {
+    modal?.classList.remove("on");
+  };
+
+  const applyModal = () => {
+    VINMEC_TEXT_FIELDS.forEach((key) => {
+      const input = container.querySelector(`#in_vm_${key}`);
+      if (input) cur[key] = input.value;
+    });
+    updateFields();
+    closeModal();
+    toast("Đã cập nhật nội dung phiếu kết quả.");
+  };
+
+  container.querySelectorAll("[data-action=edit-vinmec-inner]").forEach((btn) => {
+    btn.onclick = openModal;
+  });
+  container.querySelectorAll("[data-action=close-vinmec-modal]").forEach((btn) => {
+    btn.onclick = closeModal;
+  });
+  container.querySelectorAll("[data-action=apply-vinmec-modal]").forEach((btn) => {
+    btn.onclick = applyModal;
+  });
+  container.querySelectorAll("[data-action=print-vinmec-inner]").forEach((btn) => {
+    btn.onclick = () => {
+      if (typeof onPrint === "function") onPrint();
+    };
+  });
+
+  wireUploads();
+
+  return {
+    openModal,
+    getData: () => cur,
+  };
+}
+
 export async function renderReport(root, id) {
   const rawId = String(id || "").split("?")[0];
   const studyId = decodeURIComponent(rawId);
@@ -635,27 +973,25 @@ export async function renderReport(root, id) {
       "Kết quả từng bên được lưu riêng và cần bác sĩ xác nhận.",
       button("← Quay lại máy trạm", "back-to-viewer", "small quiet") +
         " " +
-        button("Tải hồ sơ kết quả", "export-research", "small") +
+        button("Chỉnh sửa phiếu", "edit-vinmec", "small") +
+        " " +
+        `<span class="report-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</span>` +
         " " +
         button("In báo cáo / Lưu PDF", "print", "primary"),
     ) + `<div id="reportData">${loading()}</div>`;
   const target = root.querySelector("#reportData"),
     identity = state.user?.id,
-    token = state.token;
+    sessionVersion = state.sessionVersion;
   let disposed = false, printTimer;
-  const active = () => !disposed && root.isConnected && target.isConnected && root.contains(target) && identity === state.user?.id && token === state.token;
+  const active = () => !disposed && root.isConnected && target.isConnected && root.contains(target) && identity === state.user?.id && sessionVersion === state.sessionVersion;
   const printBtn = root.querySelector("[data-action=print]");
-  const exportBtn = root.querySelector("[data-action=export-research]");
   const backBtn = root.querySelector("[data-action=back-to-viewer]");
   if (backBtn) {
     backBtn.onclick = () => {
       location.hash = "#viewer/" + encodeURIComponent(studyId);
     };
   }
-  const exportDisabledMessage =
-    "Xuất dữ liệu tham khảo đang khóa đến khi có hồ sơ xác minh phê duyệt, consent và khử định danh.";
   printBtn.disabled = true;
-  if (exportBtn) exportBtn.disabled = true;
 
   const verifyEnvironment = async () => {
     try {
@@ -710,18 +1046,11 @@ export async function renderReport(root, id) {
     // Reports read server snapshots; opening one must not restore/mutate a viewer draft.
     const c = await getCase(studyId);
     if (!active()) return;
-    if (requiredRevision !== null && (!Number.isSafeInteger(requiredRevision) ||
-        c.review_revision !== requiredRevision || !c.images?.every(i => i.review?.review_id && i.review?.doctor_id)))
-      throw Error("Phiên bản rà soát đã thay đổi hoặc chưa được máy chủ xác nhận. Mở lại máy trạm để kiểm tra trước khi in.");
-    if (exportBtn) {
-      exportBtn.disabled = false;
-      exportBtn.title = exportDisabledMessage;
-      exportBtn.setAttribute("aria-label", "Tải hồ sơ kết quả — xuất tham khảo đang khóa");
-      exportBtn.onclick = () => toast(exportDisabledMessage, true);
-    }
     if (!c.images || c.images.length === 0) {
       throw Error("Ca khám chưa có ảnh siêu âm. Vui lòng tải ảnh trong phần Tiếp nhận trước khi xuất phiếu.");
     }
+    if (!hasCurrentReviewedRevision(c, requiredRevision))
+      throw Error("Phiên bản rà soát đã thay đổi hoặc chưa được máy chủ xác nhận. Mở lại máy trạm để kiểm tra trước khi in.");
     {
       for (const i of c.images) {
         if (i.review && (i.review.max_diameter_mm != null || i.review.ortho_diameter_mm != null || i.review.total_area_cm2 != null)) {
@@ -743,10 +1072,43 @@ export async function renderReport(root, id) {
     }
     const assets = await mapWithConcurrency(c.images, REPORT_IMAGE_CONCURRENCY, reportImages);
     if (!active()) return;
-    target.innerHTML = renderReportDocument(c, assets);
-    target.prepend(researchDraftPanel(c));
-    printBtn.disabled = false;
-    printBtn.onclick = async () => {
+
+    const orderedImages = c.images
+      .map((anh, index) => ({ image: anh, assets: assets[index] }))
+      .sort((a, b) => {
+        const rank = (side) => (side === "L" ? 0 : side === "R" ? 1 : 2);
+        return rank(a.image.laterality) - rank(b.image.laterality);
+      })
+      .map((entry, index) => ({ ...entry, imageNumber: index + 1 }));
+
+    const initialVinmecData = buildVinmecReportData(c, assets, orderedImages);
+
+    target.innerHTML = `
+      <div class="vinmec-view-wrapper" id="vinmecReportWrapper">
+        <div class="vinmec-toolbar">
+          <button type="button" class="btn" data-action="edit-vinmec-inner">Chỉnh sửa nội dung</button>
+          <button type="button" class="btn primary" data-action="print-vinmec-inner">In phiếu Vinmec (A4)</button>
+        </div>
+        <main class="vinmec-page" id="vinmecPage">
+          ${renderVinmecReportMarkup(initialVinmecData)}
+        </main>
+      </div>
+      <div class="vinmec-modal" id="vinmecModal">
+        <div class="vinmec-mc">
+          <div class="vinmec-mh"><span>Chỉnh sửa nội dung phiếu</span><button type="button" class="btn small" data-action="close-vinmec-modal">Đóng</button></div>
+          <div class="vinmec-mb" id="vinmecModalBody"></div>
+          <div class="vinmec-mf"><button type="button" class="btn" data-action="close-vinmec-modal">Hủy</button><button type="button" class="btn primary" data-action="apply-vinmec-modal">Cập nhật</button></div>
+        </div>
+      </div>
+      <section class="technical-evidence-section" id="technicalEvidenceSection">
+        <div class="technical-evidence-toggle">🔬 Hồ sơ kỹ thuật chi tiết &amp; Bằng chứng phân đoạn (Research Multi-page)</div>
+        ${renderReportDocument(c, assets)}
+      </section>
+    `;
+
+    target.querySelector("#technicalEvidenceSection")?.prepend(researchDraftPanel(c));
+
+    const triggerPrint = async () => {
       if (!active() || printBtn.disabled) return;
       printBtn.disabled = true;
       try {
@@ -757,19 +1119,22 @@ export async function renderReport(root, id) {
         if (!active()) return;
         if (state.capabilities?.case_workflow === true) {
           await request(
-              "/api/workspace/cases/" + c.study_id + "/report-export",
-              { method: "POST", body: { version: c.version } },
-            );
+            "/api/workspace/cases/" + c.study_id + "/report-export",
+            { method: "POST", body: { version: c.version } },
+          );
         }
         document.getElementById("printRoot")?.remove();
         const print = document.createElement("div");
         print.id = "printRoot";
         print.hidden = true;
         if (!active()) return;
-        print.append(target.querySelector(".report").cloneNode(true));
+        const vinmecClone = target.querySelector(".vinmec-page")?.cloneNode(true);
+        if (vinmecClone) print.append(vinmecClone);
+        const techReport = target.querySelector(".report")?.cloneNode(true);
+        if (techReport) print.append(techReport);
         document.body.append(print);
         await Promise.all(
-          [...print.querySelectorAll("img")].map((i) => i.decode()),
+          [...print.querySelectorAll("img")].map((i) => i.decode().catch(() => {})),
         );
         if (!active()) { print.remove(); return; }
         window.print();
@@ -779,6 +1144,15 @@ export async function renderReport(root, id) {
         if (active() && target.querySelector(".report")) printBtn.disabled = false;
       }
     };
+
+    const vinmecEditor = attachVinmecEditor(target, initialVinmecData, triggerPrint);
+    const topEditBtn = root.querySelector("[data-action=edit-vinmec]");
+    if (topEditBtn) {
+      topEditBtn.onclick = () => vinmecEditor.openModal();
+    }
+
+    printBtn.disabled = false;
+    printBtn.onclick = triggerPrint;
     if (shouldAutoPrint) {
       printTimer = setTimeout(() => {
         if (active() && !printBtn.disabled) {

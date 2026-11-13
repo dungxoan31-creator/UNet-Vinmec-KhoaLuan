@@ -92,14 +92,14 @@ def test_cuda_inference_failure_retries_same_model_on_cpu(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
-    model = _FailsOnceOnCuda()
-    engine = _fake_engine(model)
+    mo_hinh = _FailsOnceOnCuda()
+    engine = _fake_engine(mo_hinh)
 
     probabilities = engine.forward_probabilities(torch.ones((1, 1, 2, 2)))
 
     assert engine.device == "cpu"
     assert engine.device_fallback_reason == "CUDA out of memory"
-    assert model.calls == 2
+    assert mo_hinh.calls == 2
     np.testing.assert_allclose(probabilities, np.full((2, 2), 0.5, dtype=np.float32))
 
 
@@ -166,8 +166,8 @@ def test_cpu_transition_waits_for_other_inflight_cuda_request(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
-    model = OneCudaFailureModel()
-    engine = _fake_engine(model)
+    mo_hinh = OneCudaFailureModel()
+    engine = _fake_engine(mo_hinh)
     transition_started = threading.Event()
     original_switch = InferenceEngine._switch_to_cpu_after_cuda_error
 
@@ -182,7 +182,7 @@ def test_cpu_transition_waits_for_other_inflight_cuda_request(monkeypatch):
         requests = [pool.submit(engine.forward_probabilities, tensor) for _ in range(2)]
         assert transition_started.wait(timeout=3)
         assert engine.device == "cuda"
-        model.release_second.set()
+        mo_hinh.release_second.set()
         results = [request.result(timeout=3) for request in requests]
 
     assert engine.device == "cpu"

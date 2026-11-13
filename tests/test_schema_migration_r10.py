@@ -1,21 +1,15 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
-import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import sessionmaker
 
 from backend.db.database import (
-    Base,
-    CorrectionRequestModel,
-    FacilityModel,
-    NotificationModel,
-    SessionLocal,
-    StudyModel,
-    UserModel,
-    engine,
     init_db,
 )
 from backend.schemas.schemas import (
@@ -29,11 +23,19 @@ from backend.schemas.schemas import (
 )
 
 
-def test_schema_models_and_migration():
+def test_schema_models_and_migration(tmp_path, monkeypatch):
     """Verify StudyModel assignee_id, CorrectionRequestModel, NotificationModel and idempotent init_db."""
+    from backend.db import database
+
+    db_path = tmp_path / "schema-migration-r10.sqlite3"
+    local_engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    monkeypatch.setattr(database, "DB_PATH", str(db_path))
+    monkeypatch.setattr(database, "engine", local_engine)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=local_engine))
+
     init_db()
 
-    inspector = inspect(engine)
+    inspector = inspect(local_engine)
 
     # 1. Check studies table has assignee_id
     study_cols = {col["name"]: col for col in inspector.get_columns("studies")}
@@ -43,8 +45,9 @@ def test_schema_models_and_migration():
     # 2. Check correction_requests table exists and has proper columns
     assert "correction_requests" in inspector.get_table_names()
     corr_cols = {col["name"]: col for col in inspector.get_columns("correction_requests")}
-    for required_col in ["id", "study_id", "review_revision", "reason", "doctor_id", "technician_id", "status", "draft_payload", "created_at", "updated_at"]:
+    for required_col in ["id", "study_id", "review_revision", "reason", "doctor_id", "status", "draft_payload", "created_at", "updated_at"]:
         assert required_col in corr_cols, f"correction_requests missing {required_col}"
+    assert "technician_id" not in corr_cols, "technician_id must be removed per 2-actor rule"
 
     # 3. Check notifications table exists and has proper columns
     assert "notifications" in inspector.get_table_names()
@@ -54,6 +57,7 @@ def test_schema_models_and_migration():
 
     # 4. Idempotency of init_db
     init_db()
+    local_engine.dispose()
 
 
 def test_pydantic_schemas_validation():
@@ -70,11 +74,11 @@ def test_pydantic_schemas_validation():
     assert claim_resp.status == "CLAIMED"
 
     # CorrectionCreateRequest
-    corr_create = CorrectionCreateRequest(technician_id="tech-456", reason="Ovary boundary unclear")
-    assert corr_create.technician_id == "tech-456"
+    corr_create = CorrectionCreateRequest(reason="Ovary boundary unclear")
+    assert corr_create.reason == "Ovary boundary unclear"
 
     # CorrectionSaveRequest
-    valid_mask = {"shape": [512, 512], "counts": [262144], "first_val": 0}
+    mat_na_hop_le = {"shape": [512, 512], "counts": [262144], "first_val": 0}
     corr_save = CorrectionSaveRequest(
         correction_id="corr-123",
         base_revision=0,
@@ -84,7 +88,7 @@ def test_pydantic_schemas_validation():
             "images": [
                 {
                     "image_id": "img-1",
-                    "verified_mask_rle": valid_mask,
+                    "verified_mask_rle": mat_na_hop_le,
                     "notes": "Adjusted margin",
                     "morphology": "unilocular",
                 }

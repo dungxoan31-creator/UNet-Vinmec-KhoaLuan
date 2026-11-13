@@ -19,9 +19,7 @@ def _minimum_version(package_name: str) -> tuple[int, ...]:
 
 def _locked_version(package_name: str) -> tuple[int, ...]:
     lock = Path("requirements-lock.txt").read_text(encoding="utf-8").splitlines()
-    pattern = re.compile(
-        rf"^{re.escape(package_name)}==(?P<version>\d+(?:\.\d+)+)(?:\+cpu)?$", re.IGNORECASE
-    )
+    pattern = re.compile(rf"^{re.escape(package_name)}==(?P<version>\d+(?:\.\d+)+)(?:\+cpu)?(?:\s+\\)?$", re.IGNORECASE)
     versions = [
         tuple(int(part) for part in match.group("version").split("."))
         for line in lock
@@ -32,10 +30,10 @@ def _locked_version(package_name: str) -> tuple[int, ...]:
 
 
 def test_requirements_and_lock_use_monai_compatible_pytorch_pair():
-    assert _minimum_version("torch") >= (2, 8, 0)
-    assert _minimum_version("torchvision") >= (0, 23, 0)
-    assert _locked_version("torch") == (2, 8, 0)
-    assert _locked_version("torchvision") == (0, 23, 0)
+    assert _minimum_version("torch") >= (2, 13, 0)
+    assert _minimum_version("torchvision") >= (0, 28, 0)
+    assert _locked_version("torch") == (2, 14, 1)
+    assert _locked_version("torchvision") == (0, 29, 1)
 
 
 def test_clean_test_environment_declares_evaluation_import_dependencies():

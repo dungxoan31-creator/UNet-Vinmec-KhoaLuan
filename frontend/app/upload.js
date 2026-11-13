@@ -10,17 +10,39 @@ export function resolveStudyPatientId(targetPid) {
   return targetPid && targetPid.trim() ? targetPid.trim() : null;
 }
 
-export async function startBilateral(files, metadata) {
+export function addUploadRevisionHeaders(headers, lease, entry) {
+  if (entry.replacesImageId) {
+    headers["X-Replaces-Image-Id"] = entry.replacesImageId;
+    if (Number.isInteger(entry.expectedRevision))
+      headers["X-Case-Expected-Revision"] = String(entry.expectedRevision);
+    return headers;
+  }
+  const expectedRevision = lease?.expectedRevision?.();
+  if (!Number.isInteger(expectedRevision))
+    throw new Error("Máy chủ chưa xác nhận revision hiện tại của ca.");
+  headers["X-Case-Expected-Revision"] = String(expectedRevision);
+  return headers;
+}
+
+export function acknowledgeUploadRevision(result, lease, target) {
+  if (!lease?.acknowledgeRevision?.(result?.review_revision))
+    throw new Error("Máy chủ không trả revision mới sau khi tải ảnh.");
+  target.review_revision = result.review_revision;
+}
+
+export async function startBilateral(danhSachTep, metadata) {
   if (state.busy) return;
   // Keep the legacy single-File contract while allowing ordered image lists per side.
   const imageEntries = Object.fromEntries(["L", "R"].map(side => [
     side,
-    (Array.isArray(files?.[side]) ? files[side] : files?.[side] ? [files[side]] : []).map((item, index) => ({
+    (Array.isArray(danhSachTep?.[side]) ? danhSachTep[side] : danhSachTep?.[side] ? [danhSachTep[side]] : []).map((item, index) => ({
       file: item && typeof item === "object" && "file" in item ? item.file : item,
       dicom: item && typeof item === "object" && "file" in item ? item.dicom : metadata.dicom?.[side],
       intakeKey: item && typeof item === "object" && typeof item.id === "string"
         ? item.id
         : `${item?.name || item?.file?.name || "image"}:${item?.size || item?.file?.size || 0}:${item?.lastModified || item?.file?.lastModified || 0}:${index}`,
+      replacesImageId: item?.replaces_image_id ?? item?.replacesImageId ?? null,
+      expectedRevision: item?.expected_revision ?? item?.expectedRevision ?? null,
       index,
     })),
   ]));
@@ -102,10 +124,11 @@ export async function startBilateral(files, metadata) {
   };
   async function upload(side, entry) {
     check();
-    let image = pending.images.find((i) => i.laterality === side && i.intakeKey === entry.intakeKey);
-    if (!image) {
+    let anh = pending.images.find((i) => i.laterality === side && i.intakeKey === entry.intakeKey);
+    if (!anh) {
       stage(side, `Đang tải ảnh ${entry.index + 1}/${imageEntries[side].length}…`);
       const uploadKey = uploadIdempotencyKey(side, entry);
+      const requestHeaders = addUploadRevisionHeaders(leaseHeaders(), pending.lease, entry);
       const result = await uploadFile(
         entry.file,
         pending.study_id,
@@ -116,11 +139,12 @@ export async function startBilateral(files, metadata) {
         },
         signal,
         entry.dicom,
-        leaseHeaders(),
+        requestHeaders,
         uploadKey,
       );
       check();
-      image = {
+      acknowledgeUploadRevision(result, pending.lease, pending);
+      anh = {
         ...result,
         laterality: side,
         intakeKey: entry.intakeKey,
@@ -133,10 +157,10 @@ export async function startBilateral(files, metadata) {
         notes: "",
         morphology: "",
       };
-      pending.images.push(image);
-      tracker.startTask(image.image_id, null);
+      pending.images.push(anh);
+      tracker.startTask(anh.image_id, null);
     }
-    return image;
+    return anh;
   }
   function open() {
     check();
@@ -159,8 +183,8 @@ export async function startBilateral(files, metadata) {
     if (
       !pending ||
       pending.owner !== identity ||
-      pending.files.L !== files.L ||
-      pending.files.R !== files.R ||
+      pending.files.L !== danhSachTep.L ||
+      pending.files.R !== danhSachTep.R ||
       pending.active_ovary_side !== activeOvarySide ||
       pending.contralateral_status !== contralateralStatus ||
       (pending.requested_patient_ref !== undefined && pending.requested_patient_ref !== targetPatientRef)
@@ -199,7 +223,7 @@ export async function startBilateral(files, metadata) {
       pending = {
         ...result,
         owner: identity,
-        files: { ...files },
+        files: { ...danhSachTep },
         images: [],
         requested_patient_ref: targetPatientRef,
         active_ovary_side: activeOvarySide,
@@ -224,11 +248,21 @@ export async function startBilateral(files, metadata) {
     }
     await ensureCaseLease();
     if (!pending.intakeSidesReady) {
-      await request(`/api/cases/${pending.study_id}/intake-sides`, {
+      const expectedRevision = pending.lease.expectedRevision?.();
+      if (!Number.isInteger(expectedRevision))
+        throw new Error("Máy chủ chưa xác nhận revision hiện tại của ca.");
+      const intakeSides = await request(`/api/cases/${pending.study_id}/intake-sides`, {
         method: "PUT", headers: leaseHeaders(), signal,
-        body: { active_ovary_side: activeOvarySide, contralateral_status: contralateralStatus || "UNKNOWN" },
+        body: {
+          active_ovary_side: activeOvarySide,
+          contralateral_status: contralateralStatus || "UNKNOWN",
+          expected_revision: expectedRevision,
+        },
       });
       check();
+      if (!pending.lease.acknowledgeRevision?.(intakeSides.review_revision))
+        throw new Error("Máy chủ không trả revision mới sau khi cập nhật bên khảo sát.");
+      pending.review_revision = intakeSides.review_revision;
       pending.intakeSidesReady = true;
     }
     const setStep = (stepNum) => {
@@ -244,42 +278,54 @@ export async function startBilateral(files, metadata) {
       for (const entry of imageEntries[side]) await upload(side, entry);
     }
     let completedImages = 0;
-    for (const side of uploadSides) for (const image of pending.images.filter(item => item.laterality === side)) {
+    for (const side of uploadSides) for (const anh of pending.images.filter(item => item.laterality === side)) {
       check();
-      if (image.prediction) { completedImages++; continue; }
+      if (anh.prediction) { completedImages++; continue; }
       setStep(2);
-      stage(side, `Kiểm tra chất lượng ảnh ${image.intakeIndex + 1}/${imageEntries[side].length}…`);
+      stage(side, `Kiểm tra chất lượng ảnh ${anh.intakeIndex + 1}/${imageEntries[side].length}…`);
       const quality = await request(
-        "/api/validate-image?image_id=" + encodeURIComponent(image.image_id),
+        "/api/validate-image?image_id=" + encodeURIComponent(anh.image_id),
         { method: "POST", signal, headers: leaseHeaders() },
       );
-      image.iqa = quality;
-      if (!quality.is_acceptable && !image.iqaOverride) {
+      anh.iqa = quality;
+      if (!quality.is_acceptable && !anh.iqaOverride) {
         const iqaPct = quality.iqa_score != null ? Math.round(quality.iqa_score * 100) : 0;
         throw Object.assign(
           Error(
             `Ảnh buồng trứng ${side === "L" ? "trái" : "phải"} chưa đạt kiểm chuẩn chất lượng (IQA: ${iqaPct}%): ${quality.message || "Ảnh bị mờ, thiếu tương phản hoặc có bóng cản lớn. Khuyến nghị chỉnh máy siêu âm và chụp lại."}`,
           ),
-          { qualityImage: image, qualityReport: quality },
+          { qualityImage: anh, qualityReport: quality },
         );
       }
       setStep(3);
-      stage(side, `AI đang phân đoạn ảnh ${image.intakeIndex + 1}/${imageEntries[side].length}…`);
-      tracker.track(image.image_id, "INFERENCE_START");
-      let prediction;
-      image.inferenceIdempotencyKey ??= uploadIdempotencyKey(side, imageEntries[side].find(entry => entry.intakeKey === image.intakeKey));
+      stage(side, `AI đang phân đoạn ảnh ${anh.intakeIndex + 1}/${imageEntries[side].length}…`);
+      tracker.track(anh.image_id, "INFERENCE_START");
+      let duDoan;
+      anh.inferenceIdempotencyKey ??= uploadIdempotencyKey(side, imageEntries[side].find(entry => entry.intakeKey === anh.intakeKey));
       try {
-        prediction = await request(
-          "/api/predict/" + encodeURIComponent(image.image_id),
+        const expectedRevision = pending.lease.expectedRevision?.();
+        if (!Number.isInteger(expectedRevision))
+          throw new Error("Máy chủ chưa xác nhận revision hiện tại của ca.");
+        duDoan = await request(
+          "/api/predict/" + encodeURIComponent(anh.image_id),
           {
             method: "POST",
             signal,
-            headers: { ...leaseHeaders(), "Idempotency-Key": image.inferenceIdempotencyKey },
+            timeoutMs: 120_000,
+            headers: {
+              ...leaseHeaders(),
+              "Idempotency-Key": anh.inferenceIdempotencyKey,
+              "X-Case-Expected-Revision": String(expectedRevision),
+            },
           },
         );
-        tracker.track(image.image_id, "INFERENCE_END");
+        check();
+        if (!pending.lease.acknowledgeRevision?.(duDoan.review_revision))
+          throw new Error("Máy chủ không trả revision mới sau khi lưu dự đoán.");
+        pending.review_revision = duDoan.review_revision;
+        tracker.track(anh.image_id, "INFERENCE_END");
       } catch (err) {
-        tracker.track(image.image_id, "INFERENCE_FAILED", {
+        tracker.track(anh.image_id, "INFERENCE_FAILED", {
           error_type: err.name,
           http_status: err.status,
         });
@@ -287,13 +333,13 @@ export async function startBilateral(files, metadata) {
       }
       check();
       setStep(4);
-      image.prediction = prediction;
-      image.mask = decode(prediction.rle_mask);
-      image.aiMask = image.mask.slice();
-      image.source = prediction.original_image_base64;
-      image.sourceIsModel = true;
-      image.measurements = prediction.measurements;
-      image.anonymization = { status: "UNVERIFIED" };
+      anh.prediction = duDoan;
+      anh.mask = decode(duDoan.rle_mask);
+      anh.aiMask = anh.mask.slice();
+      anh.source = duDoan.original_image_base64;
+      anh.sourceIsModel = true;
+      anh.measurements = duDoan.measurements;
+      anh.anonymization = { status: "UNVERIFIED" };
       completedImages++;
       stage(side, `Đã phân đoạn ${completedImages}/${imageCount} ảnh · số đo sẽ cập nhật trong workstation`);
     }
@@ -301,17 +347,34 @@ export async function startBilateral(files, metadata) {
   } catch (error) {
     const target = $("#intakeError");
     if (target && state.user?.id === identity) {
+      for (const side of ["L", "R"]) {
+        const sideEntries = imageEntries[side];
+        const sideImages = pending?.images.filter((anh) => anh.laterality === side) ?? [];
+        const completed = sideImages.filter((anh) => anh.prediction).length;
+        if (!sideEntries.length) {
+          stage(side, "Không có ảnh ở bên này");
+        } else if (completed === sideEntries.length) {
+          stage(side, `Đã phân đoạn ${completed}/${sideEntries.length} ảnh`);
+        } else if (sideImages.length) {
+          stage(side, `Đã tải ${sideImages.length}/${sideEntries.length} ảnh · chưa hoàn tất`);
+        } else {
+          stage(side, "Chưa tải ảnh · chưa hoàn tất");
+        }
+      }
+      const userMessage = error.name === "AbortError"
+        ? "Đã dừng chờ phản hồi hoặc quá 45 giây. Ảnh đã tải được giữ để thử lại. Tác vụ trên máy chủ có thể vẫn đang chạy."
+        : Number(error.status) >= 500
+          ? "Phân tích AI tạm thời không khả dụng. Chưa có kết quả mới được tạo. Hãy thử lại sau hoặc tiếp tục bằng vẽ tay."
+          : error.message;
       target.innerHTML =
-        errorBox(
-          error.name === "AbortError"
-            ? "Đã dừng chờ phản hồi hoặc quá 45 giây. Ảnh đã tải được giữ để thử lại. Tác vụ trên máy chủ có thể vẫn đang chạy."
-            : error.message,
-          "retry-upload-error",
-        ) +
+        errorBox(userMessage, "retry-upload-error") +
         `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Chuyển sang chế độ vẽ tay", "manual-fallback", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
+      const intakeHint = $("#intakeHint");
+      if (intakeHint) intakeHint.textContent = "AI chưa tạo được kết quả mới. Xem thông báo bên dưới để thử lại hoặc tiếp tục bằng vẽ tay.";
+      if (target.isConnected) target.scrollIntoView({ block: "center", behavior: "auto" });
       $("[data-action=retry-upload-error]")?.addEventListener("click", () => {
         if (metadata.onRetry) { metadata.onRetry(); return; }
-        startBilateral(files, metadata);
+        startBilateral(danhSachTep, metadata);
       });
       $("[data-action=manual-fallback]")?.addEventListener(
         "click",
@@ -320,18 +383,18 @@ export async function startBilateral(files, metadata) {
           setBusy(true);
           const current = pending;
           try {
-            for (const image of current.images) {
-              if (!image.source) {
-                const source = await request(
+            for (const anh of current.images) {
+              if (!anh.source) {
+                const nguon = await request(
                   "/api/images/" +
-                    encodeURIComponent(image.image_id) +
+                    encodeURIComponent(anh.image_id) +
                     "/viewer-source",
                 );
-                image.source = source.original_image_base64;
-                image.sourceIsModel = true;
+                anh.source = nguon.original_image_base64;
+                anh.sourceIsModel = true;
               }
-              image.mask ??= new Uint8Array(262144);
-              image.aiMask ??= image.mask.slice();
+              anh.mask ??= new Uint8Array(262144);
+              anh.aiMask ??= anh.mask.slice();
             }
             if (state.user?.id !== identity) return;
             state.case = { ...current, status: "IN_REVIEW" };
@@ -362,7 +425,7 @@ export async function startBilateral(files, metadata) {
               );
               error.qualityImage.iqaOverride = true;
               d.close();
-              startBilateral(files, metadata);
+              startBilateral(danhSachTep, metadata);
             } catch (err) {
               toast(err.message, true);
             }

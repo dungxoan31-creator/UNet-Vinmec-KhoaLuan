@@ -59,14 +59,14 @@ def case_with_multiple_predictions(tmp_path):
 
     db = next(database.get_db())
     try:
-        patient = database.PatientModel(
+        benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
             anonymized_pid=f"TEST_PATIENT_SECRET_PHI_{uuid.uuid4().hex[:8]}",
         )
-        db.add(patient)
+        db.add(benh_nhan)
         study = database.StudyModel(
             id=str(uuid.uuid4()),
-            patient_id=patient.id,
+            patient_id=benh_nhan.id,
             study_code="STUDY_EXP_001",
             study_date="2026-10-16",
             status="REVIEWED",
@@ -103,7 +103,7 @@ def case_with_multiple_predictions(tmp_path):
         db.add(pred1)
 
         # Review linked strictly to P1
-        review = database.ReviewModel(
+        ban_xem_xet = database.ReviewModel(
             id=str(uuid.uuid4()),
             image_id=img.id,
             prediction_id=pred1.id,
@@ -117,7 +117,7 @@ def case_with_multiple_predictions(tmp_path):
             clinical_notes="Ghi chú nghiên cứu",
             is_official_ground_truth=False,
         )
-        db.add(review)
+        db.add(ban_xem_xet)
 
         # P2 added after review (latest in DB)
         pred2 = database.PredictionModel(
@@ -140,7 +140,7 @@ def case_with_multiple_predictions(tmp_path):
             "image_id": img.id,
             "pred1_id": pred1.id,
             "pred2_id": pred2.id,
-            "review_id": review.id,
+            "review_id": ban_xem_xet.id,
             "source_shape": (300, 400),
             "m1_source": mask1_source,
             "m2_source": mask2_source,

@@ -10,13 +10,13 @@ import numpy as np
 def _write_synthetic_pair(image_path, mask_path, center):
     image_path.parent.mkdir(parents=True, exist_ok=True)
     mask_path.parent.mkdir(parents=True, exist_ok=True)
-    image = np.zeros((96, 96), dtype=np.uint8)
-    cv2.ellipse(image, center, (24, 18), 0, 0, 360, 80, -1)
-    cv2.circle(image, center, 7, 20, -1)
-    mask = np.zeros_like(image)
-    cv2.ellipse(mask, center, (12, 9), 0, 0, 360, 255, -1)
-    assert cv2.imwrite(str(image_path), image)
-    assert cv2.imwrite(str(mask_path), mask)
+    anh = np.zeros((96, 96), dtype=np.uint8)
+    cv2.ellipse(anh, center, (24, 18), 0, 0, 360, 80, -1)
+    cv2.circle(anh, center, 7, 20, -1)
+    mat_na = np.zeros_like(anh)
+    cv2.ellipse(mat_na, center, (12, 9), 0, 0, 360, 255, -1)
+    assert cv2.imwrite(str(image_path), anh)
+    assert cv2.imwrite(str(mask_path), mat_na)
 
 
 def test_builder_copies_and_reports_only_synthetic_pairs(tmp_path, monkeypatch):
@@ -65,9 +65,9 @@ def test_builder_copies_and_reports_only_synthetic_pairs(tmp_path, monkeypatch):
 
     clean = tmp_path / "dataset/Vinmec_clean"
     summary_path = tmp_path / "reports/dataset_deduplication_summary.json"
-    report_path = tmp_path / "reports/dataset_deduplication_report.csv"
+    duong_dan_bao_cao = tmp_path / "reports/dataset_deduplication_report.csv"
     assert summary_path.is_file()
-    assert report_path.is_file()
+    assert duong_dan_bao_cao.is_file()
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     assert summary["total_initial_images"] == 3
     assert summary["total_duplicate_images_detected"] == 1
@@ -79,7 +79,7 @@ def test_builder_copies_and_reports_only_synthetic_pairs(tmp_path, monkeypatch):
     assert len(list((clean / "3d/images").iterdir())) == 1
     assert len(list((clean / "3d/masks").iterdir())) == 1
 
-    with report_path.open(newline="", encoding="utf-8-sig") as source:
-        rows = list(csv.DictReader(source))
+    with duong_dan_bao_cao.open(newline="", encoding="utf-8-sig") as nguon:
+        rows = list(csv.DictReader(nguon))
     assert {row["status"] for row in rows} == {"VALID_PAIR", "DUPLICATE_PAIR"}
     assert {row["source_dataset"] for row in rows} == {"Vinmec_2d", "Vinmec_3d", "Vinmec_CEUS"}

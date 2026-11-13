@@ -39,35 +39,35 @@ def load_global_category_labels(labels_files: Path | list[Path] | None) -> dict[
         return {}
     if isinstance(labels_files, (str, Path)):
         labels_files = [Path(labels_files)]
-    labels: dict[str, dict[str, Any]] = {}
-    for labels_path in labels_files:
-        labels_path = Path(labels_path)
-        if not labels_path.is_file():
-            raise FileNotFoundError(f"Global category label file not found: {labels_path}")
-        for line_number, line in enumerate(labels_path.read_text(encoding="utf-8-sig").splitlines(), start=1):
+    danh_sach_nhan: dict[str, dict[str, Any]] = {}
+    for duong_dan_nhan in labels_files:
+        duong_dan_nhan = Path(duong_dan_nhan)
+        if not duong_dan_nhan.is_file():
+            raise FileNotFoundError(f"Global category label file not found: {duong_dan_nhan}")
+        for line_number, line in enumerate(duong_dan_nhan.read_text(encoding="utf-8-sig").splitlines(), start=1):
             fields = line.strip().split()
             if not fields or fields[0].startswith("#"):
                 continue
             if len(fields) != 2:
-                raise ValueError(f"Expected '<filename> <class_id>' at {labels_path}:{line_number}")
+                raise ValueError(f"Expected '<filename> <class_id>' at {duong_dan_nhan}:{line_number}")
             filename, raw_class_id = fields
             if Path(filename).name != filename:
-                raise ValueError(f"Label filename must be a simple file name at {labels_path}:{line_number}")
+                raise ValueError(f"Label filename must be a simple file name at {duong_dan_nhan}:{line_number}")
             try:
                 class_id = int(raw_class_id)
             except ValueError as exc:
-                raise ValueError(f"Invalid class ID at {labels_path}:{line_number}: {raw_class_id}") from exc
+                raise ValueError(f"Invalid class ID at {duong_dan_nhan}:{line_number}: {raw_class_id}") from exc
             if not 0 <= class_id < len(MMOTU_8_CLASSES):
-                raise ValueError(f"MMOTU class ID out of range at {labels_path}:{line_number}: {class_id}")
+                raise ValueError(f"MMOTU class ID out of range at {duong_dan_nhan}:{line_number}: {class_id}")
             key = filename.casefold()
-            if key in labels:
+            if key in danh_sach_nhan:
                 raise ValueError(f"Duplicate global category label for {filename}")
-            labels[key] = {
+            danh_sach_nhan[key] = {
                 "global_category_id": class_id,
                 "global_category": MMOTU_8_CLASSES[class_id],
-                "global_category_label_file": labels_path.name,
+                "global_category_label_file": duong_dan_nhan.name,
             }
-    return labels
+    return danh_sach_nhan
 
 
 def scan_external_dataset_directory(
@@ -86,8 +86,8 @@ def scan_external_dataset_directory(
         raise ValueError("The configured global category label schema is specific to MMOTU")
     valid_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
-    image_files = sorted([f for f in images_dir.glob("**/*") if f.suffix.lower() in valid_extensions])
-    print(f"[{config.name}] Discovered {len(image_files)} image files in {images_dir}")
+    danh_sach_tep_anh = sorted([f for f in images_dir.glob("**/*") if f.suffix.lower() in valid_extensions])
+    print(f"[{config.name}] Discovered {len(danh_sach_tep_anh)} image files in {images_dir}")
 
     mask_index = {}
     if masks_dir and config.has_pixel_masks:
@@ -98,10 +98,10 @@ def scan_external_dataset_directory(
                     raise ValueError(f"Case-insensitive duplicate mask filename: {candidate.name}")
                 mask_index[key] = candidate
 
-    records: list[dict] = []
+    danh_sach_ban_ghi: list[dict] = []
     skipped_corrupted = 0
 
-    for img_path in image_files:
+    for img_path in danh_sach_tep_anh:
         # Verify decodability
         try:
             img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
@@ -119,7 +119,7 @@ def scan_external_dataset_directory(
         if masks_dir and config.has_pixel_masks:
             # Prefer an explicitly binary mask when a source provides both
             # semantic-color and binarized variants (as local MMOTU does).
-            candidate_mask = next(
+            mat_na_ung_vien = next(
                 (
                     mask_index[name.casefold()]
                     for name in (
@@ -134,8 +134,8 @@ def scan_external_dataset_directory(
                 ),
                 None,
             )
-            if candidate_mask is not None:
-                mask_path_str = str(candidate_mask.resolve())
+            if mat_na_ung_vien is not None:
+                mask_path_str = str(mat_na_ung_vien.resolve())
 
         record = {
             "sample_id": sample_id,
@@ -153,10 +153,10 @@ def scan_external_dataset_directory(
             raise ValueError(f"No global category label found for MMOTU image: {img_path.name}")
         if global_label:
             record.update(global_label)
-        records.append(record)
+        danh_sach_ban_ghi.append(record)
 
     if labels_by_name:
-        image_names = {path.name.casefold() for path in image_files}
+        image_names = {path.name.casefold() for path in danh_sach_tep_anh}
         unknown_labels = sorted(set(labels_by_name) - image_names)
         if unknown_labels:
             raise ValueError(f"Global category labels reference images that were not scanned: {unknown_labels[:5]}")
@@ -165,17 +165,17 @@ def scan_external_dataset_directory(
         "dataset_key": dataset_key,
         "dataset_name": config.name,
         "citation": config.citation_source,
-        "total_valid_samples": len(records),
+        "total_valid_samples": len(danh_sach_ban_ghi),
         "skipped_corrupted": skipped_corrupted,
         "has_pixel_masks": config.has_pixel_masks,
         "clinical_category": config.clinical_focus.value,
-        "samples": records,
+        "samples": danh_sach_ban_ghi,
     }
     if labels_by_name:
         summary["label_type"] = "image-level global category annotation"
         summary["class_id_to_name"] = {str(index): name for index, name in enumerate(MMOTU_8_CLASSES)}
         summary["global_category_counts"] = {
-            name: sum(record.get("global_category") == name for record in records)
+            name: sum(record.get("global_category") == name for record in danh_sach_ban_ghi)
             for name in MMOTU_8_CLASSES
         }
         summary["patient_identity_available"] = False

@@ -52,6 +52,16 @@ def _assert_integrity_error(engine, sql, parameters):
             connection.execute(text(sql), parameters)
 
 
+def test_image_quality_status_defaults_at_the_database_boundary(tmp_path):
+    engine = _new_database(tmp_path)
+    try:
+        with engine.connect() as connection:
+            statuses = connection.execute(text("SELECT quality_status FROM images ORDER BY id")).scalars().all()
+        assert statuses == ["PENDING_REVIEW", "PENDING_REVIEW"]
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize(
     ("image_id", "prediction_id"),
     [("image-1", "missing-prediction"), ("image-2", "prediction-1")],
@@ -428,8 +438,8 @@ def test_study_domain_migration_refuses_invalid_legacy_rows_without_rewriting_th
 def test_laterality_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
     from backend.db.database import _ensure_image_laterality_domain
 
-    path = tmp_path / "legacy-laterality.sqlite3"
-    connection = sqlite3.connect(path)
+    duong_dan = tmp_path / "legacy-laterality.sqlite3"
+    connection = sqlite3.connect(duong_dan)
     connection.execute("CREATE TABLE images (id TEXT PRIMARY KEY, laterality TEXT)")
     connection.execute("INSERT INTO images (id, laterality) VALUES ('image-1', 'R')")
     connection.commit()

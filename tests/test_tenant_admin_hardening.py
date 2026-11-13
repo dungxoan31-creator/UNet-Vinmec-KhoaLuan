@@ -1,18 +1,22 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import sqlite3
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     AuditLogModel,
     FacilityModel,
     HITLSessionModel,
+    ImageModel,
+    ReviewModel,
     SessionLocal,
     StudyModel,
     UIEventModel,
@@ -40,7 +44,7 @@ def tenant_hardening_env(tmp_path):
     test_db.add_all([fac_a, fac_b])
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
 
     doc_a = UserModel(
         id=f"doc-a-{prefix}",
@@ -75,6 +79,7 @@ def tenant_hardening_env(tmp_path):
         full_name="Global Administrator",
         role="ADMIN",
         facility_id=None,
+        is_global_admin=True,
         password_hash=pwd_hash,
         is_active=True,
     )
@@ -151,7 +156,7 @@ def test_facility_admin_settings_do_not_leak_between_facilities(tenant_hardening
         full_name="Admin Beta",
         role="ADMIN",
         facility_id=tenant_hardening_env["fac_b"].id,
-        password_hash=hash_password("SecurePass123!"),
+        password_hash=None,
         is_active=True,
     )
     tenant_hardening_env["db"].add(admin_b)
@@ -267,8 +272,9 @@ def test_global_backup_endpoint_writes_only_to_explicit_temp_storage(
 def test_backup_archive_is_removed_when_audit_commit_fails(
     tenant_hardening_env, monkeypatch, tmp_path,
 ):
-    from sqlalchemy.orm import Session
     from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+
     from backend.app.main import app
 
     source_db = tmp_path / "synthetic-source.sqlite3"
@@ -285,10 +291,10 @@ def test_backup_archive_is_removed_when_audit_commit_fails(
     monkeypatch.setattr(Session, "commit", fail_commit)
     headers = {"Authorization": f"Bearer {tenant_hardening_env['token_admin_global']}"}
     client = TestClient(app, raise_server_exceptions=False)
-    response = client.post("/api/admin/backups/create", headers=headers)
+    phan_hoi = client.post("/api/admin/backups/create", headers=headers)
     client.close()
 
-    assert response.status_code == 500
+    assert phan_hoi.status_code == 500
     assert list(backup_dir.iterdir()) == []
 
 
@@ -400,19 +406,19 @@ def test_admin_audit_logs_facility_filtering(tenant_hardening_env):
     assert log_b.id in log_ids_global
     assert log_system.id in log_ids_global
 
-    for path in ("/api/admin/audit-events", "/api/admin/audit-events/export"):
-        facility_response = client.get(
-            path,
+    for duong_dan in ("/api/admin/audit-events", "/api/admin/audit-events/export"):
+        phan_hoi_co_so = client.get(
+            duong_dan,
             headers={"Authorization": f"Bearer {token_admin_a}"},
         )
-        assert facility_response.status_code == 200, facility_response.text
-        facility_ids = [item["id"] for item in facility_response.json()["items"]]
-        assert log_a.id in facility_ids
-        assert log_b.id not in facility_ids
-        assert log_system.id not in facility_ids
+        assert phan_hoi_co_so.status_code == 200, phan_hoi_co_so.text
+        danh_sach_ma_co_so = [item["id"] for item in phan_hoi_co_so.json()["items"]]
+        assert log_a.id in danh_sach_ma_co_so
+        assert log_b.id not in danh_sach_ma_co_so
+        assert log_system.id not in danh_sach_ma_co_so
 
         global_response = client.get(
-            path,
+            duong_dan,
             headers={"Authorization": f"Bearer {token_admin_global}"},
         )
         assert global_response.status_code == 200, global_response.text
@@ -470,3 +476,203 @@ def test_admin_cases_offset_limit_consistency(tenant_hardening_env):
     data_page = resp_page.json()
     assert data_page["total"] == 15
     assert len(data_page["items"]) == 6
+
+
+def test_unassigned_non_global_admin_cannot_access_admin_data(tenant_hardening_env):
+    env = tenant_hardening_env
+    ten_dang_nhap = f"unassigned_admin_{env['prefix']}"
+    nguoi_dung = UserModel(
+        id=f"admin-unassigned-{env['prefix']}",
+        username=ten_dang_nhap,
+        full_name="Unassigned Administrator",
+        role="ADMIN",
+        facility_id=None,
+        is_global_admin=False,
+        password_hash=None,
+        is_active=True,
+    )
+    env["db"].add(nguoi_dung)
+    env["db"].commit()
+    token = create_access_token({"sub": ten_dang_nhap, "role": "ADMIN", "facility_id": None})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    for duong_dan in (
+        "/api/admin/cases",
+        "/api/admin/analytics/summary",
+        "/api/admin/reports/cases",
+        "/api/admin/audit-logs",
+        "/api/admin/audit-events",
+        "/api/admin/doctor-stats",
+        "/api/admin/export-dataset",
+    ):
+        phan_hoi = env["client"].get(duong_dan, headers=headers)
+        assert phan_hoi.status_code == 403, f"{duong_dan}: {phan_hoi.status_code} {phan_hoi.text}"
+
+
+def test_global_admin_cannot_create_an_unscoped_admin_account(tenant_hardening_env):
+    env = tenant_hardening_env
+    phan_hoi = env["client"].post(
+        "/api/admin/users",
+        headers={"Authorization": f"Bearer {env['token_admin_global']}"},
+        json={
+            "username": f"unscoped_created_admin_{env['prefix']}",
+            "full_name": "Unscoped Administrator",
+            "role": "ADMIN",
+            "password": "SecurePass12345!",
+        },
+    )
+
+    assert phan_hoi.status_code == 422, phan_hoi.text
+
+
+def test_facility_admin_productivity_excludes_other_facilities(tenant_hardening_env):
+    env = tenant_hardening_env
+    prefix = env["prefix"]
+    unassigned_doctor = UserModel(
+        id=f"doctor-unassigned-{prefix}",
+        username=f"doctor_unassigned_{prefix}",
+        full_name="Unassigned Doctor",
+        role="DOCTOR",
+        facility_id=None,
+        is_active=True,
+    )
+    env["db"].add(unassigned_doctor)
+    study = StudyModel(
+        id=f"study-review-b-{prefix}",
+        study_code=f"ST-REVIEW-B-{prefix}",
+        study_date="2026-11-01",
+        facility_id=env["fac_b"].id,
+        status="REVIEWED",
+    )
+    env["db"].add(study)
+    env["db"].flush()
+    anh = ImageModel(
+        id=f"image-review-b-{prefix}",
+        study_id=study.id,
+        filename="synthetic.png",
+        raw_path="synthetic.png",
+    )
+    env["db"].add(anh)
+    env["db"].flush()
+    env["db"].add(
+        ReviewModel(
+            id=f"review-b-{prefix}",
+            image_id=anh.id,
+            doctor_id=env["doc_b"].username,
+            doctor_action="ACCEPTED_RAW",
+            verified_mask_rle={"shape": [1, 1], "first_val": 0, "counts": [1]},
+            time_spent_seconds=90,
+        )
+    )
+    env["db"].commit()
+
+    phan_hoi = env["client"].get(
+        "/api/admin/doctor-stats",
+        headers={"Authorization": f"Bearer {env['token_admin_a']}"},
+    )
+
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    foreign_ids = {env["doc_b"].id, env["doc_b"].username}
+    assert all(item["doctor_id"] not in foreign_ids for item in phan_hoi.json())
+    assert all(item["doctor_id"] != unassigned_doctor.id for item in phan_hoi.json())
+
+
+def test_admin_dataset_export_scopes_aggregate_counts_by_facility(tenant_hardening_env):
+    env = tenant_hardening_env
+    prefix = env["prefix"]
+    db = env["db"]
+    study_a = StudyModel(
+        id=f"dataset-study-a-{prefix}",
+        study_code=f"DATASET-A-{prefix}",
+        study_date="2026-11-10",
+        status="REVIEWED",
+        facility_id=env["fac_a"].id,
+    )
+    study_b = StudyModel(
+        id=f"dataset-study-b-{prefix}",
+        study_code=f"DATASET-B-{prefix}",
+        study_date="2026-11-10",
+        status="REVIEWED",
+        facility_id=env["fac_b"].id,
+    )
+    db.add_all([study_a, study_b])
+    db.flush()
+
+    image_a = ImageModel(
+        id=f"dataset-image-a-{prefix}",
+        study_id=study_a.id,
+        filename="synthetic-a.png",
+        raw_path="synthetic-a.png",
+    )
+    image_b = ImageModel(
+        id=f"dataset-image-b-{prefix}",
+        study_id=study_b.id,
+        filename="synthetic-b.png",
+        raw_path="synthetic-b.png",
+    )
+    db.add_all([image_a, image_b])
+    db.flush()
+    db.add_all(
+        [
+            ReviewModel(
+                id=f"dataset-review-a-{prefix}",
+                image_id=image_a.id,
+                doctor_id=env["doc_a"].username,
+                doctor_action="ACCEPTED_RAW",
+                verified_mask_rle={"counts": [1, 1]},
+                is_official_ground_truth=True,
+            ),
+            ReviewModel(
+                id=f"dataset-review-b-{prefix}",
+                image_id=image_b.id,
+                doctor_id=env["doc_b"].username,
+                doctor_action="ACCEPTED_RAW",
+                verified_mask_rle={"counts": [1, 1]},
+                is_official_ground_truth=True,
+            ),
+        ]
+    )
+    db.commit()
+
+    facility_a_studies = db.query(StudyModel).filter_by(facility_id=env["fac_a"].id).count()
+    facility_a_official_reviews = (
+        db.query(ReviewModel)
+        .join(ImageModel, ReviewModel.image_id == ImageModel.id)
+        .join(StudyModel, ImageModel.study_id == StudyModel.id)
+        .filter(
+            StudyModel.facility_id == env["fac_a"].id,
+            ReviewModel.is_official_ground_truth.is_(True),
+        )
+        .count()
+    )
+    all_studies = db.query(StudyModel).count()
+    all_official_reviews = (
+        db.query(ReviewModel).filter(ReviewModel.is_official_ground_truth.is_(True)).count()
+    )
+    aggregate_keys = {
+        "dataset_name",
+        "export_date",
+        "historical_m1_claims_status",
+        "total_cases_cataloged",
+        "total_verified_ground_truth",
+    }
+
+    phan_hoi_co_so = env["client"].get(
+        "/api/admin/export-dataset",
+        headers={"Authorization": f"Bearer {env['token_admin_a']}"},
+    )
+    assert phan_hoi_co_so.status_code == 200, phan_hoi_co_so.text
+    facility_body = phan_hoi_co_so.json()
+    assert set(facility_body) == aggregate_keys
+    assert facility_body["total_cases_cataloged"] == facility_a_studies
+    assert facility_body["total_verified_ground_truth"] == facility_a_official_reviews
+
+    global_response = env["client"].get(
+        "/api/admin/export-dataset",
+        headers={"Authorization": f"Bearer {env['token_admin_global']}"},
+    )
+    assert global_response.status_code == 200, global_response.text
+    global_body = global_response.json()
+    assert set(global_body) == aggregate_keys
+    assert global_body["total_cases_cataloged"] == all_studies
+    assert global_body["total_verified_ground_truth"] == all_official_reviews

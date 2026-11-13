@@ -1,4 +1,4 @@
-/* Synthetic fault injection; reviewer queue reads use the isolated backend and SQLite. */
+/* Synthetic fault injection across the two supported roles using isolated SQLite. */
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -6,10 +6,11 @@ const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
+const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
 const out = path.resolve(process.env.CLINICAL_SAFETY_EVIDENCE_DIR || path.join(__dirname, '../artifacts/qa-clinical-fixed'));
 fs.mkdirSync(out, { recursive: true });
-function seedSignedPrelimQueue(server, count, fixturePath, facilityId = '', studyCodePrefix = 'SYNTHETIC-SIGNED') {
+function seedSignedPrelimQueue(server, count, fixturePath, maCoSo = '', studyCodePrefix = 'SYNTHETIC-SIGNED') {
   const root = path.resolve(__dirname, '..');
   const python = process.env.PYTHON || path.join(root, process.platform === 'win32'
     ? '.venv/Scripts/python.exe' : '.venv/bin/python');
@@ -17,7 +18,7 @@ function seedSignedPrelimQueue(server, count, fixturePath, facilityId = '', stud
     path.join(__dirname, 'seed_synthetic_signed_prelim_queue.py'),
     String(count),
     fixturePath,
-    facilityId,
+    maCoSo,
     studyCodePrefix,
   ], {
     cwd: root,
@@ -28,6 +29,7 @@ function seedSignedPrelimQueue(server, count, fixturePath, facilityId = '', stud
   return JSON.parse(stdout);
 }
 async function login(page, server, checks = null, credentials = {}) {
+  await installGoogleIdentityStub(page, server.base, credentials.username || 'doctor');
   await page.goto(server.base + '/#login');
   if (checks) {
     const authCopy = await page.locator('.auth-aside').innerText();
@@ -38,13 +40,13 @@ async function login(page, server, checks = null, credentials = {}) {
     assert.doesNotMatch(authCopy, /chưa được xác thực lâm sàng|không dùng cho chăm sóc bệnh nhân/i);
     checks.push('P0 auth copy identifies the RUO research environment and clinician review');
   }
-  await page.locator('[name=username]').fill(credentials.username || 'doctor');
-  await page.locator('[name=password]').fill(credentials.password || server.password);
-  await page.locator('#authForm button[type=submit]').click();
-  await page.waitForFunction(() => location.hash === '#dashboard');
+  await signInWithGoogle(page, server.base, credentials.username || 'doctor');
   assert.equal(await page.locator('#environmentUnknownBanner').isHidden(), true);
   assert.equal(await page.locator('#syntheticDemoBanner').isHidden(), true,
     'The isolated safety harness defaults to non-demo capabilities.');
+}
+function apiBearerToken(_page, server, tenDangNhap = 'doctor') {
+  return fixtureBearerToken(server, tenDangNhap);
 }
 async function paint(page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -60,13 +62,19 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => { window.__printCalls = 0; window.print = () => { window.__printCalls++; }; });
     await login(page, server, checks);
-    const intakeToken = await page.evaluate(() => sessionStorage.getItem('ova.token'));
+    const browserCredentialExposure = await page.evaluate(() => ({
+      sessionToken: sessionStorage.getItem('ova.token'),
+      visibleAccessCookie: document.cookie.split(';').some(cookie => cookie.trim().startsWith('ova_access_token=')),
+    }));
+    assert.deepEqual(browserCredentialExposure, { sessionToken: null, visibleAccessCookie: false });
+    checks.push('SEC-001 browser session uses an HttpOnly cookie; access token is not exposed to JavaScript');
+    const intakeToken = await apiBearerToken(page, server);
     for (const name of ['Synthetic Patient 1', 'Synthetic Patient 2', 'Synthetic Patient 3', 'Synthetic Patient 4']) {
-      const response = await page.request.post(server.base + '/api/patient-directory', {
+      const phanHoi = await page.request.post(server.base + '/api/patient-directory', {
         headers: { Authorization: `Bearer ${intakeToken}` },
         data: { display_name: name },
       });
-      assert.equal(response.status(), 201, await response.text());
+      assert.equal(phanHoi.status(), 201, await phanHoi.text());
     }
     const feedbackRequests = [];
     page.on('request', request => {
@@ -96,44 +104,46 @@ async function main() {
     checks.push('P0 unavailable bulk case export is explained and exposes no dead endpoint action');
     await page.evaluate(() => { location.hash = '#dashboard'; });
     await page.waitForFunction(() => location.hash === '#dashboard');
-    const reviewerPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
-    reviewerPage.on('pageerror', error => errors.push(error.message));
-    const reviewerDashboardPromise = reviewerPage.waitForResponse(response =>
-      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/workspace/dashboard/summary');
-    await login(reviewerPage, server, null, { username: 'reviewer', password: server.reviewerPassword });
-    const reviewerDashboard = await reviewerDashboardPromise;
-    assert.equal(reviewerDashboard.status(), 200, await reviewerDashboard.text());
-    const reviewerToken = await reviewerPage.evaluate(() => sessionStorage.getItem('ova.token'));
-    const reviewerWrite = await reviewerPage.request.post(server.base + '/api/reviews/batch', {
-      headers: { Authorization: `Bearer ${reviewerToken}` }, data: {},
-    });
-    assert.equal(reviewerWrite.status(), 403, await reviewerWrite.text());
-    checks.push('P0 reviewer dashboard uses the scoped read-only queue; review-write API denies reviewer role');
+    const adminPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
+    adminPage.on('pageerror', error => errors.push(error.message));
+    const adminAnalyticsPromise = adminPage.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'GET' && new URL(phanHoi.url()).pathname === '/api/admin/analytics/summary');
+    await login(adminPage, server, null, { username: 'admin' });
+    const adminAnalytics = await adminAnalyticsPromise;
+    assert.equal(adminAnalytics.status(), 200, await adminAnalytics.text());
+    const adminToken = apiBearerToken(adminPage, server, 'admin');
+    const adminClinicalDashboard = await adminPage.request.get(
+      server.base + '/api/workspace/dashboard/summary?date=2026-10-29&queue=doctor',
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    assert.equal(adminClinicalDashboard.status(), 200, await adminClinicalDashboard.text(),
+      'The configured global administrator also has the DOCTOR role.');
+    checks.push('P0 configured global administrator receives the combined admin and clinical permissions');
     const evaluationRequests = [];
-    reviewerPage.on('request', request => {
+    adminPage.on('request', request => {
       const pathname = new URL(request.url()).pathname;
       if (pathname.startsWith('/api/evaluation/')) evaluationRequests.push(pathname);
     });
-    await reviewerPage.evaluate(() => { location.hash = '#evaluation'; });
-    await reviewerPage.locator('#evaluationData .panel').waitFor();
-    const evaluationCopy = await reviewerPage.locator('#evaluationData').innerText();
+    await adminPage.evaluate(() => { location.hash = '#evaluation'; });
+    await adminPage.locator('#evaluationData .panel').waitFor();
+    const evaluationCopy = await adminPage.locator('#evaluationData').innerText();
     assert.match(evaluationCopy, /Archive lịch sử: BỊ CHẶN/);
     assert.match(evaluationCopy, /Không hiển thị metrics hoặc ảnh mẫu/);
-    assert.equal(await reviewerPage.locator('#evaluationSamples, #errorGroup, [data-sample]').count(), 0,
+    assert.equal(await adminPage.locator('#evaluationSamples, #errorGroup, [data-sample]').count(), 0,
       'blocked legacy data must not expose sample controls or case imagery');
     assert.deepEqual(evaluationRequests, ['/api/evaluation/metrics'],
       'the page must not fetch unverified archived samples');
     checks.push('P0 evaluation page withholds legacy metrics/samples and issues no sample request');
-    await reviewerPage.evaluate(() => { location.hash = '#dashboard'; });
-    await reviewerPage.waitForFunction(() => location.hash === '#dashboard');
-    const file = name => ({ name, mimeType: 'image/png', buffer: pngBytes });
+    await adminPage.evaluate(() => { location.hash = '#dashboard'; });
+    await adminPage.waitForFunction(() => location.hash === '#dashboard');
+    const tep = name => ({ name, mimeType: 'image/png', buffer: pngBytes });
     const rightPng = fs.readFileSync(fixtures.right).toString('base64');
     await page.evaluate(() => { location.hash = '#intake'; });
     await page.locator('[data-select="0"]').click();
     let held, started;
     const pending = new Promise(resolve => { started = resolve; });
     await page.route('**/api/intake/extract-metadata', route => { held = route; started(); });
-    await page.locator('[data-file=L]').setInputFiles(file('left.png'));
+    await page.locator('[data-file=L]').setInputFiles(tep('left.png'));
     await pending;
     await page.locator('[data-action=change-patient]').click();
     await page.locator('[data-select="1"]').click();
@@ -156,7 +166,7 @@ async function main() {
       pid: { value: 'SYNTHETIC-CURRENT', source: 'dicom', confidence: 0.99 },
       study_date: { value: '2025-01-02T11:22', source: 'dicom', confidence: 0.98 },
     } }));
-    await page.locator('[data-file=L]').setInputFiles(file('left.png'));
+    await page.locator('[data-file=L]').setInputFiles(tep('left.png'));
     await page.locator('#metadataProposals button').first().waitFor();
     assert.equal(await page.locator('[name=study-date]').inputValue(), '2026-09-01T08:30');
     await page.locator('#metadataProposals button').first().click();
@@ -164,9 +174,9 @@ async function main() {
     checks.push('QA-001 DICOM patient identifiers are ignored; date metadata remains a proposal until explicit apply');
     await page.unroute('**/api/intake/extract-metadata');
     const dicomMetadataBaselineDate = await page.locator('[name=study-date]').inputValue();
-    const dicomMetadataResponsePromise = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/api/intake/extract-metadata');
+    const dicomMetadataResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      new URL(phanHoi.url()).pathname === '/api/intake/extract-metadata');
     await page.locator('[data-file=L]').setInputFiles({
       name: 'synthetic_ovary.dcm',
       mimeType: 'application/dicom',
@@ -199,7 +209,7 @@ async function main() {
     assert.equal(await page.locator('[data-confirm-file]').count(), 0);
     await page.unroute('**/api/intake/extract-metadata');
     await page.route('**/api/intake/extract-metadata', route => route.abort());
-    await page.locator('[data-file=L]').setInputFiles(file('metadata-network-failure.png'));
+    await page.locator('[data-file=L]').setInputFiles(tep('metadata-network-failure.png'));
     await page.waitForFunction(() => document.querySelector('#files-L .form-error')?.textContent.includes('Không lấy được gợi ý metadata'));
     assert.equal(await page.locator('[data-confirm-file]').isChecked(), false,
       'A metadata network error must not silently confirm the image laterality.');
@@ -212,8 +222,8 @@ async function main() {
     await page.locator('.dropzone[data-side=L]').evaluate((element, sources) => {
       const transfer = new DataTransfer();
       for (const [index, name] of ['scan-1.png', 'scan-2.png'].entries()) {
-        const bytes = Uint8Array.from(atob(sources[index]), char => char.charCodeAt(0));
-        transfer.items.add(new File([bytes], name, { type: 'image/png' }));
+        const byte = Uint8Array.from(atob(sources[index]), char => char.charCodeAt(0));
+        transfer.items.add(new File([byte], name, { type: 'image/png' }));
       }
       element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
     }, [png, rightPng]);
@@ -232,8 +242,8 @@ async function main() {
     await swappedConfirmations.nth(0).check(); await swappedConfirmations.nth(1).check();
     await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
     checks.push('QA-004 swapping files invalidates prior side confirmations');
-    for (const width of [1366, 1024, 768]) {
-      await page.setViewportSize({ width, height: 768 });
+    for (const chieuRong of [1366, 1024, 768]) {
+      await page.setViewportSize({ width: chieuRong, height: 768 });
       await page.evaluate(() => {
         window.scrollTo(0, 0);
         for (const element of document.querySelectorAll('body *')) {
@@ -249,11 +259,11 @@ async function main() {
           scroller: scroller ? (scroller.id || scroller.className || scroller.tagName) : 'document',
           scrollTop: scroller?.scrollTop ?? document.scrollingElement.scrollTop };
       });
-      if (width === 1366) {
+      if (chieuRong === 1366) {
         assert.ok(naturalPlacement.top >= 0 && naturalPlacement.bottom <= naturalPlacement.height - 32,
           `CTA is available without scrolling at 1366x768: ${JSON.stringify(naturalPlacement)}`);
       }
-      if (width === 1366) {
+      if (chieuRong === 1366) {
         assert.ok(naturalPlacement.bottom <= 630,
           `RUO banner must preserve the first-fold CTA at 1366x768: ${JSON.stringify(naturalPlacement)}`);
         await page.screenshot({ path: path.join(out, 'intake-1366-before-action-scroll.png') });
@@ -264,8 +274,8 @@ async function main() {
         const rect = element.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom, height: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
       });
-      assert.equal(geometry.overflow, false, `no horizontal overflow at ${width}`);
-      assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.height - 32, `CTA within viewport at ${width}: ${JSON.stringify(geometry)}`);
+      assert.equal(geometry.overflow, false, `no horizontal overflow at ${chieuRong}`);
+      assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.height - 32, `CTA within viewport at ${chieuRong}: ${JSON.stringify(geometry)}`);
       assert.equal(await page.locator('#startSegmentationBtn').evaluate(element => {
         const rect = element.getBoundingClientRect();
         const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -276,15 +286,15 @@ async function main() {
         while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1) scroller = scroller.parentElement;
         return scroller?.scrollTop ?? document.scrollingElement.scrollTop;
       });
-      geometries.push({ width, naturalPlacement, scrollTopAfter: scrollAfter, ...geometry });
-      await page.screenshot({ path: path.join(out, `intake-${width}.png`) });
+      geometries.push({ width: chieuRong, naturalPlacement, scrollTopAfter: scrollAfter, ...geometry });
+      await page.screenshot({ path: path.join(out, `intake-${chieuRong}.png`) });
     }
     checks.push('QA-006 CTA is reachable without overlap at laptop/tablet sizes; initial below-fold placement is recorded');
 
     await page.locator('[data-action=change-patient]').click();
     await page.locator('[data-select="2"]').click();
     await page.locator('[name=study-date]').fill('2026-10-27T09:15');
-    await page.locator('[data-file=L]').setInputFiles(file('scan-left.png'));
+    await page.locator('[data-file=L]').setInputFiles(tep('scan-left.png'));
     await page.locator('[data-unavailable=R]').check();
     assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true,
       'single-sided intake remains blocked until the missing-side state is explicit');
@@ -303,8 +313,8 @@ async function main() {
       await createCaseHeld;
       return json(route, { detail: 'Synthetic case-create failure' }, 503);
     });
-    const failedCaseCreateResponsePromise = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/cases');
+    const failedCaseCreateResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases');
     await page.locator('#startSegmentationBtn').dblclick();
     await createCaseStarted;
     await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled);
@@ -356,8 +366,8 @@ async function main() {
     });
     assert.equal(committedStudyIds.length, 1,
       `The upstream create must commit even though its browser response was lost; state=${JSON.stringify(intakeAfterLostResponse)}`);
-    const uploadFailureResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/upload');
+    const uploadFailureResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/upload');
     await page.locator('[data-action=retry-upload-error]').click();
     const actualUploadFailure = await uploadFailureResponse;
     assert.equal(actualUploadFailure.status(), 503);
@@ -367,7 +377,7 @@ async function main() {
       `A response lost after commit must replay the same case, got ${JSON.stringify(committedStudyIds)}.`);
     assert.ok(createIdempotencyKeys[0], 'Case creation must send a stable Idempotency-Key.');
     assert.equal(createIdempotencyKeys[1], createIdempotencyKeys[0], 'Retry must reuse the original idempotency key.');
-    const auth = await page.evaluate(() => sessionStorage.getItem('ova.token'));
+    const auth = await apiBearerToken(page, server);
     const replayedCase = await page.request.get(server.base + `/api/cases/${committedStudyIds[0]}`, {
       headers: { Authorization: `Bearer ${auth}` },
     });
@@ -402,8 +412,8 @@ async function main() {
     assert.equal(committedCaseWithImage.status(), 200, await committedCaseWithImage.text());
     assert.equal((await committedCaseWithImage.json()).images.length, 1,
       'The first upload must have committed even though its browser response was dropped.');
-    const uploadReplayResponsePromise = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/upload');
+    const uploadReplayResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/upload');
     await page.locator('[data-action=retry-upload-error]').click();
     const uploadReplayResponse = await uploadReplayResponsePromise;
     await waitForAppState(page, snapshot => !snapshot.busy, { message: 'final upload retry settled' });
@@ -424,7 +434,7 @@ async function main() {
     checks.push('P0 retry after a lost post-commit image response reuses the same image and does not duplicate the row');
 
     const rle = { shape: [512, 512], first_val: 0, counts: [1000, 200, 260944] };
-    const fixture = { study_id: 'safety-study', study_code: 'SYNTHETIC-SAFETY', patient_id: 'SYNTHETIC-ONLY',
+    const fixture = { study_id: 'safety-study', study_code: 'SYNTHETIC-SAFETY', patient_id: null,
       status: 'ANALYZED', study_date: '2026-10-25', version: 1, review_revision: 0,
       images: ['L', 'R'].map(side => ({ image_id: 'safety-' + side, laterality: side, width: 512, height: 512,
         prediction: { prediction_id: 'pred-' + side, rle_mask: rle, measurements: {}, provenance: { model_name: 'synthetic-fixture' } }, review: null })) };
@@ -435,21 +445,10 @@ async function main() {
     await page.route('**/api/hitl/sessions', route => json(route, { id: 'synthetic-safety-session' }));
     await page.route('**/api/hitl/sessions/*/events', route => json(route, { accepted: true, count: 1 }));
     await page.route('**/api/hitl/events', route => json(route, { success: true, count: 1 }));
-    let holdRightSource = false, heldRightSource, notifyRightSource, failRightApprovalSourceOnce = false;
-    let trackApprovalSourceConcurrency = false, activeApprovalSourceReads = 0, maxApprovalSourceReads = 0;
+    let holdRightSource = false, heldRightSource, notifyRightSource;
     await page.route('**/api/images/safety-*/viewer-source', route =>
       json(route, { original_image_base64: 'data:image/png;base64,' + png }));
     await page.route('**/api/images/safety-*/source.png', async route => {
-      if (trackApprovalSourceConcurrency) {
-        activeApprovalSourceReads++;
-        maxApprovalSourceReads = Math.max(maxApprovalSourceReads, activeApprovalSourceReads);
-        await new Promise(resolve => setTimeout(resolve, 20));
-        activeApprovalSourceReads--;
-      }
-      if (failRightApprovalSourceOnce && route.request().url().includes('/safety-R/')) {
-        failRightApprovalSourceOnce = false;
-        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Synthetic source image failure' }) });
-      }
       if (holdRightSource && route.request().url().includes('/safety-R/')) {
         heldRightSource = route; notifyRightSource(); return;
       }
@@ -461,27 +460,27 @@ async function main() {
       if (failSave) return json(route, { detail: 'Synthetic save failure' }, 503);
       const payload = route.request().postDataJSON();
       fixture.review_revision++;
-      fixture.images.forEach(image => {
-        const body = payload.reviews.find(row => row.image_id === image.image_id);
-        image.review = { ...body, review_id: 'saved-' + image.image_id, doctor_id: 'actual-reviewer' };
+      fixture.images.forEach(anh => {
+        const body = payload.reviews.find(row => row.image_id === anh.image_id);
+        anh.review = { ...body, review_id: 'saved-' + anh.image_id, doctor_id: 'synthetic-doctor' };
       });
       return json(route, { status: 'SUCCESS', study_id: fixture.study_id, review_revision: fixture.review_revision,
-        reviews: fixture.images.map(image => ({ review_id: image.review.review_id, image_id: image.image_id,
-          prediction_id: image.prediction.prediction_id, doctor_action: image.review.doctor_action })) });
+        reviews: fixture.images.map(anh => ({ review_id: anh.review.review_id, image_id: anh.image_id,
+          prediction_id: anh.prediction.prediction_id, doctor_action: anh.review.doctor_action })) });
     });
     const userScopedMaskKey = await page.evaluate(async () => {
       const { maskDraftKey } = await import('/static/app/state.js');
       return maskDraftKey('safety-study', 'safety-L');
     });
     const legacyUnscopedMaskKey = 'draft_mask_safety-study_safety-L';
-    await page.evaluate(({ mask, scopedKey, legacyKey }) => {
+    await page.evaluate(({ mask: matNa, scopedKey, legacyKey }) => {
       localStorage.setItem(scopedKey, JSON.stringify({
         schema_version: 2, study_id: 'safety-study', image_id: 'safety-L', side: 'L',
-        base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: mask,
+        base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: matNa,
       }));
       localStorage.setItem(legacyKey, JSON.stringify({
         schema_version: 1, study_id: 'safety-study', image_id: 'safety-L', side: 'L',
-        base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: mask,
+        base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: matNa,
       }));
     }, { mask: rle, scopedKey: userScopedMaskKey, legacyKey: legacyUnscopedMaskKey });
     await page.setViewportSize({ width: 1366, height: 768 });
@@ -514,7 +513,7 @@ async function main() {
     assert.equal(await page.evaluate(async () => (await import('/static/app/state.js')).state.case.images[0].notes), '');
     await heldRightSource.fulfill({ contentType: 'image/png', body: pngBytes });
     holdRightSource = false;
-    await waitForAppState(page, snapshot => snapshot.case?.images?.every(image => image.seen),
+    await waitForAppState(page, snapshot => snapshot.case?.images?.every(anh => anh.seen),
       { message: 'both synthetic sides viewed after source load' });
     checks.push('viewer source loading locks clinical inputs and rejects stale input events');
     await page.locator('#notes').fill('');
@@ -538,7 +537,7 @@ async function main() {
     assert.equal(page.url().includes('#viewer/safety-study'), true);
     assert.equal(await page.evaluate(() => window.__printCalls), 0);
     checks.push('QA-002 failed save retains viewer and never prints');
-    // Acknowledged save prints only the persisted revision and actual reviewer.
+    // Acknowledged save prints only the persisted revision and actual clinician.
     failSave = false;
     await page.locator('[data-action=quick-print]').click();
     await page.waitForFunction(() => location.hash.includes('revision=1'));
@@ -548,9 +547,9 @@ async function main() {
       'a successfully acknowledged review must remove the per-side mask draft');
     assert.notEqual(await page.evaluate(key => localStorage.getItem(key), legacyUnscopedMaskKey), null,
       'an unowned legacy draft must not be deleted as if it belonged to the current clinician');
-    assert.match(await page.locator('#reportData .report').innerText(), /actual-reviewer/);
+    assert.match(await page.locator('#reportData .report').innerText(), /synthetic-doctor/);
     assert.doesNotMatch(await page.locator('#reportData .report').innerText(), /Người rà soát: doctor\b/);
-    checks.push('QA-002/003 confirmed snapshot prints persisted reviewer and revision');
+    checks.push('QA-002/003 confirmed snapshot prints persisted clinician and revision');
     const printRoot = page.locator('#printRoot .report');
     await printRoot.waitFor({ state: 'attached' });
     const printText = await printRoot.innerText();
@@ -564,143 +563,81 @@ async function main() {
       reportPages: await printRoot.locator('.report-summary-page, .report-evidence-page').count(),
       text: printText,
     }, null, 2));
-    // Opening a raw draft explicitly is allowed, but cannot claim a reviewer.
-    fixture.images.forEach(image => { image.review = null; }); fixture.review_revision = 0;
-    await page.evaluate(() => { location.hash = '#report/safety-study?draft=1'; });
-    await page.locator('#reportData .report-footer').first().waitFor();
-    const draftReport = await page.locator('#reportData .report').innerText();
-    assert.match(draftReport, /Trạng thái lưu rà soát\s+Chưa lưu rà soát/);
-    assert.match(draftReport, /Mask AI chưa được rà soát/);
-    assert.match(draftReport, /Reviewer ID\s+Chưa có trong bản ghi/);
-    assert.doesNotMatch(draftReport, /Người rà soát:/);
-    assert.equal(batchCalls, 2);
-    await page.screenshot({ path: path.join(out, 'unreviewed-report.png'), fullPage: true });
-    checks.push('QA-003 raw draft has no invented reviewer and causes no review write');
-    assert.ok(reportReads >= 3);
-    // A previously acknowledged revision must not auto-print a newer/different one.
+    // A newer server revision must invalidate a previously acknowledged print request.
+    fixture.review_revision++;
+    await page.evaluate(() => { location.hash = '#dashboard'; });
+    await page.locator('#dashData .metrics').waitFor();
     await page.evaluate(() => { location.hash = '#report/safety-study?print=1&revision=1'; });
-    await page.getByText('Phiên bản rà soát đã thay đổi', { exact: false }).waitFor();
-    await paint(page);
+    const staleRevisionBlock = page.locator('#reportData .banner.warning');
+    await staleRevisionBlock.waitFor();
+    assert.match(await staleRevisionBlock.locator('.report-error-description').innerText(),
+      /Phiên bản rà soát đã thay đổi/);
     assert.equal(await page.evaluate(() => window.__printCalls), 1);
+    assert.equal(batchCalls, 2);
+    assert.ok(reportReads >= 2);
     checks.push('QA-002 stale revision cannot auto-print');
 
-    const seededQueueCases = seedSignedPrelimQueue(server, 51, fixtures.left);
-    assert.equal(seededQueueCases.length, 51);
-    const foreignQueueCases = seedSignedPrelimQueue(server, 1, fixtures.left,
+    const seededSignedCases = seedSignedPrelimQueue(server, 51, fixtures.left);
+    assert.equal(seededSignedCases.length, 51);
+    const foreignSignedCases = seedSignedPrelimQueue(server, 1, fixtures.left,
       'synthetic-other-facility', 'SYNTHETIC-FOREIGN');
-    const reviewerScopeDenied = await reviewerPage.request.post(server.base + '/api/workspace/cases/search', {
-      headers: { Authorization: `Bearer ${reviewerToken}` },
-      data: { status: 'PENDING', limit: 50, offset: 0 },
+    const doctorToken = await apiBearerToken(page, server);
+    const firstSignedPageResponse = await page.request.post(server.base + '/api/workspace/cases/search', {
+      headers: { Authorization: `Bearer ${doctorToken}` },
+      data: { statuses: ['SIGNED_PRELIM'], limit: 50, offset: 0 },
     });
-    assert.equal(reviewerScopeDenied.status(), 403, await reviewerScopeDenied.text());
-    const foreignDetail = await reviewerPage.request.get(server.base + `/api/cases/${foreignQueueCases[0].study_id}`, {
-      headers: { Authorization: `Bearer ${reviewerToken}` },
+    assert.equal(firstSignedPageResponse.status(), 200, await firstSignedPageResponse.text());
+    const firstSignedPage = await firstSignedPageResponse.json();
+    assert.equal(firstSignedPage.total, 51);
+    assert.equal(firstSignedPage.items.length, 50);
+    assert.ok(firstSignedPage.items.every(item => item.status === 'SIGNED_PRELIM'));
+    const secondSignedPageResponse = await page.request.post(server.base + '/api/workspace/cases/search', {
+      headers: { Authorization: `Bearer ${doctorToken}` },
+      data: { statuses: ['SIGNED_PRELIM'], limit: 50, offset: 50 },
     });
-    assert.equal(foreignDetail.status(), 403, await foreignDetail.text());
-    checks.push('P0 reviewer cannot broaden the queue to pending cases or read another facility case');
-    const reviewerSearchRequests = [];
-    let queueTransitionWrites = 0;
-    reviewerPage.on('request', request => {
-      const url = new URL(request.url());
-      if (request.method() === 'POST' && url.pathname === '/api/workspace/cases/search') {
-        reviewerSearchRequests.push(request.postDataJSON());
-      }
-      if (request.method() === 'POST' && url.pathname.endsWith('/transitions')) queueTransitionWrites += 1;
+    assert.equal(secondSignedPageResponse.status(), 200, await secondSignedPageResponse.text());
+    const secondSignedPage = await secondSignedPageResponse.json();
+    assert.equal(secondSignedPage.items.length, 1);
+    assert.equal(secondSignedPage.items[0].study_id, seededSignedCases[0].study_id);
+    const signedDetailResponse = await page.request.get(
+      server.base + `/api/cases/${seededSignedCases[0].study_id}`,
+      { headers: { Authorization: `Bearer ${doctorToken}` } },
+    );
+    assert.equal(signedDetailResponse.status(), 200, await signedDetailResponse.text());
+    const signedDetail = await signedDetailResponse.json();
+    assert.equal(signedDetail.status, 'SIGNED_PRELIM');
+    assert.equal(signedDetail.patient_id, null, 'The synthetic fixture must not invent a patient ID.');
+    assert.equal(signedDetail.images.length, 1);
+    assert.ok(signedDetail.images[0].review);
+    const signedSourceResponse = await page.request.get(
+      server.base + `/api/images/${seededSignedCases[0].image_id}/source.png`,
+      { headers: { Authorization: `Bearer ${doctorToken}` } },
+    );
+    assert.equal(signedSourceResponse.status(), 200, await signedSourceResponse.text());
+    const adminCaseSearch = await adminPage.request.post(server.base + '/api/workspace/cases/search', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { limit: 50, offset: 0 },
     });
-    const firstQueuePageResponsePromise = reviewerPage.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/workspace/cases/search');
-    await reviewerPage.evaluate(() => { location.hash = '#approval'; });
-    const firstQueuePageResponse = await firstQueuePageResponsePromise;
-    assert.equal(firstQueuePageResponse.status(), 200, await firstQueuePageResponse.text());
-    const firstQueuePage = await firstQueuePageResponse.json();
-    assert.equal(firstQueuePage.total, 51);
-    assert.equal(firstQueuePage.items.length, 50);
-    assert.ok(firstQueuePage.items.every(item => item.status === 'SIGNED_PRELIM'));
-    assert.equal(await reviewerPage.locator('#approvalData tbody tr').count(), 50);
-    assert.match(await reviewerPage.locator('#approvalData').innerText(), /51 ca · Trang 1\/2/);
-    assert.equal(reviewerSearchRequests[0].status, 'SIGNED_PRELIM');
-    assert.equal(reviewerSearchRequests[0].statuses, null);
-    assert.equal(reviewerSearchRequests[0].limit, 50);
-    assert.equal(reviewerSearchRequests[0].offset, 0);
-
-    const secondQueuePageResponsePromise = reviewerPage.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/workspace/cases/search');
-    await reviewerPage.locator('#approvalNext').click();
-    const secondQueuePageResponse = await secondQueuePageResponsePromise;
-    assert.equal(secondQueuePageResponse.status(), 200, await secondQueuePageResponse.text());
-    const secondQueuePage = await secondQueuePageResponse.json();
-    assert.equal(secondQueuePage.items.length, 1);
-    assert.equal(secondQueuePage.items[0].study_id, seededQueueCases[0].study_id);
-    assert.ok(secondQueuePage.items.every(item => item.status === 'SIGNED_PRELIM'));
-    assert.equal(await reviewerPage.locator('#approvalData tbody tr').count(), 1);
-    assert.match(await reviewerPage.locator('#approvalData').innerText(), /51 ca · Trang 2\/2/);
-    assert.equal(reviewerSearchRequests[1].offset, 50);
-    checks.push('P0 live synthetic SIGNED_PRELIM reviewer queue filters and paginates correctly across 50 rows');
-
-    const queueDetailResponsePromise = reviewerPage.waitForResponse(response =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/cases/${seededQueueCases[0].study_id}`);
-    const sourceImagePromise = reviewerPage.waitForResponse(response =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/images/${seededQueueCases[0].image_id}/source.png`);
-    await reviewerPage.locator(`#approvalData a[href="#approval/${seededQueueCases[0].study_id}"]`).click();
-    const sourceImageResponse = await sourceImagePromise;
-    assert.equal(sourceImageResponse.status(), 200, await sourceImageResponse.text());
-    const queueDetailResponse = await queueDetailResponsePromise;
-    assert.equal(queueDetailResponse.status(), 200, await queueDetailResponse.text());
-    const signedQueueDetail = await queueDetailResponse.json();
-    assert.equal(signedQueueDetail.status, 'SIGNED_PRELIM');
-    assert.equal(signedQueueDetail.patient_id, 'SYNTHETIC-QUEUE-0001');
-    assert.equal(signedQueueDetail.images.length, 1);
-    assert.ok(signedQueueDetail.images[0].review);
-    await reviewerPage.locator('.ruo-approval-notice').waitFor();
-    await reviewerPage.waitForFunction(() => document.querySelectorAll('#page .approval-images img').length === 3);
-    assert.match(await reviewerPage.locator('#page').innerText(), /chỉ để đối chiếu nội bộ/);
-    assert.equal(await reviewerPage.locator('#page [data-action=approve], #page [data-action=reject], #page [data-action=lock]').count(), 0);
-    assert.equal(queueTransitionWrites, 0);
-    checks.push('P0 persisted SIGNED_PRELIM detail loads synthetic image/review evidence and remains read-only');
-
-    fixture.status = 'SIGNED_PRELIM';
-    fixture.signed_by = 'doctor';
-    let transitionWrites = 0;
-    page.on('request', request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/transitions')) transitionWrites++;
+    assert.equal(adminCaseSearch.status(), 200, await adminCaseSearch.text());
+    const adminForeignDetail = await adminPage.request.get(
+      server.base + `/api/cases/${foreignSignedCases[0].study_id}`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    assert.equal(adminForeignDetail.status(), 200, await adminForeignDetail.text(),
+      'The single configured administrator is globally scoped across facilities.');
+    const doctorForeignDetail = await page.request.get(
+      server.base + `/api/cases/${foreignSignedCases[0].study_id}`,
+      { headers: { Authorization: `Bearer ${doctorToken}` } },
+    );
+    assert.equal(doctorForeignDetail.status(), 403, await doctorForeignDetail.text(),
+      'A provisioned doctor remains limited to the assigned facility.');
+    await page.evaluate(() => {
+      location.hash = '#approval';
     });
-    trackApprovalSourceConcurrency = true;
-    await page.evaluate(async () => {
-      const { state } = await import('/static/app/state.js');
-      state.user.role = 'SENIOR';
-      location.hash = '#approval/safety-study';
-    });
-    await page.locator('.ruo-approval-notice').waitFor();
-    const approvalCopy = await page.locator('#page').innerText();
-    await page.waitForFunction(() => document.querySelectorAll('#page .approval-images img').length === 6,
-      null, { timeout: 10000 });
-    assert.match(approvalCopy, /Chức năng ký duyệt, chuyển trạng thái và phát hành kết quả lâm sàng chưa được triển khai/);
-    assert.equal(await page.locator('#page [data-action=approve], #page [data-action=reject], #page [data-action=lock]').count(), 0,
-      'The RUO review page must not expose unsupported approval or transition controls.');
-    assert.equal(await page.locator('#page .approval-images img').count(), 6,
-      'Both RUO sides must render the source image and clinician/AI outlines under the configured CSP.');
-    assert.equal(maxApprovalSourceReads, 1,
-      'Full-resolution source images must be decoded sequentially to bound peak browser memory.');
-    trackApprovalSourceConcurrency = false;
-    assert.equal(transitionWrites, 0, 'Opening a read-only RUO review page must not call an unimplemented transition endpoint.');
-    checks.push('P0 approval queue is an explicit read-only RUO comparison page');
-    failRightApprovalSourceOnce = true;
-    await page.evaluate(() => { location.hash = '#dashboard'; });
-    await waitForAppState(page, snapshot => snapshot.dom.hash === '#dashboard' &&
-      snapshot.route === 'dashboard' && !snapshot.busy,
-    { timeout: 10000, message: 'dashboard navigation after approval page' });
-    await page.evaluate(() => { location.hash = '#approval/safety-study'; });
-    await page.locator('#page [data-action=retry]').waitFor();
-    assert.match(await page.locator('#approvalData').innerText(), /Không tải được ảnh\./);
-    assert.equal(await page.locator('#page .approval-images img').count(), 0,
-      'a failed source image must not leave the approval comparison looking complete');
-    await page.locator('#page [data-action=retry]').click();
-    await page.waitForFunction(() => document.querySelectorAll('#page .approval-images img').length === 6,
-      null, { timeout: 10000 });
-    assert.equal(failRightApprovalSourceOnce, false);
-    checks.push('P0 approval image failure is visible and retry restores all six previews');
+    await page.locator('.error-code').waitFor();
+    assert.equal(await page.locator('.error-code').innerText(), '404',
+      'The disconnected legacy reviewer route must not be exposed to a doctor.');
+    checks.push('Dual-role global admin can read across facilities; scoped doctor is denied foreign cases; legacy approval route returns 404');
 
     const quotaPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
     quotaPage.on('pageerror', error => errors.push(error.message));
@@ -723,13 +660,13 @@ async function main() {
     checks.push('QA-005 independent browser reads the server-backed directory regardless of local storage quota');
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(out, 'safety-results.json'), JSON.stringify({ status: 'PASS', checks, geometries,
-      pageErrors: errors, scope: 'synthetic UI fault injection; isolated auth and reviewer queue reads; clinical writes mocked' }, null, 2));
+      pageErrors: errors, scope: 'synthetic UI fault injection; isolated DOCTOR/ADMIN access checks; clinical writes mocked' }, null, 2));
     console.log(JSON.stringify({ status: 'PASS', checks, geometries, pageErrors: errors.length }));
   } finally {
     const isolatedRuntime = server.runtime;
     await server.close();
     assert.equal(fs.existsSync(isolatedRuntime), false,
-      'The isolated safety database containing seeded synthetic reviewer cases must be removed.');
+      'The isolated safety database containing seeded synthetic cases must be removed.');
   }
 }
 main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

@@ -2,6 +2,30 @@ import { state } from "./state.js";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
 const UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function csrfTokenFromCookie() {
+  const cookieString = globalThis.document?.cookie;
+  if (typeof cookieString !== "string") return null;
+  for (const item of cookieString.split(";")) {
+    const [name, ...parts] = item.trim().split("=");
+    if (name !== "ova_csrf_token") continue;
+    try {
+      return decodeURIComponent(parts.join("="));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function cookieSessionHeaders(method = "GET") {
+  const headers = { "X-Auth-Mode": "cookie" };
+  const csrf = csrfTokenFromCookie();
+  if (!SAFE_METHODS.has(String(method).toUpperCase()) && csrf)
+    headers["X-CSRF-Token"] = csrf;
+  return headers;
+}
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -10,9 +34,9 @@ export class ApiError extends Error {
   }
 }
 
-async function fetchWithNetworkErrors(path, options, message) {
+async function fetchWithNetworkErrors(duongDan, options, message) {
   try {
-    return await fetch(path, options);
+    return await fetch(duongDan, options);
   } catch (error) {
     if (error?.name === "AbortError") throw error;
     throw new ApiError(message, 0);
@@ -48,45 +72,47 @@ async function withTimeout(signal, timeoutMs, operation) {
 }
 
 export async function request(
-  path,
+  duongDan,
   {
     method = "GET",
     body,
     signal = state.routeController?.signal,
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     headers: requestHeaders = {},
+    suppressAuthExpiry = false,
     ...fetchOptions
   } = {},
 ) {
   if (!navigator.onLine)
     throw new ApiError("Mất kết nối mạng. Kiểm tra kết nối rồi thử lại.", 0);
   const identity = state.user?.id;
-  const token = state.token;
-  const sessionChanged = () => identity !== state.user?.id || token !== state.token;
+  const sessionVersion = state.sessionVersion;
+  const sessionChanged = () => identity !== state.user?.id || sessionVersion !== state.sessionVersion;
   const headers = {
+    ...cookieSessionHeaders(method),
     ...requestHeaders,
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
   if (body && !(body instanceof FormData))
     headers["Content-Type"] = "application/json";
 
   return withTimeout(signal, timeoutMs, async (requestSignal) => {
-    const r = await fetchWithNetworkErrors(path, {
+    const r = await fetchWithNetworkErrors(duongDan, {
       method,
       headers,
       body:
         body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       signal: requestSignal,
+      credentials: "same-origin",
       ...fetchOptions,
     }, "Không thể kết nối máy chủ. Kiểm tra mạng rồi thử lại.");
     if (sessionChanged())
       throw new DOMException("Đã đổi phiên", "AbortError");
     if (r.status === 401) {
-      if (path !== "/api/auth/login" && path !== "/api/auth/register") {
+      if (!suppressAuthExpiry && duongDan !== "/api/auth/login" && duongDan !== "/api/auth/register") {
         window.dispatchEvent(new CustomEvent("ova:expired"));
       }
       throw new ApiError(
-        path === "/api/auth/login"
+        duongDan === "/api/auth/login"
           ? "Tên đăng nhập hoặc mật khẩu chưa đúng."
           : "Phiên đăng nhập hết hạn. Đăng nhập lại để tiếp tục.",
         401,
@@ -124,17 +150,18 @@ export async function request(
   });
 }
 
-export async function protectedImage(path, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const token = state.token;
+export async function protectedImage(duongDan, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const sessionVersion = state.sessionVersion;
   return withTimeout(
     state.routeController?.signal,
     timeoutMs,
     async (signal) => {
-      const r = await fetchWithNetworkErrors(path, {
+      const r = await fetchWithNetworkErrors(duongDan, {
         signal,
-        headers: { Authorization: `Bearer ${token}` },
+        headers: cookieSessionHeaders(),
+        credentials: "same-origin",
       }, "Không thể kết nối để tải ảnh. Kiểm tra mạng rồi thử lại.");
-      if (token !== state.token)
+      if (sessionVersion !== state.sessionVersion)
         throw new DOMException("Đã đổi phiên", "AbortError");
       if (r.status === 401) {
         window.dispatchEvent(new CustomEvent("ova:expired"));
@@ -150,7 +177,7 @@ export async function protectedImage(path, timeoutMs = DEFAULT_REQUEST_TIMEOUT_M
       }
       if (!r.ok) throw new ApiError("Không tải được ảnh.", r.status);
       const imageUrl = URL.createObjectURL(await r.blob());
-      if (signal.aborted || token !== state.token) {
+      if (signal.aborted || sessionVersion !== state.sessionVersion) {
         URL.revokeObjectURL(imageUrl);
         throw new DOMException("Đã hủy hoặc đổi phiên", "AbortError");
       }
@@ -160,7 +187,7 @@ export async function protectedImage(path, timeoutMs = DEFAULT_REQUEST_TIMEOUT_M
 }
 
 export function uploadFile(
-  file,
+  tep,
   studyId,
   side,
   onProgress,
@@ -181,7 +208,9 @@ export function uploadFile(
     };
     xhr.open("POST", "/api/upload");
     xhr.timeout = UPLOAD_REQUEST_TIMEOUT_MS;
-    xhr.setRequestHeader("Authorization", `Bearer ${state.token}`);
+    const sessionVersion = state.sessionVersion;
+    for (const [name, value] of Object.entries(cookieSessionHeaders("POST")))
+      xhr.setRequestHeader(name, value);
     if (idempotencyKey) xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
     for (const [name, value] of Object.entries(leaseHeaders)) {
       if (value) xhr.setRequestHeader(name, value);
@@ -197,6 +226,8 @@ export function uploadFile(
       new ApiError("Tải ảnh quá thời gian chờ 10 phút. Có thể thử lại; ảnh đã ghi nhận sẽ được phát lại an toàn.", 408),
     );
     xhr.onload = () => {
+      if (sessionVersion !== state.sessionVersion)
+        return settle(reject, new DOMException("Đã đổi phiên", "AbortError"));
       let data;
       try {
         data = JSON.parse(xhr.responseText);
@@ -220,7 +251,7 @@ export function uploadFile(
           );
     };
     const form = new FormData();
-    form.append("file", file);
+    form.append("file", tep);
     form.append("study_id", studyId);
     form.append("laterality", side);
     if (inspection?.upload_id) {

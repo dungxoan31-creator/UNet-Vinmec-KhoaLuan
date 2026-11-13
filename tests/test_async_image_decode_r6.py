@@ -1,6 +1,7 @@
 """Tests for Task 8: R6 (P2) — Offload CPU-bound image decoding to threadpool."""
 
 from io import BytesIO
+
 import cv2
 import numpy as np
 import pytest
@@ -13,7 +14,7 @@ from starlette.concurrency import run_in_threadpool as starlette_run_in_threadpo
 
 from backend.app.main import app
 from backend.app.routers import inference
-from backend.db.database import Base, FacilityModel, ImageModel, get_db
+from backend.db.database import Base, FacilityModel, get_db
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 

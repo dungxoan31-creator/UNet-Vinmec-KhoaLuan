@@ -91,17 +91,17 @@ def separate_and_count_follicles(
         markers_arr: np.ndarray = np.asarray(res_label[0] if isinstance(res_label, tuple) else res_label)
 
         # Watershed segmentation
-        labels = watershed(-distance, markers_arr, mask=fm)
+        danh_sach_nhan = watershed(-distance, markers_arr, mask=fm)
 
         # One pass over the label image rather than a full image scan per region.
-        areas = np.bincount(labels.ravel())
+        areas = np.bincount(danh_sach_nhan.ravel())
         diameters_px = []
-        for label_id in range(1, len(areas)):
-            area = int(areas[label_id])
+        for ma_nhan in range(1, len(areas)):
+            area = int(areas[ma_nhan])
             if area >= min_area_px:
                 d_px = float(np.sqrt(4.0 * area / np.pi))
                 diameters_px.append(d_px)
-                ys, xs = np.nonzero(labels == label_id)
+                ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
                 if len(xs) > 0 and len(ys) > 0:
                     x_min, x_max = int(np.min(xs)), int(np.max(xs))
                     y_min, y_max = int(np.min(ys)), int(np.max(ys))
@@ -227,9 +227,9 @@ def separate_and_count_follicles_gradient(
     grad_mag = cv2.magnitude(gx, gy)
 
     # Normalize gradient inside mask
-    mask_pixels = grad_mag[fm > 0]
-    g_min = float(mask_pixels.min()) if mask_pixels.size > 0 else 0.0
-    g_max = float(mask_pixels.max()) if mask_pixels.size > 0 else 1.0
+    diem_anh_mat_na = grad_mag[fm > 0]
+    g_min = float(diem_anh_mat_na.min()) if diem_anh_mat_na.size > 0 else 0.0
+    g_max = float(diem_anh_mat_na.max()) if diem_anh_mat_na.size > 0 else 1.0
     grad_norm = np.zeros_like(grad_mag, dtype=np.float32)
     if g_max > g_min:
         grad_norm[fm > 0] = (grad_mag[fm > 0] - g_min) / (g_max - g_min)
@@ -292,16 +292,16 @@ def separate_and_count_follicles_gradient(
 
         # Watershed topography: ridges along gradients (septa), basins at distance peaks
         topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)
-        labels = watershed(topo, markers_arr, mask=fm)
+        danh_sach_nhan = watershed(topo, markers_arr, mask=fm)
 
-        areas = np.bincount(labels.ravel())
+        areas = np.bincount(danh_sach_nhan.ravel())
         diameters_px = []
-        for label_id in range(1, len(areas)):
-            area = int(areas[label_id])
+        for ma_nhan in range(1, len(areas)):
+            area = int(areas[ma_nhan])
             if area >= min_area_px:
                 d_px = float(np.sqrt(4.0 * area / np.pi))
                 diameters_px.append(d_px)
-                ys, xs = np.nonzero(labels == label_id)
+                ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
                 if len(xs) > 0 and len(ys) > 0:
                     x_min, x_max = int(np.min(xs)), int(np.max(xs))
                     y_min, y_max = int(np.min(ys)), int(np.max(ys))
@@ -388,11 +388,11 @@ class MorphologicalFeatureExtractor:
                 raise ValueError(f"{name} must contain finite numeric values.")
 
         spacing = self._normalize_spacing(pixel_spacing_mm)
-        mask = (binary_mask > 0).astype(np.uint8)
+        mat_na = (binary_mask > 0).astype(np.uint8)
 
         # An empty mask means only that no region was segmented; it does not
         # establish that the ovary is normal.
-        if mask.sum() == 0:
+        if mat_na.sum() == 0:
             return {
                 "has_lesion": False,
                 "lesion_count": 0,
@@ -423,7 +423,7 @@ class MorphologicalFeatureExtractor:
             }
 
         # Find contours
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours, _ = cv2.findContours(mat_na, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
             return self._empty_response()
 
@@ -450,10 +450,10 @@ class MorphologicalFeatureExtractor:
         solidity = round(area_px / hull_area, 3) if hull_area > 0 else 0.0
 
         # Pixel Intensity Statistics inside Lesion
-        lesion_pixels = img_gray[mask > 0]
-        mean_val = float(np.mean(lesion_pixels))
-        std_val = float(np.std(lesion_pixels))
-        median_val = float(np.median(lesion_pixels))
+        diem_anh_ton_thuong = img_gray[mat_na > 0]
+        mean_val = float(np.mean(diem_anh_ton_thuong))
+        std_val = float(np.std(diem_anh_ton_thuong))
+        median_val = float(np.median(diem_anh_ton_thuong))
 
         # Posterior Acoustic Shadowing/Enhancement Index
         # Compare 30px region directly below the lesion vs lateral background

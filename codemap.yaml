@@ -1,0 +1,35 @@
+layout:
+  roots:
+  - id: root
+    path: .
+    kind: flat
+scan:
+  include:
+  - '*.py'
+  exclude:
+  - '.venv/**'
+  - 'venv/**'
+  - '.harness/**'
+  - 'node_modules/**'
+  - 'build/**'
+  - 'dist/**'
+  - '.cache/**'
+  - '.pytest_cache/**'
+  - '.mypy_cache/**'
+  - '.ruff_cache/**'
+  - '__pycache__/**'
+  - '**/site-packages/**'
+  - '**/node_modules/**'
+  - '**/__pycache__/**'
+  - '**/.pytest_cache/**'
+  - '**/.mypy_cache/**'
+  - '**/.ruff_cache/**'
+  - '**/.cache/**'
+schema_version: 2
+project: UNet-Vinmec-KhoaLuan
+import_roots:
+- .
+languages:
+  python: {}
+  typescript:
+    engine: tree-sitter

@@ -42,12 +42,12 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
     Unit spacing is used only to extract geometry, never presented as calibration.
     """
     _, transform = preprocessor.letterbox_resize(decoded)
-    source_mask = preprocessor.inverse_letterbox_mask(InferenceEngine.rle_to_mask(rle_mask), transform)
-    measurements = engine.extract_calipers_and_measurements(source_mask, pixel_spacing_mm=1.0)
+    mat_na_nguon = preprocessor.inverse_letterbox_mask(InferenceEngine.rle_to_mask(rle_mask), transform)
+    danh_sach_phep_do = engine.extract_calipers_and_measurements(mat_na_nguon, pixel_spacing_mm=1.0)
     spacing = calibration["pixel_spacing_mm"]
     scale_x = int(transform["orig_w"] * transform["scale"]) / transform["orig_w"]
     scale_y = int(transform["orig_h"] * transform["scale"]) / transform["orig_h"]
-    components_to_scale = list(measurements.get("lesions", [])) + list(measurements.get("filtered_components", []))
+    components_to_scale = list(danh_sach_phep_do.get("lesions", [])) + list(danh_sach_phep_do.get("filtered_components", []))
     for lesion in components_to_scale:
         # Normalize the existing engine's endpoint labels to the actual major/minor
         # axes, without changing its inference overlay or contour calculation.
@@ -69,20 +69,20 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
                 lesion[name] = round(math.dist(a, b) * spacing, 2)
             lesion["area_cm2"] = round(lesion["area_px"] * spacing**2 / 100, 3)
             lesion["perimeter_mm"] = round(lesion["perimeter_mm"] * spacing, 2)
-    if "follicles" in measurements and measurements["follicles"]:
-        follicles = measurements["follicles"]
-        items = follicles.get("items", [])
-        if spacing is None or follicles.get("analysis_status") == "FAILED":
-            follicles["diameters_mm"] = None
-            follicles["count_in_range"] = None
+    if "follicles" in danh_sach_phep_do and danh_sach_phep_do["follicles"]:
+        danh_sach_nang_noan = danh_sach_phep_do["follicles"]
+        items = danh_sach_nang_noan.get("items", [])
+        if spacing is None or danh_sach_nang_noan.get("analysis_status") == "FAILED":
+            danh_sach_nang_noan["diameters_mm"] = None
+            danh_sach_nang_noan["count_in_range"] = None
             for item in items:
                 item["diameter_mm"] = None
                 item["in_pcos_range"] = None
         else:
-            diameters_px = follicles.get("diameters_px", [])
+            diameters_px = danh_sach_nang_noan.get("diameters_px", [])
             d_mm = [float(d * spacing) for d in diameters_px]
-            follicles["diameters_mm"] = [round(d, 2) for d in d_mm]
-            follicles["count_in_range"] = sum(2.0 <= d <= 9.0 for d in d_mm)
+            danh_sach_nang_noan["diameters_mm"] = [round(d, 2) for d in d_mm]
+            danh_sach_nang_noan["count_in_range"] = sum(2.0 <= d <= 9.0 for d in d_mm)
             for item in items:
                 d_val = float(item["diameter_px"] * spacing)
                 item["diameter_mm"] = round(d_val, 2)
@@ -98,15 +98,15 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
             if "diameter_px" in item:
                 item["viewer_radius"] = round((item["diameter_px"] / 2.0) * scale_x, 1)
     dominant = (
-        measurements["lesions"][0]
-        if measurements.get("lesions")
-        else (measurements.get("filtered_components", [{}])[0] if measurements.get("filtered_components") else {})
+        danh_sach_phep_do["lesions"][0]
+        if danh_sach_phep_do.get("lesions")
+        else (danh_sach_phep_do.get("filtered_components", [{}])[0] if danh_sach_phep_do.get("filtered_components") else {})
     )
-    has_components = bool(measurements.get("lesions") or measurements.get("filtered_components"))
-    total_area = sum(lesion["area_px"] for lesion in measurements.get("lesions", [])) or sum(
-        comp["area_px"] for comp in measurements.get("filtered_components", [])
+    has_components = bool(danh_sach_phep_do.get("lesions") or danh_sach_phep_do.get("filtered_components"))
+    total_area = sum(lesion["area_px"] for lesion in danh_sach_phep_do.get("lesions", [])) or sum(
+        comp["area_px"] for comp in danh_sach_phep_do.get("filtered_components", [])
     )
-    measurements.update({
+    danh_sach_phep_do.update({
         **calibration,
         "coordinate_space": "decoded-source-image",
         "source_dimensions": [transform["orig_w"], transform["orig_h"]],
@@ -125,4 +125,4 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
             "not full 3D clinical diameter. Caliper endpoints may extend outside concave lesion contours."
         ),
     })
-    return measurements
+    return danh_sach_phep_do

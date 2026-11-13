@@ -17,5 +17,5 @@ test("intake uses the facility patient-directory API and does not persist demogr
 
 test("synthetic demo patients contain no generated or source patient identifiers", () => {
   assert.ok(DEMO_PATIENTS.length > 0);
-  assert.ok(DEMO_PATIENTS.every(patient => patient.synthetic === true && !Object.hasOwn(patient, "pid")));
+  assert.ok(DEMO_PATIENTS.every(benhNhan => benhNhan.synthetic === true && !Object.hasOwn(benhNhan, "pid")));
 });

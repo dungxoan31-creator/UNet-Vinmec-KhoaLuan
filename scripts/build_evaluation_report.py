@@ -363,8 +363,8 @@ def generate_markdown_report(report_data: dict[str, Any]) -> str:
             spec_str = _fmt_metric(spec.get("mean"))
             hd95_str = _fmt_metric(hd95.get("mean"), decimals=2)
 
-            label = r.get("kind_label", r.get("run_id"))
-            lines.append(f"| **{label}** | {total_n} | {dice_str} | {iou_str} | {rec_str} | {prec_str} | {spec_str} | {hd95_str} |")
+            nhan = r.get("kind_label", r.get("run_id"))
+            lines.append(f"| **{nhan}** | {total_n} | {dice_str} | {iou_str} | {rec_str} | {prec_str} | {spec_str} | {hd95_str} |")
 
         lines.append("")
         lines.append("> [!NOTE]")
@@ -1097,7 +1097,7 @@ def main():
     root = Path(args.root).resolve()
     run_dirs = [Path(p).resolve() for p in args.runs]
     hitl_dir = Path(args.hitl).resolve() if args.hitl else None
-    user_dir = Path(args.user_study).resolve() if args.user_study else None
+    thu_muc_nguoi_dung = Path(args.user_study).resolve() if args.user_study else None
     gate_path = Path(args.independent_gate).resolve() if args.independent_gate else None
     output = Path(args.output).resolve()
 
@@ -1108,11 +1108,11 @@ def main():
             with open(checks_file, encoding="utf-8") as f:
                 checks_data = json.load(f)
 
-    report = build_report(
+    bao_cao = build_report(
         root=root,
         run_dirs=run_dirs,
         hitl_dir=hitl_dir,
-        user_dir=user_dir,
+        user_dir=thu_muc_nguoi_dung,
         independent_gate_path=gate_path,
         output=output,
         prototype_checks_passed=False,
@@ -1120,9 +1120,9 @@ def main():
     )
 
     print(f"[OK] Report generated at {output}")
-    print(f"  Prototype Ready: {report['prototype_ready']}")
-    print(f"  Evaluation Complete: {report['evaluation_complete']}")
-    print(f"  Blockers: {len(report['blockers'])}")
+    print(f"  Prototype Ready: {bao_cao['prototype_ready']}")
+    print(f"  Evaluation Complete: {bao_cao['evaluation_complete']}")
+    print(f"  Blockers: {len(bao_cao['blockers'])}")
 
     if args.set_current:
         target_run_dir = Path(args.set_current).resolve()

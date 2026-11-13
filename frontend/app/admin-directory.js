@@ -13,8 +13,8 @@ import {
   confirmAction,
 } from "./ui.js";
 export async function renderDepartments(target) {
-  const response = await request("/api/admin/departments"),
-    rows = Array.isArray(response) ? response : response.items;
+  const phanHoi = await request("/api/admin/departments"),
+    rows = Array.isArray(phanHoi) ? phanHoi : phanHoi.items;
   const draw = () => {
     target.innerHTML =
       button("Thêm khoa / phòng", "add-dept", "primary") +

@@ -106,8 +106,8 @@ def extract_file_metadata(file_path: str, raw_filename: str | None = None) -> di
 
             # 5. Device Vendor & Model
             manuf = getattr(dcm, "Manufacturer", "") or ""
-            model = getattr(dcm, "ManufacturerModelName", "") or ""
-            vendor_str = f"{manuf} {model}".strip()
+            mo_hinh = getattr(dcm, "ManufacturerModelName", "") or ""
+            vendor_str = f"{manuf} {mo_hinh}".strip()
             if vendor_str:
                 result["device_vendor"] = {
                     "value": vendor_str,

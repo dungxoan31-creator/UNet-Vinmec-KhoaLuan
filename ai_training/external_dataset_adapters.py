@@ -115,18 +115,18 @@ class ExternalUltrasoundAdapter(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         item = self.samples[idx]
-        image_path = item["image_path"]
+        duong_dan_anh = item["image_path"]
 
         # Read Grayscale
-        if not os.path.exists(image_path):
-            raise FileNotFoundError(f"External image not found: {image_path}")
+        if not os.path.exists(duong_dan_anh):
+            raise FileNotFoundError(f"External image not found: {duong_dan_anh}")
 
-        image_raw = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
-        if image_raw is None:
-            raise ValueError(f"Failed to decode image: {image_path}")
+        anh_tho = cv2.imread(duong_dan_anh, cv2.IMREAD_GRAYSCALE)
+        if anh_tho is None:
+            raise ValueError(f"Failed to decode image: {duong_dan_anh}")
 
         # Standard 512x512 Letterbox + CLAHE
-        padded_img, _ = self.preprocessor.letterbox_resize(image_raw, target_size=self.target_size, is_mask=False)
+        padded_img, _ = self.preprocessor.letterbox_resize(anh_tho, target_size=self.target_size, is_mask=False)
         enhanced_img = self.preprocessor.clahe.apply(padded_img)
         processed_image = torch.from_numpy(enhanced_img).unsqueeze(0).float() / 255.0
 
@@ -134,13 +134,13 @@ class ExternalUltrasoundAdapter(Dataset):
         mask_tensor = torch.zeros((1, *self.target_size), dtype=torch.float32)
         has_mask = False
 
-        mask_path = item.get("mask_path")
-        if mask_path and os.path.exists(mask_path):
-            mask_raw = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
-            if mask_raw is not None:
-                mask_binary = (mask_raw > 0).astype(np.uint8)
-                padded_mask, _ = self.preprocessor.letterbox_resize(mask_binary, target_size=self.target_size, is_mask=True)
-                mask_tensor = torch.from_numpy(padded_mask).unsqueeze(0).float()
+        duong_dan_mat_na = item.get("mask_path")
+        if duong_dan_mat_na and os.path.exists(duong_dan_mat_na):
+            mat_na_tho = cv2.imread(duong_dan_mat_na, cv2.IMREAD_GRAYSCALE)
+            if mat_na_tho is not None:
+                mat_na_nhi_phan = (mat_na_tho > 0).astype(np.uint8)
+                mat_na_da_dem, _ = self.preprocessor.letterbox_resize(mat_na_nhi_phan, target_size=self.target_size, is_mask=True)
+                mask_tensor = torch.from_numpy(mat_na_da_dem).unsqueeze(0).float()
                 has_mask = True
 
         return {
@@ -152,5 +152,5 @@ class ExternalUltrasoundAdapter(Dataset):
             "orads_tier": item.get("orads_tier", self.config.default_orads_tier),
             "label": item.get("global_category", item.get("label")),
             "global_category_id": item.get("global_category_id"),
-            "image_id": item.get("sample_id", Path(image_path).stem),
+            "image_id": item.get("sample_id", Path(duong_dan_anh).stem),
         }

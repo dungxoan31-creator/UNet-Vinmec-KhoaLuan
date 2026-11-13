@@ -1,4 +1,4 @@
-@import url("/static/css/workspace-tokens.css");
+@import url("/static/css/workspace-tokens.css?v=20261113-footer");
 * {
   box-sizing: border-box;
 }
@@ -188,6 +188,9 @@ small {
   gap: 8px;
   flex-wrap: wrap;
 }
+.intake-recovery[hidden] {
+  display: none !important;
+}
 .topbar {
   border-top: 4px solid var(--accent);
   height: 64px;
@@ -250,6 +253,27 @@ small {
 }
 .top-search kbd {
   margin-left: auto;
+}
+.top-context-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.top-context-switch select {
+  min-height: 36px;
+  max-width: 150px;
+  padding: 5px 26px 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
 }
 .avatar {
   width: 30px;
@@ -1708,6 +1732,27 @@ kbd {
   }
   .topbar .spacer {
     margin-left: auto;
+  }
+  .top-context-switch {
+    margin-right: 0;
+    gap: 0;
+  }
+  .top-context-switch > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .top-context-switch select {
+    max-width: 112px;
+    min-height: 34px;
+    padding: 4px 20px 4px 7px;
+    font-size: 12px;
   }
   .grid-2 {
     grid-template-columns: 1fr;

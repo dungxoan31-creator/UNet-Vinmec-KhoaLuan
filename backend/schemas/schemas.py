@@ -53,41 +53,32 @@ class UserFeedbackRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000, strict=True)
 
 
-class ChangePasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    old_password: StrictStr | None = Field(default=None, max_length=256)
-    current_password: StrictStr | None = Field(default=None, max_length=256)
-    new_password: StrictStr = Field(max_length=256)
-    confirmation: StrictStr | None = Field(default=None, max_length=256)
-
-
-class ForgotPasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    username: StrictStr = Field(min_length=1, max_length=50)
-
-
-class ResetPasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    username: StrictStr | None = Field(default=None, max_length=50)
-    token: StrictStr | None = Field(default=None, max_length=4096)
-    new_password: StrictStr | None = Field(default=None, max_length=256)
-
-
-AdminRole = Literal["BS", "DOCTOR", "QT", "ADMIN"]
+AdminRole = Literal["DOCTOR", "ADMIN"]
 
 
 class AdminCreateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    username: StrictStr | None = Field(default=None, max_length=50)
-    full_name: StrictStr | None = Field(default=None, max_length=100)
-    role: AdminRole = "DOCTOR"
+    email: StrictStr = Field(min_length=6, max_length=254)
+    full_name: StrictStr = Field(min_length=1, max_length=100)
     department: StrictStr | None = Field(default=None, max_length=100)
-    password: StrictStr | None = Field(default=None, max_length=256)
-    facility_id: StrictStr | None = Field(default=None, max_length=36)
+    facility_id: StrictStr = Field(min_length=1, max_length=36)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip().casefold()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Provide a valid email address.")
+        return normalized
+
+
+class AdminApproveGoogleLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_id: StrictStr = Field(min_length=1, max_length=36)
 
 
 class AdminUpdateUserRequest(BaseModel):
@@ -108,18 +99,12 @@ class AdminUpdateUserRequest(BaseModel):
         return self
 
 
-class AdminResetPasswordRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    new_password: str | None = Field(default=None, max_length=256)
-
-
 class AdminCreateUserResponse(BaseModel):
     status: str
     user_id: str
     username: str
-    must_change_password: bool
-    temp_password: str | None = None
+    email: str
+    roles: list[AdminRole]
 
 
 class AdminDepartmentCreateRequest(BaseModel):
@@ -282,6 +267,7 @@ class PredictionResponse(BaseModel):
     image_id: str
     prediction_id: str | None = None
     study_id: str | None = None
+    review_revision: int | None = None
     filename: str
     confidence_score: float
     inference_time_ms: int
@@ -437,8 +423,8 @@ class DoctorReviewRequest(BaseModel):
     def validate_orads_aliases(self):
         if self.orads and self.orads_score and self.orads != self.orads_score:
             raise ValueError("orads and orads_score must match when both are set")
-        labels = [item.label for item in self.manual_calipers]
-        if len(labels) != len(set(labels)):
+        danh_sach_nhan = [item.label for item in self.manual_calipers]
+        if len(danh_sach_nhan) != len(set(danh_sach_nhan)):
             raise ValueError("Only one manual caliper is allowed for each of D1 and D2.")
         return self
 
@@ -626,92 +612,37 @@ class DashboardStatsResponse(BaseModel):
     total_cases_received: int = 0
     doctor_approved_cases: int = 0
     pending_evaluation_cases: int = 0
-    ai_consensus_rate_pct: float = 0.0
+    ai_consensus_rate_pct: float | None = None
 
     # Extended metrics
     total_images_collected: int = 0
     ground_truth_confirmed: int = 0
     pending_confirmation: int = 0
-    empty_masks_normal: int = 0
-    doctor_acceptance_rate_pct: float = 0.0
+    empty_masks_normal: int | None = None
+    doctor_acceptance_rate_pct: float | None = None
     mean_dice_score: float | None = None
-    average_review_time_seconds: float = 0.0
-    realtime_active_users: int = 0
+    average_review_time_seconds: float | None = None
+    realtime_active_users: int | None = None
     last_updated: str | None = None
 
 
-class LoginRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    username: StrictStr = Field(max_length=50)
-    password: StrictStr | None = Field(default=None, max_length=256)
-
-
-class RegisterRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    username: StrictStr = Field(max_length=50)
-    password: StrictStr = Field(max_length=256)
-    full_name: StrictStr = Field(max_length=100)
-    email: StrictStr = Field(max_length=254)
-    role: Literal["DOCTOR", "ADMIN"] = "DOCTOR"
-    department: StrictStr = Field(default="Khoa Chẩn đoán Hình ảnh & Sản Phụ khoa", max_length=100)
-    title: StrictStr = Field(default="BS", max_length=50)
-    hospital: StrictStr = Field(default="Chưa cấu hình", max_length=100)
-
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value: str) -> str:
-        email = value.strip().lower()
-        pattern = r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
-        if len(email) > 254 or not re.fullmatch(pattern, email):
-            raise ValueError("A valid email address is required.")
-        return email
-
-
-class EmailVerificationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    email: StrictStr = Field(max_length=254)
-    code: StrictStr = Field(pattern=r"^[0-9]{6}$", max_length=6)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value: str) -> str:
-        return value.strip().lower()
-
-
-class ResendEmailVerificationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    email: StrictStr = Field(max_length=254)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, value: str) -> str:
-        return value.strip().lower()
-
-
-class RegistrationResponse(BaseModel):
-    status: Literal["PENDING_EMAIL_VERIFICATION"] = "PENDING_EMAIL_VERIFICATION"
-    email: str
-    email_verification_required: bool = True
-
-
 class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
+    access_token: str | None = None
+    token_type: Literal["bearer", "cookie"] = "bearer"
     expires_in: int = 86400  # 24 hours
     user: "UserProfile"
-    must_change_password: bool = False
+
 
 
 class UserProfile(BaseModel):
     id: str
     username: str
     full_name: str
+    email: str | None = None
+    email_verified: bool = False
+    google_linked: bool = False
     role: str  # DOCTOR, ADMIN
+    roles: list[str] = Field(default_factory=list)
     facility_id: str | None = None
     is_global_admin: bool = False
     department: str
@@ -719,7 +650,7 @@ class UserProfile(BaseModel):
     hospital: str
     avatar: str
     is_active: bool
-    must_change_password: bool = False
+
 
 
 class SwitchRoleRequest(BaseModel):
@@ -877,6 +808,7 @@ class PatientDirectoryCreateRequest(BaseModel):
 
     display_name: StrictStr = Field(min_length=1, max_length=120)
     birth_year: StrictInt | None = Field(default=None, ge=1900, le=2100)
+    patient_code: StrictStr | None = Field(default=None, max_length=32)
 
     @field_validator("birth_year")
     @classmethod
@@ -892,6 +824,7 @@ class PatientDirectoryUpdateRequest(PatientDirectoryCreateRequest):
 
 class PatientDirectoryItem(BaseModel):
     id: str
+    patient_code: str | None = None
     display_name: str
     birth_year: int | None = None
     version: int
@@ -905,6 +838,7 @@ class CaseIntakeSidesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active_ovary_side: Literal["RIGHT", "LEFT", "BOTH"]
     contralateral_status: Literal["UNKNOWN", "NOT_VISUALIZED", "SURGICALLY_ABSENT", "NORMAL", "SUSPECTED"] = "UNKNOWN"
+    expected_revision: int = Field(ge=0)
 
 
 class CaseImageSummary(BaseModel):
@@ -919,6 +853,7 @@ class CaseItem(BaseModel):
     study_code: str
     visit_no: VisitNumber | None = None
     patient_id: str | None = None
+    patient_linked: bool = False
     patient_directory_id: str | None = None
     patient_name: str | None = None
     patient_age: str | None = None
@@ -927,11 +862,11 @@ class CaseItem(BaseModel):
     ovary_side: str = "UNKNOWN"
     contralateral_status: str = "UNKNOWN"
     images: list[CaseImageSummary] = Field(default_factory=list)
-    image_id: str | None = None
-    image_filename: str | None = None
-    lesion_type: str | None = None
-    max_diameter_mm: float | None = None
-    doctor_action: str | None = None
+    image_id: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
+    image_filename: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
+    lesion_type: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
+    max_diameter_mm: float | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
+    doctor_action: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
     created_at: str
 
 
@@ -949,11 +884,13 @@ class CaseCreateResponse(BaseModel):
     study_code: str
     visit_no: VisitNumber | None = None
     patient_id: str | None = None
+    patient_linked: bool = False
     patient_directory_id: str | None = None
     patient_name: str | None = None
     patient_age: str | None = None
     study_date: str | None = None
     status: str | None = None
+    review_revision: int = Field(ge=0)
     ovary_side: str | None = None
     contralateral_status: str | None = None
     message: str
@@ -1016,6 +953,7 @@ class CaseDetailResponse(BaseModel):
     study_code: str | None = None
     visit_no: VisitNumber | None = None
     patient_id: str | None = None
+    patient_linked: bool = False
     patient_directory_id: str | None = None
     patient_name: str | None = None
     report_header: str | None = None
@@ -1147,8 +1085,8 @@ class RegionCDSSAssessmentRequest(BaseModel):
     def validate_explicit_source(self):
         if not self.confirmed:
             raise ValueError("A clinician must confirm the descriptors before saving the RUO assessment.")
-        source = self.vision_findings.get("assessment_source")
-        if source not in (None, "clinician"):
+        nguon = self.vision_findings.get("assessment_source")
+        if nguon not in (None, "clinician"):
             raise ValueError("Only explicitly clinician-entered descriptors are accepted.")
 
         for field_name in ("max_diameter_mm", "ortho_diameter_mm"):
@@ -1396,6 +1334,7 @@ class VisitResponse(BaseModel):
     visit_code: str
     facility_id: str | None = None
     patient_id: str | None = None
+    patient_linked: bool = False
     status: str
     is_locked: bool
     created_at: datetime
@@ -1426,6 +1365,8 @@ class FacilityResponse(BaseModel):
     id: str
     facility_code: str
     name: str
+    facility_type: str | None = None
+    address: str | None = None
     is_active: bool
     created_at: datetime
 
@@ -1447,7 +1388,6 @@ class CaseClaimResponse(BaseModel):
 class CorrectionCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    technician_id: str = Field(..., min_length=1, max_length=36)
     reason: str = Field(..., min_length=1, max_length=1000)
 
 
@@ -1472,14 +1412,14 @@ class CorrectionSaveRequest(BaseModel):
         for row in image_rows:
             if not isinstance(row, dict) or set(row) - {"image_id", "verified_mask_rle", "notes", "morphology"}:
                 raise ValueError("Correction image fields are not recognized.")
-            image_id = row.get("image_id")
-            if not isinstance(image_id, str) or not image_id or image_id in seen_ids:
+            ma_anh = row.get("image_id")
+            if not isinstance(ma_anh, str) or not ma_anh or ma_anh in seen_ids:
                 raise ValueError("Correction image IDs must be unique non-empty strings.")
-            seen_ids.add(image_id)
-            mask = row.get("verified_mask_rle")
-            if not isinstance(mask, dict):
+            seen_ids.add(ma_anh)
+            mat_na = row.get("verified_mask_rle")
+            if not isinstance(mat_na, dict):
                 raise ValueError("Each correction image requires a binary mask.")
-            DoctorReviewRequest.validate_mask_rle(mask)
+            DoctorReviewRequest.validate_mask_rle(mat_na)
             if not isinstance(row.get("notes", ""), str) or len(row.get("notes", "")) > 10000:
                 raise ValueError("Correction notes exceed the allowed size.")
             if not isinstance(row.get("morphology", ""), str) or len(row.get("morphology", "")) > 1000:

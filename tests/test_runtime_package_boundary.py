@@ -40,8 +40,9 @@ def test_app_imports_and_enhancement_executes_without_training_or_scripts(tmp_pa
            "DATABASE_URL": "", "MODEL_SELECTION_MANIFEST": str(runtime / "absent-selection.json"),
            "APP_SYNTHETIC_DEMO_MODE": "false", "APP_SYNTHETIC_DEMO_FIXTURE_DIR": "",
            "APP_ENVIRONMENT": "TEST", "APP_JWT_SECRET": "synthetic-package-jwt-secret-at-least-32-characters",
+           "APP_ADMIN_EMAIL": "package-admin@example.test",
            "APP_PATIENT_PID_HMAC_SECRET": "synthetic-package-hmac-secret-at-least-32-characters",
-           "APP_DOCTOR_PASSWORD": "synthetic-package-doctor-2026", "APP_ADMIN_PASSWORD": "synthetic-package-admin-2026"}
+           }
     code = """
 import sys
 sys.path.insert(0, sys.argv[1])

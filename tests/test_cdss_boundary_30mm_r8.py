@@ -1,12 +1,11 @@
 """Test suite for R8 (P2): 30 mm boundary condition in CDSS and report/inference context."""
 
 import numpy as np
-import pytest
 import torch
 
-from backend.services.cdss_engine import CDSSReasoningEngine, PHYSIOLOGIC_FOLLICLE_POLICY
+from backend.services.cdss_engine import CDSSReasoningEngine
 from backend.services.inference_engine import InferenceEngine
-from backend.services.report_generator import build_structured_findings_report, MedicalReportGenerator
+from backend.services.report_generator import MedicalReportGenerator, build_structured_findings_report
 
 
 def _follicle_case(diameter_mm: float) -> dict:

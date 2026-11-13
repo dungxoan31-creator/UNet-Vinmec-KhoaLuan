@@ -27,20 +27,20 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
     root = tmp_path
     split_dir = root / "splits"
     split_dir.mkdir()
-    dataset_dir = root / "dataset"
-    dataset_dir.mkdir()
-    image_path = dataset_dir / "image.png"
-    mask_path = dataset_dir / "mask.png"
+    thu_muc_tap_du_lieu = root / "dataset"
+    thu_muc_tap_du_lieu.mkdir()
+    duong_dan_anh = thu_muc_tap_du_lieu / "image.png"
+    duong_dan_mat_na = thu_muc_tap_du_lieu / "mask.png"
     import cv2
 
-    cv2.imwrite(str(image_path), np.zeros((16, 16), dtype=np.uint8))
-    cv2.imwrite(str(mask_path), np.zeros((16, 16), dtype=np.uint8))
-    case_id = "../../outside"
-    (split_dir / "test.csv").write_text(f"case_id,image_path,mask_path\n{case_id},image.png,mask.png\n")
+    cv2.imwrite(str(duong_dan_anh), np.zeros((16, 16), dtype=np.uint8))
+    cv2.imwrite(str(duong_dan_mat_na), np.zeros((16, 16), dtype=np.uint8))
+    ma_ca_benh = "../../outside"
+    (split_dir / "test.csv").write_text(f"case_id,image_path,mask_path\n{ma_ca_benh},image.png,mask.png\n")
     original_index = "canonical index must remain untouched\n"
     original_samples = (
         "sample_id,case_id,image_path,mask_path,source_datasets,image_sha256\n"
-        f"{case_id},{case_id},dataset/image.png,dataset/mask.png,Mock,sha-case-a\n"
+        f"{ma_ca_benh},{ma_ca_benh},dataset/image.png,dataset/mask.png,Mock,sha-case-a\n"
     )
     (root / "dataset" / "index.csv").write_text(original_index)
     (split_dir / "all_samples.csv").write_text(original_samples)
@@ -80,8 +80,8 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
             return {
                 "image": torch.zeros(1, 16, 16),
                 "mask": torch.zeros(1, 16, 16),
-                "case_id": case_id,
-                "image_path": str(image_path),
+                "case_id": ma_ca_benh,
+                "image_path": str(duong_dan_anh),
             }
 
     class FakeModel(torch.nn.Module):
@@ -99,7 +99,7 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
             yield {
                 "image": torch.zeros(1, 1, 16, 16),
                 "mask": torch.zeros(1, 1, 16, 16),
-                "case_id": [case_id],
+                "case_id": [ma_ca_benh],
             }
 
     monkeypatch.setattr(evaluator, "OvarianUltrasoundDataset", FakeDataset)
@@ -121,7 +121,7 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
     assert summary["run_config_sha256"] == hashlib.sha256(
         (checkpoint_dir / "run_config.json").read_bytes()
     ).hexdigest()
-    safe_prediction = f"0001_{hashlib.sha256(case_id.encode()).hexdigest()[:16]}.png"
+    safe_prediction = f"0001_{hashlib.sha256(ma_ca_benh.encode()).hexdigest()[:16]}.png"
     assert (output_dir / "predictions" / safe_prediction).is_file()
     assert not (root / "evaluation" / "outside.png").exists()
     assert (output_dir / "test_summary.json").is_file()

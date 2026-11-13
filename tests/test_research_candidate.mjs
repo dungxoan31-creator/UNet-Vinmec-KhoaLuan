@@ -68,10 +68,10 @@ class FakeCanvas extends FakeElement {
     super();
     this.frames = [];
     this.context = {
-      createImageData: (width, height) => ({
-        width,
-        height,
-        data: new Uint8ClampedArray(width * height * 4),
+      createImageData: (chieuRong, chieuCao) => ({
+        width: chieuRong,
+        height: chieuCao,
+        data: new Uint8ClampedArray(chieuRong * chieuCao * 4),
       }),
       putImageData: (frame) => this.frames.push(frame),
     };
@@ -109,10 +109,10 @@ class FakeForm extends FakeElement {
 }
 
 function rectangle(x0, y0, x1, y1) {
-  const mask = new Uint8Array(MASK_SIZE);
+  const matNa = new Uint8Array(MASK_SIZE);
   for (let y = y0; y < y1; y++)
-    for (let x = x0; x < x1; x++) mask[y * 512 + x] = 1;
-  return mask;
+    for (let x = x0; x < x1; x++) matNa[y * 512 + x] = 1;
+  return matNa;
 }
 
 function responseFor(baseline, candidate = baseline) {
@@ -359,13 +359,13 @@ test("test_empty_candidate_is_preview_only", async () => {
 });
 
 test("test_apply_is_one_undoable_edit", async () => {
-  const history = [];
+  const lichSu = [];
   let applyCount = 0;
   let harness;
   harness = createHarness({
-    onApply: ({ mask }) => {
-      history.push(harness.context.currentMask.slice());
-      harness.context.currentMask.set(mask);
+    onApply: ({ mask: matNa }) => {
+      lichSu.push(harness.context.currentMask.slice());
+      harness.context.currentMask.set(matNa);
       applyCount += 1;
       return true;
     },
@@ -379,8 +379,8 @@ test("test_apply_is_one_undoable_edit", async () => {
     await harness.applyButton.dispatch("click");
     assert.equal(applyCount, 1);
     assert.deepEqual(harness.context.currentMask, candidate);
-    assert.equal(history.length, 1);
-    harness.context.currentMask.set(history.pop());
+    assert.equal(lichSu.length, 1);
+    harness.context.currentMask.set(lichSu.pop());
     assert.deepEqual(harness.context.currentMask, harness.context.aiMask);
   } finally {
     harness.panel.destroy();
@@ -389,13 +389,13 @@ test("test_apply_is_one_undoable_edit", async () => {
 });
 
 test("test_undo_redo_restores_exact_mask_bytes", async () => {
-  const history = [];
+  const lichSu = [];
   const redo = [];
   let harness;
   harness = createHarness({
-    onApply: ({ mask }) => {
-      history.push(harness.context.currentMask.slice());
-      harness.context.currentMask.set(mask);
+    onApply: ({ mask: matNa }) => {
+      lichSu.push(harness.context.currentMask.slice());
+      harness.context.currentMask.set(matNa);
       return true;
     },
   });
@@ -408,7 +408,7 @@ test("test_undo_redo_restores_exact_mask_bytes", async () => {
     await harness.form.dispatch("submit");
     await harness.applyButton.dispatch("click");
     redo.push(harness.context.currentMask.slice());
-    harness.context.currentMask.set(history.pop());
+    harness.context.currentMask.set(lichSu.pop());
     assert.deepEqual(encode(harness.context.currentMask), before);
     harness.context.currentMask.set(redo.pop());
     assert.deepEqual(encode(harness.context.currentMask), encode(candidate));
@@ -460,8 +460,8 @@ test("test_side_or_route_change_invalidates_candidate", async () => {
 test("test_apply_does_not_write_until_review_save", async () => {
   let harness;
   harness = createHarness({
-    onApply: ({ mask }) => {
-      harness.context.currentMask.set(mask);
+    onApply: ({ mask: matNa }) => {
+      harness.context.currentMask.set(matNa);
       return true;
     },
   });
@@ -506,8 +506,8 @@ test("test_candidate_apply_telemetry_is_allowlisted", async () => {
 test("HITL event flush is not tied to the current route abort signal", async () => {
   const requests = [];
   const tracker = createTracker({
-    request: async (path, options) => {
-      requests.push({ path, options });
+    request: async (duongDan, options) => {
+      requests.push({ path: duongDan, options });
       return { id: "session-1" };
     },
     storage: null,
@@ -577,16 +577,16 @@ test("test_candidate_apply_provenance_survives_outbox_reload_and_replay", async 
     setItem: (key, value) => values.set(key, String(value)),
     removeItem: (key) => values.delete(key),
   };
-  const source = createTracker({
+  const nguon = createTracker({
     now: () => 100,
     utc: () => "2026-10-25T12:00:00.000Z",
     request: async () => ({ id: "session-1" }),
     storage,
   });
-  await source.startSession("study-a");
-  source.startTask("image-left", "prediction-left");
-  source.startStroke("image-left");
-  source.commitEdit("image-left", {
+  await nguon.startSession("study-a");
+  nguon.startTask("image-left", "prediction-left");
+  nguon.startStroke("image-left");
+  nguon.commitEdit("image-left", {
     tool: "candidate_apply",
     changed_pixels: 1,
     candidate_parameters: {
@@ -603,7 +603,7 @@ test("test_candidate_apply_provenance_survives_outbox_reload_and_replay", async 
       algorithm_version: "1.0.0",
     },
   });
-  source.reset();
+  nguon.reset();
 
   const replayed = [];
   const restarted = createTracker({

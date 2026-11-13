@@ -3,34 +3,34 @@ import { protectedImage } from "./api.js";
 import { letterbox } from "./coordinates.js";
 import { esc } from "./ui.js";
 
-async function loadBitmap(source) {
-  const image = new Image();
-  image.decoding = "async";
-  image.src = source;
-  await image.decode();
-  return createImageBitmap(image);
+async function loadBitmap(nguon) {
+  const anh = new Image();
+  anh.decoding = "async";
+  anh.src = nguon;
+  await anh.decode();
+  return createImageBitmap(anh);
 }
 
-export async function approvalImages(image) {
-  let source = image.source;
-  let sourceIsModel = image.sourceIsModel;
+export async function approvalImages(anh) {
+  let nguon = anh.source;
+  let sourceIsModel = anh.sourceIsModel;
   let temporarySourceUrl = null;
-  if (!source || sourceIsModel) {
+  if (!nguon || sourceIsModel) {
     temporarySourceUrl = await protectedImage(
-      "/api/images/" + encodeURIComponent(image.image_id) + "/source.png",
+      "/api/images/" + encodeURIComponent(anh.image_id) + "/source.png",
     );
-    source = temporarySourceUrl;
+    nguon = temporarySourceUrl;
     sourceIsModel = false;
   }
   let bitmap;
   try {
-    bitmap = await loadBitmap(source);
+    bitmap = await loadBitmap(nguon);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 512;
     const ctx = canvas.getContext("2d");
     const box = letterbox(
-      image.width || bitmap.width,
-      image.height || bitmap.height,
+      anh.width || bitmap.width,
+      anh.height || bitmap.height,
     );
     const original = () => {
       ctx.fillStyle = "#20262c";
@@ -45,7 +45,7 @@ export async function approvalImages(image) {
     };
     original();
     const assets = [canvas.toDataURL()];
-    for (const mask of [image.mask, image.aiMask]) {
+    for (const matNa of [anh.mask, anh.aiMask]) {
       original();
       const overlay = document.createElement("canvas");
       overlay.width = overlay.height = 512;
@@ -55,15 +55,15 @@ export async function approvalImages(image) {
         for (let x = 0; x < 512; x++) {
           const n = y * 512 + x;
           if (
-            mask?.[n] &&
+            matNa?.[n] &&
             (x === 0 ||
               x === 511 ||
               y === 0 ||
               y === 511 ||
-              !mask[n - 1] ||
-              !mask[n + 1] ||
-              !mask[n - 512] ||
-              !mask[n + 512])
+              !matNa[n - 1] ||
+              !matNa[n + 1] ||
+              !matNa[n - 512] ||
+              !matNa[n + 512])
           )
             data.data.set([98, 233, 224, 255], n * 4);
         }

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.routers import cases
+from backend.app.security import create_access_token
 from backend.db.database import (
     AuditLogModel,
     Base,
@@ -18,6 +19,7 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
     get_db,
 )
 from backend.schemas.schemas import CreateCaseRequest
@@ -25,14 +27,14 @@ from backend.schemas.schemas import CreateCaseRequest
 
 def test_delete_case_requires_admin_even_with_doctor_token(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-case-delete-signing-key-1234567890")
-    monkeypatch.setenv("APP_DOCTOR_PASSWORD", "doctor-test-password")
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "admin-test-password")
     engine = create_engine(f"sqlite:///{tmp_path / 'roles.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add_all([
             UserModel(id="doctor", username="doctor", full_name="Doctor", role="DOCTOR"),
             UserModel(id="admin", username="admin", full_name="Admin", role="ADMIN"),
+            UserRoleGrantModel(user_id="doctor", role="DOCTOR"),
+            UserRoleGrantModel(user_id="admin", role="ADMIN"),
             PatientModel(id="patient", anonymized_pid="PID-DELETE"),
             StudyModel(id="study", patient_id="patient", study_date="2026-10-11"),
         ])
@@ -46,15 +48,11 @@ def test_delete_case_requires_admin_even_with_doctor_token(tmp_path, monkeypatch
     try:
         with TestClient(app) as client:
             assert client.delete("/api/cases/study").status_code == 401
-            doctor = client.post("/api/auth/login", json={"username": "doctor", "password": "doctor-test-password"})
-            assert doctor.status_code == 200
-            doctor_headers = {"Authorization": f"Bearer {doctor.json()['access_token']}"}
+            doctor_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'doctor', 'uid': 'doctor'})}"}
             assert client.delete("/api/cases/study", headers=doctor_headers).status_code == 403
             with Session(engine) as db:
                 assert db.get(StudyModel, "study") is not None
-            admin = client.post("/api/auth/login", json={"username": "admin", "password": "admin-test-password"})
-            assert admin.status_code == 200
-            admin_headers = {"Authorization": f"Bearer {admin.json()['access_token']}"}
+            admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin', 'uid': 'admin'})}"}
             assert client.delete("/api/cases/study", headers=admin_headers).status_code == 200
             with Session(engine) as db:
                 deletion = (
@@ -104,13 +102,13 @@ def test_case_list_uses_bounded_queries_for_related_rows(tmp_path):
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         for number in range(5):
-            patient_id, study_id, image_id = f"patient-{number}", f"study-{number}", f"image-{number}"
-            db.add(PatientModel(id=patient_id, anonymized_pid=f"PID-{number}"))
-            db.add(StudyModel(id=study_id, patient_id=patient_id, study_date="2026-10-11"))
-            db.add(ImageModel(id=image_id, study_id=study_id, filename="image.png", raw_path="image.png"))
-            db.add(PredictionModel(id=f"prediction-{number}", image_id=image_id,
+            ma_benh_nhan, study_id, ma_anh = f"patient-{number}", f"study-{number}", f"image-{number}"
+            db.add(PatientModel(id=ma_benh_nhan, anonymized_pid=f"PID-{number}"))
+            db.add(StudyModel(id=study_id, patient_id=ma_benh_nhan, study_date="2026-10-11"))
+            db.add(ImageModel(id=ma_anh, study_id=study_id, filename="image.png", raw_path="image.png"))
+            db.add(PredictionModel(id=f"prediction-{number}", image_id=ma_anh,
                                    raw_mask_rle={}, measurements={}))
-            db.add(ReviewModel(id=f"review-{number}", image_id=image_id, verified_mask_rle={}))
+            db.add(ReviewModel(id=f"review-{number}", image_id=ma_anh, verified_mask_rle={}))
         db.commit()
     selects = []
 

@@ -93,7 +93,7 @@ def test_hitl_pairs_exact_prediction():
 
 
 def test_reference_is_independent():
-    mask = np.zeros((512, 512), dtype=np.uint8)
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
     sessions = [
         {
             "id": "sess-1",
@@ -109,8 +109,8 @@ def test_reference_is_independent():
                     "image_id": "img-1",
                     "prediction_id": "pred-1",
                     "doctor_action": "ACCEPTED_RAW",
-                    "pre_mask": mask,
-                    "post_mask": mask,
+                    "pre_mask": mat_na,
+                    "post_mask": mat_na,
                     "events": [
                         {"event_type": "PREDICTION_VIEWED", "elapsed_ms": 10.0, "seq": 1},
                         {"event_type": "CONFIRM_ACK", "elapsed_ms": 1000.0, "seq": 2, "payload": {"batch_request_id": "r"}},
@@ -252,7 +252,7 @@ def test_repeated_sessions_count_one_participant():
 
 
 def test_missing_gt_preserves_null_delta():
-    mask = np.ones((50, 50), dtype=np.uint8)
+    mat_na = np.ones((50, 50), dtype=np.uint8)
     sessions = [
         {
             "id": "s-nogt",
@@ -265,8 +265,8 @@ def test_missing_gt_preserves_null_delta():
                 {
                     "task_id": "t-1",
                     "image_id": "img-no-reference",
-                    "pre_mask": mask,
-                    "post_mask": mask,
+                    "pre_mask": mat_na,
+                    "post_mask": mat_na,
                     "events": [{"event_type": "CONFIRM_ACK", "elapsed_ms": 1000.0, "seq": 1}],
                 }
             ],

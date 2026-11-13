@@ -26,10 +26,10 @@ from backend.services.morphology_extractor import (
 
 def run_benchmark():
     case_filenames = ["293.JPG", "34.JPG", "1088.JPG", "1253.JPG"]
-    images_dir = REPO_ROOT / "dataset" / "2d" / "images"
-    masks_dir = REPO_ROOT / "dataset" / "2d" / "masks"
-    reports_dir = REPO_ROOT / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_anh = REPO_ROOT / "dataset" / "2d" / "images"
+    thu_muc_mat_na = REPO_ROOT / "dataset" / "2d" / "masks"
+    thu_muc_bao_cao = REPO_ROOT / "reports"
+    thu_muc_bao_cao.mkdir(parents=True, exist_ok=True)
 
     results = []
 
@@ -40,22 +40,22 @@ def run_benchmark():
     print("-" * 80)
 
     for fname in case_filenames:
-        img_path = images_dir / fname
+        img_path = thu_muc_anh / fname
         stem = Path(fname).stem
-        mask_path = masks_dir / f"{stem}_binary.PNG"
-        if not mask_path.exists():
-            mask_path = masks_dir / f"{stem}.PNG"
-            if not mask_path.exists():
-                mask_path = masks_dir / f"{stem}.png"
+        duong_dan_mat_na = thu_muc_mat_na / f"{stem}_binary.PNG"
+        if not duong_dan_mat_na.exists():
+            duong_dan_mat_na = thu_muc_mat_na / f"{stem}.PNG"
+            if not duong_dan_mat_na.exists():
+                duong_dan_mat_na = thu_muc_mat_na / f"{stem}.png"
 
-        if not img_path.exists() or not mask_path.exists():
+        if not img_path.exists() or not duong_dan_mat_na.exists():
             print(f"Skipping {fname}: image or mask not found.")
             continue
 
         img_bgr = cv2.imread(str(img_path))
         img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-        mask_raw = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        mask_bin = (mask_raw > 0).astype(np.uint8)
+        mat_na_tho = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+        mask_bin = (mat_na_tho > 0).astype(np.uint8)
 
         # Baseline method timing
         t0 = time.perf_counter()
@@ -89,7 +89,7 @@ def run_benchmark():
         )
 
     print("=" * 80)
-    out_path = reports_dir / "follicle_methods_benchmark.json"
+    out_path = thu_muc_bao_cao / "follicle_methods_benchmark.json"
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(
             {

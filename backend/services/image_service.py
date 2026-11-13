@@ -48,12 +48,12 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
                     return None
         except Exception:
             return None
-        image = cv2_imread_unicode(
+        anh = cv2_imread_unicode(
             file_path, cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR
         )
-        if image is None or not is_within_decoded_image_limit(image.shape[1], image.shape[0]):
+        if anh is None or not is_within_decoded_image_limit(anh.shape[1], anh.shape[0]):
             return None
-        return image
+        return anh
 
     try:
         import pydicom
@@ -103,21 +103,21 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
             if photometric == "YBR_FULL_422" and planar_configuration != 0:
                 return None
 
-        image = dicom.pixel_array
-        if image.ndim == 4:
-            if image.shape[0] != 1:
+        anh = dicom.pixel_array
+        if anh.ndim == 4:
+            if anh.shape[0] != 1:
                 return None
-            image = image[0]
-        elif image.ndim == 3 and samples_per_pixel == 1:
-            if image.shape[0] != 1:
+            anh = anh[0]
+        elif anh.ndim == 3 and samples_per_pixel == 1:
+            if anh.shape[0] != 1:
                 return None
-            image = image[0]
+            anh = anh[0]
         if samples_per_pixel == 1:
-            if image.ndim != 2 or image.shape != (rows, columns):
+            if anh.ndim != 2 or anh.shape != (rows, columns):
                 return None
-        elif image.ndim != 3 or image.shape != (rows, columns, samples_per_pixel):
+        elif anh.ndim != 3 or anh.shape != (rows, columns, samples_per_pixel):
             return None
-        if not is_within_decoded_image_limit(image.shape[1], image.shape[0]):
+        if not is_within_decoded_image_limit(anh.shape[1], anh.shape[0]):
             return None
         if photometric in ("YBR_FULL", "YBR_FULL_422") and not hasattr(
             dicom, "pixel_array_options"
@@ -127,31 +127,31 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
             except ImportError:
                 from pydicom.pixel_data_handlers.util import convert_color_space
 
-            image = convert_color_space(image, photometric, "RGB")
+            anh = convert_color_space(anh, photometric, "RGB")
         if photometric == "PALETTE COLOR":
             try:
                 from pydicom.pixels import apply_color_lut
             except ImportError:
                 from pydicom.pixel_data_handlers.util import apply_color_lut
 
-            image = apply_color_lut(image, dicom)
-            if image.ndim != 3 or image.shape[2] != 3:
+            anh = apply_color_lut(anh, dicom)
+            if anh.ndim != 3 or anh.shape[2] != 3:
                 return None
-            if image.dtype == "uint16":
-                image = cv2.convertScaleAbs(image, alpha=1 / 257)
-            elif image.dtype != "uint8":
+            if anh.dtype == "uint16":
+                anh = cv2.convertScaleAbs(anh, alpha=1 / 257)
+            elif anh.dtype != "uint8":
                 return None
-        elif image.dtype != "uint8":
-            image = cv2.normalize(image, None, 0, 255, cv2.NORM_MINMAX, dtype=cv2.CV_8U)
+        elif anh.dtype != "uint8":
+            anh = cv2.normalize(anh, None, 0, 255, cv2.NORM_MINMAX, dtype=cv2.CV_8U)
         if photometric == "MONOCHROME1":
-            image = cv2.bitwise_not(image)
-        if image.ndim == 3:
+            anh = cv2.bitwise_not(anh)
+        if anh.ndim == 3:
             if grayscale:
-                image = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+                anh = cv2.cvtColor(anh, cv2.COLOR_RGB2GRAY)
             else:
                 # Raster decoding uses OpenCV's BGR order; keep DICOM callers consistent.
-                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-        return image
+                anh = cv2.cvtColor(anh, cv2.COLOR_RGB2BGR)
+        return anh
     except Exception:
         return None
 
@@ -171,8 +171,8 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
             # 2D spatial region that explicitly covers the full decoded image.
             if len(us_regions) != 1:
                 return None
-            region = us_regions[0]
-            if getattr(region, "RegionSpatialFormat", None) != 1:
+            vung = us_regions[0]
+            if getattr(vung, "RegionSpatialFormat", None) != 1:
                 return None
 
             columns, rows = getattr(dcm, "Columns", None), getattr(dcm, "Rows", None)
@@ -181,10 +181,10 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
             columns, rows = int(columns), int(rows)
             try:
                 region_bounds = (
-                    region.RegionLocationMinX0,
-                    region.RegionLocationMinY0,
-                    region.RegionLocationMaxX1,
-                    region.RegionLocationMaxY1,
+                    vung.RegionLocationMinX0,
+                    vung.RegionLocationMinY0,
+                    vung.RegionLocationMaxX1,
+                    vung.RegionLocationMaxY1,
                 )
                 integer_bounds = tuple(int(value) for value in region_bounds)
                 if any(isinstance(value, bool) or int(value) != value for value in region_bounds):
@@ -194,10 +194,10 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
             if integer_bounds != (0, 0, columns - 1, rows - 1):
                 return None
 
-            dx = getattr(region, "PhysicalDeltaX", None)
-            dy = getattr(region, "PhysicalDeltaY", None)
-            unit_x = getattr(region, "PhysicalUnitsXDirection", None)
-            unit_y = getattr(region, "PhysicalUnitsYDirection", None)
+            dx = getattr(vung, "PhysicalDeltaX", None)
+            dy = getattr(vung, "PhysicalDeltaY", None)
+            unit_x = getattr(vung, "PhysicalUnitsXDirection", None)
+            unit_y = getattr(vung, "PhysicalUnitsYDirection", None)
             # DICOM physical unit 3 is centimeters; 4 is seconds and is not a spatial scale.
             if dx is None or dy is None or unit_x != 3 or unit_y != 3:
                 return None
@@ -234,10 +234,10 @@ def extract_dicom_calibration_spacing(file_path: str) -> float | None:
 
 def get_image_calibration(image_record) -> dict:
     """Return stored scale metadata without guessing legacy provenance."""
-    raw_path = getattr(image_record, "raw_path", None)
+    duong_dan_tho = getattr(image_record, "raw_path", None)
     dicom_spacing = (
-        extract_dicom_calibration_spacing(raw_path)
-        if isinstance(raw_path, (str, os.PathLike)) and os.path.isfile(raw_path)
+        extract_dicom_calibration_spacing(duong_dan_tho)
+        if isinstance(duong_dan_tho, (str, os.PathLike)) and os.path.isfile(duong_dan_tho)
         else None
     )
     return calibration_metadata(

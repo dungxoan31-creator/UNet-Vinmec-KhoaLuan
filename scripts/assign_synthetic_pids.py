@@ -34,45 +34,45 @@ def assign_synthetic_pids(splits_dir: Path, mapping_output: Path, seed: int = 42
     rows_by_split = {}
     fields_by_split = {}
     original_hashes = {}
-    case_ids = set()
+    danh_sach_ma_ca_benh = set()
     image_hashes = {}
     for split in SPLITS:
-        path = splits_dir / f"{split}.csv"
-        original_hashes[split] = hashlib.sha256(path.read_bytes()).hexdigest()
-        with path.open(newline="", encoding="utf-8-sig") as stream:
+        duong_dan = splits_dir / f"{split}.csv"
+        original_hashes[split] = hashlib.sha256(duong_dan.read_bytes()).hexdigest()
+        with duong_dan.open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
             fields = list(reader.fieldnames or ())
             if not {"case_id", "image_path", "mask_path", "image_sha256"}.issubset(fields):
-                raise ValueError(f"Missing required CSV columns in {path}")
+                raise ValueError(f"Missing required CSV columns in {duong_dan}")
             rows = list(reader)
         if len(rows) != manifest["counts"][split]:
             raise ValueError(f"{split} count differs from the manifest")
         for row in rows:
-            case_id = row["case_id"].strip()
-            if not case_id or case_id in case_ids:
-                raise ValueError(f"Empty or duplicate case_id: {case_id!r}")
-            case_ids.add(case_id)
-            image_hash = str(row.get("image_sha256") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", image_hash):
-                raise ValueError(f"Invalid or missing image SHA-256 in {path}")
-            image_path = resolve_dataset_path(ROOT, str(row.get("image_path") or "").strip())
-            if not image_path.is_file() and not Path(str(row.get("image_path") or "")).is_absolute():
+            ma_ca_benh = row["case_id"].strip()
+            if not ma_ca_benh or ma_ca_benh in danh_sach_ma_ca_benh:
+                raise ValueError(f"Empty or duplicate case_id: {ma_ca_benh!r}")
+            danh_sach_ma_ca_benh.add(ma_ca_benh)
+            ma_bam_anh = str(row.get("image_sha256") or "").strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_anh):
+                raise ValueError(f"Invalid or missing image SHA-256 in {duong_dan}")
+            duong_dan_anh = resolve_dataset_path(ROOT, str(row.get("image_path") or "").strip())
+            if not duong_dan_anh.is_file() and not Path(str(row.get("image_path") or "")).is_absolute():
                 local_image_path = splits_dir / str(row["image_path"]).replace("\\", "/")
                 if local_image_path.is_file():
-                    image_path = local_image_path
-            if not image_path.is_file():
+                    duong_dan_anh = local_image_path
+            if not duong_dan_anh.is_file():
                 raise FileNotFoundError(f"Image file missing or unreadable: {row.get('image_path')!r}")
-            actual_image_hash = _sha256_file(image_path)
-            if actual_image_hash != image_hash:
-                raise ValueError(f"Image SHA-256 does not match the source file in {path}")
-            image_hash = actual_image_hash
-            prior_split = image_hashes.get(image_hash)
+            actual_image_hash = _sha256_file(duong_dan_anh)
+            if actual_image_hash != ma_bam_anh:
+                raise ValueError(f"Image SHA-256 does not match the source file in {duong_dan}")
+            ma_bam_anh = actual_image_hash
+            prior_split = image_hashes.get(ma_bam_anh)
             if prior_split == split:
                 raise ValueError(f"Duplicate image SHA-256 within {split}")
             if prior_split is not None:
                 raise ValueError(f"Image SHA-256 overlap between {prior_split} and {split}")
-            image_hashes[image_hash] = split
-            if row.get("patient_id") and prior_synthetic_ids.get(case_id) != row["patient_id"]:
+            image_hashes[ma_bam_anh] = split
+            if row.get("patient_id") and prior_synthetic_ids.get(ma_ca_benh) != row["patient_id"]:
                 raise ValueError("Refusing to replace patient IDs without matching synthetic provenance")
         if "patient_id" not in fields:
             fields.append("patient_id")
@@ -109,7 +109,7 @@ def assign_synthetic_pids(splits_dir: Path, mapping_output: Path, seed: int = 42
 
     counts = {split: len(rows_by_split[split]) for split in SPLITS}
     unique = {split: len(patient_sets[split]) for split in SPLITS}
-    records = [
+    danh_sach_ban_ghi = [
         {
             "case_id": row["case_id"],
             "image_path": row["image_path"],
@@ -128,7 +128,7 @@ def assign_synthetic_pids(splits_dir: Path, mapping_output: Path, seed: int = 42
         "images_per_synthetic_patient": [1, 3],
         "counts": counts,
         "unique_patients_per_split": unique,
-        "records": records,
+        "records": danh_sach_ban_ghi,
     }
     mapping_bytes = (json.dumps(mapping, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
@@ -156,7 +156,7 @@ def assign_synthetic_pids(splits_dir: Path, mapping_output: Path, seed: int = 42
         "split_csv_sha256_with_synthetic_metadata": {
             split: hashlib.sha256(csv_bytes[split]).hexdigest() for split in SPLITS
         },
-        "records": records,
+        "records": danh_sach_ban_ghi,
     })
 
     mapping_output.parent.mkdir(parents=True, exist_ok=True)
@@ -169,8 +169,8 @@ def assign_synthetic_pids(splits_dir: Path, mapping_output: Path, seed: int = 42
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+    with path.open("rb") as nguon:
+        for chunk in iter(lambda: nguon.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
 

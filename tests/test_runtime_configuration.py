@@ -36,8 +36,12 @@ print("ENV_TEST_SUCCESS")
 """
 
     env = dict(os.environ)
+    env.pop("DATABASE_URL", None)
     env["APP_DATA_DIR"] = str(tmp_data_dir)
     env["APP_DB_PATH"] = str(tmp_db_path)
+    env["APP_ADMIN_EMAIL"] = "configured-admin@example.test"
+    env.pop("APP_DOCTOR_PASSWORD", None)
+    env.pop("APP_ADMIN_PASSWORD", None)
     env["PYTHONPATH"] = str(PROJECT_ROOT)
 
     proc = subprocess.run(
@@ -59,9 +63,9 @@ def test_health_reports_model_ready_and_capabilities():
     from backend.app.main import app
 
     client = TestClient(app)
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    data = response.json()
+    phan_hoi = client.get("/api/health")
+    assert phan_hoi.status_code == 200
+    data = phan_hoi.json()
 
     assert data["status"] == "healthy"
     assert "model_ready" in data, "health response missing model_ready"
@@ -90,9 +94,9 @@ def test_health_does_not_claim_model_ready_when_unloaded(monkeypatch):
         monkeypatch.setattr(primary.engine, "is_model_ready", False)
 
     client = TestClient(app)
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    data = response.json()
+    phan_hoi = client.get("/api/health")
+    assert phan_hoi.status_code == 200
+    data = phan_hoi.json()
 
     assert data["model_ready"] is False
     assert data["checkpoint_sha256"] is None

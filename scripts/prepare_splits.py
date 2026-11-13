@@ -31,8 +31,8 @@ def _sha256_file(path: Path) -> str:
 
 
 def _resolve_source_path(value: str, root: Path) -> Path:
-    path = Path(str(value).replace("\\", "/"))
-    return path.resolve() if path.is_absolute() else (root / path).resolve()
+    duong_dan = Path(str(value).replace("\\", "/"))
+    return duong_dan.resolve() if duong_dan.is_absolute() else (root / duong_dan).resolve()
 
 
 def validate_image_split_metadata(df: pd.DataFrame, root: Path = ROOT) -> tuple[pd.DataFrame, dict]:
@@ -72,32 +72,32 @@ def validate_image_split_metadata(df: pd.DataFrame, root: Path = ROOT) -> tuple[
     mask_hash_column: list[str] = []
     positive_pixel_column: list[int] = []
     for row_number, row in enumerate(normalized.to_dict("records"), start=2):
-        image_path = _resolve_source_path(row["image_path"], Path(root))
-        mask_path = _resolve_source_path(row["mask_path"], Path(root))
-        if not image_path.is_file():
-            raise FileNotFoundError(f"Missing source image at metadata row {row_number}: {image_path}")
-        if not mask_path.is_file():
-            raise FileNotFoundError(f"Missing source mask at metadata row {row_number}: {mask_path}")
-        image = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
-        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if image is None or mask is None:
+        duong_dan_anh = _resolve_source_path(row["image_path"], Path(root))
+        duong_dan_mat_na = _resolve_source_path(row["mask_path"], Path(root))
+        if not duong_dan_anh.is_file():
+            raise FileNotFoundError(f"Missing source image at metadata row {row_number}: {duong_dan_anh}")
+        if not duong_dan_mat_na.is_file():
+            raise FileNotFoundError(f"Missing source mask at metadata row {row_number}: {duong_dan_mat_na}")
+        anh = cv2.imread(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
+        mat_na = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+        if anh is None or mat_na is None:
             raise ValueError(f"Unreadable image/mask pair at metadata row {row_number}")
-        if image.ndim != 2 or mask.ndim != 2 or image.shape != mask.shape:
+        if anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
             raise ValueError(
                 f"Image/mask dimensions differ at metadata row {row_number}: "
-                f"image {image.shape}, mask {mask.shape}"
+                f"image {anh.shape}, mask {mat_na.shape}"
             )
-        if not np.isin(np.unique(mask), (0, 1, 255)).all():
+        if not np.isin(np.unique(mat_na), (0, 1, 255)).all():
             raise ValueError(f"Mask must be binary at metadata row {row_number}")
-        image_hash = _sha256_file(image_path)
-        if image_hash in image_hashes:
+        ma_bam_anh = _sha256_file(duong_dan_anh)
+        if ma_bam_anh in image_hashes:
             raise ValueError(f"Duplicate image content at metadata row {row_number}")
-        image_hashes.add(image_hash)
-        positive_pixels = int(np.count_nonzero(mask))
+        image_hashes.add(ma_bam_anh)
+        positive_pixels = int(np.count_nonzero(mat_na))
         if bool(row["is_empty_mask"]) != (positive_pixels == 0):
             raise ValueError(f"is_empty_mask contradicts mask pixels at metadata row {row_number}")
-        image_hash_column.append(image_hash)
-        mask_hash_column.append(_sha256_file(mask_path))
+        image_hash_column.append(ma_bam_anh)
+        mask_hash_column.append(_sha256_file(duong_dan_mat_na))
         positive_pixel_column.append(positive_pixels)
 
     normalized["image_sha256"] = image_hash_column

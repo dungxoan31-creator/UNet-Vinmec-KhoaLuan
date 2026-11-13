@@ -20,20 +20,20 @@ def test_preprocess_rejects_empty_input_with_clear_value_error(image):
 def test_quality_assessment_returns_consistent_failure_for_invalid_input(image):
     from backend.services.preprocessor import UltrasoundPreprocessor
 
-    report = UltrasoundPreprocessor().assess_image_quality(image)
+    bao_cao = UltrasoundPreprocessor().assess_image_quality(image)
 
-    assert report["is_acceptable"] is False
-    assert report["iqa_score"] == 0.0
-    assert report["flags"]
-    assert report["message"]
+    assert bao_cao["is_acceptable"] is False
+    assert bao_cao["iqa_score"] == 0.0
+    assert bao_cao["flags"]
+    assert bao_cao["message"]
 
 
 def test_letterbox_resize_preserves_supported_four_channel_input():
     from backend.services.preprocessor import UltrasoundPreprocessor
 
-    image = np.zeros((160, 240, 4), dtype=np.uint8)
+    anh = np.zeros((160, 240, 4), dtype=np.uint8)
 
-    padded, transform = UltrasoundPreprocessor().letterbox_resize(image)
+    padded, transform = UltrasoundPreprocessor().letterbox_resize(anh)
 
     assert padded.shape == (512, 512, 4)
     assert padded[transform["pad_y"], transform["pad_x"]].shape == (4,)
@@ -42,10 +42,10 @@ def test_letterbox_resize_preserves_supported_four_channel_input():
 def test_letterbox_rejects_aspect_ratio_that_collapses_a_resize_dimension():
     from backend.services.preprocessor import UltrasoundPreprocessor
 
-    image = np.zeros((10_000, 1), dtype=np.uint8)
+    anh = np.zeros((10_000, 1), dtype=np.uint8)
 
     with pytest.raises(ValueError, match="(?i)collapses a resize dimension"):
-        UltrasoundPreprocessor().letterbox_resize(image)
+        UltrasoundPreprocessor().letterbox_resize(anh)
 
 
 def test_preprocessing_does_not_build_unused_roi_mask(monkeypatch):

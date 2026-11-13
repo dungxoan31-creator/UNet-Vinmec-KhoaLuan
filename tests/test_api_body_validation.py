@@ -7,8 +7,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.app.routers.auth import create_access_token, hash_password
-from backend.db.database import Base, FacilityModel, PatientModel, StudyModel, UserModel, get_db
+from backend.app.routers.auth import create_access_token
+from backend.db.database import (
+    Base,
+    FacilityModel,
+    PatientModel,
+    StudyModel,
+    UserModel,
+    UserRoleGrantModel,
+    get_db,
+)
 
 
 @pytest.fixture
@@ -53,9 +61,15 @@ def authenticated_api(tmp_path, monkeypatch):
                     full_name="Doctor",
                     role="DOCTOR",
                     facility_id="FAC-API-VAL",
-                    password_hash=hash_password("current-password"),
+                    password_hash=None,
                     is_active=True,
                 ),
+            ]
+        )
+        db.add_all(
+            [
+                UserRoleGrantModel(user_id="api-validation-admin", role="ADMIN"),
+                UserRoleGrantModel(user_id="api-validation-doctor", role="DOCTOR"),
             ]
         )
         db.commit()
@@ -66,43 +80,43 @@ def authenticated_api(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_db] = temporary_db
     client = TestClient(app, raise_server_exceptions=False)
-    admin = {
+    quan_tri_vien = {
         "Authorization": "Bearer "
         + create_access_token({"sub": "api-validation-admin", "uid": "api-validation-admin"})
     }
-    doctor = {
+    bac_si = {
         "Authorization": "Bearer "
         + create_access_token({"sub": "api-validation-doctor", "uid": "api-validation-doctor", "role": "DOCTOR", "facility_id": "FAC-API-VAL"})
     }
     try:
-        yield client, engine, admin, doctor
+        yield client, engine, quan_tri_vien, bac_si
     finally:
         app.dependency_overrides.pop(get_db, None)
         client.close()
         engine.dispose()
 
 
-def test_password_and_admin_user_endpoints_reject_wrong_field_types(authenticated_api):
-    client, _, admin, doctor = authenticated_api
+def test_removed_password_routes_and_admin_user_endpoint_validate_requests(authenticated_api):
+    client, _, quan_tri_vien, bac_si = authenticated_api
 
     change_password = client.post(
         "/api/auth/change-password",
-        headers=doctor,
+        headers=bac_si,
         json={"old_password": "current-password", "new_password": 12345678},
     )
     create_user = client.post(
         "/api/admin/users",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"username": 123, "full_name": "New user"},
     )
     reset_password = client.post(
         "/api/admin/users/api-validation-doctor/reset-password",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"new_password": 12345678},
     )
     update_user = client.patch(
         "/api/admin/users/api-validation-doctor",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"full_name": ["Wrong", "type"]},
     )
 
@@ -111,62 +125,36 @@ def test_password_and_admin_user_endpoints_reject_wrong_field_types(authenticate
         create_user.status_code,
         reset_password.status_code,
         update_user.status_code,
-    ] == [422, 422, 422, 422]
+    ] == [404, 422, 404, 422]
 
 
-def test_login_and_registration_schemas_bound_credentials_and_reject_coercion(authenticated_api):
-    from pydantic import ValidationError
-
-    from backend.schemas.schemas import RegisterRequest
-
+def test_local_login_and_registration_routes_are_removed(authenticated_api):
     client, _, _, _ = authenticated_api
-    wrong_login_type = client.post(
-        "/api/auth/login",
-        json={"username": 12345, "password": "long-enough"},
-    )
-    oversized_login_secret = client.post(
-        "/api/auth/login",
-        json={"username": "api-validation-doctor", "password": "x" * 257},
-    )
-    assert wrong_login_type.status_code == 422
-    assert oversized_login_secret.status_code == 422
-
-    registration = {
-        "username": "new-doctor",
-        "password": "secure-password",
-        "full_name": "New Doctor",
-        "email": "new-doctor@example.org",
-    }
-    for invalid in (
-        {**registration, "password": "x" * 257},
-        {**registration, "username": "u" * 51},
-        {**registration, "unexpected": "ignored fields are rejected"},
-    ):
-        with pytest.raises(ValidationError):
-            RegisterRequest.model_validate(invalid)
+    assert client.post("/api/auth/login", json={"username": "a", "password": "b"}).status_code == 404
+    assert client.post("/api/auth/register", json={"email": "new@example.test"}).status_code == 404
 
 
 def test_department_model_and_settings_endpoints_reject_invalid_contracts(authenticated_api):
-    client, _, admin, _ = authenticated_api
+    client, _, quan_tri_vien, _ = authenticated_api
 
     create_department = client.post(
         "/api/admin/departments",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"id": "dep-invalid", "name": ["Wrong", "type"]},
     )
     update_department = client.patch(
         "/api/admin/departments/dep-test",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"id": "dep-test", "name": None},
     )
     register_model = client.post(
         "/api/admin/models/register",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"model_id": "candidate-invalid", "name": ["Wrong", "type"], "checkpoint": "candidate.pth"},
     )
     update_settings = client.put(
         "/api/admin/settings",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"iqa_threshold": 0.4},
     )
 
@@ -179,33 +167,33 @@ def test_department_model_and_settings_endpoints_reject_invalid_contracts(authen
 
 
 def test_candidate_metadata_can_be_removed_but_serving_models_are_protected(authenticated_api):
-    client, _, admin, _ = authenticated_api
+    client, _, quan_tri_vien, _ = authenticated_api
     from backend.app.routers import admin as admin_router
 
     registered = client.post(
         "/api/admin/models/register",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"model_id": "candidate-to-remove", "name": "Research candidate", "artifact_id": "artifact-001"},
     )
     assert registered.status_code == 200
 
-    removed = client.delete("/api/admin/models/candidate-to-remove", headers=admin)
+    removed = client.delete("/api/admin/models/candidate-to-remove", headers=quan_tri_vien)
     assert removed.status_code == 200
     assert "candidate-to-remove" not in admin_router.model_registry.adapters
 
     admin_router.model_registry.adapters["attention_unet"] = object()
-    protected = client.delete("/api/admin/models/attention_unet", headers=admin)
+    protected = client.delete("/api/admin/models/attention_unet", headers=quan_tri_vien)
     assert protected.status_code == 409
 
 
 def test_case_creation_accepts_explicit_surgically_absent_contralateral(authenticated_api):
     from fastapi.testclient import TestClient
 
-    client, engine, _, doctor = authenticated_api
+    client, engine, _, bac_si = authenticated_api
     with TestClient(app) as strict_client:
-        response = strict_client.post(
+        phan_hoi = strict_client.post(
             "/api/cases",
-            headers={**doctor, "Idempotency-Key": str(uuid4())},
+            headers={**bac_si, "Idempotency-Key": str(uuid4())},
             json={
                 "patient_id": "900000108",
                 "study_date": "2026-10-27",
@@ -213,11 +201,11 @@ def test_case_creation_accepts_explicit_surgically_absent_contralateral(authenti
                 "contralateral_status": "SURGICALLY_ABSENT",
             },
         )
-    assert response.status_code == 200, response.text
-    assert response.json()["ovary_side"] == "LEFT"
-    assert response.json()["contralateral_status"] == "SURGICALLY_ABSENT"
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    assert phan_hoi.json()["ovary_side"] == "LEFT"
+    assert phan_hoi.json()["contralateral_status"] == "SURGICALLY_ABSENT"
     with Session(engine) as db:
-        study = db.get(StudyModel, response.json()["study_id"])
+        study = db.get(StudyModel, phan_hoi.json()["study_id"])
         assert study.ovary_side == "LEFT"
         assert study.contralateral_status == "SURGICALLY_ABSENT"
 
@@ -227,12 +215,12 @@ def test_case_creation_accepts_explicit_surgically_absent_contralateral(authenti
 def test_admin_cannot_assign_roles_without_an_active_api_boundary(
     authenticated_api, unsupported_role, operation
 ):
-    client, _, admin, _ = authenticated_api
+    client, _, quan_tri_vien, _ = authenticated_api
 
     if operation == "create":
-        response = client.post(
+        phan_hoi = client.post(
             "/api/admin/users",
-            headers=admin,
+            headers=quan_tri_vien,
             json={
                 "username": f"unsupported-{unsupported_role.lower()}",
                 "full_name": "Unavailable Role",
@@ -240,13 +228,13 @@ def test_admin_cannot_assign_roles_without_an_active_api_boundary(
             },
         )
     else:
-        response = client.patch(
+        phan_hoi = client.patch(
             "/api/admin/users/nonexistent-user",
-            headers=admin,
+            headers=quan_tri_vien,
             json={"role": unsupported_role},
         )
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 @pytest.mark.parametrize(
@@ -255,24 +243,24 @@ def test_admin_cannot_assign_roles_without_an_active_api_boundary(
 )
 @pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1"])
 def test_case_list_rejects_out_of_range_pagination(authenticated_api, path, query):
-    client, _, _, doctor = authenticated_api
+    client, _, _, bac_si = authenticated_api
 
-    response = client.get(f"{path}?{query}", headers=doctor)
+    phan_hoi = client.get(f"{path}?{query}", headers=bac_si)
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 def test_case_history_offset_is_not_capped_at_ten_thousand(authenticated_api):
-    client, _, _, doctor = authenticated_api
+    client, _, _, bac_si = authenticated_api
 
-    for path in ("/api/cases", "/api/workspace/cases"):
-        response = client.get(f"{path}?limit=10&offset=10001", headers=doctor)
-        assert response.status_code == 200, response.text
-        assert response.json() == []
+    for duong_dan in ("/api/cases", "/api/workspace/cases"):
+        phan_hoi = client.get(f"{duong_dan}?limit=10&offset=10001", headers=bac_si)
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        assert phan_hoi.json() == []
 
 
 def test_workspace_search_returns_total_and_applies_stable_server_sort(authenticated_api):
-    client, engine, _, doctor = authenticated_api
+    client, engine, _, bac_si = authenticated_api
     case_values = [
         ("worklist-a", "WORKLIST-A", "ANALYZED", "2026-10-20"),
         ("worklist-b", "WORKLIST-B", "PENDING", "2026-10-22"),
@@ -280,17 +268,17 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
         ("worklist-d", "WORKLIST-D", "PARTIALLY_REVIEWED", "2026-10-23"),
     ]
     with Session(engine) as db:
-        for patient_id, study_code, status, study_date in case_values:
+        for ma_benh_nhan, study_code, status, study_date in case_values:
             db.add(
                 PatientModel(
-                    id=f"patient-{patient_id}",
-                    anonymized_pid=f"PID-{patient_id}",
+                    id=f"patient-{ma_benh_nhan}",
+                    anonymized_pid=f"PID-{ma_benh_nhan}",
                 )
             )
             db.add(
                 StudyModel(
-                    id=patient_id,
-                    patient_id=f"patient-{patient_id}",
+                    id=ma_benh_nhan,
+                    patient_id=f"patient-{ma_benh_nhan}",
                     study_code=study_code,
                     status=status,
                     study_date=study_date,
@@ -299,9 +287,9 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
             )
         db.commit()
 
-    response = client.post(
+    phan_hoi = client.post(
         "/api/workspace/cases/search",
-        headers=doctor,
+        headers=bac_si,
         json={
             "limit": 2,
             "offset": 1,
@@ -310,8 +298,8 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
         },
     )
 
-    assert response.status_code == 200, response.text
-    body = response.json()
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    body = phan_hoi.json()
     assert body["total"] == 4
     assert len(body["items"]) == 2
     assert [item["status"] for item in body["items"]] == [
@@ -319,23 +307,23 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
         "PENDING",
     ]
 
-    patient_response = client.post(
+    phan_hoi_benh_nhan = client.post(
         "/api/workspace/cases/search",
-        headers=doctor,
+        headers=bac_si,
         json={"patient_id": "PID-worklist-b", "limit": 10},
     )
-    assert patient_response.status_code == 200, patient_response.text
-    assert patient_response.json()["total"] == 1
-    assert patient_response.json()["items"][0]["study_id"] == "worklist-b"
+    assert phan_hoi_benh_nhan.status_code == 200, phan_hoi_benh_nhan.text
+    assert phan_hoi_benh_nhan.json()["total"] == 1
+    assert phan_hoi_benh_nhan.json()["items"][0]["study_id"] == "worklist-b"
 
     summary_response = client.get(
         "/api/workspace/dashboard/summary?date=2026-10-20&queue=doctor",
-        headers=doctor,
+        headers=bac_si,
     )
     assert summary_response.status_code == 200, summary_response.text
     summary = summary_response.json()
     assert summary["counts"]["today"] == 1
-    assert summary["counts"]["pending"] == 4
+    assert summary["counts"]["pending"] == 3
     assert "rejected" not in summary["counts"]
     assert {item["study_id"] for item in summary["items"]} == {
         "worklist-a",
@@ -346,9 +334,9 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
 
 
 def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_api):
-    client, engine, _, doctor = authenticated_api
+    client, engine, _, bac_si = authenticated_api
     with Session(engine) as db:
-        patients = [
+        danh_sach_benh_nhan = [
             PatientModel(id=f"page-patient-{index}", anonymized_pid=f"PAGE-PID-{index}")
             for index in range(101)
         ]
@@ -363,12 +351,12 @@ def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_
             )
             for index in range(101)
         ]
-        db.add_all(patients)
+        db.add_all(danh_sach_benh_nhan)
         db.add_all(studies)
         db.commit()
 
-    first_page = client.get("/api/cases", headers=doctor)
-    second_page = client.get("/api/cases?limit=100&offset=100", headers=doctor)
+    first_page = client.get("/api/cases", headers=bac_si)
+    second_page = client.get("/api/cases?limit=100&offset=100", headers=bac_si)
 
     assert first_page.status_code == second_page.status_code == 200
     assert len(first_page.json()) == 100
@@ -379,7 +367,7 @@ def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_
 
 
 def test_candidate_registration_rolls_back_when_metadata_cannot_be_saved(authenticated_api, monkeypatch):
-    client, engine, admin, _ = authenticated_api
+    client, engine, quan_tri_vien, _ = authenticated_api
     from backend.app.routers import admin as admin_router
     from backend.db.database import AuditLogModel
 
@@ -387,22 +375,23 @@ def test_candidate_registration_rolls_back_when_metadata_cannot_be_saved(authent
         raise OSError("simulated candidate metadata storage failure")
 
     monkeypatch.setattr(admin_router.model_registry, "save_persisted_candidates", fail_save)
-    response = client.post(
+    phan_hoi = client.post(
         "/api/admin/models/register",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"model_id": "candidate-unsaved", "name": "Candidate", "artifact_id": "artifact-002"},
     )
 
-    assert response.status_code == 500
+    assert phan_hoi.status_code == 500
     assert "candidate-unsaved" not in admin_router.model_registry.adapters
     with Session(engine) as db:
         assert db.query(AuditLogModel).filter_by(entity_id="candidate-unsaved").count() == 0
 
 
 def test_admin_configuration_is_not_updated_when_atomic_save_fails(authenticated_api, monkeypatch):
-    client, engine, admin, _ = authenticated_api
-    from backend.app.routers import admin as admin_router
+    client, engine, quan_tri_vien, _ = authenticated_api
     from sqlalchemy.orm import Session as OrmSession
+
+    from backend.app.routers import admin as admin_router
 
     previous_departments = [dict(department) for department in admin_router._DEPARTMENTS]
 
@@ -413,37 +402,37 @@ def test_admin_configuration_is_not_updated_when_atomic_save_fails(authenticated
     monkeypatch.setattr(OrmSession, "commit", lambda _self: (_ for _ in ()).throw(OSError("simulated database failure")))
     settings = client.put(
         "/api/admin/settings",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"facility_id": "FAC-API-VAL", "report_header": "Must not be saved"},
     )
     department = client.post(
         "/api/admin/departments",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"id": "dep-unsaved", "name": "Unsaved department", "code": "UNSAVED"},
     )
 
     assert settings.status_code == department.status_code == 500
     assert admin_router._DEPARTMENTS == previous_departments
     with Session(engine) as db:
-        facility = db.get(FacilityModel, "FAC-API-VAL")
-        assert not (facility.config or {}).get("admin_settings")
+        co_so = db.get(FacilityModel, "FAC-API-VAL")
+        assert not (co_so.config or {}).get("admin_settings")
 
 
 def test_admin_facility_defaults_use_facility_data_until_explicitly_configured(
     authenticated_api, monkeypatch, tmp_path,
 ):
-    client, _engine, admin, _doctor = authenticated_api
+    client, _engine, quan_tri_vien, _doctor = authenticated_api
 
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
 
-    defaults = client.get("/api/admin/settings?facility_id=FAC-API-VAL", headers=admin)
+    defaults = client.get("/api/admin/settings?facility_id=FAC-API-VAL", headers=quan_tri_vien)
     assert defaults.status_code == 200
     assert defaults.json()["facility_name"] == "API Val Facility"
     assert defaults.json()["report_header"] == "API Val Facility"
 
     configured = client.put(
         "/api/admin/settings",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"facility_id": "FAC-API-VAL", "hospital_name": "Approved Demo Site", "report_header": "APPROVED DEMO SITE"},
     )
     assert configured.status_code == 200, configured.text
@@ -452,13 +441,13 @@ def test_admin_facility_defaults_use_facility_data_until_explicitly_configured(
 
 
 def test_department_codes_are_unique_and_missing_delete_is_404(authenticated_api):
-    client, _, admin, _ = authenticated_api
+    client, _, quan_tri_vien, _ = authenticated_api
     duplicate = client.post(
         "/api/admin/departments",
-        headers=admin,
+        headers=quan_tri_vien,
         json={"id": "dep-test", "name": "Duplicate", "code": "OTHER"},
     )
-    missing = client.delete("/api/admin/departments/no-such-department", headers=admin)
+    missing = client.delete("/api/admin/departments/no-such-department", headers=quan_tri_vien)
 
     assert duplicate.status_code == 409
     assert missing.status_code == 404
@@ -489,3 +478,28 @@ def test_admin_model_overview_includes_stable_model_ids_and_candidate_status(mon
 
     assert by_id["attention_unet"]["is_candidate"] is False
     assert by_id["candidate-research"]["is_candidate"] is True
+
+
+def test_workspace_dashboard_counts_timed_studies_by_calendar_date(authenticated_api):
+    client, engine, _, bac_si = authenticated_api
+    with Session(engine) as db:
+        db.add(PatientModel(id="patient-dashboard-timed", anonymized_pid="PID-DASHBOARD-TIMED"))
+        db.add(
+            StudyModel(
+                id="study-dashboard-timed",
+                patient_id="patient-dashboard-timed",
+                study_code="DASHBOARD-TIMED",
+                status="PENDING",
+                study_date="2026-10-20 14:05",
+                facility_id="FAC-API-VAL",
+            )
+        )
+        db.commit()
+
+    phan_hoi = client.get(
+        "/api/workspace/dashboard/summary?date=2026-10-20&queue=doctor",
+        headers=bac_si,
+    )
+
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    assert phan_hoi.json()["counts"]["today"] == 1

@@ -97,7 +97,7 @@ def test_missing_independent_test_blocks_complete(tmp_path):
     )
 
     out_dir = tmp_path / "report_out"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[],
         hitl_dir=None,
@@ -111,27 +111,27 @@ def test_missing_independent_test_blocks_complete(tmp_path):
         },
         output=out_dir,
     )
-    assert report["prototype_ready"] is True
-    assert report["evaluation_complete"] is False
-    assert any("independent" in b.lower() for b in report["blockers"])
+    assert bao_cao["prototype_ready"] is True
+    assert bao_cao["evaluation_complete"] is False
+    assert any("independent" in b.lower() for b in bao_cao["blockers"])
 
 
 def test_release_rejects_missing_artifact_or_stale_hash(tmp_path):
     """Release package validation must fail if required report artifacts are missing or checkpoint SHA is stale."""
     from scripts.build_evaluation_report import validate_release_package
 
-    report_dir = tmp_path / "incomplete_report"
-    report_dir.mkdir()
+    thu_muc_bao_cao = tmp_path / "incomplete_report"
+    thu_muc_bao_cao.mkdir()
     # Missing required files
-    valid, errors = validate_release_package(report_dir)
+    valid, errors = validate_release_package(thu_muc_bao_cao)
     assert valid is False
     assert any("missing" in err.lower() for err in errors)
 
     # Now create files with mismatched hash
     for fname in ["results.md", "limitations.md", "evidence_matrix.csv", "checksums.csv", "final_checks.json", "open_issues.csv", "demo_script.md"]:
-        (report_dir / fname).write_text("content", encoding="utf-8")
+        (thu_muc_bao_cao / fname).write_text("content", encoding="utf-8")
 
-    (report_dir / "release_status.json").write_text(
+    (thu_muc_bao_cao / "release_status.json").write_text(
         json.dumps({
             "checkpoint_sha256": "WRONG_STALE_HASH",
             "prototype_ready": True,
@@ -139,17 +139,17 @@ def test_release_rejects_missing_artifact_or_stale_hash(tmp_path):
         }),
         encoding="utf-8",
     )
-    valid, errors = validate_release_package(report_dir, expected_checkpoint_sha="417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d")
+    valid, errors = validate_release_package(thu_muc_bao_cao, expected_checkpoint_sha="417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d")
     assert valid is False
     assert any("hash mismatch" in err.lower() or "checkpoint" in err.lower() for err in errors)
 
 
 def test_prototype_only_does_not_mark_evaluation_complete():
     """Prototype-only readiness must decouple prototype_ready (True) from evaluation_complete (False)."""
-    report_file = ROOT / "evaluation" / "milestone_3_final" / "report" / "release_status.json"
-    assert report_file.exists(), f"{report_file} must exist"
+    tep_bao_cao = ROOT / "evaluation" / "milestone_3_final" / "report" / "release_status.json"
+    assert tep_bao_cao.exists(), f"{tep_bao_cao} must exist"
     import json
-    data = json.loads(report_file.read_text(encoding="utf-8"))
+    data = json.loads(tep_bao_cao.read_text(encoding="utf-8"))
     assert data["prototype_ready"] is True
     assert data["evaluation_complete"] is False
     assert len(data["blockers"]) > 0

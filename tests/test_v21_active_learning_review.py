@@ -88,10 +88,10 @@ def test_log_active_learning_sample_is_jsonl_safe_across_processes(tmp_path):
         assert sum(executor.map(_write_active_learning_batch, batches)) == 48
 
     lines = queue_path.read_text(encoding="utf-8").splitlines()
-    records = [json.loads(line) for line in lines]
-    assert len(records) == 48
+    danh_sach_ban_ghi = [json.loads(line) for line in lines]
+    assert len(danh_sach_ban_ghi) == 48
     assert queue_path.with_name(f"{queue_path.name}.lock").stat().st_size == 0
-    assert {record["image_id"] for record in records} == {
+    assert {record["image_id"] for record in danh_sach_ban_ghi} == {
         f"image-{process_index}-{sample_index}"
         for process_index in range(4)
         for sample_index in range(12)

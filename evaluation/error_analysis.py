@@ -156,7 +156,7 @@ def _generate_html_report(annotations: list[dict[str, Any]], panel_dir: Path) ->
         groups = html.escape(str(ann.get("groups", "")))
         obs = html.escape(str(ann.get("observed_error", "")))
         hypo = html.escape(str(ann.get("hypothesis", "")))
-        role = html.escape(str(ann.get("reviewer_role", "")))
+        vai_tro = html.escape(str(ann.get("reviewer_role", "")))
         action = html.escape(str(ann.get("suggested_action", "")))
         panel_rel = f"panels/{sid}.png"
 
@@ -172,7 +172,7 @@ def _generate_html_report(annotations: list[dict[str, Any]], panel_dir: Path) ->
             <div class="case-details">
                 <p><strong>Observed Error:</strong> {obs}</p>
                 <p><strong>Hypothesis:</strong> {hypo}</p>
-                <p><strong>Reviewer:</strong> {role} | <strong>Suggested Action:</strong> {action}</p>
+                <p><strong>Reviewer:</strong> {vai_tro} | <strong>Suggested Action:</strong> {action}</p>
             </div>
         </div>
         """
@@ -302,8 +302,8 @@ def build_error_analysis(
 
         if pred_png.is_file() and m_row:
             img_path = resolve_dataset_path(root, m_row["image_path"])
-            mask_path = resolve_dataset_path(root, m_row["mask_path"])
-            gt_arr = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+            duong_dan_mat_na = resolve_dataset_path(root, m_row["mask_path"])
+            gt_arr = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
             pred_arr = cv2.imread(str(pred_png), cv2.IMREAD_GRAYSCALE)
 
             if gt_arr is not None and pred_arr is not None:

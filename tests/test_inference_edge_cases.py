@@ -46,18 +46,18 @@ def test_postprocess_multiple_disconnected_components_vectorized():
     prob_map[450:453, 450:453] = 0.9
     prob_map[480:483, 480:483] = 0.9
 
-    clean_mask = engine.post_process_mask(prob_map, min_area_px=50)
+    mat_na_sach = engine.post_process_mask(prob_map, min_area_px=50)
 
     # Dominant lesion and secondary lesion must be kept
-    assert clean_mask[100, 100] == 1
-    assert clean_mask[205, 205] == 1
+    assert mat_na_sach[100, 100] == 1
+    assert mat_na_sach[205, 205] == 1
 
     # All speckles must be eliminated
-    assert clean_mask[301, 301] == 0
-    assert clean_mask[351, 351] == 0
-    assert clean_mask[401, 401] == 0
-    assert clean_mask[451, 451] == 0
-    assert clean_mask[481, 481] == 0
+    assert mat_na_sach[301, 301] == 0
+    assert mat_na_sach[351, 351] == 0
+    assert mat_na_sach[401, 401] == 0
+    assert mat_na_sach[451, 451] == 0
+    assert mat_na_sach[481, 481] == 0
 
 
 def test_postprocess_safety_fallback_when_all_below_threshold():
@@ -71,13 +71,13 @@ def test_postprocess_safety_fallback_when_all_below_threshold():
     # Component B: 15x15 = 225 px (< 500, but largest)
     prob_map[200:215, 200:215] = 0.85
 
-    clean_mask = engine.post_process_mask(prob_map, min_area_px=500)
+    mat_na_sach = engine.post_process_mask(prob_map, min_area_px=500)
 
     # Clinical safety rule: If all components fall below min_area_px,
     # the largest component is retained so faint lesions are never lost.
-    assert clean_mask.sum() == 225
-    assert clean_mask[205, 205] == 1
-    assert clean_mask[55, 55] == 0
+    assert mat_na_sach.sum() == 225
+    assert mat_na_sach[205, 205] == 1
+    assert mat_na_sach[55, 55] == 0
 
 
 def test_morphology_kernel_caching_and_hole_closing():
@@ -105,15 +105,15 @@ def test_morphology_kernel_caching_and_hole_closing():
 def test_calipers_multi_focal_lesions_and_dominance():
     engine = DummyEngine()
 
-    mask = np.zeros((512, 512), dtype=np.uint8)
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
     # Lesion 1 (Dominant): 40x80 rectangle at (100, 100) -> 3200 px
-    mask[100:180, 100:140] = 1
+    mat_na[100:180, 100:140] = 1
 
     # Lesion 2: 20x20 square at (300, 300) -> 400 px
-    mask[300:320, 300:320] = 1
+    mat_na[300:320, 300:320] = 1
 
     pixel_spacing = 0.1  # 0.1 mm per pixel
-    res = engine.extract_calipers_and_measurements(mask, pixel_spacing_mm=pixel_spacing)
+    res = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=pixel_spacing)
 
     assert res["has_lesion"] is True
     assert res["total_lesions"] == 2
@@ -141,13 +141,13 @@ def test_calipers_multi_focal_lesions_and_dominance():
 
 def test_numeric_spacing_safety_and_anomalies():
     engine = DummyEngine()
-    mask = np.zeros((100, 100), dtype=np.uint8)
-    mask[30:70, 30:70] = 1
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
+    mat_na[30:70, 30:70] = 1
 
     anomalous_spacings = [None, 0.0, -0.5, float("nan"), float("inf"), -float("inf")]
 
     for spacing in anomalous_spacings:
-        res = engine.extract_calipers_and_measurements(mask, pixel_spacing_mm=spacing)
+        res = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=spacing)
         assert res["has_lesion"] is True
         assert res["calibrated"] is False
         assert res["max_diameter_mm"] is None
@@ -163,13 +163,13 @@ def test_borderline_probability_thresholding():
     engine = DummyEngine(threshold=0.40)
 
     prob_map = np.full((10, 10), 0.3999, dtype=np.float32)
-    mask = engine.post_process_mask(prob_map, min_area_px=0)
-    assert mask.sum() == 0
+    mat_na = engine.post_process_mask(prob_map, min_area_px=0)
+    assert mat_na.sum() == 0
 
     prob_map[5, 5] = 0.4001
-    mask = engine.post_process_mask(prob_map, min_area_px=0)
-    assert mask.sum() == 1
-    assert mask[5, 5] == 1
+    mat_na = engine.post_process_mask(prob_map, min_area_px=0)
+    assert mat_na.sum() == 1
+    assert mat_na[5, 5] == 1
 
 
 def test_extreme_aspect_ratio_letterbox_preservation():

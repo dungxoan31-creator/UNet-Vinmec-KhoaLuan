@@ -120,14 +120,14 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
         target_max_px = d_max_mm / spacing
         target_orth_px = d_orth_mm / spacing
 
-        mask = np.zeros((512, 512), dtype=np.uint8)
+        mat_na = np.zeros((512, 512), dtype=np.uint8)
 
         if shape_type == "ellipse":
             # Semi-axes in pixels
             axis_major = target_max_px / 2.0
             axis_minor = target_orth_px / 2.0
             cv2.ellipse(
-                mask,
+                mat_na,
                 (int(center[0]), int(center[1])),
                 (int(round(axis_major)), int(round(axis_minor))),
                 int(round(angle_deg)),
@@ -140,16 +140,16 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
             # Oriented rectangle
             rect = (center, (target_max_px, target_orth_px), angle_deg)
             box = cv2.boxPoints(rect).astype(np.int32)
-            cv2.drawContours(mask, [box], 0, 255, -1)
+            cv2.drawContours(mat_na, [box], 0, 255, -1)
             # Smooth corners slightly with morphology
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+            mat_na = cv2.morphologyEx(mat_na, cv2.MORPH_OPEN, kernel)
         elif shape_type == "lobulated":
             # Primary lobe + secondary overlapping lobe
             axis_major = (target_max_px * 0.85) / 2.0
             axis_minor = target_orth_px / 2.0
             cv2.ellipse(
-                mask,
+                mat_na,
                 (int(center[0] - target_max_px * 0.08), int(center[1])),
                 (int(round(axis_major)), int(round(axis_minor))),
                 int(round(angle_deg)),
@@ -159,7 +159,7 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
                 -1,
             )
             cv2.ellipse(
-                mask,
+                mat_na,
                 (int(center[0] + target_max_px * 0.12), int(center[1])),
                 (int(round(axis_major * 0.7)), int(round(axis_minor * 0.8))),
                 int(round(angle_deg + 15)),
@@ -172,7 +172,7 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
             axis_major = target_max_px / 2.0
             axis_minor = target_orth_px / 2.0
             cv2.ellipse(
-                mask,
+                mat_na,
                 (int(center[0]), int(center[1])),
                 (int(round(axis_major)), int(round(axis_minor))),
                 int(round(angle_deg)),
@@ -184,7 +184,7 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
             # Add small perturbation bump
             bump_rad = int(round(axis_minor * 0.3))
             cv2.circle(
-                mask,
+                mat_na,
                 (int(center[0] + axis_major * 0.4), int(center[1] + axis_minor * 0.4)),
                 bump_rad,
                 255,
@@ -192,7 +192,7 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
             )
 
         # Retrieve exact minimum area bounding box of generated ground truth mask
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnts, _ = cv2.findContours(mat_na, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if cnts:
             rect = cv2.minAreaRect(cnts[0])
             gt_max_px = float(max(rect[1]))
@@ -209,7 +209,7 @@ def generate_synthetic_phantoms(n: int = 50, seed: int = 20261030) -> list[dict[
             "pixel_spacing_mm": spacing,
             "gt_max_mm": gt_max_mm,
             "gt_orth_mm": gt_orth_mm,
-            "mask": mask,
+            "mask": mat_na,
         })
 
     return phantoms

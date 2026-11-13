@@ -24,11 +24,11 @@ if str(PROJECT_ROOT) not in sys.path:
 def build_synthetic_image(seed: int = 20261029) -> np.ndarray:
     """Build a deterministic grayscale raster in memory without reading project data."""
     rng = np.random.default_rng(seed)
-    height, width = 480, 640
-    y, x = np.mgrid[0:height, 0:width]
-    depth_falloff = 0.8 - 0.45 * (y / max(height - 1, 1))
+    chieu_cao, chieu_rong = 480, 640
+    y, x = np.mgrid[0:chieu_cao, 0:chieu_rong]
+    depth_falloff = 0.8 - 0.45 * (y / max(chieu_cao - 1, 1))
     scanlines = 8.0 * np.sin(x / 5.0)
-    speckle = rng.normal(0.0, 22.0, size=(height, width))
+    speckle = rng.normal(0.0, 22.0, size=(chieu_cao, chieu_rong))
     signal = 104.0 * depth_falloff + scanlines + speckle
     raster = np.clip(signal, 0, 255).astype(np.uint8)
 

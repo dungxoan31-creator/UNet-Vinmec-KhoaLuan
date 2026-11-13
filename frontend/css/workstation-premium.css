@@ -747,6 +747,18 @@ tbody tr:hover {
   margin: 0 0 24px 0;
 }
 
+.google-signin-mount {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+  margin: 28px 0 12px;
+}
+
+.google-signin-mount iframe {
+  /* Google includes extra iframe width and negative margins around the button. */
+  max-width: none;
+}
+
 .auth-card .field {
   display: flex;
   flex-direction: column;

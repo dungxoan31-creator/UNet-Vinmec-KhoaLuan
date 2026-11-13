@@ -50,14 +50,14 @@ def normalize_grayscale(images: torch.Tensor) -> torch.Tensor:
 
 
 def batch_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[str, torch.Tensor]:
-    predictions = torch.sigmoid(logits) >= 0.5
+    danh_sach_du_doan = torch.sigmoid(logits) >= 0.5
     truth = targets >= 0.5
-    predictions = predictions.flatten(1)
+    danh_sach_du_doan = danh_sach_du_doan.flatten(1)
     truth = truth.flatten(1)
-    tp = (predictions & truth).sum(1).float()
-    fp = (predictions & ~truth).sum(1).float()
-    fn = (~predictions & truth).sum(1).float()
-    tn = (~predictions & ~truth).sum(1).float()
+    tp = (danh_sach_du_doan & truth).sum(1).float()
+    fp = (danh_sach_du_doan & ~truth).sum(1).float()
+    fn = (~danh_sach_du_doan & truth).sum(1).float()
+    tn = (~danh_sach_du_doan & ~truth).sum(1).float()
     dice_denominator = 2 * tp + fp + fn
     union = tp + fp + fn
     return {
@@ -94,14 +94,14 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None) -> 
     context = torch.enable_grad if training else torch.no_grad
     with context():
         for batch in loader:
-            images = normalize_grayscale(batch["image"].to(device, non_blocking=True))
-            masks = batch["mask"].to(device, non_blocking=True)
+            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
 
             with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-                logits = model(images)
-                loss = criterion(logits, masks)
+                logits = model(danh_sach_anh)
+                loss = criterion(logits, danh_sach_mat_na)
 
             if training:
                 scaler.scale(loss).backward()
@@ -110,9 +110,9 @@ def run_epoch(model, loader, criterion, device, optimizer=None, scaler=None) -> 
                 scaler.update()
                 optimizer_steps += scaler.get_scale() >= previous_scale
 
-            count = images.shape[0]
+            count = danh_sach_anh.shape[0]
             total_loss += loss.detach().item() * count
-            for name, value in batch_metrics(logits.detach(), masks).items():
+            for name, value in batch_metrics(logits.detach(), danh_sach_mat_na).items():
                 metrics[name].extend(value.float().cpu().tolist())
 
     return {
@@ -146,13 +146,13 @@ def train(
     train_csv = split_dir / "train.csv"
     val_csv = split_dir / "val.csv"
     test_csv = split_dir / "test.csv"
-    train_dataset = OvarianUltrasoundDataset(str(train_csv), is_train=True, seed=seed)
-    val_dataset = OvarianUltrasoundDataset(str(val_csv), is_train=False)
-    validate_splits(train_dataset, val_dataset, manifest)
+    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(train_csv), is_train=True, seed=seed)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(val_csv), is_train=False)
+    validate_splits(tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest)
 
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
-        train_dataset,
+        tap_du_lieu_huan_luyen,
         batch_size=batch_size,
         shuffle=True,
         num_workers=0,
@@ -160,7 +160,7 @@ def train(
         generator=generator,
     )
     val_loader = DataLoader(
-        val_dataset,
+        tap_du_lieu_kiem_dinh,
         batch_size=batch_size,
         shuffle=False,
         num_workers=0,
@@ -168,24 +168,24 @@ def train(
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model(pretrained=True).to(device)
+    mo_hinh = build_model(pretrained=True).to(device)
     criterion = ComboLoss(bce_weight=0.5, dice_weight=0.5)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     best_path = output_dir / "unetplusplus_resnet34_best.pth"
     last_path = output_dir / "unetplusplus_resnet34_last.pth"
-    history = []
+    lich_su = []
     best_dice = -1.0
     best_epoch = 0
     no_improvement = 0
     started = time.perf_counter()
 
     for epoch in range(1, epochs + 1):
-        train_stats = run_epoch(model, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(model, val_loader, criterion, device)
+        train_stats = run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_stats = run_epoch(mo_hinh, val_loader, criterion, device)
         if train_stats["optimizer_steps"]:
             scheduler.step()
         improved = val_stats["dice"] > best_dice
@@ -193,19 +193,19 @@ def train(
             best_dice = val_stats["dice"]
             best_epoch = epoch
             no_improvement = 0
-            torch.save(model.state_dict(), best_path)
+            torch.save(mo_hinh.state_dict(), best_path)
         else:
             no_improvement += 1
-        torch.save(model.state_dict(), last_path)
-        record = {
+        torch.save(mo_hinh.state_dict(), last_path)
+        ban_ghi = {
             "epoch": epoch,
             "train": train_stats,
             "validation": val_stats,
             "learning_rate": optimizer.param_groups[0]["lr"],
             "is_best": improved,
         }
-        history.append(record)
-        (output_dir / "training_history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        lich_su.append(ban_ghi)
+        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"epoch={epoch:02d}/{epochs} train_dice={train_stats['dice']:.4f} "
             f"val_dice={val_stats['dice']:.4f} val_iou={val_stats['iou']:.4f} "
@@ -225,7 +225,7 @@ def train(
         "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
         "batch_size": batch_size,
         "epochs_requested": epochs,
-        "epochs_completed": len(history),
+        "epochs_completed": len(lich_su),
         "patience": patience,
         "learning_rate": learning_rate,
         "optimizer": "AdamW(weight_decay=1e-4)",
@@ -240,8 +240,8 @@ def train(
         "split_integrity": split_integrity,
         "split_level": "image-level",
         "patient_level_independence_verified": False,
-        "train_count": len(train_dataset),
-        "validation_count": len(val_dataset),
+        "train_count": len(tap_du_lieu_huan_luyen),
+        "validation_count": len(tap_du_lieu_kiem_dinh),
         "test_split_integrity_inspected": split_integrity["test_split_integrity_inspected"],
         "test_split_used_for_training_or_selection": False,
         "train_csv_sha256": sha256_file(train_csv),
@@ -251,8 +251,8 @@ def train(
         "baseline_standard_unet_validation_dice": BASELINE_VALIDATION_DICE,
         "best_epoch": best_epoch,
         "split_validation_note": "image-level source image/mask integrity checked; patient identity unavailable",
-        "train_metrics_at_best_epoch": history[best_epoch - 1]["train"],
-        "best_validation": history[best_epoch - 1]["validation"],
+        "train_metrics_at_best_epoch": lich_su[best_epoch - 1]["train"],
+        "best_validation": lich_su[best_epoch - 1]["validation"],
         "duration_seconds": round(duration, 2),
         "best_checkpoint": str(best_path),
         "best_checkpoint_sha256": sha256_file(best_path),

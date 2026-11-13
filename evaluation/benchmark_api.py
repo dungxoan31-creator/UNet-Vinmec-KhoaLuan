@@ -36,8 +36,8 @@ def milestone_1_validation_case(root: Path) -> dict[str, str]:
 
 def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
     root = Path(__file__).resolve().parents[1]
-    case = milestone_1_validation_case(root)
-    image_path = root / case["image_path"]
+    ca_benh = milestone_1_validation_case(root)
+    duong_dan_anh = root / ca_benh["image_path"]
     adapter = model_registry.get_primary_adapter()
     if not adapter.is_loaded:
         raise RuntimeError("Selected checkpoint is unavailable or its checksum does not match")
@@ -60,18 +60,18 @@ def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
         app.dependency_overrides[get_db] = temporary_db
         try:
             with TestClient(app) as client:
-                with image_path.open("rb") as image:
+                with duong_dan_anh.open("rb") as anh:
                     uploaded = client.post(
-                        "/api/upload", files={"file": (image_path.name, image, "image/jpeg")}
+                        "/api/upload", files={"file": (duong_dan_anh.name, anh, "image/jpeg")}
                     )
                 uploaded.raise_for_status()
-                image_id = uploaded.json()["image_id"]
+                ma_anh = uploaded.json()["image_id"]
                 durations_ms = []
                 for iteration in range(6):
                     started = perf_counter()
-                    response = client.post(f"/api/predict/{image_id}")
+                    phan_hoi = client.post(f"/api/predict/{ma_anh}")
                     duration_ms = (perf_counter() - started) * 1000
-                    response.raise_for_status()
+                    phan_hoi.raise_for_status()
                     if iteration:
                         durations_ms.append(duration_ms)
         finally:
@@ -81,7 +81,7 @@ def main(output: Path = Path("evaluation/api_latency_validation.json")) -> None:
 
     result = {
         "split": "val",
-        "case_id": case["case_id"],
+        "case_id": ca_benh["case_id"],
         "source_split_csv": "ai_training/splits/val.csv",
         "checkpoint_sha256": hashlib.sha256(Path(adapter.weights_path).read_bytes()).hexdigest(),
         "device": adapter.device,

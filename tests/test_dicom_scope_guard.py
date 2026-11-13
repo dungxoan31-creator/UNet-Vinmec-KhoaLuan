@@ -101,39 +101,39 @@ def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_
     from backend.app.routers import inference
     from backend.db.database import ImageModel
 
-    source = pydicom.dcmread(BytesIO(make_dicom("US")))
-    source.PatientName = "SYNTHETIC^PATIENT_SENTINEL"
-    source.PatientID = "SYNTHETIC-PID-SENTINEL"
-    source.PatientAddress = "SYNTHETIC-ADDRESS-SENTINEL"
-    source.PatientAge = "045Y"
-    source.PatientSex = "F"
-    source.InstitutionName = "SYNTHETIC-INSTITUTION-SENTINEL"
-    source.InstitutionAddress = "SYNTHETIC-INSTITUTION-ADDRESS-SENTINEL"
-    source.InstitutionalDepartmentName = "SYNTHETIC-DEPARTMENT-SENTINEL"
-    source.StationName = "STN-SYNTH-01"
-    source.ReferringPhysicianName = "SYNTHETIC^PHYSICIAN_SENTINEL"
-    source.OperatorsName = "SYNTHETIC^OPERATOR_SENTINEL"
-    source.AccessionNumber = "ACC-SYNTH-01"
-    source.StudyDescription = "SYNTHETIC-STUDY-DESCRIPTION-SENTINEL"
-    source.StudyDate = "20261021"
-    source.StudyTime = "101112"
-    source.BurnedInAnnotation = "NO"
-    source.file_meta.SourceApplicationEntityTitle = "US-ROOM-01"
-    source.file_meta.ImplementationClassUID = generate_uid()
-    source.file_meta.ImplementationVersionName = "SRC-IMPL-01"
-    source.FrameOfReferenceUID = generate_uid()
-    source.PatientIdentityRemoved = "YES"
+    nguon = pydicom.dcmread(BytesIO(make_dicom("US")))
+    nguon.PatientName = "SYNTHETIC^PATIENT_SENTINEL"
+    nguon.PatientID = "SYNTHETIC-PID-SENTINEL"
+    nguon.PatientAddress = "SYNTHETIC-ADDRESS-SENTINEL"
+    nguon.PatientAge = "045Y"
+    nguon.PatientSex = "F"
+    nguon.InstitutionName = "SYNTHETIC-INSTITUTION-SENTINEL"
+    nguon.InstitutionAddress = "SYNTHETIC-INSTITUTION-ADDRESS-SENTINEL"
+    nguon.InstitutionalDepartmentName = "SYNTHETIC-DEPARTMENT-SENTINEL"
+    nguon.StationName = "STN-SYNTH-01"
+    nguon.ReferringPhysicianName = "SYNTHETIC^PHYSICIAN_SENTINEL"
+    nguon.OperatorsName = "SYNTHETIC^OPERATOR_SENTINEL"
+    nguon.AccessionNumber = "ACC-SYNTH-01"
+    nguon.StudyDescription = "SYNTHETIC-STUDY-DESCRIPTION-SENTINEL"
+    nguon.StudyDate = "20261021"
+    nguon.StudyTime = "101112"
+    nguon.BurnedInAnnotation = "NO"
+    nguon.file_meta.SourceApplicationEntityTitle = "US-ROOM-01"
+    nguon.file_meta.ImplementationClassUID = generate_uid()
+    nguon.file_meta.ImplementationVersionName = "SRC-IMPL-01"
+    nguon.FrameOfReferenceUID = generate_uid()
+    nguon.PatientIdentityRemoved = "YES"
     original_uids = {
-        keyword: getattr(source, keyword)
+        keyword: getattr(nguon, keyword)
         for keyword in ("StudyInstanceUID", "SeriesInstanceUID", "SOPInstanceUID", "FrameOfReferenceUID")
     }
-    source.add_new(0x00111010, "LO", "PRIVATE-SENTINEL")
+    nguon.add_new(0x00111010, "LO", "PRIVATE-SENTINEL")
     nested = Dataset()
     nested.add_new(0x00111010, "LO", "NESTED-PRIVATE-SENTINEL")
-    source.ReferencedPerformedProcedureStepSequence = Sequence([nested])
-    original_pixels = source.PixelData
+    nguon.ReferencedPerformedProcedureStepSequence = Sequence([nested])
+    original_pixels = nguon.PixelData
     payload = BytesIO()
-    source.save_as(payload)
+    nguon.save_as(payload)
 
     engine = create_engine(f"sqlite:///{tmp_path / 'dicom-privacy.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -146,17 +146,17 @@ def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_
     app.dependency_overrides[get_db] = temporary_db
     try:
         with TestClient(app) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={"file": ("patient.dcm", payload.getvalue(), "application/dicom")},
             )
 
-        assert response.status_code == 200, response.text
-        response_data = response.json()
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        response_data = phan_hoi.json()
         with Session(engine) as db:
-            record = db.get(ImageModel, response_data["image_id"])
-            assert record.calibration_source == "DICOM"
-            stored = pydicom.dcmread(record.raw_path)
+            ban_ghi = db.get(ImageModel, response_data["image_id"])
+            assert ban_ghi.calibration_source == "DICOM"
+            stored = pydicom.dcmread(ban_ghi.raw_path)
 
         assert "PatientName" not in stored
         assert "PatientID" not in stored
@@ -211,13 +211,13 @@ def test_upload_rejects_dicom_with_unreviewed_burned_in_annotation(
     from backend.app.routers import inference
     from backend.db.database import ImageModel
 
-    source = pydicom.dcmread(BytesIO(make_dicom("US")))
+    nguon = pydicom.dcmread(BytesIO(make_dicom("US")))
     if burned_in_annotation is None:
-        del source.BurnedInAnnotation
+        del nguon.BurnedInAnnotation
     else:
-        source.BurnedInAnnotation = burned_in_annotation
+        nguon.BurnedInAnnotation = burned_in_annotation
     payload = BytesIO()
-    source.save_as(payload)
+    nguon.save_as(payload)
 
     engine = create_engine(f"sqlite:///{tmp_path / 'dicom-burned-in.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -232,13 +232,13 @@ def test_upload_rejects_dicom_with_unreviewed_burned_in_annotation(
     app.dependency_overrides[get_db] = temporary_db
     try:
         with TestClient(app) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={"file": ("patient.dcm", payload.getvalue(), "application/dicom")},
             )
 
-        assert response.status_code == 422
-        assert "định danh trong pixel" in response.json()["detail"].lower()
+        assert phan_hoi.status_code == 422
+        assert "định danh trong pixel" in phan_hoi.json()["detail"].lower()
         with Session(engine) as db:
             assert db.query(ImageModel).count() == 0
         assert list(upload_dir.iterdir()) == []
@@ -266,15 +266,15 @@ def test_upload_rejects_dicom_outside_2d_ultrasound_scope(tmp_path, monkeypatch,
     app.dependency_overrides[get_db] = temporary_db
     try:
         with TestClient(app) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload", files={"file": ("test.dcm", make_dicom(modality, frames), "application/dicom")}
             )
-        assert response.status_code == expected, response.text
+        assert phan_hoi.status_code == expected, phan_hoi.text
         if expected == 400:
-            assert "siêu âm 2D" in response.json()["detail"]
+            assert "siêu âm 2D" in phan_hoi.json()["detail"]
             assert not list(tmp_path.glob("*.dcm"))
         else:
-            metadata = response.json()["dicom_metadata"]
+            metadata = phan_hoi.json()["dicom_metadata"]
             assert metadata["modality"] == "US"
             assert metadata["number_of_frames"] == 1
             assert set(metadata) == {
@@ -297,9 +297,9 @@ def test_upload_rejects_dicom_outside_2d_ultrasound_scope(tmp_path, monkeypatch,
 def test_existing_non_ultrasound_dicom_is_not_decoded_for_inference(tmp_path):
     from backend.app.routers.inference import decode_ultrasound_image
 
-    file_path = tmp_path / "old_mr.dcm"
-    file_path.write_bytes(make_dicom("MR"))
-    assert decode_ultrasound_image(str(file_path), grayscale=True) is None
+    duong_dan_tep = tmp_path / "old_mr.dcm"
+    duong_dan_tep.write_bytes(make_dicom("MR"))
+    assert decode_ultrasound_image(str(duong_dan_tep), grayscale=True) is None
 
 
 def test_upload_rejects_oversized_dicom_dimensions_before_pixel_decode(tmp_path, monkeypatch):
@@ -327,7 +327,7 @@ def test_upload_rejects_oversized_dicom_dimensions_before_pixel_decode(tmp_path,
                 rows=5001,
                 columns=5000,
             )
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={
                     "file": (
@@ -342,8 +342,8 @@ def test_upload_rejects_oversized_dicom_dimensions_before_pixel_decode(tmp_path,
                 files={"file": ("oversized.dcm", oversized, "application/dicom")},
             )
 
-        assert response.status_code == 413, response.text
-        assert "25 triệu pixels" in response.json()["detail"]
+        assert phan_hoi.status_code == 413, phan_hoi.text
+        assert "25 triệu pixels" in phan_hoi.json()["detail"]
         assert metadata_response.status_code == 413, metadata_response.text
         assert "25 triệu pixels" in metadata_response.json()["detail"]
         with Session(engine) as db:
@@ -362,8 +362,8 @@ def test_unsupported_dicom_sample_count_is_rejected_before_pixel_decode(
 
     from backend.services.image_service import decode_ultrasound_image
 
-    file_path = tmp_path / "invalid-samples.dcm"
-    file_path.write_bytes(b"mocked DICOM reader")
+    duong_dan_tep = tmp_path / "invalid-samples.dcm"
+    duong_dan_tep.write_bytes(b"mocked DICOM reader")
     pixel_array_accessed = []
 
     class FakeDicom:
@@ -383,7 +383,7 @@ def test_unsupported_dicom_sample_count_is_rejected_before_pixel_decode(
 
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: FakeDicom())
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
     assert pixel_array_accessed == []
 
 
@@ -395,8 +395,8 @@ def test_unsupported_dicom_bit_depth_is_rejected_before_pixel_decode(
 
     from backend.services.image_service import decode_ultrasound_image
 
-    file_path = tmp_path / "invalid-bit-depth.dcm"
-    file_path.write_bytes(b"mocked DICOM reader")
+    duong_dan_tep = tmp_path / "invalid-bit-depth.dcm"
+    duong_dan_tep.write_bytes(b"mocked DICOM reader")
     pixel_array_accessed = []
 
     class FakeDicom:
@@ -417,7 +417,7 @@ def test_unsupported_dicom_bit_depth_is_rejected_before_pixel_decode(
 
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: FakeDicom())
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
     assert pixel_array_accessed == []
 
 
@@ -428,8 +428,8 @@ def test_dicom_photometric_interpretation_must_match_sample_count_before_decode(
 
     from backend.services.image_service import decode_ultrasound_image
 
-    file_path = tmp_path / "invalid-photometric-samples.dcm"
-    file_path.write_bytes(b"mocked DICOM reader")
+    duong_dan_tep = tmp_path / "invalid-photometric-samples.dcm"
+    duong_dan_tep.write_bytes(b"mocked DICOM reader")
     pixel_array_accessed = []
 
     class FakeDicom:
@@ -450,7 +450,7 @@ def test_dicom_photometric_interpretation_must_match_sample_count_before_decode(
 
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: FakeDicom())
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
     assert pixel_array_accessed == []
 
 
@@ -459,18 +459,18 @@ def test_monochrome1_pixels_are_inverted_for_grayscale_display(tmp_path):
 
     from backend.services.image_service import decode_ultrasound_image
 
-    source_pixels = np.array([[0, 64], [128, 255]], dtype=np.uint8)
+    diem_anh_nguon = np.array([[0, 64], [128, 255]], dtype=np.uint8)
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
-    dicom.Rows, dicom.Columns = source_pixels.shape
+    dicom.Rows, dicom.Columns = diem_anh_nguon.shape
     dicom.PhotometricInterpretation = "MONOCHROME1"
-    dicom.PixelData = source_pixels.tobytes()
-    file_path = tmp_path / "monochrome1.dcm"
-    dicom.save_as(file_path)
+    dicom.PixelData = diem_anh_nguon.tobytes()
+    duong_dan_tep = tmp_path / "monochrome1.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    decoded = decode_ultrasound_image(str(file_path), grayscale=True)
+    decoded = decode_ultrasound_image(str(duong_dan_tep), grayscale=True)
 
     assert decoded.dtype == np.uint8
-    assert np.array_equal(decoded, 255 - source_pixels)
+    assert np.array_equal(decoded, 255 - diem_anh_nguon)
 
 
 @pytest.mark.parametrize(
@@ -524,11 +524,11 @@ def test_invalid_dicom_pixel_module_header_is_rejected_before_pixel_decode(
         else:
             monkeypatch.setattr(FakeDicom, key, value)
 
-    file_path = tmp_path / "invalid-pixel-module.dcm"
-    file_path.write_bytes(b"mocked DICOM reader")
+    duong_dan_tep = tmp_path / "invalid-pixel-module.dcm"
+    duong_dan_tep.write_bytes(b"mocked DICOM reader")
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: FakeDicom())
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
     assert pixel_array_accessed == []
 
 
@@ -541,8 +541,8 @@ def test_dicom_with_excess_pixel_frames_and_incorrect_frame_count_is_rejected(
 ):
     from backend.services.image_service import decode_ultrasound_image
 
-    file_path = tmp_path / "undeclared-multiframe.dcm"
-    file_path.write_bytes(
+    duong_dan_tep = tmp_path / "undeclared-multiframe.dcm"
+    duong_dan_tep.write_bytes(
         make_dicom(
             "US",
             frames=2,
@@ -552,7 +552,7 @@ def test_dicom_with_excess_pixel_frames_and_incorrect_frame_count_is_rejected(
     )
 
     with pytest.warns(UserWarning, match="sufficient to contain 2 frames"):
-        assert decode_ultrasound_image(str(file_path), grayscale=True) is None
+        assert decode_ultrasound_image(str(duong_dan_tep), grayscale=True) is None
 
 
 def test_upload_rejects_dicom_with_missing_pixel_data_and_removes_temp_file(tmp_path, monkeypatch):
@@ -564,7 +564,7 @@ def test_upload_rejects_dicom_with_missing_pixel_data_and_removes_temp_file(tmp_
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(upload_dir))
 
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/upload",
             files={
                 "file": (
@@ -575,17 +575,17 @@ def test_upload_rejects_dicom_with_missing_pixel_data_and_removes_temp_file(tmp_
             },
         )
 
-    assert response.status_code == 400
-    assert "File có thể bị hỏng" in response.json()["detail"]
+    assert phan_hoi.status_code == 400
+    assert "File có thể bị hỏng" in phan_hoi.json()["detail"]
     assert list(upload_dir.iterdir()) == []
 
 
 def test_anisotropic_dicom_spacing_is_not_reduced_to_one_scalar(tmp_path):
     from backend.app.routers.inference import extract_dicom_calibration_spacing
 
-    file_path = tmp_path / "anisotropic.dcm"
-    file_path.write_bytes(make_dicom("US", spacing=(0.25, 0.5)))
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    duong_dan_tep = tmp_path / "anisotropic.dcm"
+    duong_dan_tep.write_bytes(make_dicom("US", spacing=(0.25, 0.5)))
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 def test_synthetic_zero_pixel_spacing_stays_uncalibrated(tmp_path):
@@ -596,11 +596,11 @@ def test_synthetic_zero_pixel_spacing_stays_uncalibrated(tmp_path):
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
     dicom.PixelSpacing = [0, 0]
-    file_path = tmp_path / "synthetic-zero-spacing.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "synthetic-zero-spacing.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
-    assert get_automatic_calibration(str(file_path)) == {
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
+    assert get_automatic_calibration(str(duong_dan_tep)) == {
         "pixel_spacing_mm": 0.1,
         "calibrated": False,
         "source": "default_uncalibrated",
@@ -637,11 +637,11 @@ def test_image_service_owns_shared_dicom_decode_and_spacing_validation(tmp_path)
         validate_pixel_spacing,
     )
 
-    file_path = tmp_path / "shared-service.dcm"
-    file_path.write_bytes(make_dicom("US", spacing=(0.25, 0.25), rows=16, columns=16))
+    duong_dan_tep = tmp_path / "shared-service.dcm"
+    duong_dan_tep.write_bytes(make_dicom("US", spacing=(0.25, 0.25), rows=16, columns=16))
 
-    assert decode_ultrasound_image(str(file_path), grayscale=True).shape == (16, 16)
-    assert extract_dicom_calibration_spacing(str(file_path)) == 0.25
+    assert decode_ultrasound_image(str(duong_dan_tep), grayscale=True).shape == (16, 16)
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) == 0.25
     with pytest.raises(ValueError, match="finite"):
         validate_pixel_spacing(float("nan"))
 
@@ -656,14 +656,14 @@ def test_dicom_without_pixel_spacing_decodes_without_claiming_physical_scale(tmp
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US", rows=16, columns=16)))
     del dicom.PixelSpacing
-    file_path = tmp_path / "missing-pixel-spacing.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "missing-pixel-spacing.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    decoded = decode_ultrasound_image(str(file_path), grayscale=True)
+    decoded = decode_ultrasound_image(str(duong_dan_tep), grayscale=True)
 
     assert decoded is not None
     assert decoded.shape == (16, 16)
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 @pytest.mark.parametrize("spacing", [1e-5, 1e150])
@@ -676,10 +676,10 @@ def test_dicom_pixel_spacing_outside_safe_measurement_range_is_unset(
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
     dicom.PixelSpacing = [spacing, spacing]
-    file_path = tmp_path / "unsafe-pixel-spacing.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "unsafe-pixel-spacing.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 @pytest.mark.parametrize("delta_cm", [1e-6, 1e150])
@@ -693,19 +693,19 @@ def test_dicom_region_spacing_outside_safe_measurement_range_is_unset(
     from backend.services.image_service import extract_dicom_calibration_spacing
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
-    region = Dataset()
-    region.RegionSpatialFormat = 1
-    region.PhysicalUnitsXDirection = 3
-    region.PhysicalUnitsYDirection = 3
-    region.PhysicalDeltaX = delta_cm
-    region.PhysicalDeltaY = delta_cm
-    region.RegionLocationMinX0 = region.RegionLocationMinY0 = 0
-    region.RegionLocationMaxX1 = region.RegionLocationMaxY1 = 15
-    dicom.SequenceOfUltrasoundRegions = Sequence([region])
-    file_path = tmp_path / "unsafe-region-spacing.dcm"
-    dicom.save_as(file_path)
+    vung = Dataset()
+    vung.RegionSpatialFormat = 1
+    vung.PhysicalUnitsXDirection = 3
+    vung.PhysicalUnitsYDirection = 3
+    vung.PhysicalDeltaX = delta_cm
+    vung.PhysicalDeltaY = delta_cm
+    vung.RegionLocationMinX0 = vung.RegionLocationMinY0 = 0
+    vung.RegionLocationMaxX1 = vung.RegionLocationMaxY1 = 15
+    dicom.SequenceOfUltrasoundRegions = Sequence([vung])
+    duong_dan_tep = tmp_path / "unsafe-region-spacing.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 def test_palette_color_dicom_applies_palette_luts_before_returning_pixels(tmp_path):
@@ -723,15 +723,15 @@ def test_palette_color_dicom_applies_palette_luts_before_returning_pixels(tmp_pa
     dicom.RedPaletteColorLookupTableData = bytes([0, 255, 0, 0])
     dicom.GreenPaletteColorLookupTableData = bytes([0, 0, 255, 0])
     dicom.BluePaletteColorLookupTableData = bytes([255, 0, 0, 0])
-    pixels = np.zeros((16, 16), dtype=np.uint8)
-    pixels[0, :3] = [0, 1, 2]
-    dicom.PixelData = pixels.tobytes()
+    diem_anh = np.zeros((16, 16), dtype=np.uint8)
+    diem_anh[0, :3] = [0, 1, 2]
+    dicom.PixelData = diem_anh.tobytes()
 
-    file_path = tmp_path / "palette-color.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "palette-color.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    decoded = decode_ultrasound_image(str(file_path))
-    grayscale = decode_ultrasound_image(str(file_path), grayscale=True)
+    decoded = decode_ultrasound_image(str(duong_dan_tep))
+    grayscale = decode_ultrasound_image(str(duong_dan_tep), grayscale=True)
 
     assert decoded.shape == (16, 16, 3)
     assert decoded[0, :3].tolist() == [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
@@ -745,10 +745,10 @@ def test_palette_color_dicom_without_luts_is_rejected(tmp_path):
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
     dicom.PhotometricInterpretation = "PALETTE COLOR"
-    file_path = tmp_path / "palette-no-lut.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "palette-no-lut.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
 
 
 def test_palette_color_16bit_lut_is_scaled_to_display_range(tmp_path):
@@ -768,14 +768,14 @@ def test_palette_color_16bit_lut_is_scaled_to_display_range(tmp_path):
     dicom.BluePaletteColorLookupTableData = np.array([65535, 0, 0, 0], dtype="<u2").tobytes()
     dicom.BitsAllocated = dicom.BitsStored = 16
     dicom.HighBit = 15
-    pixels = np.zeros((16, 16), dtype=np.uint16)
-    pixels[0, :3] = [0, 1, 2]
-    dicom.PixelData = pixels.tobytes()
+    diem_anh = np.zeros((16, 16), dtype=np.uint16)
+    diem_anh[0, :3] = [0, 1, 2]
+    dicom.PixelData = diem_anh.tobytes()
 
-    file_path = tmp_path / "palette-color-16bit.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "palette-color-16bit.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    decoded = decode_ultrasound_image(str(file_path))
+    decoded = decode_ultrasound_image(str(duong_dan_tep))
 
     assert decoded.dtype == np.uint8
     assert decoded[0, :3].tolist() == [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
@@ -795,10 +795,10 @@ def test_ybr_full_dicom_uses_opencv_bgr_channel_order(tmp_path):
     rgb[0, :3] = [[0, 0, 255], [255, 0, 0], [0, 255, 0]]
     dicom.PixelData = convert_color_space(rgb, "RGB", "YBR_FULL").tobytes()
 
-    file_path = tmp_path / "ybr-full.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "ybr-full.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    decoded = decode_ultrasound_image(str(file_path))
+    decoded = decode_ultrasound_image(str(duong_dan_tep))
 
     assert decoded.shape == (16, 16, 3)
     expected_bgr = rgb[0, :3, ::-1]
@@ -838,11 +838,11 @@ def test_legacy_pydicom_ybr_full_pixels_are_converted_to_opencv_bgr(
             pixel_array_accessed.append(True)
             return ybr
 
-    file_path = tmp_path / "legacy-ybr-full.dcm"
-    file_path.write_bytes(b"legacy DICOM test double")
+    duong_dan_tep = tmp_path / "legacy-ybr-full.dcm"
+    duong_dan_tep.write_bytes(b"legacy DICOM test double")
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: LegacyDicom())
 
-    decoded = decode_ultrasound_image(str(file_path))
+    decoded = decode_ultrasound_image(str(duong_dan_tep))
 
     assert pixel_array_accessed == [True]
     assert decoded.shape == (16, 16, 3)
@@ -876,11 +876,11 @@ def test_unverified_ybr_transfer_colors_are_rejected_before_pixel_decode(
             pixel_array_accessed.append(True)
             return np.zeros((16, 16, 3), dtype=np.uint8)
 
-    file_path = tmp_path / "unsupported-ybr.dcm"
-    file_path.write_bytes(b"unsupported YBR test double")
+    duong_dan_tep = tmp_path / "unsupported-ybr.dcm"
+    duong_dan_tep.write_bytes(b"unsupported YBR test double")
     monkeypatch.setattr(pydicom, "dcmread", lambda _path: UnsupportedYbrDicom())
 
-    assert decode_ultrasound_image(str(file_path)) is None
+    assert decode_ultrasound_image(str(duong_dan_tep)) is None
     assert pixel_array_accessed == []
 
 
@@ -898,22 +898,22 @@ def test_spectral_doppler_time_axis_is_not_used_as_image_spacing(tmp_path):
     from backend.services.image_service import extract_dicom_calibration_spacing
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
-    region = Dataset()
-    region.RegionSpatialFormat = 3  # Spectral Doppler
-    region.RegionDataType = 3  # Pulsed wave Doppler
-    region.RegionFlags = 0
-    region.PhysicalUnitsXDirection = 4  # seconds
-    region.PhysicalUnitsYDirection = 7  # cm/sec
-    region.PhysicalDeltaX = 0.05
-    region.PhysicalDeltaY = -0.05
-    region.RegionLocationMinX0 = region.RegionLocationMinY0 = 0
-    region.RegionLocationMaxX1 = region.RegionLocationMaxY1 = 15
-    dicom.SequenceOfUltrasoundRegions = Sequence([region])
+    vung = Dataset()
+    vung.RegionSpatialFormat = 3  # Spectral Doppler
+    vung.RegionDataType = 3  # Pulsed wave Doppler
+    vung.RegionFlags = 0
+    vung.PhysicalUnitsXDirection = 4  # seconds
+    vung.PhysicalUnitsYDirection = 7  # cm/sec
+    vung.PhysicalDeltaX = 0.05
+    vung.PhysicalDeltaY = -0.05
+    vung.RegionLocationMinX0 = vung.RegionLocationMinY0 = 0
+    vung.RegionLocationMaxX1 = vung.RegionLocationMaxY1 = 15
+    dicom.SequenceOfUltrasoundRegions = Sequence([vung])
 
-    file_path = tmp_path / "spectral-doppler.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "spectral-doppler.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 @pytest.mark.parametrize("bounds", [None, (2, 2, 13, 13)])
@@ -925,25 +925,25 @@ def test_ultrasound_region_spacing_is_not_applied_outside_its_declared_bounds(tm
     from backend.services.image_service import extract_dicom_calibration_spacing
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
-    region = Dataset()
-    region.RegionSpatialFormat = 1
-    region.PhysicalUnitsXDirection = 3
-    region.PhysicalUnitsYDirection = 3
-    region.PhysicalDeltaX = 0.025
-    region.PhysicalDeltaY = 0.025
+    vung = Dataset()
+    vung.RegionSpatialFormat = 1
+    vung.PhysicalUnitsXDirection = 3
+    vung.PhysicalUnitsYDirection = 3
+    vung.PhysicalDeltaX = 0.025
+    vung.PhysicalDeltaY = 0.025
     if bounds is not None:
         (
-            region.RegionLocationMinX0,
-            region.RegionLocationMinY0,
-            region.RegionLocationMaxX1,
-            region.RegionLocationMaxY1,
+            vung.RegionLocationMinX0,
+            vung.RegionLocationMinY0,
+            vung.RegionLocationMaxX1,
+            vung.RegionLocationMaxY1,
         ) = bounds
-    dicom.SequenceOfUltrasoundRegions = Sequence([region])
+    dicom.SequenceOfUltrasoundRegions = Sequence([vung])
 
-    file_path = tmp_path / "partial-region.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "partial-region.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 def test_ultrasound_region_spacing_is_ambiguous_when_multiple_regions_exist(tmp_path):
@@ -973,10 +973,10 @@ def test_ultrasound_region_spacing_is_ambiguous_when_multiple_regions_exist(tmp_
     time_region.RegionLocationMaxX1 = time_region.RegionLocationMaxY1 = 15
     dicom.SequenceOfUltrasoundRegions = Sequence([tissue, time_region])
 
-    file_path = tmp_path / "multiple-regions.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "multiple-regions.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) is None
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) is None
 
 
 def test_single_full_frame_spatial_region_provides_isotropic_spacing(tmp_path):
@@ -987,20 +987,20 @@ def test_single_full_frame_spatial_region_provides_isotropic_spacing(tmp_path):
     from backend.services.image_service import extract_dicom_calibration_spacing
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US", rows=16, columns=16)))
-    region = Dataset()
-    region.RegionSpatialFormat = 1
-    region.PhysicalUnitsXDirection = 3
-    region.PhysicalUnitsYDirection = 3
-    region.PhysicalDeltaX = 0.025
-    region.PhysicalDeltaY = 0.025
-    region.RegionLocationMinX0 = region.RegionLocationMinY0 = 0
-    region.RegionLocationMaxX1 = region.RegionLocationMaxY1 = 15
-    dicom.SequenceOfUltrasoundRegions = Sequence([region])
+    vung = Dataset()
+    vung.RegionSpatialFormat = 1
+    vung.PhysicalUnitsXDirection = 3
+    vung.PhysicalUnitsYDirection = 3
+    vung.PhysicalDeltaX = 0.025
+    vung.PhysicalDeltaY = 0.025
+    vung.RegionLocationMinX0 = vung.RegionLocationMinY0 = 0
+    vung.RegionLocationMaxX1 = vung.RegionLocationMaxY1 = 15
+    dicom.SequenceOfUltrasoundRegions = Sequence([vung])
 
-    file_path = tmp_path / "full-frame-region.dcm"
-    dicom.save_as(file_path)
+    duong_dan_tep = tmp_path / "full-frame-region.dcm"
+    dicom.save_as(duong_dan_tep)
 
-    assert extract_dicom_calibration_spacing(str(file_path)) == 0.25
+    assert extract_dicom_calibration_spacing(str(duong_dan_tep)) == 0.25
 
 
 @pytest.mark.parametrize(
@@ -1020,15 +1020,15 @@ def test_upload_keeps_unverified_dicom_calibration_unset(
 
     dicom = pydicom.dcmread(BytesIO(make_dicom("US")))
     if calibration_case == "partial_region":
-        region = Dataset()
-        region.RegionSpatialFormat = 1
-        region.PhysicalUnitsXDirection = 3
-        region.PhysicalUnitsYDirection = 3
-        region.PhysicalDeltaX = 0.025
-        region.PhysicalDeltaY = 0.025
-        region.RegionLocationMinX0 = region.RegionLocationMinY0 = 2
-        region.RegionLocationMaxX1 = region.RegionLocationMaxY1 = 13
-        dicom.SequenceOfUltrasoundRegions = Sequence([region])
+        vung = Dataset()
+        vung.RegionSpatialFormat = 1
+        vung.PhysicalUnitsXDirection = 3
+        vung.PhysicalUnitsYDirection = 3
+        vung.PhysicalDeltaX = 0.025
+        vung.PhysicalDeltaY = 0.025
+        vung.RegionLocationMinX0 = vung.RegionLocationMinY0 = 2
+        vung.RegionLocationMaxX1 = vung.RegionLocationMaxY1 = 13
+        dicom.SequenceOfUltrasoundRegions = Sequence([vung])
     elif calibration_case == "missing_pixel_spacing":
         del dicom.PixelSpacing
     elif calibration_case == "tiny_pixel_spacing":
@@ -1054,7 +1054,7 @@ def test_upload_keeps_unverified_dicom_calibration_unset(
     app.dependency_overrides[get_db] = temporary_db
     try:
         with TestClient(app) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={
                     "file": (
@@ -1065,12 +1065,12 @@ def test_upload_keeps_unverified_dicom_calibration_unset(
                 },
             )
 
-        assert response.status_code == 200, response.text
-        assert response.json()["dicom_metadata"]["calibrated_spacing_mm"] is None
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        assert phan_hoi.json()["dicom_metadata"]["calibrated_spacing_mm"] is None
 
         with Session(engine) as db:
-            image = db.get(ImageModel, response.json()["image_id"])
-            assert image.pixel_spacing_mm is None
+            anh = db.get(ImageModel, phan_hoi.json()["image_id"])
+            assert anh.pixel_spacing_mm is None
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()

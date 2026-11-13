@@ -57,7 +57,7 @@ def test_report_values_are_artifact_derived(tmp_path):
     (run_dir / "summary.json").write_text(json.dumps(summary_data), encoding="utf-8")
 
     out_dir = tmp_path / "report_out"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[run_dir],
         hitl_dir=None,
@@ -66,7 +66,7 @@ def test_report_values_are_artifact_derived(tmp_path):
         output=out_dir,
     )
 
-    assert report["runs"][0]["primary"]["dice"]["mean"] == 0.671731
+    assert bao_cao["runs"][0]["primary"]["dice"]["mean"] == 0.671731
     results_md = (out_dir / "results.md").read_text(encoding="utf-8")
     assert "0.6717" in results_md
     assert "0.5542" in results_md
@@ -92,7 +92,7 @@ def test_missing_cohort_never_becomes_zero_score(tmp_path):
     (run_dir / "summary.json").write_text(json.dumps(summary_data), encoding="utf-8")
 
     out_dir = tmp_path / "report_out"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[run_dir],
         hitl_dir=None,
@@ -101,7 +101,7 @@ def test_missing_cohort_never_becomes_zero_score(tmp_path):
         output=out_dir,
     )
 
-    dice_entry = report["runs"][0]["primary"]["dice"]
+    dice_entry = bao_cao["runs"][0]["primary"]["dice"]
     assert dice_entry["mean"] is None
     assert dice_entry.get("null_reason") == "unrun_or_blocked"
     results_md = (out_dir / "results.md").read_text(encoding="utf-8")
@@ -179,7 +179,7 @@ def test_technical_tester_not_clinician(tmp_path):
     (user_study_dir / "study_status.json").write_text(json.dumps(study_status), encoding="utf-8")
 
     out_dir = tmp_path / "report_out"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[],
         hitl_dir=None,
@@ -188,7 +188,7 @@ def test_technical_tester_not_clinician(tmp_path):
         output=out_dir,
     )
 
-    user_info = report["user_study"]
+    user_info = bao_cao["user_study"]
     assert user_info["clinician_count"] == 0
     assert user_info["technical_count"] == 1
     assert user_info["has_clinician_validation"] is False
@@ -457,7 +457,7 @@ def test_report_uses_model_metadata_when_provided(tmp_path):
 def test_unknown_evidence_has_no_defaults(tmp_path):
     """Missing runs/evidence must not populate hardcoded checkpoint hashes or default participant counts."""
     out_dir = tmp_path / "unknown_report"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[],
         hitl_dir=None,
@@ -468,21 +468,21 @@ def test_unknown_evidence_has_no_defaults(tmp_path):
     )
 
     # Checkpoint SHA must be None or UNKNOWN, not the hardcoded hash
-    assert report["checkpoint_sha256"] in (None, "UNKNOWN")
-    assert report["checkpoint_sha256"] != "417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d"
+    assert bao_cao["checkpoint_sha256"] in (None, "UNKNOWN")
+    assert bao_cao["checkpoint_sha256"] != "417828fa74349d0f7909434f9ad1ad7cb3258b64d41d3d756e2e80569744697d"
 
     # User study without evidence must not fabricate technical_count=1
-    user_info = report["user_study"]
+    user_info = bao_cao["user_study"]
     assert user_info.get("technical_count") in (None, 0)
     assert user_info.get("clinician_count") == 0
     assert user_info.get("has_clinician_validation") is False
 
     # Timestamp must not be hardcoded historical string
-    assert report["generated_at"] != "2026-10-16T23:59:59Z"
-    assert "T" in report["generated_at"]
+    assert bao_cao["generated_at"] != "2026-10-16T23:59:59Z"
+    assert "T" in bao_cao["generated_at"]
 
-    assert report["prototype_ready"] is False
-    assert report["evaluation_complete"] is False
+    assert bao_cao["prototype_ready"] is False
+    assert bao_cao["evaluation_complete"] is False
 
 
 def test_browser_skip_prevents_readiness(tmp_path):
@@ -503,7 +503,7 @@ def test_browser_skip_prevents_readiness(tmp_path):
 
 def test_boolean_prototype_flag_cannot_create_browser_evidence(tmp_path):
     output = tmp_path / "report"
-    report = build_report(
+    bao_cao = build_report(
         root=tmp_path,
         run_dirs=[],
         hitl_dir=None,
@@ -514,7 +514,7 @@ def test_boolean_prototype_flag_cannot_create_browser_evidence(tmp_path):
     )
 
     final_checks = json.loads((output / "final_checks.json").read_text(encoding="utf-8"))
-    assert report["prototype_ready"] is False
+    assert bao_cao["prototype_ready"] is False
     assert final_checks["prototype_ready"] is False
     assert final_checks["live_browser_verified"] is False
 

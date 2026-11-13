@@ -72,15 +72,15 @@ def compute_dataset_clinical_summary(sample_results: list) -> dict:
         return {}
 
     total_cases = len(sample_results)
-    lesion_cases = [r for r in sample_results if not r.get("is_empty", False)]
-    empty_cases = [r for r in sample_results if r.get("is_empty", False)]
+    danh_sach_ca_benh_ton_thuong = [r for r in sample_results if not r.get("is_empty", False)]
+    danh_sach_ca_benh_rong = [r for r in sample_results if r.get("is_empty", False)]
 
     # Lesion cases foreground metrics
-    if lesion_cases:
-        fg_dice = [r["dice"] for r in lesion_cases]
-        fg_iou = [r["iou"] for r in lesion_cases]
-        fg_recall = [r["recall"] for r in lesion_cases]
-        fg_precision = [r["precision"] for r in lesion_cases]
+    if danh_sach_ca_benh_ton_thuong:
+        fg_dice = [r["dice"] for r in danh_sach_ca_benh_ton_thuong]
+        fg_iou = [r["iou"] for r in danh_sach_ca_benh_ton_thuong]
+        fg_recall = [r["recall"] for r in danh_sach_ca_benh_ton_thuong]
+        fg_precision = [r["precision"] for r in danh_sach_ca_benh_ton_thuong]
 
         dice_mean = float(np.mean(fg_dice))
         dice_std = float(np.std(fg_dice))
@@ -96,16 +96,16 @@ def compute_dataset_clinical_summary(sample_results: list) -> dict:
     spec_mean = float(np.mean(all_spec))
 
     # Specificity on empty cases (true control rate)
-    if empty_cases:
-        empty_spec = [r["specificity"] for r in empty_cases]
+    if danh_sach_ca_benh_rong:
+        empty_spec = [r["specificity"] for r in danh_sach_ca_benh_rong]
         empty_spec_mean = float(np.mean(empty_spec))
     else:
         empty_spec_mean = None
 
     return {
         "total_cases_evaluated": total_cases,
-        "lesion_cases_count": len(lesion_cases),
-        "normal_cases_count": len(empty_cases),
+        "lesion_cases_count": len(danh_sach_ca_benh_ton_thuong),
+        "normal_cases_count": len(danh_sach_ca_benh_rong),
         "foreground_dice_mean": dice_mean,
         "foreground_dice_std": dice_std,
         "foreground_iou_mean": iou_mean,

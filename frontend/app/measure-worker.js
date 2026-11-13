@@ -50,14 +50,14 @@ function diameter(h) {
   };
 }
 self.onmessage = ({ data }) => {
-  const { mask, box, serial } = data;
+  const { mask: matNa, box, serial } = data;
   let count = 0,
     touches = false;
   const points = [];
   for (let y = 0; y < 512; y++)
     for (let x = 0; x < 512; x++) {
       const idx = y * 512 + x;
-      if (!mask[idx]) continue;
+      if (!matNa[idx]) continue;
       if (
         x < box.left ||
         x >= box.left + box.width ||
@@ -78,10 +78,10 @@ self.onmessage = ({ data }) => {
         !y ||
         x === 511 ||
         y === 511 ||
-        !mask[idx - 1] ||
-        !mask[idx + 1] ||
-        !mask[idx - 512] ||
-        !mask[idx + 512]
+        !matNa[idx - 1] ||
+        !matNa[idx + 1] ||
+        !matNa[idx - 512] ||
+        !matNa[idx + 512]
       )
         points.push([
           ((x - box.left) * box.sourceWidth) / box.width,

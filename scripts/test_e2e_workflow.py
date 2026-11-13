@@ -134,9 +134,9 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
             db.commit()
 
         # Setup Admin
-        admin_user = db.query(UserModel).filter_by(is_global_admin=True).first()
-        if not admin_user:
-            admin_user = UserModel(
+        nguoi_dung_quan_tri = db.query(UserModel).filter_by(is_global_admin=True).first()
+        if not nguoi_dung_quan_tri:
+            nguoi_dung_quan_tri = UserModel(
                 id=str(uuid.uuid4()),
                 username="admin_e2e",
                 email="admin@vinmec.com",
@@ -146,13 +146,13 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
                 is_global_admin=True,
                 is_active=True,
             )
-            db.add(admin_user)
+            db.add(nguoi_dung_quan_tri)
             db.flush()
-            db.add(UserRoleGrantModel(user_id=admin_user.id, role="ADMIN"))
+            db.add(UserRoleGrantModel(user_id=nguoi_dung_quan_tri.id, role="ADMIN"))
             db.commit()
         else:
-            admin_user.email_verified = True
-            admin_user.is_active = True
+            nguoi_dung_quan_tri.email_verified = True
+            nguoi_dung_quan_tri.is_active = True
             db.commit()
 
         # Capture IDs and usernames before closing session
@@ -162,8 +162,8 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
         doc_a_username = doc_a.username
         doc_b_id = doc_b.id
         doc_b_username = doc_b.username
-        admin_id = admin_user.id
-        admin_username = admin_user.username
+        ma_quan_tri_vien = nguoi_dung_quan_tri.id
+        ten_dang_nhap_quan_tri = nguoi_dung_quan_tri.username
     finally:
         db.close()
 
@@ -181,7 +181,7 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     headers_doc_b = {"Authorization": f"Bearer {token_doc_b}"}
 
     token_admin = create_access_token(
-        data={"sub": admin_username, "role": "ADMIN", "user_id": admin_id, "uid": admin_id},
+        data={"sub": ten_dang_nhap_quan_tri, "role": "ADMIN", "user_id": ma_quan_tri_vien, "uid": ma_quan_tri_vien},
         expires_delta=timedelta(hours=2),
     )
     headers_admin = {"Authorization": f"Bearer {token_admin}"}
@@ -204,9 +204,9 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     res_intake = client.post("/api/cases", json=intake_payload, headers=intake_headers)
     assert res_intake.status_code == 200, f"Intake failed: {res_intake.text}"
     case_data = res_intake.json()
-    case_id = case_data["study_id"]
+    ma_ca_benh = case_data["study_id"]
     print(
-        f"[Step 2] Case created successfully: ID={case_id}, StudyCode={case_data.get('study_code')}, VisitNo={case_data.get('visit_no')}"
+        f"[Step 2] Case created successfully: ID={ma_ca_benh}, StudyCode={case_data.get('study_code')}, VisitNo={case_data.get('visit_no')}"
     )
 
     # Step 3: Upload ultrasound image
@@ -216,20 +216,20 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     upload_file = ("synthetic_left.jpg", io.BytesIO(img_bytes), "image/jpeg")
     res_upload = client.post(
         "/api/upload",
-        data={"study_id": case_id, "laterality": "L"},
+        data={"study_id": ma_ca_benh, "laterality": "L"},
         files={"file": upload_file},
         headers=headers_doc_a,
     )
     assert res_upload.status_code == 200, f"Upload failed: {res_upload.text}"
     upload_data = res_upload.json()
-    image_id = upload_data["image_id"]
-    print(f"[Step 3] Ultrasound image uploaded successfully: ImageID={image_id}")
+    ma_anh = upload_data["image_id"]
+    print(f"[Step 3] Ultrasound image uploaded successfully: ImageID={ma_anh}")
 
     # Step 4: Acquire distributed case lease
     page_id = str(uuid.uuid4())[:16]
     tab_id = str(uuid.uuid4())
     res_lease = client.post(
-        f"/api/workspace/cases/{case_id}/lease",
+        f"/api/workspace/cases/{ma_ca_benh}/lease",
         json={"tab_id": tab_id, "page_instance_id": page_id},
         headers=headers_doc_a,
     )
@@ -245,31 +245,31 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
         "X-Case-Page-Instance-Id": page_id,
         "X-Case-Expected-Revision": "0",
     }
-    res_infer = client.post(f"/api/predict/{image_id}", headers=infer_headers)
+    res_infer = client.post(f"/api/predict/{ma_anh}", headers=infer_headers)
     assert res_infer.status_code == 200, f"Inference failed: {res_infer.text}"
     infer_data = res_infer.json()
     pred_id = infer_data.get("prediction_id") or infer_data.get("id")
     print(f"[Step 5] API predict executed: ID={pred_id}, Confidence={infer_data.get('confidence_score')}")
     if real_model:
-        mask = InferenceEngine.rle_to_mask(infer_data["rle_mask"])
+        mat_na = InferenceEngine.rle_to_mask(infer_data["rle_mask"])
         print(
             "[Real model evidence] "
             f"confidence={infer_data.get('confidence_score')}, "
             f"inference_time_ms={infer_data.get('inference_time_ms')}, "
             f"model_version={infer_data.get('provenance', {}).get('model_version')}, "
-            f"mask_pixels_gt_0={int((mask > 0).sum())}"
+            f"mask_pixels_gt_0={int((mat_na > 0).sum())}"
         )
 
     # Step 6: Commit Doctor Review Batch (HITL final approval with manual caliper and O-RADS)
     review_batch_payload = {
-        "study_id": case_id,
+        "study_id": ma_ca_benh,
         "expected_revision": 1,
         "request_id": str(uuid.uuid4()),
         "lease_token": lease_token,
         "page_instance_id": page_id,
         "reviews": [
             {
-                "image_id": image_id,
+                "image_id": ma_anh,
                 "prediction_id": pred_id,
                 "doctor_action": "MODIFIED",
                 "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [100000, 62144, 100000]},
@@ -297,7 +297,7 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     res_cases = client.get("/api/cases", headers=headers_doc_a)
     assert res_cases.status_code == 200, f"Worklist failed: {res_cases.text}"
     cases_list = res_cases.json()
-    my_case = next((c for c in cases_list if c["id"] == case_id), None)
+    my_case = next((c for c in cases_list if c["id"] == ma_ca_benh), None)
     assert my_case is not None, "Created case not found in Doctor A worklist"
     assert len(my_case.get("images", [])) > 0, "images array missing in CaseItem response"
     print(f"[Step 7] Worklist query verified: Case found with {len(my_case['images'])} image(s) in images[...] array.")
@@ -308,7 +308,7 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
         "doctor_notes": "Hình ảnh bờ u cần kiểm tra thêm",
     }
     res_corr = client.post(
-        f"/api/workspace/cases/{case_id}/corrections",
+        f"/api/workspace/cases/{ma_ca_benh}/corrections",
         json=corr_payload,
         headers=headers_doc_a,
     )
@@ -318,14 +318,14 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     # Step 9: Strict RUO Gate verification (HTTP 501 Not Implemented)
     res_report = client.post(
         "/api/generate-report",
-        json={"case_id": case_id, "study_id": case_id},
+        json={"case_id": ma_ca_benh, "study_id": ma_ca_benh},
         headers=headers_doc_a,
     )
     assert res_report.status_code == 501, f"Expected 501 RUO Gate, got {res_report.status_code}"
     print("[Step 9] RUO Safety Gate verified: POST /api/generate-report returned HTTP 501 Not Implemented.")
 
     # Step 10: Multi-Facility Isolation verification
-    res_doc_b_cross = client.get(f"/api/cases/{case_id}", headers=headers_doc_b)
+    res_doc_b_cross = client.get(f"/api/cases/{ma_ca_benh}", headers=headers_doc_b)
     assert res_doc_b_cross.status_code in (403, 404), (
         f"Expected 403/404 for cross-facility access, got {res_doc_b_cross.status_code}"
     )

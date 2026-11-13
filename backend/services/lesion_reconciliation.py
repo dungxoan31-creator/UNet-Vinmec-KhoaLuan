@@ -27,19 +27,19 @@ def _binary_mask(value, shape=None):
 def review_component_candidates(mask: np.ndarray) -> dict:
     """Expose ephemeral 8-connected candidates in the reviewed 512 mask."""
     current = _binary_mask(mask, (512, 512))
-    count, labels, stats, _centroids = cv2.connectedComponentsWithStats(current, connectivity=8)
+    count, danh_sach_nhan, stats, _centroids = cv2.connectedComponentsWithStats(current, connectivity=8)
     if count - 1 > MAX_TRACKS:
         raise ValueError("Too many components for safe review")
-    unique_labels, first_indices = np.unique(labels, return_index=True)
+    unique_labels, first_indices = np.unique(danh_sach_nhan, return_index=True)
     seeds = dict(zip(unique_labels.tolist(), first_indices.tolist(), strict=True))
     components = []
     for index in range(1, count):
-        x, y, width, height, area = (int(value) for value in stats[index])
+        x, y, chieu_rong, chieu_cao, area = (int(value) for value in stats[index])
         seed = int(seeds[index])
         components.append({
             "component_index": index,
             "pixel_count": area,
-            "bounding_box_xywh": [x, y, width, height],
+            "bounding_box_xywh": [x, y, chieu_rong, chieu_cao],
             "seed_xy": [seed % 512, seed // 512],
         })
     return {
@@ -64,21 +64,21 @@ def propose_component_links(previous_masks: dict[str, np.ndarray], current_mask:
         raise ValueError("Previous region collection is invalid or too large")
     if any(not isinstance(key, str) or not key or len(key) > 128 for key in previous_masks):
         raise ValueError("Previous region IDs must be bounded nonempty strings")
-    old_ids = sorted(previous_masks)
+    danh_sach_ma_cu = sorted(previous_masks)
 
-    old_labels = np.zeros(current.shape, dtype=np.int32)
-    for index, old_id in enumerate(old_ids, 1):
-        region = _binary_mask(previous_masks[old_id], current.shape).astype(bool, copy=False)
-        if not region.any() or np.any(old_labels[region]):
+    danh_sach_nhan_cu = np.zeros(current.shape, dtype=np.int32)
+    for index, ma_cu in enumerate(danh_sach_ma_cu, 1):
+        vung = _binary_mask(previous_masks[ma_cu], current.shape).astype(bool, copy=False)
+        if not vung.any() or np.any(danh_sach_nhan_cu[vung]):
             raise ValueError("Previous regions must be nonempty and disjoint")
-        old_labels[region] = index
+        danh_sach_nhan_cu[vung] = index
 
-    component_count, labels, _stats, _centroids = cv2.connectedComponentsWithStats(current, connectivity=8)
+    component_count, danh_sach_nhan, _stats, _centroids = cv2.connectedComponentsWithStats(current, connectivity=8)
     if component_count - 1 > MAX_TRACKS:
         raise ValueError("Too many current components for safe reconciliation")
-    overlapping = (old_labels > 0) & (labels > 0)
-    pairs = np.unique(np.column_stack((old_labels[overlapping], labels[overlapping])), axis=0)
-    old_to_components = {index: set() for index in range(1, len(old_ids) + 1)}
+    overlapping = (danh_sach_nhan_cu > 0) & (danh_sach_nhan > 0)
+    pairs = np.unique(np.column_stack((danh_sach_nhan_cu[overlapping], danh_sach_nhan[overlapping])), axis=0)
+    old_to_components = {index: set() for index in range(1, len(danh_sach_ma_cu) + 1)}
     component_to_old = {index: set() for index in range(1, component_count)}
     for old_index, component_index in pairs:
         old_to_components[int(old_index)].add(int(component_index))
@@ -90,15 +90,15 @@ def propose_component_links(previous_masks: dict[str, np.ndarray], current_mask:
             new_components.append(component_index)
         elif len(old_indices) == 1 and len(old_to_components[next(iter(old_indices))]) == 1:
             old_index = next(iter(old_indices))
-            unambiguous.append({"component_index": component_index, "previous_id": old_ids[old_index - 1]})
+            unambiguous.append({"component_index": component_index, "previous_id": danh_sach_ma_cu[old_index - 1]})
         else:
             ambiguous.append({"component_index": component_index,
-                              "previous_ids": sorted(old_ids[index - 1] for index in old_indices)})
+                              "previous_ids": sorted(danh_sach_ma_cu[index - 1] for index in old_indices)})
     return {
         "connectivity": 8,
         "requires_clinician_confirmation": True,
         "unambiguous": unambiguous,
         "ambiguous": ambiguous,
         "new_components": new_components,
-        "missing_previous_ids": [old_ids[index - 1] for index, links in old_to_components.items() if not links],
+        "missing_previous_ids": [danh_sach_ma_cu[index - 1] for index, links in old_to_components.items() if not links],
     }

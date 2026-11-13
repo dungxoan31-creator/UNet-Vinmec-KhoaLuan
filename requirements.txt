@@ -1,6 +1,6 @@
 # Core Deep Learning & Computer Vision
-torch>=2.8.0
-torchvision>=0.23.0
+torch>=2.13.0
+torchvision>=0.28.0
 monai>=1.6.1
 opencv-python-headless>=4.8.0
 scikit-image>=0.22.0
@@ -33,6 +33,7 @@ alembic>=1.13.0
 # Security & Authentication
 PyJWT>=2.8.0
 cryptography>=42.0.0
+google-auth[requests]>=2.29.0
 
 # Medical Reporting & Documentation
 reportlab>=4.1.0

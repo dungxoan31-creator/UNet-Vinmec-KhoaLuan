@@ -56,13 +56,13 @@ def test_external_adapter_preprocessing_pipeline(tmp_path):
     # Create mock mask
     mock_mask = np.zeros((600, 800), dtype=np.uint8)
     mock_mask[200:400, 300:500] = 255
-    mask_path = tmp_path / "mock_ultrasound_mask.png"
-    cv2.imwrite(str(mask_path), mock_mask)
+    duong_dan_mat_na = tmp_path / "mock_ultrasound_mask.png"
+    cv2.imwrite(str(duong_dan_mat_na), mock_mask)
 
     samples = [{
         "sample_id": "test_case_01",
         "image_path": str(img_path),
-        "mask_path": str(mask_path),
+        "mask_path": str(duong_dan_mat_na),
         "orads_tier": 3,
     }]
 
@@ -87,15 +87,15 @@ def test_external_adapter_preprocessing_pipeline(tmp_path):
 def test_mmotu_global_category_label_file_is_attached_without_orads_inference(tmp_path):
     img_dir = tmp_path / "images"
     img_dir.mkdir()
-    image_path = img_dir / "1.JPG"
-    assert cv2.imwrite(str(image_path), np.full((80, 120), 90, dtype=np.uint8))
-    label_file = tmp_path / "train_cls.txt"
-    label_file.write_text("1.JPG 5\n", encoding="utf-8")
+    duong_dan_anh = img_dir / "1.JPG"
+    assert cv2.imwrite(str(duong_dan_anh), np.full((80, 120), 90, dtype=np.uint8))
+    tep_nhan = tmp_path / "train_cls.txt"
+    tep_nhan.write_text("1.JPG 5\n", encoding="utf-8")
 
     summary = scan_external_dataset_directory(
         dataset_key="mmotu",
         images_dir=img_dir,
-        labels_csv=[label_file],
+        labels_csv=[tep_nhan],
     )
 
     sample = summary["samples"][0]
@@ -127,21 +127,21 @@ def test_scan_external_dataset_directory(tmp_path):
 
 def test_mmotu_scanner_prefers_binary_mask_variant(tmp_path):
     img_dir = tmp_path / "images"
-    mask_dir = tmp_path / "masks"
+    thu_muc_mat_na = tmp_path / "masks"
     img_dir.mkdir()
-    mask_dir.mkdir()
+    thu_muc_mat_na.mkdir()
     cv2.imwrite(str(img_dir / "1.JPG"), np.full((40, 60), 90, dtype=np.uint8))
     canonical = np.zeros((40, 60), dtype=np.uint8)
     canonical[10:20, 15:25] = 64
     binary = np.zeros((40, 60), dtype=np.uint8)
     binary[10:20, 15:25] = 1
-    cv2.imwrite(str(mask_dir / "1.PNG"), canonical)
-    cv2.imwrite(str(mask_dir / "1_binary.PNG"), binary)
+    cv2.imwrite(str(thu_muc_mat_na / "1.PNG"), canonical)
+    cv2.imwrite(str(thu_muc_mat_na / "1_binary.PNG"), binary)
 
     summary = scan_external_dataset_directory(
         dataset_key="mmotu",
         images_dir=img_dir,
-        masks_dir=mask_dir,
+        masks_dir=thu_muc_mat_na,
     )
 
-    assert summary["samples"][0]["mask_path"] == str((mask_dir / "1_binary.PNG").resolve())
+    assert summary["samples"][0]["mask_path"] == str((thu_muc_mat_na / "1_binary.PNG").resolve())

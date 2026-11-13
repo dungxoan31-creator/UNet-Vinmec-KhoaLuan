@@ -127,24 +127,24 @@ def correction_env():
 def test_legacy_correction_routes_fail_closed_without_side_effects(correction_env):
     client = correction_env["client"]
     db = correction_env["db"]
-    doctor = correction_env["doc_a"]
-    facility = correction_env["fac_a"]
+    bac_si = correction_env["doc_a"]
+    co_so = correction_env["fac_a"]
     prefix = correction_env["prefix"]
     study = StudyModel(
         id=f"study-retired-correction-{prefix}",
         study_code=f"ST-RETIRED-{prefix}",
         study_date="2026-11-01",
-        facility_id=facility.id,
+        facility_id=co_so.id,
         status="PENDING",
-        assignee_id=doctor.id,
+        assignee_id=bac_si.id,
     )
     db.add(study)
     db.commit()
-    image = create_test_image(db, study_id=study.id)
+    anh = create_test_image(db, study_id=study.id)
     existing_correction = CorrectionRequestModel(
         id=f"correction-preserved-{prefix}",
         study_id=study.id,
-        doctor_id=doctor.id,
+        doctor_id=bac_si.id,
         status="PENDING",
         review_revision=0,
         reason="Existing synthetic correction record",
@@ -152,7 +152,7 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     existing_notification = NotificationModel(
         id=f"notification-preserved-{prefix}",
         recipient_id=correction_env["tech_a"].id,
-        facility_id=facility.id,
+        facility_id=co_so.id,
         study_id=study.id,
         event_type="CORRECTION_REQUESTED",
         title="Existing synthetic notification",
@@ -163,7 +163,7 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         entity_name="correction_request",
         entity_id=existing_correction.id,
         action_type="CORRECTION_REQUESTED",
-        actor_id=doctor.id,
+        actor_id=bac_si.id,
         details={"study_id": study.id, "preserve": True},
     )
     db.add_all([existing_correction, existing_notification, existing_audit])
@@ -189,14 +189,14 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     }
     study_snapshot = (study.status, study.review_revision, study.assignee_id)
     image_snapshot = (
-        image.id,
-        image.study_id,
-        image.filename,
-        image.raw_path,
-        image.file_hash,
-        image.source_content_sha256,
-        image.laterality,
-        image.quality_status,
+        anh.id,
+        anh.study_id,
+        anh.filename,
+        anh.raw_path,
+        anh.file_hash,
+        anh.source_content_sha256,
+        anh.laterality,
+        anh.quality_status,
     )
     correction_snapshot = (
         existing_correction.id,
@@ -263,20 +263,20 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     )
     assert db.query(AuditLogModel).count() == audit_count
     db.refresh(study)
-    db.refresh(image)
+    db.refresh(anh)
     db.refresh(existing_correction)
     db.refresh(existing_notification)
     db.refresh(existing_audit)
     assert (study.status, study.review_revision, study.assignee_id) == study_snapshot
     assert (
-        image.id,
-        image.study_id,
-        image.filename,
-        image.raw_path,
-        image.file_hash,
-        image.source_content_sha256,
-        image.laterality,
-        image.quality_status,
+        anh.id,
+        anh.study_id,
+        anh.filename,
+        anh.raw_path,
+        anh.file_hash,
+        anh.source_content_sha256,
+        anh.laterality,
+        anh.quality_status,
     ) == image_snapshot
     assert (
         existing_correction.id,
@@ -310,17 +310,17 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
 @pytest.mark.parametrize("token_key", ["token_tech_a", "token_tk_a"])
 def test_retired_noncanonical_role_cannot_open_or_lease_case_or_access_queue(correction_env, token_key):
     client = correction_env["client"]
-    doctor = correction_env["doc_a"]
-    facility = correction_env["fac_a"]
+    bac_si = correction_env["doc_a"]
+    co_so = correction_env["fac_a"]
     prefix = correction_env["prefix"]
     db = correction_env["db"]
     study = StudyModel(
         id=f"study-reviewer-denied-{prefix}",
         study_code=f"ST-REVIEWER-DENIED-{prefix}",
         study_date="2026-11-01",
-        facility_id=facility.id,
+        facility_id=co_so.id,
         status="SIGNED_PRELIM",
-        assignee_id=doctor.id,
+        assignee_id=bac_si.id,
     )
     db.add(study)
     db.commit()

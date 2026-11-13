@@ -105,9 +105,9 @@ def main() -> int:
     results: list[tuple[str, int]] = []
     with log_path.open("x", encoding="utf-8", newline="\n") as log:
         log.write(f"Repository: {ROOT}\nStarted: {datetime.now().astimezone().isoformat()}\n")
-        for label, command, shell in commands:
-            code = _run(label, command, shell, log)
-            results.append((label, code))
+        for nhan, command, shell in commands:
+            code = _run(nhan, command, shell, log)
+            results.append((nhan, code))
 
         passed = sum(code == 0 for _, code in results)
         failed = len(results) - passed

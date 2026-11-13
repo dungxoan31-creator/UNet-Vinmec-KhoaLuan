@@ -1,6 +1,1 @@
-# Cursor Rules for Ovarian Ultrasound RUO Research Workstation
-# Rules:
-1. STRICT TWO ACTORS ONLY: Only DOCTOR and ADMIN roles are permitted. Reject any TECHNICIAN workflows.
-2. RUN VERIFICATION GATES: Always run `python -m ruff check --fix .` and `python -m pyright` before handing back code.
-3. PRESERVE MEDICAL INVARIANTS: Letterbox 512x512 Resize, U-Net++ ResNet34 scSE, SQLite WAL, No Docker, RUO 501 Block on official PDF.
-4. ZERO HALLUCINATION: No fake patient IDs, only image-level SHA-256 deduplicated records.
+Follow the root AGENTS.md as the canonical project rule set. Read only task-relevant rules and documentation; do not duplicate project policies here.

@@ -66,7 +66,7 @@ def build_mask_candidate(
     the image border. Border-touching foreground is retained because the image
     may crop a lesion; enclosed background holes are handled separately.
     """
-    source = _validate_mask(mask)
+    nguon = _validate_mask(mask)
     min_area = _integer_parameter(
         "min_component_area", min_component_area, minimum=0, maximum=MAX_COMPONENT_AREA
     )
@@ -79,30 +79,30 @@ def build_mask_candidate(
         raise ValueError("fill_holes must be a bool")
     smoothing_size = _validate_smoothing_kernel(smoothing_kernel_size)
 
-    if not source.any() or source.all():
-        return source
+    if not nguon.any() or nguon.all():
+        return nguon
 
-    candidate = source
+    candidate = nguon
     if min_area > 0:
-        component_count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        component_count, danh_sach_nhan, stats, _ = cv2.connectedComponentsWithStats(
             candidate, connectivity=8
         )
         remove_component = np.zeros(component_count, dtype=bool)
-        for label in range(1, component_count):
-            x = int(stats[label, cv2.CC_STAT_LEFT])
-            y = int(stats[label, cv2.CC_STAT_TOP])
-            width = int(stats[label, cv2.CC_STAT_WIDTH])
-            height = int(stats[label, cv2.CC_STAT_HEIGHT])
-            area = int(stats[label, cv2.CC_STAT_AREA])
+        for nhan in range(1, component_count):
+            x = int(stats[nhan, cv2.CC_STAT_LEFT])
+            y = int(stats[nhan, cv2.CC_STAT_TOP])
+            chieu_rong = int(stats[nhan, cv2.CC_STAT_WIDTH])
+            chieu_cao = int(stats[nhan, cv2.CC_STAT_HEIGHT])
+            area = int(stats[nhan, cv2.CC_STAT_AREA])
             touches_border = (
                 x == 0
                 or y == 0
-                or x + width == MASK_SHAPE[1]
-                or y + height == MASK_SHAPE[0]
+                or x + chieu_rong == MASK_SHAPE[1]
+                or y + chieu_cao == MASK_SHAPE[0]
             )
             if area < min_area and not touches_border:
-                remove_component[label] = True
-        candidate[remove_component[labels]] = 0
+                remove_component[nhan] = True
+        candidate[remove_component[danh_sach_nhan]] = 0
 
     if closing_size >= 3:
         kernel = cv2.getStructuringElement(

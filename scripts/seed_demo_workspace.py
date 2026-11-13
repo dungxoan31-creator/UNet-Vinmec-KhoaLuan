@@ -51,10 +51,6 @@ STAFF = (
     ("Mai Thanh Thao", "thaomt"), ("Chu Nhat Minh", "minhcn"),
     ("Nguyen Bao Chau", "chaunb"), ("Dinh Thu Hien", "hiendt"),
 )
-DEMO_PASSWORD = "123456@"
-ADMIN_PASSWORD = "DemoAdmin@2026!"
-
-
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -82,9 +78,9 @@ def _is_resumable_empty_seed(data_dir: Path, db_path: Path) -> bool:
     allowed_files = {"ovarian_ai.db", ".patient_pid_hmac_secret", ".app_jwt_secret"}
     allowed_files.update(f"uploads/synthetic-demo/{name}" for name in FIXTURE_NAMES)
     allowed_dirs = {"uploads", "uploads/synthetic-demo"}
-    for path in data_dir.rglob("*"):
-        relative = path.relative_to(data_dir).as_posix()
-        if path.is_dir():
+    for duong_dan in data_dir.rglob("*"):
+        relative = duong_dan.relative_to(data_dir).as_posix()
+        if duong_dan.is_dir():
             if relative not in allowed_dirs:
                 return False
         elif relative not in allowed_files:
@@ -125,10 +121,10 @@ def seed(data_dir: Path, case_count: int) -> dict:
     fixture_dir = ROOT / "artifacts" / "synthetic_fixtures"
     fixtures = []
     for name in FIXTURE_NAMES:
-        source = fixture_dir / name
-        if not source.is_file():
-            raise SystemExit(f"Required synthetic fixture is missing: {source}")
-        fixtures.append((source, _sha256(source)))
+        nguon = fixture_dir / name
+        if not nguon.is_file():
+            raise SystemExit(f"Required synthetic fixture is missing: {nguon}")
+        fixtures.append((nguon, _sha256(nguon)))
 
     os.environ.pop("DATABASE_URL", None)
     os.environ["APP_DATA_DIR"] = str(data_dir)
@@ -144,7 +140,6 @@ def seed(data_dir: Path, case_count: int) -> dict:
         jwt_secret_path.write_text(secrets.token_urlsafe(48), encoding="ascii")
     os.environ["APP_JWT_SECRET"] = jwt_secret_path.read_text(encoding="ascii").strip()
 
-    from backend.app.security import hash_password
     from backend.db.database import (
         AuditLogModel,
         CorrectionRequestModel,
@@ -162,24 +157,24 @@ def seed(data_dir: Path, case_count: int) -> dict:
     upload_dir = data_dir / "uploads" / "synthetic-demo"
     upload_dir.mkdir(parents=True, exist_ok=True)
     copied_fixtures = []
-    for source, digest in fixtures:
-        target = upload_dir / source.name
-        shutil.copyfile(source, target)
+    for nguon, digest in fixtures:
+        target = upload_dir / nguon.name
+        shutil.copyfile(nguon, target)
         if _sha256(target) != digest:
-            raise RuntimeError(f"Synthetic fixture copy failed integrity check: {source.name}")
+            raise RuntimeError(f"Synthetic fixture copy failed integrity check: {nguon.name}")
         copied_fixtures.append((target, digest))
 
     init_db()
     now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
-    facility_ids = [str(uuid.uuid4()) for _ in range(4)]
-    doctors_by_facility: list[list[UserModel]] = [[] for _ in facility_ids]
+    danh_sach_ma_co_so = [str(uuid.uuid4()) for _ in range(4)]
+    doctors_by_facility: list[list[UserModel]] = [[] for _ in danh_sach_ma_co_so]
     technicians_by_facility: list[UserModel] = []
     ids_by_username: dict[str, str] = {}
 
     with SessionLocal() as db:
-        facilities = [
+        danh_sach_co_so = [
             FacilityModel(
-                id=facility_ids[i],
+                id=danh_sach_ma_co_so[i],
                 facility_code=f"DEMO-F{i + 1:02d}",
                 name=f"Cơ sở minh họa {i + 1:02d} · dữ liệu tổng hợp",
                 is_active=True,
@@ -188,52 +183,33 @@ def seed(data_dir: Path, case_count: int) -> dict:
             )
             for i in range(4)
         ]
-        db.add_all(facilities)
+        db.add_all(danh_sach_co_so)
         db.flush()
 
-        global_admin = UserModel(
-            id=str(uuid.uuid4()), username="demo.admin", full_name="DEMO · Quản trị toàn cục",
-            role="ADMIN", department="Quản trị demo", facility_id=None,
-            password_hash=hash_password(ADMIN_PASSWORD), is_active=True,
-            must_change_password=False,
-        )
-        db.add(global_admin)
-        ids_by_username[global_admin.username] = global_admin.id
-
-        for facility_index, facility_id in enumerate(facility_ids):
-            facility_admin = UserModel(
-                id=str(uuid.uuid4()), username=f"demo.admin.f{facility_index + 1:02d}",
-                full_name=f"DEMO · Quản trị cơ sở {facility_index + 1:02d}", role="ADMIN",
-                department="Quản trị demo", facility_id=facility_id,
-                password_hash=hash_password(ADMIN_PASSWORD), is_active=True,
-                must_change_password=False,
-            )
-            db.add(facility_admin)
-            ids_by_username[facility_admin.username] = facility_admin.id
-
+        for facility_index, ma_co_so in enumerate(danh_sach_ma_co_so):
             technician = UserModel(
                 id=str(uuid.uuid4()), username=f"demo.tk{facility_index + 1:02d}",
-                full_name=f"DEMO · Chuyên viên rà soát {facility_index + 1:02d}",
-                role="SENIOR", department="Khoa Chẩn đoán Hình ảnh", facility_id=facility_id,
-                password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+                full_name=f"DEMO · Bác sĩ rà soát {facility_index + 1:02d}",
+                role="DOCTOR", department="Khoa Chẩn đoán Hình ảnh", facility_id=ma_co_so,
+                password_hash=None, is_active=False,
                 must_change_password=False,
             )
             db.add(technician)
             technicians_by_facility.append(technician)
             ids_by_username[technician.username] = technician.id
 
-        for index, (full_name, username) in enumerate(STAFF):
+        for index, (full_name, ten_dang_nhap) in enumerate(STAFF):
             facility_index = index % 4
-            user = UserModel(
-                id=str(uuid.uuid4()), username=username,
+            nguoi_dung = UserModel(
+                id=str(uuid.uuid4()), username=ten_dang_nhap,
                 full_name=f"DEMO · {full_name}", role="DOCTOR",
-                department="Khoa Chẩn đoán Hình ảnh", facility_id=facility_ids[facility_index],
-                password_hash=hash_password(DEMO_PASSWORD), is_active=True,
+                department="Khoa Chẩn đoán Hình ảnh", facility_id=danh_sach_ma_co_so[facility_index],
+                password_hash=None, is_active=False,
                 must_change_password=False,
             )
-            db.add(user)
-            doctors_by_facility[facility_index].append(user)
-            ids_by_username[username] = user.id
+            db.add(nguoi_dung)
+            doctors_by_facility[facility_index].append(nguoi_dung)
+            ids_by_username[ten_dang_nhap] = nguoi_dung.id
         db.flush()
 
         cases_created = 0
@@ -241,14 +217,14 @@ def seed(data_dir: Path, case_count: int) -> dict:
         image_count = 0
         for index in range(case_count):
             facility_index = index % 4
-            facility_id = facility_ids[facility_index]
-            doctor = doctors_by_facility[facility_index][(index // 4) % len(doctors_by_facility[facility_index])]
+            ma_co_so = danh_sach_ma_co_so[facility_index]
+            bac_si = doctors_by_facility[facility_index][(index // 4) % len(doctors_by_facility[facility_index])]
             technician = technicians_by_facility[facility_index]
-            visit_id = str(uuid.uuid4())
-            visit = VisitModel(
-                id=visit_id,
+            ma_luot_kham = str(uuid.uuid4())
+            luot_kham = VisitModel(
+                id=ma_luot_kham,
                 visit_code=generate_visit_code(),
-                facility_id=facility_id,
+                facility_id=ma_co_so,
                 patient_id=None,
                 status="ACTIVE",
                 is_locked=False,
@@ -268,20 +244,20 @@ def seed(data_dir: Path, case_count: int) -> dict:
                 clinical_indication=(
                     "DỮ LIỆU TỔNG HỢP DEMO — minh họa quy trình, không phải hồ sơ bệnh nhân."
                 ),
-                visit_id=visit_id,
-                facility_id=facility_id,
-                assignee_id=doctor.id,
+                visit_id=ma_luot_kham,
+                facility_id=ma_co_so,
+                assignee_id=bac_si.id,
                 review_revision=0,
                 device_vendor="DEMO SYNTHETIC",
                 probe_type="DEMO",
                 created_at=case_created,
             )
-            db.add_all([visit, study])
+            db.add_all([luot_kham, study])
             db.flush()
 
             chosen = [copied_fixtures[index % len(copied_fixtures)], copied_fixtures[(index + 1) % len(copied_fixtures)]]
             for side, (fixture_path, digest) in zip(("L", "R"), chosen, strict=True):
-                width, height = (640, 480) if "letterbox" in fixture_path.name else (512, 512)
+                chieu_rong, chieu_cao = (640, 480) if "letterbox" in fixture_path.name else (512, 512)
                 db.add(
                     ImageModel(
                         id=str(uuid.uuid4()),
@@ -291,15 +267,15 @@ def seed(data_dir: Path, case_count: int) -> dict:
                         raw_path=str(fixture_path),
                         file_hash=digest,
                         source_content_sha256=digest,
-                        width=width,
-                        height=height,
+                        width=chieu_rong,
+                        height=chieu_cao,
                     )
                 )
                 image_count += 1
 
             db.add(
                 NotificationModel(
-                    id=str(uuid.uuid4()), recipient_id=doctor.id, facility_id=facility_id,
+                    id=str(uuid.uuid4()), recipient_id=bac_si.id, facility_id=ma_co_so,
                     study_id=study_id, event_type="CASE_ASSIGNED",
                     title="Phân công ca demo mới",
                     message=f"Bạn được giao ca tổng hợp {study.study_code}.",
@@ -319,14 +295,14 @@ def seed(data_dir: Path, case_count: int) -> dict:
                 correction = CorrectionRequestModel(
                     id=str(uuid.uuid4()), study_id=study_id, review_revision=0,
                     reason="DEMO · rà soát mask trên ảnh tổng hợp trước khi chuyển bác sĩ.",
-                    doctor_id=doctor.id, technician_id=technician.id,
+                    doctor_id=bac_si.id, technician_id=technician.id,
                     status="PENDING", created_at=case_created, updated_at=case_created,
                 )
                 db.add(correction)
                 db.add(
                     NotificationModel(
                         id=str(uuid.uuid4()), recipient_id=technician.id,
-                        facility_id=facility_id, study_id=study_id,
+                        facility_id=ma_co_so, study_id=study_id,
                         event_type="CORRECTION_REQUESTED",
                         title="Yêu cầu rà soát demo",
                         message=f"Ca tổng hợp {study.study_code} được gửi để minh họa luồng correction.",
@@ -343,7 +319,7 @@ def seed(data_dir: Path, case_count: int) -> dict:
         "facilities": 4,
         "users": len(ids_by_username),
         "doctors": len(STAFF),
-        "technicians": len(technicians_by_facility),
+        "reviewer_profiles": len(technicians_by_facility),
         "cases": cases_created,
         "visits": cases_created,
         "images": image_count,
@@ -358,11 +334,7 @@ def seed(data_dir: Path, case_count: int) -> dict:
         "created_at": now.replace(tzinfo=UTC).isoformat(),
         "counts": counts,
         "fixture_sha256": {path.name: digest for path, digest in copied_fixtures},
-        "credentials": {
-            "demo_admin_usernames": ["demo.admin", "demo.admin.f01", "demo.admin.f02", "demo.admin.f03", "demo.admin.f04"],
-            "admin_password": ADMIN_PASSWORD,
-            "staff_password": DEMO_PASSWORD,
-        },
+        "authentication": "Google-only; admin comes from APP_ADMIN_EMAIL; synthetic staff are inactive attribution profiles without credentials.",
         "safety": "Synthetic images only; no patient IDs, predictions, or clinician reviews were generated.",
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

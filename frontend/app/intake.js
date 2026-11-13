@@ -9,10 +9,11 @@ import { DEMO_PATIENTS, patientSearchKey } from "./demo-patients.js";
 import { validateFullName, validateBirthYear, attachInlineValidation } from "./form-validator.js";
 
 const PAGE_SIZE = 20;
-const DEMO_PATIENT_ROWS = DEMO_PATIENTS.map((patient, index) => ({
+const DEMO_PATIENT_ROWS = DEMO_PATIENTS.map((benhNhan, index) => ({
   id: `demo-${index + 1}`,
-  name: patient.name,
-  age: patient.age,
+  patient_code: benhNhan.patient_code || `PID-DEMO-${String(index + 1).padStart(4, "0")}`,
+  name: benhNhan.name,
+  age: benhNhan.age,
   synthetic: true,
 }));
 
@@ -27,11 +28,14 @@ export function renderIntake(root) {
     cleanupUpload = null;
     if (!active()) return;
     const requestId = ++sequence;
-    let patients, total;
+    let danhSachBenhNhan, total;
     if (isSynthetic()) {
-      const filtered = DEMO_PATIENT_ROWS.filter(patient => patientSearchKey(patient.name).includes(patientSearchKey(search.trim())));
+      const filtered = DEMO_PATIENT_ROWS.filter(benhNhan =>
+        patientSearchKey(benhNhan.name).includes(patientSearchKey(search.trim())) ||
+        (benhNhan.patient_code && benhNhan.patient_code.toLowerCase().includes(search.trim().toLowerCase()))
+      );
       total = filtered.length;
-      patients = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+      danhSachBenhNhan = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     } else {
       const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
       if (search.trim()) params.set("search", search.trim());
@@ -40,7 +44,7 @@ export function renderIntake(root) {
       try {
         const result = await request(`/api/patient-directory?${params}`);
         if (!active() || requestId !== sequence) return;
-        patients = result.items.map(patient => ({ ...patient, name: patient.display_name }));
+        danhSachBenhNhan = result.items.map(benhNhan => ({ ...benhNhan, name: benhNhan.display_name }));
         total = result.total;
       } catch (error) {
         if (!active() || requestId !== sequence || error?.name === "AbortError") return;
@@ -58,12 +62,16 @@ export function renderIntake(root) {
     }
     const notice = isSynthetic()
       ? '<div class="banner warning" role="status">Danh sách chỉ là dữ liệu tổng hợp cục bộ; ca tạo từ lựa chọn này không được gắn với hồ sơ bệnh nhân.</div>'
-      : '<div class="banner info" role="status">Danh bạ được lưu trên máy chủ của cơ sở đang đăng nhập. Chỉ lưu họ tên và năm sinh tùy chọn.</div>';
+      : '<div class="banner info" role="status">Danh bạ lưu trữ mã hồ sơ bệnh nhân (PID), họ tên và năm sinh phục vụ quản lý ca khám tại cơ sở.</div>';
     const actions = isSynthetic() ? "" :
       button("Tạo hồ sơ", "add-patient", "small", "plus") + button("Khảo sát không định danh", "anonymous-study", "primary");
     root.innerHTML = pageHead("Bắt đầu khảo sát", "Chọn hồ sơ có sẵn hoặc bắt đầu ca nghiên cứu không định danh.", actions) + notice +
-      `<label class="field">Tìm theo tên bệnh nhân<input id="patientSearch" type="search" placeholder="Nhập tên bệnh nhân" value="${esc(search)}"></label>` +
-      `<section class="panel"><div class="panel-head"><h2>${isSynthetic() ? "Hồ sơ mẫu" : "Danh bạ bệnh nhân"}</h2><span class="badge">${total} hồ sơ</span></div><div class="table-wrap intake-patient-list" role="region" aria-label="Danh sách bệnh nhân" tabindex="0"><table><thead><tr><th>Bệnh nhân</th><th>${isSynthetic() ? "Tuổi mẫu" : "Năm sinh"}</th><th>Thao tác</th></tr></thead><tbody>${patients.map((patient, index) => `<tr><td data-label="Bệnh nhân"><strong>${esc(patient.name)}</strong></td><td data-label="${isSynthetic() ? "Tuổi mẫu" : "Năm sinh"}">${isSynthetic() ? `${patient.age} tuổi` : (patient.birth_year || "Chưa ghi nhận")}</td><td data-label="Thao tác"><div class="table-actions-compact"><button class="btn small primary" type="button" data-select="${index}">Chọn hồ sơ</button>${isSynthetic() ? "" : `<button class="btn small icon-only" type="button" data-edit-patient="${esc(patient.id)}" title="Sửa hồ sơ" aria-label="Sửa thông tin ${esc(patient.name)}">${icon("edit", 16)}</button><button class="btn small danger icon-only" type="button" data-delete-patient="${esc(patient.id)}" title="Gỡ hồ sơ khỏi danh bạ" aria-label="Gỡ hồ sơ ${esc(patient.name)}">${icon("trash", 16)}</button>`}</div></td></tr>`).join("")}</tbody></table>${patients.length ? "" : `<p class="muted">${search.trim() ? "Không tìm thấy hồ sơ phù hợp." : "Chưa có hồ sơ trong danh bạ."}</p>`}</div></section>` +
+      `<label class="field"><span>Tìm theo tên hoặc mã bệnh nhân (PID)</span><input id="patientSearch" type="search" placeholder="Nhập tên bệnh nhân hoặc mã PID..." value="${esc(search)}"></label>` +
+      `<section class="panel"><div class="panel-head"><h2>${isSynthetic() ? "Hồ sơ mẫu" : "Danh bạ bệnh nhân"}</h2><span class="badge">${total} hồ sơ</span></div><div class="table-wrap intake-patient-list" role="region" aria-label="Danh sách bệnh nhân" tabindex="0"><table><thead><tr><th>Mã BN (PID)</th><th>Bệnh nhân</th><th>${isSynthetic() ? "Tuổi mẫu" : "Năm sinh (Tuổi)"}</th><th>Thao tác</th></tr></thead><tbody>${danhSachBenhNhan.map((benhNhan, index) => {
+        const patientPid = benhNhan.patient_code || (benhNhan.synthetic ? "DEMO-BN" : (benhNhan.id ? "PID-" + String(benhNhan.id).slice(0, 8).toUpperCase() : "CHƯA GẮN"));
+        const ageDisplay = isSynthetic() ? `${benhNhan.age} tuổi` : (benhNhan.birth_year ? `${benhNhan.birth_year} (${new Date().getFullYear() - benhNhan.birth_year} tuổi)` : "Chưa ghi nhận");
+        return `<tr><td data-label="Mã BN"><span class="badge secondary mono">${esc(patientPid)}</span></td><td data-label="Bệnh nhân"><strong>${esc(benhNhan.name)}</strong></td><td data-label="Năm sinh (Tuổi)">${ageDisplay}</td><td data-label="Thao tác"><div class="table-actions-compact"><button class="btn small primary" type="button" data-select="${index}">Chọn hồ sơ</button>${isSynthetic() ? "" : `<button class="btn small icon-only" type="button" data-edit-patient="${esc(benhNhan.id)}" title="Sửa hồ sơ" aria-label="Sửa thông tin ${esc(benhNhan.name)}">${icon("edit", 16)}</button><button class="btn small danger icon-only" type="button" data-delete-patient="${esc(benhNhan.id)}" title="Gỡ hồ sơ khỏi danh bạ" aria-label="Gỡ hồ sơ ${esc(benhNhan.name)}">${icon("trash", 16)}</button>`}</div></td></tr>`;
+      }).join("")}</tbody></table>${danhSachBenhNhan.length ? "" : `<p class="muted">${search.trim() ? "Không tìm thấy hồ sơ phù hợp." : "Chưa có hồ sơ trong danh bạ."}</p>`}</div></section>` +
       `<div class="actions"><button type="button" class="btn small" id="patientPrev" ${page === 0 ? "disabled" : ""}>Trang trước</button><span role="status">Trang ${page + 1} / ${pageCount}</span><button type="button" class="btn small" id="patientNext" ${page + 1 >= pageCount ? "disabled" : ""}>Trang sau</button></div>`;
 
     const searchInput = root.querySelector("#patientSearch");
@@ -79,16 +87,16 @@ export function renderIntake(root) {
     }
     root.querySelector("#patientPrev").onclick = () => { page--; renderList(); };
     root.querySelector("#patientNext").onclick = () => { page++; renderList(); };
-    const open = patient => {
+    const open = benhNhan => {
       if (!active()) return;
       cleanupUpload?.();
-      cleanupUpload = renderUpload(root, patient, () => renderList());
+      cleanupUpload = renderUpload(root, benhNhan, () => renderList());
     };
     root.querySelector('[data-action="anonymous-study"]')?.addEventListener("click", () => {
       open({ id: null, name: "Ca nghiên cứu không định danh" });
     });
     root.querySelectorAll("[data-select]").forEach(element => {
-      element.onclick = () => open(patients[Number(element.dataset.select)]);
+      element.onclick = () => open(danhSachBenhNhan[Number(element.dataset.select)]);
     });
 
     const openPatientModal = existingPatient => {
@@ -96,15 +104,17 @@ export function renderIntake(root) {
       const currentYear = new Date().getFullYear();
       const title = editing ? `Sửa hồ sơ · ${esc(existingPatient.name)}` : "Tạo hồ sơ bệnh nhân";
       modal(title,
-        '<p class="small muted">Chỉ lưu họ tên và năm sinh tùy chọn trong danh bạ của cơ sở.</p>' +
+        '<p class="small muted">Lưu thông tin định danh và năm sinh phục vụ quản lý hồ sơ tại cơ sở y tế.</p>' +
+        field("Mã bệnh nhân (PID)", "patient_code", "text", existingPatient?.patient_code || "", 'placeholder="Để trống để hệ thống tự cấp mã PID" maxlength="32"') +
         field("Họ và tên", "display_name", "text", existingPatient?.name || "", 'required maxlength="120" autocomplete="name"') +
-        `<label class="field">Năm sinh (không bắt buộc)<input name="birth_year" type="number" value="${esc(existingPatient?.birth_year || "")}" min="1900" max="${currentYear}"></label>` +
+        `<label class="field"><span>Năm sinh (không bắt buộc)</span><input name="birth_year" type="number" value="${esc(existingPatient?.birth_year || "")}" min="1900" max="${currentYear}"><small class="muted">Hệ thống sẽ tự động tính tuổi bệnh nhân từ năm sinh.</small></label>` +
         '<p class="form-error" data-patient-error role="alert" hidden></p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">' + (editing ? "Lưu thay đổi" : "Tạo và tiếp tục") + "</button></div>",
         async (event, dialog) => {
           if (!active()) return dialog.close();
           const data = Object.fromEntries(new FormData(event.target));
           const nameResult = validateFullName(data.display_name);
           const birthYear = String(data.birth_year || "").trim();
+          const patientCode = String(data.patient_code || "").trim();
           const yearResult = birthYear ? validateBirthYear(birthYear, currentYear) : { valid: true };
           const error = dialog.querySelector("[data-patient-error]");
           if (!nameResult.valid || !yearResult.valid) {
@@ -120,19 +130,20 @@ export function renderIntake(root) {
               method: editing ? "PUT" : "POST",
               body: {
                 display_name: String(data.display_name).trim(),
+                patient_code: patientCode || null,
                 birth_year: birthYear ? Number(birthYear) : null,
                 ...(editing ? { expected_version: existingPatient.version } : {}),
               },
             });
             if (!active()) return dialog.close();
-            const patient = { ...result, name: result.display_name };
+            const benhNhan = { ...result, name: result.display_name };
             dialog.close();
             if (editing) {
               toast("Đã lưu hồ sơ trong danh bạ của cơ sở.");
               await renderList();
             } else {
               toast("Đã tạo hồ sơ trong danh bạ của cơ sở.");
-              open(patient);
+              open(benhNhan);
             }
           } catch (requestError) {
             submit.disabled = false;
@@ -150,23 +161,23 @@ export function renderIntake(root) {
 
     root.querySelectorAll("[data-edit-patient]").forEach(element => {
       element.onclick = () => {
-        const patient = patients.find(row => row.id === element.dataset.editPatient);
-        if (patient) openPatientModal(patient);
+        const benhNhan = danhSachBenhNhan.find(row => row.id === element.dataset.editPatient);
+        if (benhNhan) openPatientModal(benhNhan);
       };
     });
     root.querySelectorAll("[data-delete-patient]").forEach(element => {
       element.onclick = () => {
-        const patient = patients.find(row => row.id === element.dataset.deletePatient);
-        if (!patient) return;
+        const benhNhan = danhSachBenhNhan.find(row => row.id === element.dataset.deletePatient);
+        if (!benhNhan) return;
         modal("Gỡ hồ sơ khỏi danh bạ",
-          `<p>Gỡ <strong>${esc(patient.name)}</strong> khỏi danh bạ của cơ sở?</p><p class="small muted">Các ca đã liên kết vẫn giữ thông tin lịch sử.</p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn danger" type="submit">Gỡ hồ sơ</button></div>`,
+          `<p>Gỡ <strong>${esc(benhNhan.name)}</strong> khỏi danh bạ của cơ sở?</p><p class="small muted">Các ca đã liên kết vẫn giữ thông tin lịch sử.</p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn danger" type="submit">Gỡ hồ sơ</button></div>`,
           async (_event, dialog) => {
             const submit = dialog.querySelector('button[type="submit"]');
             submit.disabled = true;
             try {
-              await request(`/api/patient-directory/${encodeURIComponent(patient.id)}?expected_version=${patient.version}`, { method: "DELETE" });
+              await request(`/api/patient-directory/${encodeURIComponent(benhNhan.id)}?expected_version=${benhNhan.version}`, { method: "DELETE" });
               dialog.close();
-              toast(`Đã gỡ ${patient.name} khỏi danh bạ.`);
+              toast(`Đã gỡ ${benhNhan.name} khỏi danh bạ.`);
               await renderList();
             } catch (error) {
               dialog.close();
@@ -186,44 +197,61 @@ function nowLocal() {
   const d = new Date(), two = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
 }
-function renderUpload(root, patient, onBack) {
-  const session = createIntakeSession(() => `${state.user?.id ?? ""}:${state.token ?? ""}`);
+function renderUpload(root, benhNhan, onBack) {
+  const session = createIntakeSession(() => `${state.user?.id ?? ""}:${state.sessionVersion}`);
   const intakeRequestId = crypto.randomUUID();
   let preparedVisit = null, visitPayload = null, creatingVisit = false;
   const active = () => session.active() && root.isConnected;
   const q = selector => root.querySelector(selector);
-  const files = { L: [], R: [] }, unavailableStatus = { L: null, R: null };
+  const danhSachTep = { L: [], R: [] }, unavailableStatus = { L: null, R: null };
   const syntheticDemoMode = state.capabilities?.synthetic_demo_mode === true;
   const urls = new Set();
   let running = false, assigning = false, selecting = 0, selectionOrder = 0;
   const choiceQueue = [];
   let activeChoices = 0;
   const contentDigests = new WeakMap();
-  const contentDigest = file => {
+  const contentDigest = tep => {
     if (!globalThis.crypto?.subtle?.digest) return Promise.resolve(null);
-    if (!contentDigests.has(file)) contentDigests.set(file, file.arrayBuffer()
+    if (!contentDigests.has(tep)) contentDigests.set(tep, tep.arrayBuffer()
       .then(bytes => crypto.subtle.digest("SHA-256", bytes))
       .then(bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join(""))
       .catch(() => null));
-    return contentDigests.get(file);
+    return contentDigests.get(tep);
   };
+  const currentYear = new Date().getFullYear();
+  const defaultAge = benhNhan.birth_year
+    ? String(currentYear - Number(benhNhan.birth_year))
+    : (benhNhan.age ? String(benhNhan.age) : "");
+
   const reasonField = syntheticDemoMode
-    ? '<label class="field">Lý do khảo sát<select name="reason" disabled><option>Khác / chưa ghi nhận</option></select></label>'
-    : '<label class="field">Lý do khảo sát<select name="reason"><option value="">Chưa ghi nhận</option><option value="Theo dõi hình thái">Theo dõi hình thái</option><option value="Khảo sát định kỳ">Khảo sát định kỳ</option></select></label>';
+    ? '<label class="field"><span>Lý do khảo sát</span><select name="reason" disabled><option>Khác / chưa ghi nhận</option></select></label>'
+    : '<label class="field"><span>Lý do khảo sát</span><select name="reason"><option value="">Chưa ghi nhận</option><option value="Theo dõi hình thái">Theo dõi hình thái</option><option value="Khảo sát định kỳ">Khảo sát định kỳ</option></select></label>';
   const ageField = syntheticDemoMode
     ? ""
-    : '<label class="field">Tuổi tại ngày khảo sát (nếu đã xác minh)<input name="patient-age" type="number" min="0" max="120" step="1" inputmode="numeric"><small class="muted">Năm sinh trong danh bạ không được dùng để suy ra tuổi.</small></label>';
+    : `<label class="field"><span>Tuổi bệnh nhân</span><input name="patient-age" type="number" min="0" max="120" step="1" inputmode="numeric" value="${esc(defaultAge)}">${benhNhan.birth_year ? `<small class="muted">Tự động tính từ năm sinh ${benhNhan.birth_year}</small>` : '<small class="muted">Nhập tuổi tại ngày khảo sát (tuỳ chọn)</small>'}</label>`;
   autofillState.reset(); root.classList.add("intake-workspace");
-  root.innerHTML = `<div class="intake-identity banner info"><div><strong>${esc(patient.name)}</strong> · ${patient.id && !patient.synthetic ? "Hồ sơ cơ sở" : "Không gắn hồ sơ"} · Visit No <span class="mono" data-visit-no aria-live="polite">Chưa cấp</span> ${button("Tạo Visit", "create-visit", "small")}</div>${button("Chọn bệnh nhân khác", "change-patient", "small")}</div>` +
-    pageHead("Khảo sát buồng trứng", "Kiểm tra ngày khảo sát, ảnh và bên. Có thể khảo sát một hoặc hai bên.") +
+  root.innerHTML = `<div class="intake-identity intake-identity-card banner info">
+    <div class="intake-patient-meta">
+      <span class="intake-patient-name"><strong>${esc(benhNhan.name)}</strong></span>
+      <span class="badge secondary">${benhNhan.id && !benhNhan.synthetic ? "Hồ sơ cơ sở" : "Không gắn hồ sơ"}</span>
+      ${defaultAge ? `<span class="badge info">${defaultAge} tuổi</span>` : ""}
+      ${benhNhan.birth_year ? `<span class="badge secondary">Năm sinh: ${benhNhan.birth_year}</span>` : ""}
+      <span class="intake-visit-tag">Visit No <strong class="mono" data-visit-no aria-live="polite">Chưa cấp</strong> ${button("Tạo Visit", "create-visit", "small")}</span>
+    </div>
+    <div class="intake-identity-actions">
+      ${button("Đổi bên ảnh (Trái ⇄ Phải)", "swap-sides", "small", "refresh")}
+      ${button("← Chọn bệnh nhân khác", "change-patient", "small")}
+    </div>
+  </div>` +
+    pageHead("Khảo sát buồng trứng", "Kiểm tra thông tin ca khám và chọn ảnh siêu âm hai bên buồng trứng.") +
     `<section class="panel intake-metadata"><div class="panel-body grid-2">
-      <label class="field">Ngày giờ khảo sát<div class="intake-date"><input type="datetime-local" name="study-date" value="${nowLocal()}" required>${button("Hiện tại", "set-now", "small")}</div></label>
+      <label class="field"><span>Ngày giờ khảo sát</span><div class="intake-date"><input type="datetime-local" name="study-date" value="${nowLocal()}" required>${button("Hiện tại", "set-now", "small")}</div></label>
       ${ageField}
       ${reasonField}
       <div id="metadataProposals" class="intake-metadata-proposals" role="status" aria-live="polite"></div></div></section>
     <details class="intake-privacy"><summary>Thông tin về ảnh DICOM</summary><p class="small muted">Intake không yêu cầu PID nguồn. Máy chủ lọc một số metadata văn bản và thay UID nguồn, nhưng không làm sạch pixel ảnh. Cờ BurnedInAnnotation không xác nhận ảnh sạch; không tải ảnh có chữ định danh. Metadata chỉ là gợi ý và cần được kiểm tra trước khi áp dụng.</p></details>
-    <div class="actions intake-swap">${button("Đổi bên ảnh (Trái ⇄ Phải)", "swap-sides", "small", "refresh")}</div>
     <div class="intake-action-bar"><p class="small" id="intakeHint" role="status">Chọn ít nhất một ảnh siêu âm.</p><button type="button" class="btn primary" id="startSegmentationBtn" data-action="start-segmentation" aria-describedby="intakeHint" disabled>${icon("arrow")} Phân tích ảnh AI</button></div>
+    <p class="small muted">Ảnh mới bắt đầu ở trạng thái chờ bác sĩ đánh giá. IQA hỗ trợ kiểm tra đầu vào nhưng không tự đặt trạng thái cần chụp lại.</p>
     <div class="grid-2 intake-images">${["L", "R"].map(side => `<section class="upload-card side-${side}"><h2><span class="badge side-${side}">${side === "L" ? "T" : "P"}</span>Buồng trứng ${side === "L" ? "trái (L)" : "phải (R)"}</h2>
       <div class="dropzone" data-side="${side}">${icon("upload", 24)}<p>Kéo thả ảnh vào bên ${side === "L" ? "trái" : "phải"}</p><small class="muted">Tối đa 20 ảnh · PNG, JPG, JPEG, DICOM · tối đa 20 MB/ảnh</small><label class="btn small">Chọn ảnh ${side === "L" ? "trái" : "phải"}<input type="file" data-file="${side}" accept=".png,.jpg,.jpeg,.dcm" multiple class="visually-hidden"></label></div>
       <div id="files-${side}" class="intake-file-list" aria-live="polite"><p class="small muted">Chưa chọn ảnh</p></div>
@@ -231,32 +259,40 @@ function renderUpload(root, patient, onBack) {
       <label class="field small" data-unavailable-wrap="${side}" hidden><span>Tình trạng bên không có ảnh</span><select data-unavailable-status="${side}" disabled><option value="">Chọn tình trạng</option><option value="SURGICALLY_ABSENT">Đã phẫu thuật cắt bỏ</option><option value="NOT_VISUALIZED">Không quan sát được</option></select></label>
       <progress id="progress-${side}" max="100" value="0" aria-label="Tiến trình tải ảnh ${side}"></progress><p id="stage-${side}" class="small" role="status">Chờ ảnh</p></section>`).join("")}</div>
     <div class="stepper"><span class="current"><b>1</b>Tải ảnh</span><span><b>2</b>Kiểm tra chất lượng</span><span><b>3</b>Phân đoạn</span><span><b>4</b>Đo kích thước</span></div>
-    <div id="intakeError" role="alert"></div><div class="actions intake-recovery">${button("Thử lại quá trình", "retry-upload")}${button("Dừng chờ phản hồi", "cancel-upload")}</div>`;
-  const hasImages = () => ["L", "R"].some(side => files[side].length > 0);
-  const sideIsConfirmed = side => files[side].length > 0
-    ? files[side].every(entry => entry.confirmed)
+    <div id="intakeError" role="alert"></div><div id="intakeRecovery" class="actions intake-recovery" hidden>${button("Thử lại quá trình", "retry-upload")}${button("Dừng chờ phản hồi", "cancel-upload")}</div>`;
+  const hasImages = () => ["L", "R"].some(side => danhSachTep[side].length > 0);
+  const sideIsConfirmed = side => danhSachTep[side].length > 0
+    ? danhSachTep[side].every(entry => entry.confirmed)
     : ["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(unavailableStatus[side]);
-  const ready = () => active() && !state.busy && !creatingVisit && !(visitPayload && !preparedVisit) && !running && !assigning && !selecting && hasImages() && ["L", "R"].every(sideIsConfirmed) && q("[name=study-date]").validity.valid && q("[name=study-date]").value && (!q("[name=patient-age]") || q("[name=patient-age]").validity.valid);
+  const ready = () => active() && !state.busy && !creatingVisit && !running && !assigning && !selecting && hasImages() && ["L", "R"].every(sideIsConfirmed) && q("[name=study-date]").validity.valid && q("[name=study-date]").value && (!q("[name=patient-age]") || q("[name=patient-age]").validity.valid);
   const updateStatus = () => {
     if (!active()) return;
+    const recoveryDiv = q("#intakeRecovery");
+    if (recoveryDiv) {
+      recoveryDiv.hidden = !running;
+    }
     const visitButton = q("[data-action=create-visit]");
-    visitButton.hidden = Boolean(preparedVisit) || q(".dropzone")?.dataset.uploadLocked === "true";
-    visitButton.disabled = creatingVisit || running || Boolean(state.busy) || !q("[name=study-date]").value || !q("[name=study-date]").validity.valid || (q("[name=patient-age]") && !q("[name=patient-age]").validity.valid);
-    visitButton.textContent = creatingVisit ? "Đang tạo…" : visitPayload ? "Thử lại tạo Visit" : "Tạo Visit";
-    visitButton.setAttribute("aria-busy", String(creatingVisit));
-    const imageSides = ["L", "R"].filter(side => files[side].length > 0);
-    const imageCount = imageSides.reduce((total, side) => total + files[side].length, 0);
-    const unconfirmedSide = imageSides.find(side => files[side].some(entry => !entry.confirmed));
+    if (visitButton) {
+      visitButton.hidden = Boolean(preparedVisit) || q(".dropzone")?.dataset.uploadLocked === "true";
+      visitButton.disabled = creatingVisit || running || Boolean(state.busy) || !q("[name=study-date]").value || !q("[name=study-date]").validity.valid || (q("[name=patient-age]") && !q("[name=patient-age]").validity.valid);
+      visitButton.textContent = creatingVisit ? "Đang tạo…" : visitPayload ? "Thử lại tạo Visit" : "Tạo Visit";
+      visitButton.setAttribute("aria-busy", String(creatingVisit));
+    }
+    const imageSides = ["L", "R"].filter(side => danhSachTep[side].length > 0);
+    const imageCount = imageSides.reduce((total, side) => total + danhSachTep[side].length, 0);
+    const unconfirmedSide = imageSides.find(side => danhSachTep[side].some(entry => !entry.confirmed));
     const unreportedSide = ["L", "R"].find(side => !sideIsConfirmed(side));
+    const hasError = Boolean(q("#intakeError")?.querySelector('[role="alert"]'));
     const missingSide = imageSides.length === 1 ? (imageSides[0] === "L" ? "R" : "L") : null;
     const unavailableLabel = unavailableStatus[missingSide] === "SURGICALLY_ABSENT" ? "đã phẫu thuật cắt bỏ" : "không quan sát được";
     const readyMessage = imageSides.length === 1
       ? `${imageCount} ảnh đã xác nhận bên. Khảo sát một bên; bên ${missingSide === "L" ? "trái" : "phải"} được ghi nhận ${unavailableLabel}. Sẵn sàng phân đoạn từng ảnh.`
-      : `${imageCount} ảnh đã xác nhận bên. Sẵn sàng phân đoạn từng ảnh.`;
+      : `${imageCount} ảnh đã xác nhận bên. Sẵn sàng phân tích AI.`;
     q("#startSegmentationBtn").disabled = !ready();
     q("#startSegmentationBtn").innerHTML = running ? "Đang phân tích ảnh…" : `${icon("arrow")} Phân tích ảnh AI`;
     q("#startSegmentationBtn").setAttribute("aria-busy", String(running));
-    q("#intakeHint").textContent = running ? "Đang xử lý; có thể dừng chờ phản hồi." : selecting ? "Đang kiểm tra ảnh…" : !imageSides.length ? "Chọn ít nhất một ảnh siêu âm." : unconfirmedSide ? `Có ảnh bên ${unconfirmedSide === "L" ? "trái" : "phải"} chưa xác nhận. Kiểm tra từng ảnh.` : unreportedSide ? "Ghi nhận bên không có ảnh và chọn đúng tình trạng trước khi tiếp tục." : !q("[name=study-date]").value || !q("[name=study-date]").validity.valid ? "Chọn ngày giờ khảo sát hợp lệ." : readyMessage;
+    q("#intakeHint").textContent = running ? "Đang xử lý; có thể dừng chờ phản hồi." : selecting ? "Đang kiểm tra ảnh…" : !imageSides.length ? "Chọn ít nhất một ảnh siêu âm hai bên buồng trứng." : unconfirmedSide ? `Có ảnh bên ${unconfirmedSide === "L" ? "trái" : "phải"} chưa xác nhận. Kiểm tra từng ảnh.` : unreportedSide ? "Ghi nhận bên không có ảnh và chọn đúng tình trạng trước khi tiếp tục." : !q("[name=study-date]").value || !q("[name=study-date]").validity.valid ? "Chọn ngày giờ khảo sát hợp lệ." : readyMessage;
+    if (hasError && !running) q("#intakeHint").textContent = "AI chưa tạo được kết quả mới. Xem thông báo bên dưới để thử lại hoặc tiếp tục bằng vẽ tay.";
     q("[data-action=retry-upload]").disabled = !ready();
     q("[data-action=swap-sides]").disabled = running || Boolean(state.busy) || Boolean(selecting);
     q("[data-action=change-patient]").disabled = creatingVisit || running || Boolean(state.busy);
@@ -267,9 +303,9 @@ function renderUpload(root, patient, onBack) {
       const select = q(`[data-unavailable-status="${side}"]`);
       const wrapper = q(`[data-unavailable-wrap="${side}"]`);
       checkbox.checked = Boolean(unavailableStatus[side]) || (checkbox.checked && !select.value);
-      checkbox.disabled = running || assigning || Boolean(state.busy) || files[side].length > 0;
+      checkbox.disabled = running || assigning || Boolean(state.busy) || danhSachTep[side].length > 0;
       wrapper.hidden = !checkbox.checked;
-      select.disabled = running || Boolean(state.busy) || !checkbox.checked || files[side].length > 0;
+      select.disabled = running || Boolean(state.busy) || !checkbox.checked || danhSachTep[side].length > 0;
     }
     root.querySelectorAll('[name=study-date], [name=patient-age], [name=reason], [data-action=set-now]').forEach(input => {
       const syntheticReasonLocked = syntheticDemoMode && input.name === "reason";
@@ -280,17 +316,17 @@ function renderUpload(root, patient, onBack) {
     if (!active()) return;
     const target = q("#metadataProposals"); target.replaceChildren();
     const pendingActions = [];
-    for (const side of ["L", "R"]) for (const image of files[side]) {
-      const proposal = image.proposal;
+    for (const side of ["L", "R"]) for (const anh of danhSachTep[side]) {
+      const proposal = anh.proposal;
       if (!proposal) continue;
-      for (const [key, label, name] of [["study_date", "Ngày DICOM", "study-date"]]) {
+      for (const [key, nhan, name] of [["study_date", "Ngày DICOM", "study-date"]]) {
         const candidate = proposal[key];
         if (!candidate?.value || candidate.source !== "dicom" || String(candidate.value) === q(`[name=${name}]`).value) continue;
         const row = document.createElement("div"), caption = document.createElement("span"), apply = document.createElement("button");
-        row.className = "small"; caption.textContent = `${label} (${side}, ${image.file.name}): ${candidate.value} `;
+        row.className = "small"; caption.textContent = `${nhan} (${side}, ${anh.file.name}): ${candidate.value} `;
         apply.type = "button"; apply.className = "btn small"; apply.textContent = "Áp dụng";
         const doApply = () => {
-          if (!active() || !image.selection.current() || state.busy || running) return;
+          if (!active() || !anh.selection.current() || state.busy || running) return;
           const input = q(`[name=${name}]`); if (input.disabled || input.readOnly) return;
           const value = String(candidate.value).trim();
           const previous = input.value;
@@ -327,98 +363,98 @@ function renderUpload(root, patient, onBack) {
   const renderFiles = side => {
     const target = q(`#files-${side}`);
     target.replaceChildren();
-    if (!files[side].length) {
+    if (!danhSachTep[side].length) {
       const empty = document.createElement("p"); empty.className = "small muted"; empty.textContent = "Chưa chọn ảnh"; target.append(empty); return;
     }
-    files[side].forEach((image, index) => {
+    danhSachTep[side].forEach((anh, index) => {
       const row = document.createElement("article"); row.className = "intake-file-item";
-      if (image.url) { const preview = document.createElement("img"); preview.src = image.url; preview.alt = `Ảnh ${index + 1}, buồng trứng ${side === "L" ? "trái" : "phải"}`; row.append(preview); }
+      if (anh.url) { const preview = document.createElement("img"); preview.src = anh.url; preview.alt = `Ảnh ${index + 1}, buồng trứng ${side === "L" ? "trái" : "phải"}`; row.append(preview); }
       const details = document.createElement("div"); details.className = "intake-file-details";
-      const name = document.createElement("strong"); name.textContent = image.file.name;
-      const size = document.createElement("small"); size.className = "muted"; size.textContent = `${Math.max(1, Math.round(image.file.size / 1024))} KB · ${image.dicom?.label || "Ảnh tĩnh"}`;
+      const name = document.createElement("strong"); name.textContent = anh.file.name;
+      const size = document.createElement("small"); size.className = "muted"; size.textContent = `${Math.max(1, Math.round(anh.file.size / 1024))} KB · ${anh.dicom?.label || "Ảnh tĩnh"}`;
       const confirmLabel = document.createElement("label"); confirmLabel.className = "intake-side-confirm";
-      const confirm = document.createElement("input"); confirm.type = "checkbox"; confirm.checked = image.confirmed; confirm.disabled = running || assigning || Boolean(state.busy); confirm.dataset.confirmFile = image.id;
+      const confirm = document.createElement("input"); confirm.type = "checkbox"; confirm.checked = anh.confirmed; confirm.disabled = running || assigning || Boolean(state.busy); confirm.dataset.confirmFile = anh.id;
       const confirmText = document.createElement("span"); confirmText.textContent = `Xác nhận ảnh này thuộc bên ${side === "L" ? "trái" : "phải"}`;
       confirmLabel.append(confirm, confirmText);
-      const hint = document.createElement("small"); hint.className = image.confirmed ? "muted" : "form-error"; hint.textContent = image.hint;
-      const removeButton = document.createElement("button"); removeButton.type = "button"; removeButton.className = "btn small quiet"; removeButton.textContent = "Bỏ ảnh"; removeButton.dataset.removeFile = image.id; removeButton.disabled = running || assigning || Boolean(state.busy);
+      const hint = document.createElement("small"); hint.className = anh.confirmed ? "muted" : "form-error"; hint.textContent = anh.hint;
+      const removeButton = document.createElement("button"); removeButton.type = "button"; removeButton.className = "btn small quiet"; removeButton.textContent = "Bỏ ảnh"; removeButton.dataset.removeFile = anh.id; removeButton.disabled = running || assigning || Boolean(state.busy);
       details.append(name, size, confirmLabel, hint, removeButton); row.append(details); target.append(row);
     });
   };
-  const remove = (side, image) => {
-    image.controller.abort();
-    if (image.url) { URL.revokeObjectURL(image.url); urls.delete(image.url); }
-    files[side] = files[side].filter(item => item !== image);
-    if (!files[side].length) {
+  const remove = (side, anh) => {
+    anh.controller.abort();
+    if (anh.url) { URL.revokeObjectURL(anh.url); urls.delete(anh.url); }
+    danhSachTep[side] = danhSachTep[side].filter(item => item !== anh);
+    if (!danhSachTep[side].length) {
       q(`#stage-${side}`).textContent = "Chờ ảnh"; q(`#progress-${side}`).value = 0;
     }
     renderFiles(side); q(`[data-file=${side}]`).value = ""; q("#intakeError").replaceChildren();
     renderProposals(); updateStatus();
   };
-  const metadata = async (side, image) => {
+  const metadata = async (side, anh) => {
     if (syntheticDemoMode || state.capabilities.feature_autofill === false) return;
     try {
-      const form = new FormData(); form.append("file", image.file);
-      const data = await request("/api/intake/extract-metadata", { method: "POST", body: form, signal: image.selection.signal, timeoutMs: 12000 });
-      if (!image.selection.current() || !active()) return;
-      image.proposal = data.metadata;
+      const form = new FormData(); form.append("file", anh.file);
+      const data = await request("/api/intake/extract-metadata", { method: "POST", body: form, signal: anh.selection.signal, timeoutMs: 12000 });
+      if (!anh.selection.current() || !active()) return;
+      anh.proposal = data.metadata;
       const sourceSide = data.metadata?.laterality?.value;
       if ((sourceSide === "L" || sourceSide === "R") && sourceSide !== side && data.metadata.laterality.source === "dicom") {
-        image.confirmed = false;
-        image.hint = `DICOM gợi ý bên ${sourceSide}, khác bên ${side}. Kiểm tra ảnh và xác nhận.`;
+        anh.confirmed = false;
+        anh.hint = `DICOM gợi ý bên ${sourceSide}, khác bên ${side}. Kiểm tra ảnh và xác nhận.`;
       }
       renderFiles(side); renderProposals(); updateStatus();
     } catch (error) {
-      if (error.name !== "AbortError" && image.selection.current() && active()) {
-        image.hint = "Không lấy được gợi ý metadata; kiểm tra ảnh và xác nhận bên."; image.confirmed = false;
+      if (error.name !== "AbortError" && anh.selection.current() && active()) {
+        anh.hint = "Không lấy được gợi ý metadata; kiểm tra ảnh và xác nhận bên."; anh.confirmed = false;
         renderFiles(side); updateStatus();
       }
     }
   };
-  const processChoice = async (side, file, needsConfirmation = false) => {
-    if (!active() || state.busy || running || !file) return;
-    const ext = file.name.split(".").pop().toLowerCase();
-    if (!["png", "jpg", "jpeg", "dcm"].includes(ext) || file.size > 20 * 1024 * 1024 || !file.size) return toast("Ảnh cần đúng định dạng và không vượt quá 20 MB.", true);
-    if (files[side].length >= 20) return toast(`Mỗi bên chỉ nhận tối đa 20 ảnh.`, true);
-    const image = { id: crypto.randomUUID(), file, selectionOrder: selectionOrder++, confirmed: false, hint: "Đang kiểm tra ảnh…", dicom: null, proposal: null, url: null, contentSha256: null, controller: new AbortController() };
-    image.side = side;
-    image.selection = { signal: image.controller.signal, current: () => active() && files[image.side].includes(image) && !image.controller.signal.aborted };
-    files[side].push(image); selecting++; renderFiles(side); updateStatus();
+  const processChoice = async (side, tep, needsConfirmation = false) => {
+    if (!active() || state.busy || running || !tep) return;
+    const ext = tep.name.split(".").pop().toLowerCase();
+    if (!["png", "jpg", "jpeg", "dcm"].includes(ext) || tep.size > 20 * 1024 * 1024 || !tep.size) return toast("Ảnh cần đúng định dạng và không vượt quá 20 MB.", true);
+    if (danhSachTep[side].length >= 20) return toast(`Mỗi bên chỉ nhận tối đa 20 ảnh.`, true);
+    const anh = { id: crypto.randomUUID(), file: tep, selectionOrder: selectionOrder++, confirmed: false, hint: "Đang kiểm tra ảnh…", dicom: null, proposal: null, url: null, contentSha256: null, controller: new AbortController() };
+    anh.side = side;
+    anh.selection = { signal: anh.controller.signal, current: () => active() && danhSachTep[anh.side].includes(anh) && !anh.controller.signal.aborted };
+    danhSachTep[side].push(anh); selecting++; renderFiles(side); updateStatus();
     try {
-      const fingerprint = await contentDigest(file);
+      const fingerprint = await contentDigest(tep);
       if (fingerprint) {
-        image.contentSha256 = fingerprint;
-        const earlierCandidates = ["L", "R"].flatMap(candidateSide => files[candidateSide])
-          .filter(candidate => candidate !== image && candidate.selectionOrder < image.selectionOrder && candidate.file.size === file.size);
+        anh.contentSha256 = fingerprint;
+        const earlierCandidates = ["L", "R"].flatMap(candidateSide => danhSachTep[candidateSide])
+          .filter(candidate => candidate !== anh && candidate.selectionOrder < anh.selectionOrder && candidate.file.size === tep.size);
         for (const candidate of earlierCandidates) {
           if (!candidate.selection.current()) continue;
           const candidateFingerprint = candidate.contentSha256 || await contentDigest(candidate.file);
-          if (image.selection.current() && candidate.selection.current() && candidateFingerprint === fingerprint) {
-            remove(side, image);
+          if (anh.selection.current() && candidate.selection.current() && candidateFingerprint === fingerprint) {
+            remove(side, anh);
             toast("Ảnh có cùng nội dung đã được thêm vào ca khảo sát.", true);
             return;
           }
         }
       }
-      if (!image.selection.current() || !active()) return;
+      if (!anh.selection.current() || !active()) return;
       if (ext === "dcm") {
-        const info = await inspectDicom(file, side); if (!image.selection.current() || !active()) return; image.dicom = info;
+        const info = await inspectDicom(tep, side); if (!anh.selection.current() || !active()) return; anh.dicom = info;
       } else {
-        const bitmap = await createImageBitmap(file); bitmap.close(); if (!image.selection.current() || !active()) return;
-        image.url = URL.createObjectURL(file); urls.add(image.url);
+        const bitmap = await createImageBitmap(tep); bitmap.close(); if (!anh.selection.current() || !active()) return;
+        anh.url = URL.createObjectURL(tep); urls.add(anh.url);
       }
-      const hint = getLateralityHint(file.name, side);
-      image.confirmed = !needsConfirmation && !hint?.mismatch;
-      image.hint = hint?.message || (needsConfirmation ? "Không có cặp gợi ý L/R duy nhất. Kiểm tra và xác nhận bên đã chọn." : "Bên được chọn trong thẻ ảnh; tên tệp chỉ là gợi ý.");
+      const hint = getLateralityHint(tep.name, side);
+      anh.confirmed = !needsConfirmation && !hint?.mismatch;
+      anh.hint = hint?.message || (needsConfirmation ? "Không có cặp gợi ý L/R duy nhất. Kiểm tra và xác nhận bên đã chọn." : "Bên được chọn trong thẻ ảnh; tên tệp chỉ là gợi ý.");
       unavailableStatus[side] = null;
       q(`[data-unavailable="${side}"]`).checked = false;
       q(`[data-unavailable-status="${side}"]`).value = "";
       q(`[data-unavailable-wrap="${side}"]`).hidden = true;
       q(`#stage-${side}`).textContent = "Ảnh sẵn sàng"; renderFiles(side);
-      await metadata(side, image);
+      await metadata(side, anh);
     } catch (error) {
-      if (image.selection.current() && active()) {
-        remove(side, image);
+      if (anh.selection.current() && active()) {
+        remove(side, anh);
         toast(ext === "dcm" ? error.message : "Không giải mã được ảnh.", true);
       }
     } finally { selecting--; updateStatus(); }
@@ -439,50 +475,64 @@ function renderUpload(root, patient, onBack) {
         });
     }
   };
-  const choose = (side, file, needsConfirmation = false) => new Promise(resolve => {
-    choiceQueue.push({ side, file, needsConfirmation, resolve });
+  const choose = (side, tep, needsConfirmation = false) => new Promise(resolve => {
+    choiceQueue.push({ side, file: tep, needsConfirmation, resolve });
     pumpChoiceQueue();
   });
-  q("[data-action=create-visit]").onclick = async () => {
+  const createVisit = async () => {
     if (creatingVisit || preparedVisit || state.busy || !q("[name=study-date]").reportValidity()) return;
     visitPayload ??= {
-      patient_directory_id: !syntheticDemoMode && patient.id ? patient.id : null,
-      patient_age: q("[name=patient-age]")?.value ? q("[name=patient-age]").value : null,
-      study_date: q("[name=study-date]").value,
-      clinical_notes: syntheticDemoMode ? null : (q("[name=reason]").value || null),
-      active_ovary_side: "UNKNOWN", contralateral_status: "UNKNOWN",
+      patient_directory_id: !syntheticDemoMode && benhNhan.id ? benhNhan.id : null,
+      patient_age: q("[name=patient-age]")?.value ? q("[name=patient-age]").value : (defaultAge || null),
+      study_date: q("[name=study-date]")?.value || nowLocal(),
+      clinical_notes: syntheticDemoMode ? null : (q("[name=reason]")?.value || null),
+      active_ovary_side: "UNKNOWN",
+      contralateral_status: "UNKNOWN",
     };
-    creatingVisit = true; updateStatus();
+    creatingVisit = true;
+    updateStatus();
     try {
       const result = await request("/api/cases", {
-        method: "POST", body: visitPayload, headers: { "Idempotency-Key": intakeRequestId },
+        method: "POST",
+        body: visitPayload,
+        headers: { "Idempotency-Key": intakeRequestId },
       });
       if (!active()) return;
       preparedVisit = result;
-      q("[data-visit-no]").textContent = result.visit_no;
+      const visitSpan = q("[data-visit-no]");
+      if (visitSpan) visitSpan.textContent = result.visit_no || "Chưa cấp";
       toast(`Đã tạo Visit ${result.visit_no}. Chọn ảnh để tiếp tục khảo sát.`);
     } catch (error) {
       if ([400, 403, 422].includes(error.status)) visitPayload = null;
-      if (active() && error?.name !== "AbortError") toast(
-        !error.status || error.status === 408
-          ? "Chưa nhận được phản hồi. Bấm thử lại tạo Visit để tiếp tục cùng lượt khảo sát."
-          : error.message, true);
-    } finally { creatingVisit = false; updateStatus(); }
+      if (active() && error?.name !== "AbortError") {
+        toast(
+          !error.status || error.status === 408
+            ? "Chưa nhận được phản hồi. Bấm thử lại tạo Visit để tiếp tục cùng lượt khảo sát."
+            : error.message,
+          true
+        );
+      }
+    } finally {
+      creatingVisit = false;
+      updateStatus();
+    }
   };
+  const visitBtn = q("[data-action=create-visit]");
+  if (visitBtn) visitBtn.onclick = createVisit;
   const run = async () => {
     if (!ready()) return toast("Kiểm tra đủ ảnh, ngày khảo sát và xác nhận bên trước khi chạy.", true);
     running = true; updateStatus();
-    const activeSide = files.L.length && files.R.length ? "BOTH" : files.L.length ? "LEFT" : "RIGHT";
-    const missingSide = files.L.length ? "R" : "L";
+    const activeSide = danhSachTep.L.length && danhSachTep.R.length ? "BOTH" : danhSachTep.L.length ? "LEFT" : "RIGHT";
+    const missingSide = danhSachTep.L.length ? "R" : "L";
     try {
-      await startBilateral(files, {
-        patient_directory_id: !syntheticDemoMode && patient.id ? patient.id : null,
+      await startBilateral(danhSachTep, {
+        patient_directory_id: !syntheticDemoMode && benhNhan.id ? benhNhan.id : null,
         patient_age: q("[name=patient-age]")?.value || null,
         reason: q("[name=reason]").value,
         idempotency_key: intakeRequestId,
         prepared_case: preparedVisit,
         active_ovary_side: activeSide,
-        contralateral_status: files.L.length && files.R.length ? "UNKNOWN" : unavailableStatus[missingSide],
+        contralateral_status: danhSachTep.L.length && danhSachTep.R.length ? "UNKNOWN" : unavailableStatus[missingSide],
         study_date: q("[name=study-date]").value, participant_code: state.user.username,
         participant_role: state.capabilities?.synthetic_demo_mode === true ? "technical_tester" : "clinician",
         data_origin: state.capabilities?.synthetic_demo_mode === true ? "demo" : "live",
@@ -493,15 +543,15 @@ function renderUpload(root, patient, onBack) {
     q(`[data-file=${side}]`).onchange = async event => {
       if (assigning) return;
       const selected = Array.from(event.target.files || []); event.target.value = "";
-      await Promise.all(selected.map(file => choose(side, file)));
+      await Promise.all(selected.map(tep => choose(side, tep)));
     };
     q(`#files-${side}`).addEventListener("change", event => {
       const confirm = event.target.closest("[data-confirm-file]");
       if (!confirm || state.busy || running) return;
-      const image = files[side].find(item => item.id === confirm.dataset.confirmFile);
-      if (!image) return;
-      image.confirmed = confirm.checked;
-      image.hint = confirm.checked
+      const anh = danhSachTep[side].find(item => item.id === confirm.dataset.confirmFile);
+      if (!anh) return;
+      anh.confirmed = confirm.checked;
+      anh.hint = confirm.checked
         ? `Bác sĩ xác nhận ảnh này thuộc bên ${side === "L" ? "trái" : "phải"}. Metadata chỉ là gợi ý.`
         : "Cần kiểm tra ảnh và xác nhận bên trước khi tiếp tục.";
       renderFiles(side); updateStatus();
@@ -509,11 +559,11 @@ function renderUpload(root, patient, onBack) {
     q(`#files-${side}`).addEventListener("click", event => {
       const removeButton = event.target.closest("[data-remove-file]");
       if (!removeButton || state.busy || running) return;
-      const image = files[side].find(item => item.id === removeButton.dataset.removeFile);
-      if (image) remove(side, image);
+      const anh = danhSachTep[side].find(item => item.id === removeButton.dataset.removeFile);
+      if (anh) remove(side, anh);
     });
     q(`[data-unavailable=${side}]`).onchange = event => {
-      if (state.busy || running || files[side].length) { event.target.checked = !event.target.checked; return; }
+      if (state.busy || running || danhSachTep[side].length) { event.target.checked = !event.target.checked; return; }
       const wrapper = q(`[data-unavailable-wrap="${side}"]`);
       const select = q(`[data-unavailable-status="${side}"]`);
       if (!event.target.checked) {
@@ -525,7 +575,7 @@ function renderUpload(root, patient, onBack) {
       updateStatus();
     };
     q(`[data-unavailable-status=${side}]`).onchange = event => {
-      if (state.busy || running || files[side].length) return;
+      if (state.busy || running || danhSachTep[side].length) return;
       unavailableStatus[side] = ["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(event.target.value) ? event.target.value : null;
       updateStatus();
     };
@@ -535,7 +585,7 @@ function renderUpload(root, patient, onBack) {
       event.preventDefault(); zone.classList.remove("drag"); if (running || assigning || state.busy || selecting) return;
       const dropped = Array.from(event.dataTransfer.files);
       if (!dropped.length) return;
-      if (dropped.length === 2 && !files.L.length && !files.R.length) {
+      if (dropped.length === 2 && !danhSachTep.L.length && !danhSachTep.R.length) {
         const plan = planBilateralDrop(dropped, suggestLaterality);
         assigning = true; updateStatus();
         try { await Promise.all(plan.map(item => choose(item.side, item.file, item.needsConfirmation))); }
@@ -543,24 +593,24 @@ function renderUpload(root, patient, onBack) {
         if (active()) toast(plan.some(item => item.needsConfirmation) ? "Kiểm tra từng ảnh và xác nhận bên trước khi phân đoạn." : "Kiểm tra đề xuất phân bổ theo tên tệp trước khi phân đoạn.");
         return;
       }
-      if (files[side].length + dropped.length > 20) return toast("Mỗi bên chỉ nhận tối đa 20 ảnh.", true);
+      if (danhSachTep[side].length + dropped.length > 20) return toast("Mỗi bên chỉ nhận tối đa 20 ảnh.", true);
       assigning = true; updateStatus();
-      try { await Promise.all(dropped.map(file => choose(side, file))); }
+      try { await Promise.all(dropped.map(tep => choose(side, tep))); }
       finally { assigning = false; updateStatus(); }
     };
   }
   q("[data-action=swap-sides]").onclick = async () => {
     if (state.busy || running || selecting) return;
     if (q(".dropzone")?.dataset.uploadLocked === "true") return toast("Ca đã được tạo trên máy chủ; không thể đổi bên ảnh. Hãy tạo ca mới.", true);
-    const oldLeft = files.L, oldRight = files.R;
+    const oldLeft = danhSachTep.L, oldRight = danhSachTep.R;
     const oldUnavailable = { ...unavailableStatus };
-    files.L = oldRight; files.R = oldLeft;
+    danhSachTep.L = oldRight; danhSachTep.R = oldLeft;
     unavailableStatus.L = oldUnavailable.R; unavailableStatus.R = oldUnavailable.L;
     q('[data-unavailable-status="L"]').value = unavailableStatus.L || "";
     q('[data-unavailable-status="R"]').value = unavailableStatus.R || "";
     assigning = true;
-    for (const image of files.L) { image.side = "L"; image.confirmed = false; image.hint = "Đã đổi bên; xác nhận lại."; }
-    for (const image of files.R) { image.side = "R"; image.confirmed = false; image.hint = "Đã đổi bên; xác nhận lại."; }
+    for (const anh of danhSachTep.L) { anh.side = "L"; anh.confirmed = false; anh.hint = "Đã đổi bên; xác nhận lại."; }
+    for (const anh of danhSachTep.R) { anh.side = "R"; anh.confirmed = false; anh.hint = "Đã đổi bên; xác nhận lại."; }
     renderFiles("L"); renderFiles("R"); updateStatus();
     try { }
     finally { assigning = false; updateStatus(); }
@@ -576,6 +626,7 @@ function renderUpload(root, patient, onBack) {
   };
   q("[data-action=change-patient]").onclick = () => { if (!running && !state.busy) onBack(); };
   q("[data-action=start-segmentation]").onclick = run; q("[data-action=retry-upload]").onclick = run;
-  q("[data-action=cancel-upload]").onclick = () => state.controller?.abort(); updateStatus();
-  return () => { session.dispose(); state.controller?.abort(); for (const side of ["L", "R"]) for (const image of files[side]) image.controller.abort(); for (const url of urls) URL.revokeObjectURL(url); root.classList.remove("intake-workspace"); };
+  q("[data-action=cancel-upload]").onclick = () => state.controller?.abort();
+  updateStatus();
+  return () => { session.dispose(); state.controller?.abort(); for (const side of ["L", "R"]) for (const anh of danhSachTep[side]) anh.controller.abort(); for (const url of urls) URL.revokeObjectURL(url); root.classList.remove("intake-workspace"); };
 }

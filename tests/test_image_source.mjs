@@ -18,8 +18,8 @@ test("blob image sources decode through img-src without fetch(connect-src)", asy
   }
 
   globalThis.Image = ImageMock;
-  globalThis.createImageBitmap = async (source) => {
-    createdFrom = source;
+  globalThis.createImageBitmap = async (nguon) => {
+    createdFrom = nguon;
     return decoded;
   };
   globalThis.fetch = async () => {

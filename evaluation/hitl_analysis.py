@@ -334,7 +334,7 @@ def analyze_hitl(
         reg_entry = registry_by_code.get(p_code) if registry_by_code else None
 
         if origin == "demo":
-            classification = "technical_fixture"
+            phan_loai = "technical_fixture"
             disposition = "quarantine_demo"
             demo_sessions += 1
             technical_fixture_sessions += 1
@@ -347,25 +347,25 @@ def analyze_hitl(
             disp_from_reg = str(reg_entry.get("disposition", "")).strip().lower()
 
             if verified_role == "verified_clinician" and consent == "CONSENTED":
-                classification = "verified_clinician"
+                phan_loai = "verified_clinician"
                 disposition = disp_from_reg or "included"
                 verified_clinician_sessions += 1
                 if p_code:
                     verified_clinician_codes.add(p_code)
             elif verified_role in ("verified_technical", "technical_tester"):
-                classification = "verified_technical"
+                phan_loai = "verified_technical"
                 disposition = disp_from_reg or "included_technical"
                 verified_technical_sessions += 1
                 if p_code:
                     verified_technical_codes.add(p_code)
             elif verified_role in ("technical_fixture", "fixture"):
-                classification = "technical_fixture"
+                phan_loai = "technical_fixture"
                 disposition = disp_from_reg or "included_technical"
                 technical_fixture_sessions += 1
                 if p_code:
                     technical_fixture_codes.add(p_code)
             else:
-                classification = "unverified"
+                phan_loai = "unverified"
                 disposition = disp_from_reg or "quarantine"
                 unverified_sessions += 1
                 quarantined_sessions += 1
@@ -374,7 +374,7 @@ def analyze_hitl(
         else:
             # No registry entry or no registry provided
             if declared_role.lower() == "clinician":
-                classification = "unverified"
+                phan_loai = "unverified"
                 disposition = "quarantine"
                 unverified_sessions += 1
                 quarantined_sessions += 1
@@ -382,27 +382,27 @@ def analyze_hitl(
                     unverified_codes.add(p_code)
             elif declared_role.lower() in ("technical_tester", "technical"):
                 if participant_registry is not None:
-                    classification = "unverified"
+                    phan_loai = "unverified"
                     disposition = "quarantine"
                     unverified_sessions += 1
                     quarantined_sessions += 1
                     if p_code:
                         unverified_codes.add(p_code)
                 else:
-                    classification = "verified_technical"
+                    phan_loai = "verified_technical"
                     disposition = "included_technical"
                     verified_technical_sessions += 1
                     if p_code:
                         verified_technical_codes.add(p_code)
             else:
-                classification = "unverified"
+                phan_loai = "unverified"
                 disposition = "quarantine"
                 unverified_sessions += 1
                 quarantined_sessions += 1
                 if p_code:
                     unverified_codes.add(p_code)
 
-        is_verified_clinician = (classification == "verified_clinician")
+        is_verified_clinician = (phan_loai == "verified_clinician")
 
         sess_status = s.get("status", "IN_PROGRESS")
         if sess_status == "COMPLETED":
@@ -454,7 +454,7 @@ def analyze_hitl(
                 "prediction_id": t.get("prediction_id"),
                 "participant_code": s.get("participant_code"),
                 "participant_role": declared_role,
-                "session_classification": classification,
+                "session_classification": phan_loai,
                 "provenance_disposition": disposition,
                 "data_origin": origin,
                 "doctor_action": t.get("doctor_action"),
@@ -479,7 +479,7 @@ def analyze_hitl(
             "study_id": s.get("study_id"),
             "participant_code": s.get("participant_code"),
             "participant_role": declared_role,
-            "session_classification": classification,
+            "session_classification": phan_loai,
             "provenance_disposition": disposition,
             "data_origin": origin,
             "status": sess_status,

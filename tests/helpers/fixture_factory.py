@@ -3,21 +3,17 @@ Shared Fixture Factory for Tests.
 Ensures 100% valid relational integrity, foreign key consistency, and tenant isolation.
 """
 
-from datetime import date, datetime, UTC
-import os
 import uuid
-from pathlib import Path
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from backend.db.database import (
     FacilityModel,
-    UserModel,
+    ImageModel,
     PatientModel,
     StudyModel,
-    ImageModel,
-    CaseLeaseModel,
-    CorrectionRequestModel,
-    ReviewModel,
+    UserModel,
 )
 
 
@@ -29,12 +25,12 @@ def create_test_facility(
 ) -> FacilityModel:
     fac_id = facility_id or f"FAC-{uuid.uuid4().hex[:8].upper()}"
     code = facility_code or f"FC-{uuid.uuid4().hex[:6].upper()}"
-    facility = db.query(FacilityModel).filter_by(id=fac_id).first()
-    if not facility:
-        facility = FacilityModel(id=fac_id, name=name, facility_code=code, is_active=True)
-        db.add(facility)
+    co_so = db.query(FacilityModel).filter_by(id=fac_id).first()
+    if not co_so:
+        co_so = FacilityModel(id=fac_id, name=name, facility_code=code, is_active=True)
+        db.add(co_so)
         db.commit()
-    return facility
+    return co_so
 
 
 def create_test_user(
@@ -54,9 +50,9 @@ def create_test_user(
         default_fac = create_test_facility(db, "FAC-DEFAULT-TEST", "Default Facility", "FAC-DEF-TEST")
         fac_id = default_fac.id
 
-    user = db.query(UserModel).filter_by(username=uname).first()
-    if not user:
-        user = UserModel(
+    nguoi_dung = db.query(UserModel).filter_by(username=uname).first()
+    if not nguoi_dung:
+        nguoi_dung = UserModel(
             id=usr_id,
             username=uname,
             role=role,
@@ -66,11 +62,11 @@ def create_test_user(
             must_change_password=False,
             token_version=1,
         )
-        if hasattr(user, "is_global_admin"):
-            setattr(user, "is_global_admin", is_global_admin)
-        db.add(user)
+        if hasattr(nguoi_dung, "is_global_admin"):
+            setattr(nguoi_dung, "is_global_admin", is_global_admin)
+        db.add(nguoi_dung)
         db.commit()
-    return user
+    return nguoi_dung
 
 
 def create_test_patient(
@@ -80,12 +76,12 @@ def create_test_patient(
 ) -> PatientModel:
     pat_id = patient_id or f"PAT-{uuid.uuid4().hex[:8]}"
     anon_pid = anonymized_pid or f"ANON-{uuid.uuid4().hex[:6].upper()}"
-    patient = db.query(PatientModel).filter_by(id=pat_id).first()
-    if not patient:
-        patient = PatientModel(id=pat_id, anonymized_pid=anon_pid)
-        db.add(patient)
+    benh_nhan = db.query(PatientModel).filter_by(id=pat_id).first()
+    if not benh_nhan:
+        benh_nhan = PatientModel(id=pat_id, anonymized_pid=anon_pid)
+        db.add(benh_nhan)
         db.commit()
-    return patient
+    return benh_nhan
 
 
 def create_test_study(
@@ -145,15 +141,15 @@ def create_test_image(
 
 def create_test_case_hierarchy(db: Session, facility_code: str = "FAC-TEST") -> dict:
     """Creates a complete, mutually consistent study-user-facility-patient-image hierarchy."""
-    facility = create_test_facility(db, facility_code=facility_code)
-    doctor = create_test_user(db, facility_id=facility.id, role="DOCTOR")
-    patient = create_test_patient(db)
-    study = create_test_study(db, facility_id=facility.id, patient_id=patient.id, assignee_id=doctor.id)
-    image = create_test_image(db, study_id=study.id)
+    co_so = create_test_facility(db, facility_code=facility_code)
+    bac_si = create_test_user(db, facility_id=co_so.id, role="DOCTOR")
+    benh_nhan = create_test_patient(db)
+    study = create_test_study(db, facility_id=co_so.id, patient_id=benh_nhan.id, assignee_id=bac_si.id)
+    anh = create_test_image(db, study_id=study.id)
     return {
-        "facility": facility,
-        "doctor": doctor,
-        "patient": patient,
+        "facility": co_so,
+        "doctor": bac_si,
+        "patient": benh_nhan,
         "study": study,
-        "image": image,
+        "image": anh,
     }

@@ -11,14 +11,14 @@ import {
   isUndoShortcut,
 } from "../frontend/app/viewer-shortcuts.js";
 
-test("Ctrl+P and Meta+P open the report hash for the active study", () => {
+test("Ctrl+P and Meta+P open a revision-bound report hash for the active study", () => {
   assert.equal(
-    getReportShortcutHash({ key: "p", ctrlKey: true }, "study 1/left"),
-    "#report/study%201%2Fleft?print=1",
+    getReportShortcutHash({ key: "p", ctrlKey: true }, "study 1/left", 7),
+    "#report/study%201%2Fleft?print=1&revision=7",
   );
   assert.equal(
-    getReportShortcutHash({ key: "P", metaKey: true }, "study-2"),
-    "#report/study-2?print=1",
+    getReportShortcutHash({ key: "P", metaKey: true }, "study-2", 0),
+    "#report/study-2?print=1&revision=0",
   );
 });
 
@@ -49,9 +49,13 @@ test("does not intercept composition or editable targets", () => {
   );
 });
 
-test("does not create a report route without a study id", () => {
-  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, ""), null);
-  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, null), null);
+test("does not create an unversioned report route", () => {
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, "study-1"), null);
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, "study-1", "3"), null);
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, "study-1", -1), null);
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, "study-1", Number.NaN), null);
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, "", 3), null);
+  assert.equal(getReportShortcutHash({ key: "p", ctrlKey: true }, null, 3), null);
 });
 
 test("isOverlayToggleShortcut detects plain O and o, rejecting modifiers or editable targets", () => {

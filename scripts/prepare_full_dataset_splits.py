@@ -24,12 +24,12 @@ def _read_sources(audit_dir: Path, filenames: tuple[str, ...], group: str) -> li
             for row in csv.DictReader(stream):
                 if row["status"] != "matched":
                     raise ValueError(f"Unvalidated pair in {filename}: sample_id={row['sample_id']} status={row['status']}")
-                case_id = f"{group}-{row['sample_id']}"
-                if case_id in seen:
-                    raise ValueError(f"Duplicate sample ID after grouping: {case_id}")
-                seen.add(case_id)
+                ma_ca_benh = f"{group}-{row['sample_id']}"
+                if ma_ca_benh in seen:
+                    raise ValueError(f"Duplicate sample ID after grouping: {ma_ca_benh}")
+                seen.add(ma_ca_benh)
                 rows.append({
-                    "case_id": case_id,
+                    "case_id": ma_ca_benh,
                     "image_path": row["image"],
                     "mask_path": row["annotation"],
                     "patient_id": "",

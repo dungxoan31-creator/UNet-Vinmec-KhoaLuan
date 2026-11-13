@@ -25,7 +25,7 @@ test('approval preview closes its bitmap when canvas rendering fails', async () 
           return {
             fillRect() {},
             drawImage() { throw new Error('Injected approval canvas draw failure.'); },
-            createImageData(width, height) { return { data: new Uint8ClampedArray(width * height * 4) }; },
+            createImageData(chieuRong, chieuCao) { return { data: new Uint8ClampedArray(chieuRong * chieuCao * 4) }; },
             putImageData() {},
           };
         },

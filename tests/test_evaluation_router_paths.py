@@ -56,7 +56,7 @@ def _write_metrics_fixture(tmp_path, monkeypatch):
     project = tmp_path / "project"
     evaluation_root = project / "evaluation"
     evaluation_root.mkdir(parents=True)
-    files = {
+    danh_sach_tep = {
         "validation": evaluation_root / "validation.json",
         "test": evaluation_root / "test.json",
         "manifest": evaluation_root / "manifest.json",
@@ -90,16 +90,16 @@ def _write_metrics_fixture(tmp_path, monkeypatch):
         },
         "manifest": {"counts": {"train": 2}},
     }
-    for name, path in files.items():
-        path.write_text(json.dumps(contents[name]), encoding="utf-8")
+    for name, duong_dan in danh_sach_tep.items():
+        duong_dan.write_text(json.dumps(contents[name]), encoding="utf-8")
 
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
-    monkeypatch.setattr(evaluation, "VAL_SUMMARY_PATH", str(files["validation"]))
-    monkeypatch.setattr(evaluation, "TEST_METRICS_PATH", str(files["test"]))
-    monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(files["manifest"]))
+    monkeypatch.setattr(evaluation, "VAL_SUMMARY_PATH", str(danh_sach_tep["validation"]))
+    monkeypatch.setattr(evaluation, "TEST_METRICS_PATH", str(danh_sach_tep["test"]))
+    monkeypatch.setattr(evaluation, "SPLIT_MANIFEST_PATH", str(danh_sach_tep["manifest"]))
     monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(evaluation_root / "missing-current.json"))
     monkeypatch.setattr(evaluation, "RELEASE_STATUS_PATH", str(evaluation_root / "missing-release.json"))
-    return files
+    return danh_sach_tep
 
 
 def _valid_current_run_summary():
@@ -178,11 +178,11 @@ def test_sample_source_resolver_rejects_project_files_outside_dataset_root(tmp_p
 
 def test_prediction_mask_resolver_rejects_traversal_in_case_id(tmp_path, monkeypatch):
     project = tmp_path / "project"
-    prediction_dir = project / "evaluation" / "predictions"
-    prediction_dir.mkdir(parents=True)
+    thu_muc_du_doan = project / "evaluation" / "predictions"
+    thu_muc_du_doan.mkdir(parents=True)
     (project / "evaluation" / "outside.png").write_bytes(b"private prediction bytes")
     monkeypatch.setattr(evaluation, "BASE_DIR", str(project))
-    monkeypatch.setattr(evaluation, "PRED_MASKS_DIR", str(prediction_dir))
+    monkeypatch.setattr(evaluation, "PRED_MASKS_DIR", str(thu_muc_du_doan))
     with pytest.raises(HTTPException) as error:
         evaluation._resolve_prediction_mask("..\\outside")
     assert error.value.status_code == 404
@@ -207,7 +207,7 @@ def test_sample_source_resolver_does_not_alias_missing_legacy_source_to_other_da
 
 
 def test_metrics_does_not_read_summary_outside_evaluation_root(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     project = tmp_path / "project"
     evaluation_root = project / "evaluation"
@@ -229,14 +229,14 @@ def test_metrics_does_not_read_summary_outside_evaluation_root(
     monkeypatch.setattr(evaluation, "RELEASE_STATUS_PATH", str(evaluation_root / "missing-release.json"))
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/metrics")
+        phan_hoi = client.get("/api/evaluation/metrics")
 
-    assert response.status_code == 200
-    assert response.json()["current_run"] is None
+    assert phan_hoi.status_code == 200
+    assert phan_hoi.json()["current_run"] is None
 
 
 def test_metrics_reports_missing_current_run_summary_without_claiming_completion(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     _write_metrics_fixture(tmp_path, monkeypatch)
     evaluation_root = tmp_path / "project" / "evaluation"
@@ -255,10 +255,10 @@ def test_metrics_reports_missing_current_run_summary_without_claiming_completion
     monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/metrics")
+        phan_hoi = client.get("/api/evaluation/metrics")
 
-    assert response.status_code == 200
-    payload = response.json()
+    assert phan_hoi.status_code == 200
+    payload = phan_hoi.json()
     assert payload["current_run"] is None
     assert payload["current_run_status"] == {
         "run_id": "legacy_test_v1",
@@ -272,7 +272,7 @@ def test_metrics_reports_missing_current_run_summary_without_claiming_completion
     ["missing_metrics_section", "metric_out_of_range", "invalid_sample_count", "checkpoint_hash_mismatch"],
 )
 def test_metrics_withholds_current_run_with_invalid_summary_integrity(
-    tmp_path, monkeypatch, evaluation_reviewer_access, invalid_case
+    tmp_path, monkeypatch, evaluation_admin_access, invalid_case
 ):
     _write_metrics_fixture(tmp_path, monkeypatch)
     evaluation_root = tmp_path / "project" / "evaluation"
@@ -292,10 +292,10 @@ def test_metrics_withholds_current_run_with_invalid_summary_integrity(
     monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/metrics")
+        phan_hoi = client.get("/api/evaluation/metrics")
 
-    assert response.status_code == 200
-    payload = response.json()
+    assert phan_hoi.status_code == 200
+    payload = phan_hoi.json()
     assert payload["current_run"] is None
     assert payload["current_run_status"] == {
         "run_id": "legacy_test_v1",
@@ -305,7 +305,7 @@ def test_metrics_withholds_current_run_with_invalid_summary_integrity(
 
 
 def test_metrics_loads_current_run_only_after_summary_integrity_validation(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     _write_metrics_fixture(tmp_path, monkeypatch)
     evaluation_root = tmp_path / "project" / "evaluation"
@@ -316,10 +316,10 @@ def test_metrics_loads_current_run_only_after_summary_integrity_validation(
     monkeypatch.setattr(evaluation, "CURRENT_RUN_PATH", str(pointer))
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/metrics")
+        phan_hoi = client.get("/api/evaluation/metrics")
 
-    assert response.status_code == 200
-    payload = response.json()
+    assert phan_hoi.status_code == 200
+    payload = phan_hoi.json()
     assert payload["current_run_status"] == {
         "run_id": "legacy_test_v1",
         "status": "AVAILABLE",
@@ -340,7 +340,7 @@ def test_metrics_loads_current_run_only_after_summary_integrity_validation(
     ],
 )
 def test_evaluation_samples_reject_malformed_metrics_and_counts(
-    tmp_path, monkeypatch, evaluation_reviewer_access, field, value
+    tmp_path, monkeypatch, evaluation_admin_access, field, value
 ):
     index = tmp_path / "samples.csv"
     _write_sample_index(
@@ -358,7 +358,7 @@ def test_evaluation_samples_reject_malformed_metrics_and_counts(
 
 
 def test_evaluation_samples_reject_missing_metric_columns(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     index = tmp_path / "samples.csv"
     _write_sample_index(
@@ -376,7 +376,7 @@ def test_evaluation_samples_reject_missing_metric_columns(
 
 
 def test_evaluation_sample_list_fails_closed_when_provenance_is_unverified(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     project = tmp_path / "project"
     project.mkdir()
@@ -391,20 +391,20 @@ def test_evaluation_sample_list_fails_closed_when_provenance_is_unverified(
     monkeypatch.setattr(evaluation, "PER_IMAGE_CSV_PATH", str(index))
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/samples")
+        phan_hoi = client.get("/api/evaluation/samples")
 
-    assert response.status_code == 503
-    assert "provenance" in response.json()["detail"].lower()
+    assert phan_hoi.status_code == 503
+    assert "provenance" in phan_hoi.json()["detail"].lower()
 
 
 def test_workstation_bundle_rejects_out_of_range_benchmark_metric(
-    tmp_path, monkeypatch, evaluation_reviewer_access
+    tmp_path, monkeypatch, evaluation_admin_access
 ):
     project = tmp_path / "project"
-    dataset = project / "dataset"
-    dataset.mkdir(parents=True)
-    (dataset / "image.jpg").write_bytes(b"image")
-    (dataset / "mask.png").write_bytes(b"mask")
+    tap_du_lieu = project / "dataset"
+    tap_du_lieu.mkdir(parents=True)
+    (tap_du_lieu / "image.jpg").write_bytes(b"image")
+    (tap_du_lieu / "mask.png").write_bytes(b"mask")
     index = tmp_path / "samples.csv"
     _write_sample_index(
         index,
@@ -438,16 +438,16 @@ def test_workstation_bundle_rejects_out_of_range_benchmark_metric(
     ],
 )
 def test_metrics_withhold_legacy_values_without_reading_archive_artifacts(
-    tmp_path, monkeypatch, evaluation_reviewer_access, artifact, payload
+    tmp_path, monkeypatch, evaluation_admin_access, artifact, payload
 ):
-    files = _write_metrics_fixture(tmp_path, monkeypatch)
-    files[artifact].write_text(payload, encoding="utf-8")
+    danh_sach_tep = _write_metrics_fixture(tmp_path, monkeypatch)
+    danh_sach_tep[artifact].write_text(payload, encoding="utf-8")
 
     with TestClient(app) as client:
-        response = client.get("/api/evaluation/metrics")
+        phan_hoi = client.get("/api/evaluation/metrics")
 
-    assert response.status_code == 200
-    result = response.json()
+    assert phan_hoi.status_code == 200
+    result = phan_hoi.json()
     assert result["archived_split_status"]["status"] == "BLOCKED"
     assert result["validation"]["count"] is None
     assert result["validation"]["dice_mean"] is None

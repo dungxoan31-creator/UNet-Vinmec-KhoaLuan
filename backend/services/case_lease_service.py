@@ -4,6 +4,7 @@ import hashlib
 import logging
 import re
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
@@ -13,7 +14,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.db.database import CaseLeaseModel, StudyModel, UserModel
-from backend.services.facility_service import check_facility_access
+from backend.services.correction_access import require_case_read_access
 
 LEASE_SECONDS = 45
 _FINAL_STATUSES = {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}
@@ -29,12 +30,13 @@ def hash_lease_token(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
-def _lease_response(token: str, expires_at: datetime) -> dict:
+def _lease_response(token: str, expires_at: datetime, expected_review_revision: int) -> dict:
     return {
         "granted": True,
         "lease_token": token,
         "expires_at": expires_at.replace(tzinfo=UTC).isoformat(),
         "lease_seconds": LEASE_SECONDS,
+        "expected_review_revision": expected_review_revision,
     }
 
 
@@ -127,6 +129,8 @@ def require_active_case_lease(
     lease_token: str | None,
     page_instance_id: str | None,
     allow_reviewed: bool = False,
+    expected_revision: int | None = None,
+    advance_revision: bool = False,
 ) -> None:
     """Validate and transactionally renew the lease before a clinical write."""
     valid_token = (
@@ -149,7 +153,13 @@ def require_active_case_lease(
     if not study:
         _abort_transaction(db, "validate")
         raise HTTPException(status_code=404, detail="Case not found.")
-    check_facility_access(user, study.facility_id)
+    require_case_read_access(db, user, study)
+    if advance_revision and expected_revision is None:
+        _abort_transaction(db, "revision")
+        raise HTTPException(status_code=422, detail="An expected review revision is required.")
+    if expected_revision is not None and (study.review_revision or 0) != expected_revision:
+        _abort_transaction(db, "revision")
+        raise HTTPException(status_code=409, detail="The case changed; refresh it before applying this update.")
     blocked_statuses = _NON_REVIEWED_FINAL_STATUSES if allow_reviewed else _FINAL_STATUSES
     if (study.status or "").upper() in blocked_statuses:
         _abort_transaction(db, "validate")
@@ -171,6 +181,37 @@ def require_active_case_lease(
     if result.rowcount != 1:
         _abort_transaction(db, "renew")
         raise HTTPException(status_code=423, detail="An active case-edit lease is required.")
+    if advance_revision:
+        revision_result = db.execute(
+            update(StudyModel)
+            .where(StudyModel.id == study_id, StudyModel.review_revision == expected_revision)
+            .values(review_revision=expected_revision + 1)
+        )
+        if revision_result.rowcount != 1:
+            _abort_transaction(db, "revision")
+            raise HTTPException(status_code=409, detail="The case changed; refresh it before applying this update.")
+
+
+def lock_case_study_write(db: Session, study_id: str) -> None:
+    """Take the Study-row write lock shared by lease acquisition and first upload."""
+    result = db.execute(
+        update(StudyModel)
+        .where(StudyModel.id == study_id)
+        .values(review_revision=StudyModel.review_revision)
+    )
+    if result.rowcount != 1:
+        _abort_transaction(db, "lock")
+        raise HTTPException(status_code=404, detail="Case not found.")
+
+
+def has_active_case_lease(db: Session, study_id: str) -> bool:
+    """Return whether a non-expired edit lease currently exists for the study."""
+    return (
+        db.query(CaseLeaseModel.study_id)
+        .filter(CaseLeaseModel.study_id == study_id, CaseLeaseModel.expires_at > _now())
+        .first()
+        is not None
+    )
 
 
 def verify_active_case_lease_readonly(
@@ -201,7 +242,7 @@ def verify_active_case_lease_readonly(
         study = read_db.query(StudyModel).filter(StudyModel.id == study_id).first()
         if not study:
             raise HTTPException(status_code=404, detail="Case not found.")
-        check_facility_access(user, study.facility_id)
+        require_case_read_access(read_db, user, study)
         if (study.status or "").upper() in _FINAL_STATUSES:
             raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
@@ -228,109 +269,140 @@ def acquire_case_lease(
     page_instance_id: str,
     lease_token: str | None,
 ) -> dict:
+    ma_nguoi_dung = str(user.id)
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
-    check_facility_access(user, study.facility_id)
+    require_case_read_access(db, user, study)
     if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
+    expected_review_revision = study.review_revision or 0
 
-    now = _now()
-    expires_at = now + timedelta(seconds=LEASE_SECONDS)
-    candidate_token = None
-    try:
-        if lease_token:
-            token_hash = hash_lease_token(lease_token)
-            candidate_token = lease_token
-            renewed = db.execute(
-                update(CaseLeaseModel)
-                .where(
-                    CaseLeaseModel.study_id == study_id,
-                    CaseLeaseModel.owner_user_id == user.id,
-                    CaseLeaseModel.tab_id == tab_id,
-                    CaseLeaseModel.page_instance_id == page_instance_id,
-                    CaseLeaseModel.token_hash == token_hash,
-                    CaseLeaseModel.expires_at > now,
+    for attempt in range(3):
+        now = _now()
+        expires_at = now + timedelta(seconds=LEASE_SECONDS)
+        candidate_token = None
+        try:
+            if not lease_token:
+                lock_case_study_write(db, study_id)
+                study = (
+                    db.query(StudyModel)
+                    .filter(StudyModel.id == study_id)
+                    .populate_existing()
+                    .first()
                 )
-                .values(expires_at=expires_at)
-            )
-            if renewed.rowcount == 1:
-                db.commit()
-                return _lease_response(lease_token, expires_at)
-            # A heartbeat is renewal-only. It must not recreate a released or
-            # expired lease after a delayed request arrives.
-            _abort_transaction(db, "renew")
-            return _deny()
+                if not study:
+                    raise HTTPException(status_code=404, detail="Case not found.")
+                require_case_read_access(db, user, study)
+                if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
+                    raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
+                expected_review_revision = study.review_revision or 0
 
-        new_token = secrets.token_urlsafe(32)
-        candidate_token = new_token
-        statement = sqlite_insert(CaseLeaseModel).values(
-            study_id=study_id,
-            owner_user_id=user.id,
-            tab_id=tab_id,
-            page_instance_id=page_instance_id,
-            token_hash=hash_lease_token(new_token),
-            acquired_at=now,
-            expires_at=expires_at,
-        )
-        statement = statement.on_conflict_do_update(
-            index_elements=[CaseLeaseModel.study_id],
-            set_={
-                "owner_user_id": user.id,
-                "tab_id": tab_id,
-                "page_instance_id": page_instance_id,
-                "token_hash": hash_lease_token(new_token),
-                "acquired_at": now,
-                "expires_at": expires_at,
-            },
-            where=CaseLeaseModel.expires_at <= now,
-        )
-        acquired = db.execute(statement)
-        if acquired.rowcount != 1:
-            _abort_transaction(db, "acquire")
-            return _deny()
-        db.commit()
-        return _lease_response(new_token, expires_at)
-    except OperationalError as exc:
-        bind, rollback_error_type = _abort_transaction(db, "acquire")
-        persisted_expiry = _verify_active_lease(
-            bind, study_id, user.id, tab_id, page_instance_id, candidate_token
-        )
-        if isinstance(persisted_expiry, datetime):
-            logger.critical(
-                "Lease commit raised after the active token was persisted; returning verified lease.",
-                extra={"lease_commit_error_after_persist": True},
+            if lease_token:
+                token_hash = hash_lease_token(lease_token)
+                candidate_token = lease_token
+                renewed = db.execute(
+                    update(CaseLeaseModel)
+                    .where(
+                        CaseLeaseModel.study_id == study_id,
+                        CaseLeaseModel.owner_user_id == ma_nguoi_dung,
+                        CaseLeaseModel.tab_id == tab_id,
+                        CaseLeaseModel.page_instance_id == page_instance_id,
+                        CaseLeaseModel.token_hash == token_hash,
+                        CaseLeaseModel.expires_at > now,
+                    )
+                    .values(expires_at=expires_at)
+                )
+                if renewed.rowcount == 1:
+                    study = (
+                        db.query(StudyModel)
+                        .filter(StudyModel.id == study_id)
+                        .populate_existing()
+                        .first()
+                    )
+                    if study is None:
+                        _abort_transaction(db, "revision")
+                        raise HTTPException(status_code=404, detail="Case not found.")
+                    expected_review_revision = study.review_revision or 0
+                    db.commit()
+                    return _lease_response(lease_token, expires_at, expected_review_revision)
+                # A heartbeat is renewal-only. It must not recreate a released or
+                # expired lease after a delayed request arrives.
+                _abort_transaction(db, "renew")
+                return _deny()
+
+            new_token = secrets.token_urlsafe(32)
+            candidate_token = new_token
+            statement = sqlite_insert(CaseLeaseModel).values(
+                study_id=study_id,
+                owner_user_id=ma_nguoi_dung,
+                tab_id=tab_id,
+                page_instance_id=page_instance_id,
+                token_hash=hash_lease_token(new_token),
+                acquired_at=now,
+                expires_at=expires_at,
             )
-            return _lease_response(candidate_token, persisted_expiry)
-        if persisted_expiry is None:
-            logger.critical(
-                "Lease commit outcome is uncertain.",
-                extra={
-                    "lease_state_unknown": True,
-                    "rollback_error_type": rollback_error_type,
+            statement = statement.on_conflict_do_update(
+                index_elements=[CaseLeaseModel.study_id],
+                set_={
+                    "owner_user_id": ma_nguoi_dung,
+                    "tab_id": tab_id,
+                    "page_instance_id": page_instance_id,
+                    "token_hash": hash_lease_token(new_token),
+                    "acquired_at": now,
+                    "expires_at": expires_at,
                 },
+                where=CaseLeaseModel.expires_at <= now,
             )
-        raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
-    except Exception:
-        bind, rollback_error_type = _abort_transaction(db, "acquire")
-        persisted_expiry = _verify_active_lease(
-            bind, study_id, user.id, tab_id, page_instance_id, candidate_token
-        )
-        if isinstance(persisted_expiry, datetime):
-            logger.critical(
-                "Lease commit raised after the active token was persisted; returning verified lease.",
-                extra={"lease_commit_error_after_persist": True},
+            acquired = db.execute(statement)
+            if acquired.rowcount != 1:
+                _abort_transaction(db, "acquire")
+                return _deny()
+            db.commit()
+            return _lease_response(new_token, expires_at, expected_review_revision)
+        except OperationalError as exc:
+            bind, rollback_error_type = _abort_transaction(db, "acquire")
+            persisted_expiry = _verify_active_lease(
+                bind, study_id, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
             )
-            return _lease_response(candidate_token, persisted_expiry)
-        if persisted_expiry is None:
-            logger.critical(
-                "Lease commit outcome is uncertain.",
-                extra={
-                    "lease_state_unknown": True,
-                    "rollback_error_type": rollback_error_type,
-                },
+            if isinstance(persisted_expiry, datetime):
+                logger.critical(
+                    "Lease commit raised after the active token was persisted; returning verified lease.",
+                    extra={"lease_commit_error_after_persist": True},
+                )
+                return _lease_response(candidate_token, persisted_expiry, expected_review_revision)
+            if attempt < 2 and ("locked" in str(exc).lower() or "busy" in str(exc).lower()):
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            if persisted_expiry is None:
+                logger.critical(
+                    "Lease commit outcome is uncertain.",
+                    extra={
+                        "lease_state_unknown": True,
+                        "rollback_error_type": rollback_error_type,
+                    },
+                )
+            raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
+        except Exception:
+            bind, rollback_error_type = _abort_transaction(db, "acquire")
+            persisted_expiry = _verify_active_lease(
+                bind, study_id, ma_nguoi_dung, tab_id, page_instance_id, candidate_token
             )
-        raise
+            if isinstance(persisted_expiry, datetime):
+                logger.critical(
+                    "Lease commit raised after the active token was persisted; returning verified lease.",
+                    extra={"lease_commit_error_after_persist": True},
+                )
+                return _lease_response(candidate_token, persisted_expiry, expected_review_revision)
+            if persisted_expiry is None:
+                logger.critical(
+                    "Lease commit outcome is uncertain.",
+                    extra={
+                        "lease_state_unknown": True,
+                        "rollback_error_type": rollback_error_type,
+                    },
+                )
+            raise
 
 
 def release_case_lease(
@@ -340,59 +412,64 @@ def release_case_lease(
     lease_token: str,
     page_instance_id: str,
 ) -> dict:
+    ma_nguoi_dung = str(user.id)
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
     if study:
-        check_facility_access(user, study.facility_id)
+        require_case_read_access(db, user, study)
     released = False
-    try:
-        result = db.execute(
-            delete(CaseLeaseModel).where(
-                CaseLeaseModel.study_id == study_id,
-                CaseLeaseModel.owner_user_id == user.id,
-                CaseLeaseModel.page_instance_id == page_instance_id,
-                CaseLeaseModel.token_hash == hash_lease_token(lease_token),
+    for attempt in range(3):
+        try:
+            result = db.execute(
+                delete(CaseLeaseModel).where(
+                    CaseLeaseModel.study_id == study_id,
+                    CaseLeaseModel.owner_user_id == ma_nguoi_dung,
+                    CaseLeaseModel.page_instance_id == page_instance_id,
+                    CaseLeaseModel.token_hash == hash_lease_token(lease_token),
+                )
             )
-        )
-        released = result.rowcount == 1
-        db.commit()
-        return {"released": released}
-    except OperationalError as exc:
-        bind, rollback_error_type = _abort_transaction(db, "release")
-        is_released = _verify_lease_absent(
-            bind, study_id, user.id, page_instance_id, lease_token
-        )
-        if is_released is True:
-            logger.critical(
-                "Lease release commit raised after the requested lease was removed; returning verified result.",
-                extra={"lease_release_commit_error_after_persist": True},
-            )
+            released = result.rowcount == 1
+            db.commit()
             return {"released": released}
-        if is_released is None:
-            logger.critical(
-                "Lease release commit outcome is uncertain.",
-                extra={
-                    "lease_release_state_unknown": True,
-                    "rollback_error_type": rollback_error_type,
-                },
+        except OperationalError as exc:
+            bind, rollback_error_type = _abort_transaction(db, "release")
+            is_released = _verify_lease_absent(
+                bind, study_id, ma_nguoi_dung, page_instance_id, lease_token
             )
-        raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
-    except Exception:
-        bind, rollback_error_type = _abort_transaction(db, "release")
-        is_released = _verify_lease_absent(
-            bind, study_id, user.id, page_instance_id, lease_token
-        )
-        if is_released is True:
-            logger.critical(
-                "Lease release commit raised after the requested lease was removed; returning verified result.",
-                extra={"lease_release_commit_error_after_persist": True},
+            if is_released is True:
+                logger.critical(
+                    "Lease release commit raised after the requested lease was removed; returning verified result.",
+                    extra={"lease_release_commit_error_after_persist": True},
+                )
+                return {"released": released}
+            if attempt < 2 and ("locked" in str(exc).lower() or "busy" in str(exc).lower()):
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            if is_released is None:
+                logger.critical(
+                    "Lease release commit outcome is uncertain.",
+                    extra={
+                        "lease_release_state_unknown": True,
+                        "rollback_error_type": rollback_error_type,
+                    },
+                )
+            raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
+        except Exception:
+            bind, rollback_error_type = _abort_transaction(db, "release")
+            is_released = _verify_lease_absent(
+                bind, study_id, ma_nguoi_dung, page_instance_id, lease_token
             )
-            return {"released": released}
-        if is_released is None:
-            logger.critical(
-                "Lease release commit outcome is uncertain.",
-                extra={
-                    "lease_release_state_unknown": True,
-                    "rollback_error_type": rollback_error_type,
-                },
-            )
-        raise
+            if is_released is True:
+                logger.critical(
+                    "Lease release commit raised after the requested lease was removed; returning verified result.",
+                    extra={"lease_release_commit_error_after_persist": True},
+                )
+                return {"released": released}
+            if is_released is None:
+                logger.critical(
+                    "Lease release commit outcome is uncertain.",
+                    extra={
+                        "lease_release_state_unknown": True,
+                        "rollback_error_type": rollback_error_type,
+                    },
+                )
+            raise

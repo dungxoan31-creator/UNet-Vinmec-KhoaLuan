@@ -1,13 +1,15 @@
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import uuid
-from datetime import datetime, UTC, timedelta
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     CaseLeaseModel,
     FacilityModel,
@@ -38,7 +40,7 @@ def assignment_env():
     test_db.add_all([fac_a, fac_b])
     test_db.commit()
 
-    pwd_hash = hash_password("SecurePass123!")
+    pwd_hash = None
 
     doc_a1 = UserModel(
         id=f"doc-a1-{prefix}",
@@ -82,6 +84,7 @@ def assignment_env():
         full_name="Global Administrator",
         role="ADMIN",
         facility_id=None,
+        is_global_admin=True,
         password_hash=pwd_hash,
         is_active=True,
     )
@@ -165,7 +168,7 @@ def test_assignment_rejects_inactive_or_non_doctor_and_deduplicates_noop(assignm
     db = assignment_env["db"]
     token_admin = assignment_env["token_admin_a"]
     fac = assignment_env["fac_a"]
-    doctor = assignment_env["doc_a1"]
+    bac_si = assignment_env["doc_a1"]
     prefix = assignment_env["prefix"]
     study = StudyModel(
         id=f"study-as-hardening-{prefix}",
@@ -194,20 +197,20 @@ def test_assignment_rejects_inactive_or_non_doctor_and_deduplicates_noop(assignm
     db.commit()
 
     for target in (inactive, technician):
-        response = client.post(
+        phan_hoi = client.post(
             f"/api/workspace/cases/{study.id}/assign",
             headers={"Authorization": f"Bearer {token_admin}"},
             json={"assignee_id": target.id},
         )
-        assert response.status_code == 422, response.text
+        assert phan_hoi.status_code == 422, phan_hoi.text
 
     for _ in range(2):
-        response = client.post(
+        phan_hoi = client.post(
             f"/api/workspace/cases/{study.id}/assign",
             headers={"Authorization": f"Bearer {token_admin}"},
-            json={"assignee_id": doctor.id},
+            json={"assignee_id": bac_si.id},
         )
-        assert response.status_code == 200, response.text
+        assert phan_hoi.status_code == 200, phan_hoi.text
     assert db.query(NotificationModel).filter(
         NotificationModel.study_id == study.id,
         NotificationModel.event_type == "CASE_ASSIGNED",

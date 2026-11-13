@@ -131,9 +131,9 @@ def e2e_actors(e2e_client):
         db.commit()
 
         # Admin
-        admin_user = db.query(UserModel).filter_by(is_global_admin=True).first()
-        if not admin_user:
-            admin_user = UserModel(
+        nguoi_dung_quan_tri = db.query(UserModel).filter_by(is_global_admin=True).first()
+        if not nguoi_dung_quan_tri:
+            nguoi_dung_quan_tri = UserModel(
                 id=str(uuid.uuid4()),
                 username="admin_e2e",
                 email="admin@vinmec.com",
@@ -143,12 +143,12 @@ def e2e_actors(e2e_client):
                 is_global_admin=True,
                 is_active=True,
             )
-            db.add(admin_user)
+            db.add(nguoi_dung_quan_tri)
             db.flush()
-            db.add(UserRoleGrantModel(user_id=admin_user.id, role="ADMIN"))
+            db.add(UserRoleGrantModel(user_id=nguoi_dung_quan_tri.id, role="ADMIN"))
         else:
-            admin_user.email_verified = True
-            admin_user.is_active = True
+            nguoi_dung_quan_tri.email_verified = True
+            nguoi_dung_quan_tri.is_active = True
         db.commit()
 
         actors = {
@@ -158,8 +158,8 @@ def e2e_actors(e2e_client):
             "doc_a_username": doc_a.username,
             "doc_b_id": doc_b.id,
             "doc_b_username": doc_b.username,
-            "admin_id": admin_user.id,
-            "admin_username": admin_user.username,
+            "admin_id": nguoi_dung_quan_tri.id,
+            "admin_username": nguoi_dung_quan_tri.username,
         }
     finally:
         db.close()
@@ -224,20 +224,20 @@ def e2e_case(e2e_client, e2e_actors):
     )
     assert res.status_code == 200, f"Intake failed: {res.text}"
     data = res.json()
-    case_id = data.get("id") or data.get("study_id")
-    assert case_id, f"No case id in response: {data}"
-    return {"case_id": case_id}
+    ma_ca_benh = data.get("id") or data.get("study_id")
+    assert ma_ca_benh, f"No case id in response: {data}"
+    return {"case_id": ma_ca_benh}
 
 
 @pytest.fixture(scope="module")
 def e2e_lease(e2e_client, e2e_actors, e2e_case):
     """Mở lease cho ca khám."""
     headers = e2e_actors["headers_doc_a"]
-    case_id = e2e_case["case_id"]
+    ma_ca_benh = e2e_case["case_id"]
     page_id = str(uuid.uuid4())
     tab_id = str(uuid.uuid4())
     res = e2e_client.post(
-        f"/api/workspace/cases/{case_id}/lease",
+        f"/api/workspace/cases/{ma_ca_benh}/lease",
         json={"tab_id": tab_id, "page_instance_id": page_id},
         headers=headers,
     )
@@ -254,20 +254,20 @@ def e2e_lease(e2e_client, e2e_actors, e2e_case):
 def e2e_image(e2e_client, e2e_actors, e2e_case):
     """Upload ảnh (Step 3) và trả về image_id."""
     headers = e2e_actors["headers_doc_a"]
-    case_id = e2e_case["case_id"]
+    ma_ca_benh = e2e_case["case_id"]
     sample_path = Path(__file__).resolve().parents[2] / "data/demo_workspace/uploads/synthetic-demo/synthetic_left.jpg"
     img_bytes = sample_path.read_bytes()
     res = e2e_client.post(
         "/api/upload",
-        data={"study_id": case_id, "laterality": "L"},
+        data={"study_id": ma_ca_benh, "laterality": "L"},
         files={"file": ("synthetic_left.jpg", io.BytesIO(img_bytes), "image/jpeg")},
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
     )
     assert res.status_code in (200, 201), f"Upload failed: {res.text}"
     data = res.json()
-    image_id = data.get("id") or data.get("image_id")
-    assert image_id, f"No image_id in response: {data}"
-    return {"image_id": image_id}
+    ma_anh = data.get("id") or data.get("image_id")
+    assert ma_anh, f"No image_id in response: {data}"
+    return {"image_id": ma_anh}
 
 
 @pytest.mark.e2e
@@ -294,11 +294,11 @@ class TestE2EWorkflow:
     def test_step4_ai_inference(self, e2e_client, e2e_actors, e2e_image, e2e_lease):
         """Step 4: API predict với synthetic adapter trả mask RLE; không chạy U-Net++."""
         headers = e2e_actors["headers_doc_a"]
-        image_id = e2e_image["image_id"]
+        ma_anh = e2e_image["image_id"]
         lease_token = e2e_lease["lease_token"]
         page_id = e2e_lease["page_id"]
         res = e2e_client.post(
-            f"/api/predict/{image_id}",
+            f"/api/predict/{ma_anh}",
             headers={
                 **headers,
                 "X-Case-Lease-Token": lease_token,
@@ -315,21 +315,21 @@ class TestE2EWorkflow:
     def test_step5_batch_review(self, e2e_client, e2e_actors, e2e_case, e2e_image, e2e_lease):
         """Step 5: Doctor A lưu batch review với mask RLE, O-RADS, caliper."""
         headers = e2e_actors["headers_doc_a"]
-        case_id = e2e_case["case_id"]
-        image_id = e2e_image["image_id"]
+        ma_ca_benh = e2e_case["case_id"]
+        ma_anh = e2e_image["image_id"]
         pred_id = e2e_image.get("pred_id")
         lease_token = e2e_lease["lease_token"]
         page_id = e2e_lease["page_id"]
 
         review_payload = {
-            "study_id": case_id,
+            "study_id": ma_ca_benh,
             "expected_revision": 1,
             "request_id": str(uuid.uuid4()),
             "lease_token": lease_token,
             "page_instance_id": page_id,
             "reviews": [
                 {
-                    "image_id": image_id,
+                    "image_id": ma_anh,
                     "prediction_id": pred_id,
                     "doctor_action": "MODIFIED",
                     "verified_mask_rle": {
@@ -350,20 +350,20 @@ class TestE2EWorkflow:
     def test_step6_worklist_images_array(self, e2e_client, e2e_actors, e2e_case):
         """Step 6: Worklist trả về mảng images[...] cho ca vừa tạo."""
         headers = e2e_actors["headers_doc_a"]
-        case_id = e2e_case["case_id"]
+        ma_ca_benh = e2e_case["case_id"]
         res = e2e_client.get("/api/cases", headers=headers)
         assert res.status_code == 200, f"Worklist failed: {res.text}"
-        cases = res.json()
-        my_case = next((c for c in cases if c["id"] == case_id), None)
+        danh_sach_ca_benh = res.json()
+        my_case = next((c for c in danh_sach_ca_benh if c["id"] == ma_ca_benh), None)
         assert my_case is not None, "Ca vừa tạo không xuất hiện trong Worklist của Doctor A"
         assert len(my_case.get("images", [])) > 0, "Mảng images[] rỗng trong CaseItem response"
 
     def test_step7_retired_correction_flow_410(self, e2e_client, e2e_actors, e2e_case):
         """Step 7: Retired correction flow → HTTP 410 Gone (2-actor rule)."""
         headers = e2e_actors["headers_doc_a"]
-        case_id = e2e_case["case_id"]
+        ma_ca_benh = e2e_case["case_id"]
         res = e2e_client.post(
-            f"/api/workspace/cases/{case_id}/corrections",
+            f"/api/workspace/cases/{ma_ca_benh}/corrections",
             json={"reason": "test"},
             headers=headers,
         )
@@ -372,10 +372,10 @@ class TestE2EWorkflow:
     def test_step8_ruo_gate_501(self, e2e_client, e2e_actors, e2e_case):
         """Step 8: RUO Gate → POST /api/generate-report = HTTP 501 Not Implemented."""
         headers = e2e_actors["headers_doc_a"]
-        case_id = e2e_case["case_id"]
+        ma_ca_benh = e2e_case["case_id"]
         res = e2e_client.post(
             "/api/generate-report",
-            json={"case_id": case_id, "study_id": case_id},
+            json={"case_id": ma_ca_benh, "study_id": ma_ca_benh},
             headers=headers,
         )
         assert res.status_code == 501, f"RUO Gate sai: kỳ vọng 501, nhận {res.status_code}"
@@ -383,8 +383,8 @@ class TestE2EWorkflow:
     def test_step9_multifacility_isolation(self, e2e_client, e2e_actors, e2e_case):
         """Step 9: Doctor B (Facility B) không được xem ca của Doctor A (Facility A)."""
         headers_b = e2e_actors["headers_doc_b"]
-        case_id = e2e_case["case_id"]
-        res = e2e_client.get(f"/api/cases/{case_id}", headers=headers_b)
+        ma_ca_benh = e2e_case["case_id"]
+        res = e2e_client.get(f"/api/cases/{ma_ca_benh}", headers=headers_b)
         assert res.status_code in (403, 404), (
             f"Multi-facility isolation sai: Doctor B được xem ca của Facility A (status {res.status_code})"
         )

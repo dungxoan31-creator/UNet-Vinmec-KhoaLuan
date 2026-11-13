@@ -13,31 +13,105 @@ const indexFile = path.resolve(__dirname, '../frontend/index.html');
 const content = fs.readFileSync(reportPreviewFile, 'utf8');
 const indexHtml = fs.readFileSync(indexFile, 'utf8');
 const {
+  buildVinmecReportData,
   formatOradsAttribution,
   formatReportMeasurements,
+  hasCurrentReviewedRevision,
   mapWithConcurrency,
   renderReportDocument,
   reportImageDimensions,
   reportImageSourceMatchesMetadata,
   reportMaskSource,
   reportReviewStatus,
+  renderVinmecReportMarkup,
   savedReviewMeasurements,
   withReportDecodeTimeout,
 } = await import('../frontend/app/report-preview.js');
 
+test('Vinmec preview leaves unsupported clinical fields blank and carries the RUO label into print markup', () => {
+  const missing = buildVinmecReportData({ study_id: 'study-without-report-fields' }, [], []);
+  assert.equal(missing.patientDob, 'Chưa ghi nhận');
+  assert.equal(missing.patientGender, 'Chưa ghi nhận');
+  assert.equal(missing.clinicalDiagnosis, 'Chưa ghi nhận');
+  assert.equal(missing.technique, 'Chưa ghi nhận');
+  assert.equal(missing.r_size, 'Chưa có ảnh khảo sát');
+  assert.equal(missing.l_size, 'Chưa có ảnh khảo sát');
+  assert.equal(missing.c1, 'Chưa ghi nhận');
+  assert.equal(missing.follow, 'Chưa ghi nhận');
+  assert.equal(missing.doctorName, 'Chưa ghi nhận');
+
+  const markup = renderVinmecReportMarkup(missing);
+  assert.match(markup, /THÔNG TIN NGHIÊN CỨU RUO/);
+  assert.doesNotMatch(markup, /1991|O-RADS 2|Theo dõi u nang buồng trứng|BS\.CKII\. Trương Thị Phượng/);
+});
+
+test('Vinmec preview preserves clinical values supplied by the saved server record', () => {
+  const data = buildVinmecReportData({
+    study_id: 'study-with-saved-review',
+    patient_birth_date: '1985-04-03',
+    patient_gender: 'Nữ',
+    clinical_diagnosis: 'Đau bụng dưới',
+    order_name: 'Siêu âm qua ngả âm đạo',
+    technique: 'Siêu âm 2D',
+    reviewer_name: 'Bác sĩ A',
+    follow_up: 'Theo dõi sau khi bác sĩ xác nhận',
+  }, [], [{
+    image: {
+      laterality: 'L',
+      mask: new Uint8Array([0]),
+      review: { orads_score: 'O-RADS 4', morphology_description: 'Mô tả đã lưu' },
+    },
+    assets: [],
+  }]);
+  assert.equal(data.patientDob, '1985-04-03');
+  assert.equal(data.clinicalDiagnosis, 'Đau bụng dưới');
+  assert.equal(data.orderName, 'Siêu âm qua ngả âm đạo');
+  assert.equal(data.technique, 'Siêu âm 2D');
+  assert.equal(data.c1, 'Mô tả đã lưu, phân loại O-RADS 4');
+  assert.equal(data.doctorName, 'Bác sĩ A');
+  assert.equal(data.follow, 'Theo dõi sau khi bác sĩ xác nhận');
+});
+
+test('report content requires a current, explicit revision with saved reviews for every image', () => {
+  const reviewedCase = {
+    review_revision: 4,
+    images: [
+      { review: { review_id: 'review-left', doctor_id: 'doctor-1' } },
+      { review: { review_id: 'review-right', doctor_id: 'doctor-1' } },
+    ],
+  };
+
+  assert.equal(typeof hasCurrentReviewedRevision, 'function');
+  assert.equal(hasCurrentReviewedRevision(reviewedCase, 4), true);
+  assert.equal(hasCurrentReviewedRevision(reviewedCase, null), false);
+  assert.equal(hasCurrentReviewedRevision(reviewedCase, Number.NaN), false);
+  assert.equal(hasCurrentReviewedRevision(reviewedCase, 3), false);
+  assert.equal(hasCurrentReviewedRevision({ ...reviewedCase, images: [] }, 4), false);
+  assert.equal(hasCurrentReviewedRevision({ ...reviewedCase, images: [{}] }, 4), false);
+  assert.equal(
+    hasCurrentReviewedRevision({ ...reviewedCase, images: [reviewedCase.images[0], {}] }, 4),
+    false,
+  );
+  assert.match(
+    content,
+    /if \(!hasCurrentReviewedRevision\(c, requiredRevision\)\)/,
+    'The report loader must enforce the revision gate before rendering report content.',
+  );
+});
+
 test('report summary carries the facility header and contralateral status without inventing images', () => {
   const asset = [['data:image/png;base64,left', 'data:image/png;base64,left-overlay']];
-  const report = renderReportDocument({
+  const baoCao = renderReportDocument({
     study_id: 'study-report-status',
     report_header: 'Cơ sở kiểm thử',
     ovary_side: 'LEFT',
     contralateral_status: 'NOT_VISUALIZED',
     images: [{ image_id: 'left-image', laterality: 'L', mask: new Uint8Array(512 * 512), review: null }],
   }, asset);
-  assert.match(report, /Cơ sở kiểm thử/);
-  assert.match(report, /BÊN PHẢI[\s\S]*?Không quan sát được/);
-  assert.match(report, /Chưa có ảnh khảo sát bên này/);
-  assert.doesNotMatch(report, /alt="Ảnh gốc Buồng trứng phải"/);
+  assert.match(baoCao, /Cơ sở kiểm thử/);
+  assert.match(baoCao, /BÊN PHẢI[\s\S]*?Không quan sát được/);
+  assert.match(baoCao, /Chưa có ảnh khảo sát bên này/);
+  assert.doesNotMatch(baoCao, /alt="Ảnh gốc Buồng trứng phải"/);
 
   const absent = renderReportDocument({
     study_id: 'study-report-absent',
@@ -50,7 +124,7 @@ test('report summary carries the facility header and contralateral status withou
 
 test('report puts saved physician findings and images before technical provenance and keeps research IDs legible', () => {
   const researchId = `SYN-${'A'.repeat(64)}`;
-  const report = renderReportDocument({
+  const baoCao = renderReportDocument({
     study_id: 'study-priority',
     patient_id: researchId,
     images: [{
@@ -66,17 +140,17 @@ test('report puts saved physician findings and images before technical provenanc
       prediction: { provenance: { model_name: 'Model RUO kiểm thử', checkpoint_sha256: 'abc123' } },
     }],
   }, [['data:image/png;base64,source', 'data:image/png;base64,overlay']]);
-  const summaryEnd = report.indexOf('class="report-page report-evidence-page"');
-  const summary = report.slice(0, summaryEnd);
+  const summaryEnd = baoCao.indexOf('class="report-page report-evidence-page"');
+  const summary = baoCao.slice(0, summaryEnd);
   assert.match(summary, /Mô tả do bác sĩ ghi nhận/);
   assert.match(summary, /Nang đơn thùy thành nhẵn/);
   assert.match(summary, /O-RADS do bác sĩ ghi nhận/);
   assert.match(summary, /O-RADS 2/);
   assert.match(summary, /class="report-pseudonym-line"[\s\S]*?class="report-pseudonym"/);
-  assert.ok(report.indexOf('class="report-page report-evidence-page"') < report.indexOf('THÔNG TIN HỖ TRỢ'));
-  assert.ok(report.indexOf('THÔNG TIN HỖ TRỢ') < report.indexOf('abc123'));
-  assert.match(report, /Trang 1\/3/);
-  assert.match(report, /Trang 3\/3/);
+  assert.ok(baoCao.indexOf('class="report-page report-evidence-page"') < baoCao.indexOf('THÔNG TIN HỖ TRỢ'));
+  assert.ok(baoCao.indexOf('THÔNG TIN HỖ TRỢ') < baoCao.indexOf('abc123'));
+  assert.match(baoCao, /Trang 1\/3/);
+  assert.match(baoCao, /Trang 3\/3/);
 });
 
 test('report environment verification requires explicit RUO and clinical gate capabilities', () => {
@@ -194,29 +268,29 @@ test('report image decode has a bounded timeout and preserves decode errors', as
 });
 
 test('saved review measurements never inherit warnings or geometry from an older prediction', () => {
-  const image = {
+  const anh = {
     review: { max_diameter_mm: 12, ortho_diameter_mm: 8, total_area_cm2: 0.5 },
     prediction: { measurements: { warning: 'STALE PREDICTION', total_area_px: 999, max_diameter_px: 999 } },
   };
-  const result = savedReviewMeasurements(image);
+  const result = savedReviewMeasurements(anh);
   assert.equal(result.calibrated, false, 'legacy physical values need calibration provenance before use');
   assert.equal(result.max_diameter_mm, null);
   assert.equal(result.max_diameter_px, undefined);
   assert.doesNotMatch(result.warning, /STALE PREDICTION/);
   assert.match(result.warning, /nguồn hiệu chuẩn cần xác nhận.*hiển thị theo pixel/i);
-  image.review.hitl_feedback = {
+  anh.review.hitl_feedback = {
     measurement_context: {
       version: 1, status: 'AVAILABLE', calibration_source: 'DICOM', warning: 'Cảnh báo mask đã duyệt',
     },
   };
-  assert.equal(savedReviewMeasurements(image).calibrated, true);
-  assert.equal(savedReviewMeasurements(image).max_diameter_mm, 12);
-  assert.equal(savedReviewMeasurements(image).warning, 'Cảnh báo mask đã duyệt');
-  image.review.hitl_feedback.measurement_context.status = 'UNAVAILABLE';
-  assert.match(savedReviewMeasurements(image).warning, /nguồn hiệu chuẩn cần xác nhận.*hiển thị theo pixel/i);
-  image.review.hitl_feedback.measurement_context.status = 'AVAILABLE';
-  image.review.max_diameter_mm = null;
-  assert.equal(savedReviewMeasurements(image).calibrated, true, 'D2 can be the only calibrated caliper');
+  assert.equal(savedReviewMeasurements(anh).calibrated, true);
+  assert.equal(savedReviewMeasurements(anh).max_diameter_mm, 12);
+  assert.equal(savedReviewMeasurements(anh).warning, 'Cảnh báo mask đã duyệt');
+  anh.review.hitl_feedback.measurement_context.status = 'UNAVAILABLE';
+  assert.match(savedReviewMeasurements(anh).warning, /nguồn hiệu chuẩn cần xác nhận.*hiển thị theo pixel/i);
+  anh.review.hitl_feedback.measurement_context.status = 'AVAILABLE';
+  anh.review.max_diameter_mm = null;
+  assert.equal(savedReviewMeasurements(anh).calibrated, true, 'D2 can be the only calibrated caliper');
 });
 
 test('report suppresses saved physical measurements without trusted calibration provenance', () => {
@@ -324,7 +398,7 @@ assert.equal(
   'Dynamic O-RADS text must remain escaped in the printed report.',
 );
 assert(
-  content.includes('${formatOradsAttribution(image)}'),
+  content.includes('${formatOradsAttribution(anh)}'),
   'The report template must use the clinician-attribution formatter.',
 );
 
@@ -379,7 +453,7 @@ assert(
   'Saved source-coordinate calipers must be rendered in the report overlay.',
 );
 assert(
-  content.includes('formatReportMeasurements(image)'),
+  content.includes('formatReportMeasurements(anh)'),
   'The report table must use its tested measurement formatter.',
 );
 
@@ -401,8 +475,8 @@ assert(
   'Research export must not treat client-entered approval or consent as verified evidence.'
 );
 assert(
-  content.includes('exportDisabledMessage'),
-  'Research export must explain that it is disabled until trusted verification is available.'
+  content.includes('role="note"') && content.includes('Xuất tham khảo đang khóa'),
+  'Research export must be shown as a locked status until trusted verification is available.'
 );
 
 const reportCss = fs.readFileSync(
@@ -430,9 +504,8 @@ assert.match(content, /KẾT QUẢ KHẢO SÁT/);
 assert.match(content, /Trang 1\/\$\{pageCount\}/);
 assert.match(content, /Trang \$\{index \+ 2\}\/\$\{pageCount\}/);
 assert.match(content, /THÔNG TIN NGHIÊN CỨU RUO/);
-assert.match(content, /Phạm vi: nghiên cứu kỹ thuật/);
-assert.match(indexHtml, /class="ruo-safety-banner" role="note"/);
-assert.match(indexHtml, /BẢN NGHIÊN CỨU \(RUO\)[\s\S]*?Không dùng cho quyết định điều trị/);
+assert.match(content, /Chỉ dùng cho nghiên cứu kỹ thuật/);
+assert.match(content, /Không phải kết quả chẩn đoán/);
 assert.doesNotMatch(content, /class="ruo-safety-banner"/);
 assert.doesNotMatch(indexHtml, /Hỗ trợ rà soát hình ảnh siêu âm · Nội dung do bác sĩ xem xét/);
 assert.doesNotMatch(content, /buildPatientSummaryData|patientFriendlyPanel|patient-friendly-summary-panel/);
@@ -449,7 +522,7 @@ const supportTemplate = content.slice(
   content.indexOf('function renderReportDocument'),
 );
 assert.match(supportTemplate, /Reviewer ID/);
-assert.match(supportTemplate, /image\.review\?\.doctor_id/);
+assert.match(supportTemplate, /anh\.review\?\.doctor_id/);
 assert.match(printableTemplate, /reportTechnicalInformation\(orderedImages\)/);
 assert.match(printableTemplate, /orderedImages\.map\(\(entry, index\)/);
 
@@ -512,12 +585,13 @@ test('test_research_report_preview_renders_html_like_text_as_inert', () => {
 });
 
 test('report has no automatic patient-facing classification or care advice', () => {
-  const report = renderReportDocument({
+  const baoCao = renderReportDocument({
     study_id: 'ruo-source-unverified',
     images: [{ image_id: 'image-ruo', laterality: 'L', mask: new Uint8Array(512 * 512), review: null }],
   }, [['data:image/png;base64,source', 'data:image/png;base64,overlay']]);
-  assert.match(report, /THÔNG TIN NGHIÊN CỨU RUO/);
-  assert.match(report, /Phạm vi: nghiên cứu kỹ thuật/);
-  assert.doesNotMatch(report, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/);
-  assert.doesNotMatch(report, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
+  assert.match(baoCao, /THÔNG TIN NGHIÊN CỨU RUO/);
+  assert.match(baoCao, /Chỉ dùng cho nghiên cứu kỹ thuật/);
+  assert.match(baoCao, /Không phải kết quả chẩn đoán/);
+  assert.doesNotMatch(baoCao, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/);
+  assert.doesNotMatch(baoCao, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
 });

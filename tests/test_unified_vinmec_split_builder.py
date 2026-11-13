@@ -25,9 +25,9 @@ def test_split_assignment_rejects_missing_evidence():
 
 
 def test_csv_projection_ignores_non_loader_provenance_fields(tmp_path):
-    path = tmp_path / "train.csv"
-    _write_csv(path, [{"case_id": "sample", "image_path": "i.png", "provenance": "source"}], ("case_id", "image_path"))
-    with path.open(encoding="utf-8-sig", newline="") as stream:
+    duong_dan = tmp_path / "train.csv"
+    _write_csv(duong_dan, [{"case_id": "sample", "image_path": "i.png", "provenance": "source"}], ("case_id", "image_path"))
+    with duong_dan.open(encoding="utf-8-sig", newline="") as stream:
         assert list(csv.DictReader(stream)) == [{"case_id": "sample", "image_path": "i.png"}]
 
 

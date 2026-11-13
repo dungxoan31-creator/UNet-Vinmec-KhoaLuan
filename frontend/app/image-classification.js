@@ -27,9 +27,9 @@ export function classificationText(result) {
 
 // A deliberate reviewer action adds provenance without replacing their findings.
 export function classificationNote(result, existing = "") {
-  const label = LABELS[result?.suggested_label];
-  if (result?.status !== 'PREDICTED' || !label) return null;
-  const line = `Gợi ý AI (RUO, chưa xác nhận): ${label}.`;
+  const nhan = LABELS[result?.suggested_label];
+  if (result?.status !== 'PREDICTED' || !nhan) return null;
+  const line = `Gợi ý AI (RUO, chưa xác nhận): ${nhan}.`;
   if (existing.includes(line)) return existing;
   return existing.trim() ? `${existing}\n${line}` : line;
 }

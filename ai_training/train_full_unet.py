@@ -20,78 +20,78 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
         raise ValueError("Epochs and batch size must be positive")
 
     split_dir = Path(split_dir)
-    train_dataset, val_dataset, manifest = load_train_val_datasets(split_dir)
+    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = load_train_val_datasets(split_dir)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
+    train_loader = DataLoader(tap_du_lieu_huan_luyen, batch_size=batch_size, shuffle=True, num_workers=0)
+    val_loader = DataLoader(tap_du_lieu_kiem_dinh, batch_size=batch_size, shuffle=False, num_workers=0)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
     criterion = ComboLoss(bce_weight=0.5, dice_weight=0.5)
-    optimizer = AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
+    optimizer = AdamW(mo_hinh.parameters(), lr=1e-3, weight_decay=1e-4)
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
-    history_path = output_dir / "full_unet_training_history.json"
+    duong_dan_lich_su = output_dir / "full_unet_training_history.json"
     latest = output_dir / "full_unet_latest.pth"
     final = output_dir / "full_unet_final.pth"
-    history = []
+    lich_su = []
     best_val_dice = float("-inf")
     started = time.time()
     print(
-        f"Training {len(train_dataset)} image-level training pairs on {device}; "
-        f"validation pairs={len(val_dataset)}, {epochs} epochs, batch size {batch_size}",
+        f"Training {len(tap_du_lieu_huan_luyen)} image-level training pairs on {device}; "
+        f"validation pairs={len(tap_du_lieu_kiem_dinh)}, {epochs} epochs, batch size {batch_size}",
         flush=True,
     )
 
     for epoch in range(1, epochs + 1):
-        model.train()
+        mo_hinh.train()
         train_loss_sum = train_dice_sum = 0.0
         optimizer_steps = 0
         for batch in train_loader:
-            images = batch["image"].to(device)
-            masks = batch["mask"].to(device)
+            danh_sach_anh = batch["image"].to(device)
+            danh_sach_mat_na = batch["mask"].to(device)
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
-                logits = model(images)
-                loss = criterion(logits, masks)
+                logits = mo_hinh(danh_sach_anh)
+                loss = criterion(logits, danh_sach_mat_na)
             scaler.scale(loss).backward()
             previous_scale = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
             optimizer_steps += scaler.get_scale() >= previous_scale
-            count = images.shape[0]
+            count = danh_sach_anh.shape[0]
             train_loss_sum += loss.item() * count
-            train_dice_sum += compute_batch_dice(logits.detach(), masks) * count
+            train_dice_sum += compute_batch_dice(logits.detach(), danh_sach_mat_na) * count
 
-        model.eval()
+        mo_hinh.eval()
         val_dice_sum = 0.0
         with torch.no_grad():
             for batch in val_loader:
-                images = batch["image"].to(device)
-                masks = batch["mask"].to(device)
+                danh_sach_anh = batch["image"].to(device)
+                danh_sach_mat_na = batch["mask"].to(device)
                 with torch.amp.autocast("cuda", enabled=device.type == "cuda"):
-                    logits = model(images)
-                val_dice_sum += compute_batch_dice(logits, masks) * images.shape[0]
+                    logits = mo_hinh(danh_sach_anh)
+                val_dice_sum += compute_batch_dice(logits, danh_sach_mat_na) * danh_sach_anh.shape[0]
 
         if optimizer_steps:
             scheduler.step()
-        train_loss = train_loss_sum / len(train_dataset)
-        train_dice = train_dice_sum / len(train_dataset)
-        val_dice = val_dice_sum / len(val_dataset)
+        train_loss = train_loss_sum / len(tap_du_lieu_huan_luyen)
+        train_dice = train_dice_sum / len(tap_du_lieu_huan_luyen)
+        val_dice = val_dice_sum / len(tap_du_lieu_kiem_dinh)
         improved = val_dice > best_val_dice
         if improved:
             best_val_dice = val_dice
-            torch.save(model.state_dict(), latest)
-        record = {
+            torch.save(mo_hinh.state_dict(), latest)
+        ban_ghi = {
             "epoch": epoch,
             "train_loss": train_loss,
             "train_dice": train_dice,
             "val_dice": val_dice,
             "is_best": improved,
         }
-        history.append(record)
-        history_path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        lich_su.append(ban_ghi)
+        duong_dan_lich_su.write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"Epoch {epoch}/{epochs}: loss={train_loss:.4f}, "
             f"train_dice={train_dice:.4f}, val_dice={val_dice:.4f}",
@@ -110,8 +110,8 @@ def train_full(split_dir: Path, output_dir: Path, epochs: int = 12, batch_size: 
         "patient_level_independence_verified": False,
         "split_dir": str(split_dir.resolve()),
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-        "train_count": len(train_dataset),
-        "validation_count": len(val_dataset),
+        "train_count": len(tap_du_lieu_huan_luyen),
+        "validation_count": len(tap_du_lieu_kiem_dinh),
         "test_split_image_data_used": False,
         "selection_metric": "validation Dice",
         "best_validation_dice": best_val_dice,

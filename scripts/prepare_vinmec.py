@@ -12,23 +12,23 @@ import numpy as np
 
 
 def _pairs(image_dir: Path, mask_dir: Path) -> list[dict[str, str]]:
-    images = {p.stem: p for p in image_dir.glob("*.JPG")}
-    masks = {p.stem: p for p in mask_dir.glob("*.PNG")}
-    if not images or images.keys() != masks.keys():
-        raise ValueError(f"Image/mask stems differ: {image_dir} ({len(images)}), {mask_dir} ({len(masks)})")
+    danh_sach_anh = {p.stem: p for p in image_dir.glob("*.JPG")}
+    danh_sach_mat_na = {p.stem: p for p in mask_dir.glob("*.PNG")}
+    if not danh_sach_anh or danh_sach_anh.keys() != danh_sach_mat_na.keys():
+        raise ValueError(f"Image/mask stems differ: {image_dir} ({len(danh_sach_anh)}), {mask_dir} ({len(danh_sach_mat_na)})")
     rows = []
-    for stem in sorted(images):
-        image = cv2.imread(str(images[stem]), cv2.IMREAD_GRAYSCALE)
-        mask = cv2.imread(str(masks[stem]), cv2.IMREAD_GRAYSCALE)
-        if image is None or mask is None or image.shape != mask.shape:
+    for stem in sorted(danh_sach_anh):
+        anh = cv2.imread(str(danh_sach_anh[stem]), cv2.IMREAD_GRAYSCALE)
+        mat_na = cv2.imread(str(danh_sach_mat_na[stem]), cv2.IMREAD_GRAYSCALE)
+        if anh is None or mat_na is None or anh.shape != mat_na.shape:
             raise ValueError(f"Unreadable or shape-mismatched pair: {stem}")
-        if not set(np.unique(mask)).issubset({0, 255}):
-            raise ValueError(f"Non-binary mask: {masks[stem]}")
+        if not set(np.unique(mat_na)).issubset({0, 255}):
+            raise ValueError(f"Non-binary mask: {danh_sach_mat_na[stem]}")
         rows.append({
             "case_id": stem,
-            "image_path": images[stem].as_posix(),
-            "mask_path": masks[stem].as_posix(),
-            "image_sha256": hashlib.sha256(image.shape.__repr__().encode() + image.tobytes()).hexdigest(),
+            "image_path": danh_sach_anh[stem].as_posix(),
+            "mask_path": danh_sach_mat_na[stem].as_posix(),
+            "image_sha256": hashlib.sha256(anh.shape.__repr__().encode() + anh.tobytes()).hexdigest(),
         })
     return rows
 

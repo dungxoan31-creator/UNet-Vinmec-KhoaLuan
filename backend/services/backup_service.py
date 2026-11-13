@@ -69,6 +69,10 @@ class BackupService:
 
         backup_name = candidate_name
         archive_path = os.path.join(self.backup_dir, f"{backup_name}.tar.gz")
+        staged_archive_path = os.path.join(
+            self.backup_dir,
+            f".{backup_name}.{uuid.uuid4().hex[:8]}.tmp",
+        )
 
         temp_dir_name = f"{backup_name}_{uuid.uuid4().hex[:6]}"
         temp_backup_dir = os.path.join(self.backup_dir, temp_dir_name)
@@ -81,27 +85,50 @@ class BackupService:
             from backend.db.database import connect_sqlite
 
             src_conn = connect_sqlite(self.db_path)
-            dest_conn = connect_sqlite(dest_db_path)
-            with dest_conn:
-                src_conn.backup(dest_conn, pages=100)
-            dest_conn.close()
-            src_conn.close()
+            try:
+                dest_conn = connect_sqlite(dest_db_path)
+                try:
+                    with dest_conn:
+                        src_conn.backup(dest_conn, pages=100)
+                finally:
+                    dest_conn.close()
+            finally:
+                src_conn.close()
 
             # 2. Copy media directories if requested
             if include_images and os.path.exists(self.data_dir):
                 dest_data_dir = os.path.join(temp_backup_dir, "data")
+
+                ignored_by_pattern = shutil.ignore_patterns("*.tmp", "*.lock")
+                backup_root = os.path.normcase(os.path.realpath(self.backup_dir))
+
+                def ignore_media_copy(directory: str, names: list[str]) -> list[str]:
+                    ignored = set(ignored_by_pattern(directory, names))
+                    for name in names:
+                        candidate = os.path.normcase(os.path.realpath(os.path.join(directory, name)))
+                        try:
+                            if os.path.commonpath((backup_root, candidate)) == backup_root:
+                                ignored.add(name)
+                        except ValueError:
+                            # A different drive cannot be a descendant of this backup root.
+                            continue
+                    return sorted(ignored)
+
                 shutil.copytree(
                     self.data_dir,
                     dest_data_dir,
                     dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("*.tmp", "*.lock"),
+                    ignore=ignore_media_copy,
                 )
 
-            # 3. Create compressed tar.gz archive
-            with tarfile.open(archive_path, "w:gz") as tar:
+            # 3. Build the archive off-path; expose it only after a complete write.
+            with tarfile.open(staged_archive_path, "w:gz") as tar:
                 tar.add(temp_backup_dir, arcname=backup_name)
 
-            archive_size_bytes = os.path.getsize(archive_path)
+            archive_size_bytes = os.path.getsize(staged_archive_path)
+            shutil.rmtree(temp_backup_dir)
+            temp_backup_dir = ""
+            os.replace(staged_archive_path, archive_path)
 
             return {
                 "status": "SUCCESS",
@@ -120,8 +147,21 @@ class BackupService:
                 },
             }
         finally:
-            if os.path.exists(temp_backup_dir):
-                shutil.rmtree(temp_backup_dir, ignore_errors=True)
+            cleanup_errors: list[OSError] = []
+            if temp_backup_dir and os.path.exists(temp_backup_dir):
+                try:
+                    shutil.rmtree(temp_backup_dir)
+                except OSError as exc:
+                    cleanup_errors.append(exc)
+            if os.path.exists(staged_archive_path):
+                try:
+                    os.remove(staged_archive_path)
+                except OSError as exc:
+                    cleanup_errors.append(exc)
+            if cleanup_errors:
+                raise RuntimeError(
+                    "Backup staging data could not be removed; operator cleanup is required."
+                ) from cleanup_errors[0]
 
     def list_backups(self) -> list[dict[str, Any]]:
         """

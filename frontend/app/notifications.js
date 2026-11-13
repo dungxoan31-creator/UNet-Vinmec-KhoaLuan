@@ -1,4 +1,4 @@
-import { state, role } from "./state.js";
+import { state, hasRole } from "./state.js";
 import { request } from "./api.js";
 import {
   $,
@@ -27,8 +27,8 @@ export async function renderNotifications(root) {
     return;
   }
   try {
-    const response = await request("/api/notifications");
-    const rows = Array.isArray(response) ? response : response.items;
+    const phanHoi = await request("/api/notifications");
+    const rows = Array.isArray(phanHoi) ? phanHoi : phanHoi.items;
     if (!Array.isArray(rows))
       throw Error("Thông báo trả về không đúng hợp đồng.");
     if (!root.isConnected) return;
@@ -75,7 +75,7 @@ export async function renderNotifications(root) {
         ? visible
             .map(
               (n) =>
-                `<div class="list-row"><div><strong>${esc(n.title)}</strong><p class="muted">${esc(n.message)}</p><small class="muted">${esc(n.created_at || "")}</small></div><div class="actions">${n.caseId && role() !== "QT" ? `<a class="btn small" href="#case/${encodeURIComponent(n.caseId)}">Mở ca</a>` : ""}<button class="btn small" data-read="${esc(n.id)}" ${n.read ? "disabled" : ""}>${n.read ? "Đã đọc" : "Đánh dấu đã đọc"}</button></div></div>`,
+                `<div class="list-row"><div><strong>${esc(n.title)}</strong><p class="muted">${esc(n.message)}</p><small class="muted">${esc(n.created_at || "")}</small></div><div class="actions">${n.caseId && hasRole("DOCTOR") ? `<a class="btn small" href="#case/${encodeURIComponent(n.caseId)}">Mở ca</a>` : ""}<button class="btn small" data-read="${esc(n.id)}" ${n.read ? "disabled" : ""}>${n.read ? "Đã đọc" : "Đánh dấu đã đọc"}</button></div></div>`,
             )
             .join("")
         : empty(

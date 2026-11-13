@@ -1,8 +1,11 @@
+import csv
+import io
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.app.security import hash_password
+from backend.app.security import create_access_token, require_admin
 from backend.db.database import (
     Base,
     ImageModel,
@@ -10,14 +13,13 @@ from backend.db.database import (
     ReviewModel,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
     get_db,
 )
 
 
 def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-admin-reports-123456")
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "admin-test-pass")
-    monkeypatch.setenv("APP_DOCTOR_PASSWORD", "doctor-test-pass")
 
     from backend.app.main import app
 
@@ -28,27 +30,28 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
 
     with Session(engine) as db:
-        admin_user = UserModel(
+        nguoi_dung_quan_tri = UserModel(
             id="admin-1",
             username="admin",
             full_name="Quản trị viên",
             role="ADMIN",
-            password_hash=hash_password("admin-test-pass"),
+            is_global_admin=True,
+            password_hash=None,
         )
-        doctor_user = UserModel(
+        nguoi_dung_bac_si = UserModel(
             id="doc-1",
             username="doctor",
             full_name="BS.CKI Nguyễn Văn A",
             role="DOCTOR",
             department="Khoa Chẩn đoán Hình ảnh",
-            password_hash=hash_password("doctor-test-pass"),
+            password_hash=None,
         )
         inactive_doctor = UserModel(
             id="doc-2",
             username="doctor-no-reviews",
             full_name="BS chưa có lượt rà soát",
             role="DOCTOR",
-            password_hash=hash_password("doctor-test-pass"),
+            password_hash=None,
         )
         study = StudyModel(
             id="study-1",
@@ -85,7 +88,19 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             time_spent_seconds=65,
             hitl_feedback={"orads": "O-RADS 2", "orads_score": "O-RADS 2", "lesion_type": "teratoma"},
         )
-        db.add_all([admin_user, doctor_user, inactive_doctor, study, img1, pred1, review1])
+        db.add_all([
+            nguoi_dung_quan_tri,
+            nguoi_dung_bac_si,
+            inactive_doctor,
+            UserRoleGrantModel(user_id=nguoi_dung_quan_tri.id, role="ADMIN"),
+            UserRoleGrantModel(user_id=nguoi_dung_quan_tri.id, role="DOCTOR"),
+            UserRoleGrantModel(user_id=nguoi_dung_bac_si.id, role="DOCTOR"),
+            UserRoleGrantModel(user_id=inactive_doctor.id, role="DOCTOR"),
+            study,
+            img1,
+            pred1,
+            review1,
+        ])
         db.commit()
 
     def temporary_db():
@@ -96,13 +111,8 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
 
     try:
         with TestClient(app) as client:
-            # 1. Login as Admin
-            admin_login = client.post(
-                "/api/auth/login",
-                json={"username": "admin", "password": "admin-test-pass"},
-            )
-            assert admin_login.status_code == 200
-            admin_token = admin_login.json()["access_token"]
+            # Test clients sign bearer tokens directly; local password login is retired.
+            admin_token = create_access_token({"sub": "admin", "uid": "admin-1", "token_version": 1})
             admin_headers = {"Authorization": f"Bearer {admin_token}"}
 
             # 2. Test GET /api/admin/analytics/summary
@@ -146,49 +156,13 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             assert empty_metrics["iqa_scored_count"] == 0
             assert empty_metrics["review_duration_count"] == 0
 
-            # 3. Test Drill-Down cases list
+            # Admin reporting must not expose case-level clinical details.
             drilldown_all = client.get("/api/admin/reports/cases", headers=admin_headers)
-            assert drilldown_all.status_code == 200
-            cases_all = drilldown_all.json()
-            assert len(cases_all) == 1
-            assert cases_all[0]["study_code"] == "CA-2026-001"
-            assert cases_all[0]["orads"] == "O-RADS 2"
-            assert cases_all[0]["lesion_type"] == "U quái (Dermoid cyst)"
-            assert cases_all[0]["measurements_summary"] == "25.4 × 18.2 mm"
-            assert cases_all[0]["doctor_name"] == "BS.CKI Nguyễn Văn A"
+            assert drilldown_all.status_code == 403
 
-            # Filter by ORADS matching
-            drilldown_orads = client.get("/api/admin/reports/cases?orads=O-RADS 2", headers=admin_headers)
-            assert drilldown_orads.status_code == 200
-            assert len(drilldown_orads.json()) == 1
-
-            # Filter by ORADS not matching
-            drilldown_none = client.get("/api/admin/reports/cases?orads=O-RADS 5", headers=admin_headers)
-            assert drilldown_none.status_code == 200
-            assert len(drilldown_none.json()) == 0
-
-            # Filter by Lesion Type
-            drilldown_lesion = client.get("/api/admin/reports/cases?lesion_type=Dermoid", headers=admin_headers)
-            assert drilldown_lesion.status_code == 200
-            assert len(drilldown_lesion.json()) == 1
-
-            # Filter by Days and Status
-            drilldown_filtered = client.get("/api/admin/reports/cases?days=30&status=REVIEWED&doctor_id=doctor", headers=admin_headers)
-            assert drilldown_filtered.status_code == 200
-            assert len(drilldown_filtered.json()) == 1
-
-            drilldown_empty = client.get("/api/admin/reports/cases?days=30&status=PENDING", headers=admin_headers)
-            assert drilldown_empty.status_code == 200
-            assert len(drilldown_empty.json()) == 0
-
-            # Export drilldown cases to CSV
+            # Case-level CSV export follows the same restriction.
             drilldown_csv = client.get("/api/admin/reports/cases/export-csv?orads=O-RADS 2", headers=admin_headers)
-            assert drilldown_csv.status_code == 200
-            assert "text/csv" in drilldown_csv.headers["content-type"]
-            csv_content = drilldown_csv.content.decode("utf-8")
-            assert "CA-2026-001" in csv_content
-            assert "O-RADS 2" in csv_content
-            assert "U quái (Dermoid cyst)" in csv_content
+            assert drilldown_csv.status_code == 403
 
             # 4. Test GET /api/admin/doctor-stats
             doc_stats_res = client.get("/api/admin/doctor-stats", headers=admin_headers)
@@ -228,12 +202,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             assert zero_metrics["avg_review_seconds"] == 0.0
 
             # 5. Test Doctor isolation: Doctor cannot access admin reports
-            doc_login = client.post(
-                "/api/auth/login",
-                json={"username": "doctor", "password": "doctor-test-pass"},
-            )
-            assert doc_login.status_code == 200
-            doc_token = doc_login.json()["access_token"]
+            doc_token = create_access_token({"sub": "doctor", "uid": "doc-1", "token_version": 1})
             doc_headers = {"Authorization": f"Bearer {doc_token}"}
 
             forbidden_summary = client.get("/api/admin/analytics/summary", headers=doc_headers)
@@ -243,3 +212,109 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             assert forbidden_cases.status_code == 403
     finally:
         app.dependency_overrides.pop(get_db, None)
+
+
+def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
+    from backend.app.main import app
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'admin-csv-round-trip.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    quan_tri_vien = UserModel(
+        id="csv-admin",
+        username="csv-admin",
+        full_name="Synthetic Admin",
+        role="ADMIN",
+        facility_id=None,
+        is_global_admin=True,
+        role_grants=[
+            UserRoleGrantModel(user_id="csv-admin", role="ADMIN"),
+            UserRoleGrantModel(user_id="csv-admin", role="DOCTOR"),
+        ],
+    )
+    doctor_name = 'Dr, "Quoted"' + chr(10) + "Second Line"
+    study_code = 'CA, "Quoted"' + chr(10) + "Continued"
+    bac_si = UserModel(
+        id="csv-doctor-id",
+        username="csv-doctor",
+        full_name=doctor_name,
+        role="DOCTOR",
+        department="Synthetic",
+    )
+    with Session(engine) as db:
+        study = StudyModel(
+            id="csv-study",
+            study_code=study_code,
+            study_date="2026-11-10",
+            status="REVIEWED",
+        )
+        db.add_all([bac_si, UserRoleGrantModel(user_id=bac_si.id, role="DOCTOR"), study])
+        db.flush()
+        anh = ImageModel(
+            id="csv-image",
+            study_id=study.id,
+            filename="synthetic.png",
+            raw_path="synthetic.png",
+        )
+        db.add(anh)
+        db.flush()
+        db.add(
+            ReviewModel(
+                id="csv-review",
+                image_id=anh.id,
+                doctor_id=bac_si.username,
+                doctor_action="ACCEPTED_RAW",
+                verified_mask_rle={"counts": [1, 1]},
+                time_spent_seconds=10,
+            )
+        )
+        db.commit()
+
+    def temporary_db():
+        with Session(engine) as db:
+            yield db
+
+    previous_db_override = app.dependency_overrides.get(get_db)
+    previous_admin_override = app.dependency_overrides.get(require_admin)
+    app.dependency_overrides[get_db] = temporary_db
+    app.dependency_overrides[require_admin] = lambda: quan_tri_vien
+    try:
+        with TestClient(app) as client:
+            drilldown_response = client.get("/api/admin/reports/cases/export-csv")
+            assert drilldown_response.status_code == 403
+
+            productivity_response = client.get("/api/admin/reports/doctor-productivity/export-csv")
+            assert productivity_response.status_code == 200
+            assert productivity_response.content.startswith(b"\xef\xbb\xbf")
+            assert "filename=doctor_productivity_report.csv" in productivity_response.headers["content-disposition"]
+            productivity_rows = list(
+                csv.reader(io.StringIO(productivity_response.content.decode("utf-8-sig"), newline=""))
+            )
+            assert len(productivity_rows) == 2
+            assert productivity_rows[0] == [
+                "Mã BS",
+                "Họ và tên",
+                "Khoa phòng",
+                "Số ca ký duyệt",
+                "Chấp thuận AI",
+                "Chỉnh sửa",
+                "Từ chối",
+                "Tỷ lệ đồng thuận (%)",
+                "Thời gian TB (giây)",
+                "Hoạt động cuối",
+            ]
+            assert len(productivity_rows[1]) == 10
+            assert productivity_rows[1][0] == "csv-doctor-id"
+            assert productivity_rows[1][1] == doctor_name
+    finally:
+        if previous_db_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = previous_db_override
+        if previous_admin_override is None:
+            app.dependency_overrides.pop(require_admin, None)
+        else:
+            app.dependency_overrides[require_admin] = previous_admin_override
+        engine.dispose()

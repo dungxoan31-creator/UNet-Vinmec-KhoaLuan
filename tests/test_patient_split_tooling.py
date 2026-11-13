@@ -74,17 +74,17 @@ def test_group_split_zero_patient_overlap():
 
     splits = group_split_patients(rows, train_ratio=0.70, val_ratio=0.15, test_ratio=0.15, seed=42)
 
-    train_patients = {r["patient_id"] for r in splits["train"]}
-    val_patients = {r["patient_id"] for r in splits["val"]}
+    danh_sach_benh_nhan_huan_luyen = {r["patient_id"] for r in splits["train"]}
+    danh_sach_benh_nhan_kiem_dinh = {r["patient_id"] for r in splits["val"]}
     test_patients = {r["patient_id"] for r in splits["test"]}
 
     # Core Acceptance Criterion: ZERO PATIENT OVERLAP
-    assert len(train_patients & val_patients) == 0, "Leakage detected between train and val!"
-    assert len(train_patients & test_patients) == 0, "Leakage detected between train and test!"
-    assert len(val_patients & test_patients) == 0, "Leakage detected between val and test!"
+    assert len(danh_sach_benh_nhan_huan_luyen & danh_sach_benh_nhan_kiem_dinh) == 0, "Leakage detected between train and val!"
+    assert len(danh_sach_benh_nhan_huan_luyen & test_patients) == 0, "Leakage detected between train and test!"
+    assert len(danh_sach_benh_nhan_kiem_dinh & test_patients) == 0, "Leakage detected between val and test!"
 
     # All patients accounted for
-    all_assigned = train_patients | val_patients | test_patients
+    all_assigned = danh_sach_benh_nhan_huan_luyen | danh_sach_benh_nhan_kiem_dinh | test_patients
     assert len(all_assigned) == 10
 
     # All images accounted for
@@ -107,10 +107,10 @@ def test_write_split_manifests(temp_dataset_dir: Path):
     splits = group_split_patients(rows, seed=42)
     out_dir = temp_dataset_dir / "test_split_out"
 
-    report = write_split_manifests(splits, out_dir, seed=42)
+    bao_cao = write_split_manifests(splits, out_dir, seed=42)
 
-    assert report["status"] == "VERIFIED_ZERO_LEAKAGE"
-    assert report["zero_patient_overlap"] is True
+    assert bao_cao["status"] == "VERIFIED_ZERO_LEAKAGE"
+    assert bao_cao["zero_patient_overlap"] is True
 
     # Check generated files
     assert (out_dir / "train.csv").is_file()

@@ -74,7 +74,7 @@ test("test_composition_or_readonly_does_not_expand", () => {
 });
 
 test("test_expands_clinical_dot_phrases", () => {
-  const cases = [
+  const danhSachCaBenh = [
     {
       token: ".bt",
       expected: "Đánh giá buồng trứng: [bác sĩ ghi nhận hình thái và nhận định].",
@@ -105,7 +105,7 @@ test("test_expands_clinical_dot_phrases", () => {
     },
   ];
 
-  for (const { token, expected } of cases) {
+  for (const { token, expected } of danhSachCaBenh) {
     const input = `Kết quả: ${token}`;
     const result = expandDraftPhrase(input, input.length, input.length);
     assert.doesNotMatch(result.text, /O-RADS\s*\d|lành tính|PCOS|đề nghị theo dõi|bình thường/iu,

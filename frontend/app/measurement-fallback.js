@@ -1,8 +1,8 @@
 // Worker geometry uses a different method from the server's minAreaRect.
 // Keep manual caliper calibration but never substitute worker proxy values.
-export function unavailableMeasurements(measurements, imageSpacing) {
-  const spacing = measurements?.pixel_spacing_mm ?? imageSpacing;
-  const calibrated = Boolean(measurements?.calibrated) && Number.isFinite(spacing) && spacing > 0;
+export function unavailableMeasurements(danhSachPhepDo, imageSpacing) {
+  const spacing = danhSachPhepDo?.pixel_spacing_mm ?? imageSpacing;
+  const calibrated = Boolean(danhSachPhepDo?.calibrated) && Number.isFinite(spacing) && spacing > 0;
   return {
     max_diameter_px: null,
     ortho_diameter_px: null,
@@ -11,29 +11,29 @@ export function unavailableMeasurements(measurements, imageSpacing) {
     ortho_diameter_mm: null,
     total_area_cm2: null,
     calibrated,
-    calibration_source: measurements?.calibration_source,
+    calibration_source: danhSachPhepDo?.calibration_source,
     pixel_spacing_mm: calibrated ? spacing : null,
   };
 }
 
 export function manualCaliperLength(caliper, physical, spacing) {
-  const pixels = Math.hypot(
+  const diemAnh = Math.hypot(
     caliper.points[1][0] - caliper.points[0][0],
     caliper.points[1][1] - caliper.points[0][1],
   );
-  if (!physical) return pixels;
-  return Number.isFinite(spacing) && spacing > 0 ? pixels * spacing : null;
+  if (!physical) return diemAnh;
+  return Number.isFinite(spacing) && spacing > 0 ? diemAnh * spacing : null;
 }
 
-export function applyCalibrationAck(image, response) {
-  if (!image || response?.image_id !== image.image_id ||
-      !Number.isFinite(response.pixel_spacing_mm) || response.pixel_spacing_mm <= 0) {
+export function applyCalibrationAck(anh, phanHoi) {
+  if (!anh || phanHoi?.image_id !== anh.image_id ||
+      !Number.isFinite(phanHoi.pixel_spacing_mm) || phanHoi.pixel_spacing_mm <= 0) {
     throw new Error("Máy chủ chưa xác nhận hiệu chuẩn hợp lệ cho ảnh này.");
   }
-  image.pixel_spacing_mm = response.pixel_spacing_mm;
-  if (image.measurements) {
-    image.measurements.calibrated = true;
-    image.measurements.calibration_source = "MANUAL";
-    image.measurements.pixel_spacing_mm = response.pixel_spacing_mm;
+  anh.pixel_spacing_mm = phanHoi.pixel_spacing_mm;
+  if (anh.measurements) {
+    anh.measurements.calibrated = true;
+    anh.measurements.calibration_source = "MANUAL";
+    anh.measurements.pixel_spacing_mm = phanHoi.pixel_spacing_mm;
   }
 }

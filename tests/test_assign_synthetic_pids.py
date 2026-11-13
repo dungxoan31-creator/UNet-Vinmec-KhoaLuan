@@ -24,16 +24,16 @@ def test_synthetic_pids_are_disjoint_and_reproducible(tmp_path):
             )
             writer.writeheader()
             for index in range(count):
-                image_path = splits_dir / "images" / f"{split}_{index}.png"
-                image_path.parent.mkdir(parents=True, exist_ok=True)
-                image_bytes = f"{split}-{index}".encode()
-                image_path.write_bytes(image_bytes)
+                duong_dan_anh = splits_dir / "images" / f"{split}_{index}.png"
+                duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+                byte_anh = f"{split}-{index}".encode()
+                duong_dan_anh.write_bytes(byte_anh)
                 writer.writerow({
                     "case_id": f"{split}_{index}",
-                    "image_path": str(image_path),
+                    "image_path": str(duong_dan_anh),
                     "mask_path": f"masks/{split}_{index}.png",
                     "patient_id": "",
-                    "image_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                    "image_sha256": hashlib.sha256(byte_anh).hexdigest(),
                 })
     (splits_dir / "manifest.json").write_text(json.dumps({"counts": counts}), encoding="utf-8")
     mapping_path = tmp_path / "patient_mapping.json"
@@ -92,15 +92,15 @@ def test_synthetic_pid_assignment_rejects_cross_split_image_hashes(tmp_path):
     splits_dir = tmp_path / "splits"
     splits_dir.mkdir()
     counts = {"train": 1, "val": 1, "test": 1}
-    for split, image_bytes in (
+    for split, byte_anh in (
         ("train", b"same source image"),
         ("val", b"same source image"),
         ("test", b"different source image"),
     ):
-        image_path = splits_dir / "images" / f"{split}.png"
-        image_path.parent.mkdir(parents=True, exist_ok=True)
-        image_path.write_bytes(image_bytes)
-        image_hash = hashlib.sha256(image_bytes).hexdigest()
+        duong_dan_anh = splits_dir / "images" / f"{split}.png"
+        duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+        duong_dan_anh.write_bytes(byte_anh)
+        ma_bam_anh = hashlib.sha256(byte_anh).hexdigest()
         with (splits_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(
                 stream,
@@ -109,9 +109,9 @@ def test_synthetic_pid_assignment_rejects_cross_split_image_hashes(tmp_path):
             writer.writeheader()
             writer.writerow({
                 "case_id": f"{split}-different-id",
-                "image_path": str(image_path),
+                "image_path": str(duong_dan_anh),
                 "mask_path": f"masks/{split}.png",
-                "image_sha256": image_hash,
+                "image_sha256": ma_bam_anh,
             })
     (splits_dir / "manifest.json").write_text(json.dumps({"counts": counts}), encoding="utf-8")
 
@@ -124,9 +124,9 @@ def test_synthetic_pid_assignment_rejects_hash_not_matching_source_bytes(tmp_pat
     splits_dir.mkdir()
     counts = {"train": 1, "val": 1, "test": 1}
     for split in counts:
-        image_path = splits_dir / "images" / f"{split}.png"
-        image_path.parent.mkdir(parents=True, exist_ok=True)
-        image_path.write_bytes(f"actual-{split}".encode())
+        duong_dan_anh = splits_dir / "images" / f"{split}.png"
+        duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+        duong_dan_anh.write_bytes(f"actual-{split}".encode())
         with (splits_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(
                 stream,
@@ -135,7 +135,7 @@ def test_synthetic_pid_assignment_rejects_hash_not_matching_source_bytes(tmp_pat
             writer.writeheader()
             writer.writerow({
                 "case_id": f"{split}-case",
-                "image_path": str(image_path),
+                "image_path": str(duong_dan_anh),
                 "mask_path": f"masks/{split}.png",
                 "image_sha256": hashlib.sha256(f"claim-{split}".encode()).hexdigest(),
             })
@@ -151,7 +151,7 @@ def test_synthetic_pid_assignment_rejects_invalid_image_hashes(tmp_path, bad_has
     splits_dir.mkdir()
     counts = {"train": 1, "val": 1, "test": 1}
     for split in counts:
-        image_hash = bad_hash if split == "train" else hashlib.sha256(split.encode()).hexdigest()
+        ma_bam_anh = bad_hash if split == "train" else hashlib.sha256(split.encode()).hexdigest()
         with (splits_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(
                 stream,
@@ -162,7 +162,7 @@ def test_synthetic_pid_assignment_rejects_invalid_image_hashes(tmp_path, bad_has
                 "case_id": f"{split}-case",
                 "image_path": f"images/{split}.png",
                 "mask_path": f"masks/{split}.png",
-                "image_sha256": image_hash,
+                "image_sha256": ma_bam_anh,
             })
     (splits_dir / "manifest.json").write_text(json.dumps({"counts": counts}), encoding="utf-8")
 

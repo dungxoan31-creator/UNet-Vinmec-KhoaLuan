@@ -8,9 +8,9 @@ from backend.services.inference_engine import InferenceEngine
 def test_calibrated_2d_mask_does_not_report_unobserved_volume():
     engine = InferenceEngine.__new__(InferenceEngine)
     engine.default_pixel_spacing_mm = 0.1
-    mask = np.zeros((512, 512), dtype=np.uint8)
-    mask[100:200, 150:250] = 1
-    result = engine.extract_calipers_and_measurements(mask, pixel_spacing_mm=0.2)
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
+    mat_na[100:200, 150:250] = 1
+    result = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=0.2)
     assert result["max_diameter_mm"] > 0
     assert result["total_area_cm2"] > 0
     assert result["d3_mm"] is None
@@ -22,10 +22,10 @@ def test_calibrated_2d_mask_does_not_report_unobserved_volume():
 def test_missing_calibration_does_not_fall_back_to_default_spacing():
     engine = InferenceEngine.__new__(InferenceEngine)
     engine.default_pixel_spacing_mm = 0.1
-    mask = np.zeros((128, 128), dtype=np.uint8)
-    mask[20:80, 30:90] = 1
+    mat_na = np.zeros((128, 128), dtype=np.uint8)
+    mat_na[20:80, 30:90] = 1
 
-    result = engine.extract_calipers_and_measurements(mask)
+    result = engine.extract_calipers_and_measurements(mat_na)
 
     assert result["max_diameter_mm"] is None
     assert result["ortho_diameter_mm"] is None
@@ -49,10 +49,10 @@ def test_empty_mask_has_no_zero_mm_measurements_without_calibration():
 
 def test_mixed_size_regions_expose_filtered_region_warning():
     import cv2
-    mask = np.zeros((128, 128), dtype=np.uint8)
-    cv2.rectangle(mask, (10, 10), (40, 40), 1, -1)
-    cv2.rectangle(mask, (80, 80), (84, 84), 1, -1)
-    result = InferenceEngine.__new__(InferenceEngine).extract_calipers_and_measurements(mask, 0.2)
+    mat_na = np.zeros((128, 128), dtype=np.uint8)
+    cv2.rectangle(mat_na, (10, 10), (40, 40), 1, -1)
+    cv2.rectangle(mat_na, (80, 80), (84, 84), 1, -1)
+    result = InferenceEngine.__new__(InferenceEngine).extract_calipers_and_measurements(mat_na, 0.2)
     assert len(result["lesions"]) == 1
     assert len(result["filtered_components"]) == 1
     assert result["warning"] and "dưới ngưỡng" in result["warning"]
@@ -63,11 +63,11 @@ def test_mixed_size_source_measurement_retains_warning():
 
     from backend.services.preprocessor import UltrasoundPreprocessor
     from backend.services.source_measurements import measure_source_mask
-    mask = np.zeros((512, 512), dtype=np.uint8)
-    cv2.rectangle(mask, (10, 10), (40, 40), 1, -1)
-    cv2.rectangle(mask, (80, 80), (84, 84), 1, -1)
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
+    cv2.rectangle(mat_na, (10, 10), (40, 40), 1, -1)
+    cv2.rectangle(mat_na, (80, 80), (84, 84), 1, -1)
     engine = InferenceEngine.__new__(InferenceEngine)
-    result = measure_source_mask(mask, engine.mask_to_rle(mask), UltrasoundPreprocessor(), engine,
+    result = measure_source_mask(mat_na, engine.mask_to_rle(mat_na), UltrasoundPreprocessor(), engine,
         {"pixel_spacing_mm": 0.2, "calibrated": True, "calibration_source": "MANUAL"})
     assert result["exclusion_reason"] == "some_components_below_min_area"
     assert "dưới ngưỡng" in result["warning"]

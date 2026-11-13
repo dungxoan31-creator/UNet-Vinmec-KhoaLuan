@@ -79,14 +79,14 @@ def normalize_grayscale(images: torch.Tensor) -> torch.Tensor:
 
 
 def segmentation_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[str, list[float]]:
-    predicted = torch.sigmoid(logits) >= 0.5
+    du_doan = torch.sigmoid(logits) >= 0.5
     truth = targets >= 0.5
-    predicted = predicted.flatten(1)
+    du_doan = du_doan.flatten(1)
     truth = truth.flatten(1)
-    tp = (predicted & truth).sum(1).float()
-    fp = (predicted & ~truth).sum(1).float()
-    fn = (~predicted & truth).sum(1).float()
-    tn = (~predicted & ~truth).sum(1).float()
+    tp = (du_doan & truth).sum(1).float()
+    fp = (du_doan & ~truth).sum(1).float()
+    fn = (~du_doan & truth).sum(1).float()
+    tn = (~du_doan & ~truth).sum(1).float()
     dice_denominator = 2 * tp + fp + fn
     union = tp + fp + fn
     values = {
@@ -105,8 +105,8 @@ def _project_path(recorded: str) -> Path:
 
 def _source_specific_path(recorded: str, source_name: str) -> Path:
     """Resolve without the legacy Vinmec-to-dataset/2d alias fallback."""
-    path = Path(recorded)
-    candidate = path.resolve() if path.is_absolute() else (ROOT / path).resolve()
+    duong_dan = Path(recorded)
+    candidate = duong_dan.resolve() if duong_dan.is_absolute() else (ROOT / duong_dan).resolve()
     if not candidate.is_file():
         raise FileNotFoundError(
             f"Missing source-specific {source_name} file: {candidate}. "
@@ -128,21 +128,21 @@ def _read_split_records(
     if not csv_path.is_file():
         raise FileNotFoundError(f"Missing {split_name} CSV: {csv_path}")
     with csv_path.open(newline="", encoding="utf-8-sig") as stream:
-        records = list(csv.DictReader(stream))
-    if len(records) != expected_count or not records:
-        raise ValueError(f"{split_name} record count does not match manifest: {len(records)} != {expected_count}")
+        danh_sach_ban_ghi = list(csv.DictReader(stream))
+    if len(danh_sach_ban_ghi) != expected_count or not danh_sach_ban_ghi:
+        raise ValueError(f"{split_name} record count does not match manifest: {len(danh_sach_ban_ghi)} != {expected_count}")
     image_hashes: set[str] = set()
-    for row_number, row in enumerate(records, start=2):
+    for row_number, row in enumerate(danh_sach_ban_ghi, start=2):
         if strict_source:
-            image_path = _source_specific_path(row["image_path"], f"{strict_source} image")
-            mask_path = _source_specific_path(row["mask_path"], f"{strict_source} mask")
+            duong_dan_anh = _source_specific_path(row["image_path"], f"{strict_source} image")
+            duong_dan_mat_na = _source_specific_path(row["mask_path"], f"{strict_source} mask")
         else:
-            image_path = _project_path(row["image_path"])
-            mask_path = _project_path(row["mask_path"])
-        if not image_path.is_file() or not mask_path.is_file():
+            duong_dan_anh = _project_path(row["image_path"])
+            duong_dan_mat_na = _project_path(row["mask_path"])
+        if not duong_dan_anh.is_file() or not duong_dan_mat_na.is_file():
             raise FileNotFoundError(f"Missing image/mask at {csv_path}:{row_number}")
-        actual_image_hash = sha256_file(image_path)
-        actual_mask_hash = sha256_file(mask_path)
+        actual_image_hash = sha256_file(duong_dan_anh)
+        actual_mask_hash = sha256_file(duong_dan_mat_na)
         if require_hashes and (
             actual_image_hash != row.get("image_sha256") or actual_mask_hash != row.get("mask_sha256")
         ):
@@ -152,13 +152,13 @@ def _read_split_records(
         if actual_image_hash in image_hashes:
             raise ValueError(f"Duplicate image content within {split_name}: {row.get('case_id')}")
         image_hashes.add(actual_image_hash)
-        image = cv2_imread_unicode(str(image_path))
-        mask = cv2_imread_unicode(str(mask_path))
-        if image is None or mask is None or image.ndim != 2 or mask.ndim != 2 or image.shape != mask.shape:
+        anh = cv2_imread_unicode(str(duong_dan_anh))
+        mat_na = cv2_imread_unicode(str(duong_dan_mat_na))
+        if anh is None or mat_na is None or anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
             raise ValueError(f"Unreadable or misaligned image/mask at {csv_path}:{row_number}")
-        if not set(np.unique(mask).tolist()).issubset({0, 1, 255}):
+        if not set(np.unique(mat_na).tolist()).issubset({0, 1, 255}):
             raise ValueError(f"Mask is not binary at {csv_path}:{row_number}")
-    return records
+    return danh_sach_ban_ghi
 
 
 def validate_mmotu_splits(split_dir: Path) -> dict:
@@ -178,9 +178,9 @@ def validate_mmotu_splits(split_dir: Path) -> dict:
     if train_hashes & val_hashes:
         raise ValueError("Train and validation contain identical image SHA-256 values")
     for split in ("train", "val"):
-        source = manifest["source_label_files"][split]
-        label_path = ROOT / source["path"]
-        if not label_path.is_file() or sha256_file(label_path) != source["sha256"]:
+        nguon = manifest["source_label_files"][split]
+        duong_dan_nhan = ROOT / nguon["path"]
+        if not duong_dan_nhan.is_file() or sha256_file(duong_dan_nhan) != nguon["sha256"]:
             raise ValueError(f"Source global-category label list changed for {split}")
     return {
         "split_level": "image-level",
@@ -215,25 +215,25 @@ def run_epoch(
     grad_context = torch.enable_grad if training else torch.no_grad
     with grad_context():
         for batch in loader:
-            images = normalize_grayscale(batch["image"].to(device, non_blocking=True))
-            masks = batch["mask"].to(device, non_blocking=True)
+            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-                logits = model(images)
+                logits = model(danh_sach_anh)
                 if tta_horizontal_flip and not training:
-                    flipped_logits = model(torch.flip(images, dims=(3,)))
+                    flipped_logits = model(torch.flip(danh_sach_anh, dims=(3,)))
                     logits = (logits + torch.flip(flipped_logits, dims=(3,))) * 0.5
-                loss = criterion(logits, masks)
+                loss = criterion(logits, danh_sach_mat_na)
             if training:
                 assert scaler is not None
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
-            batch_size = images.shape[0]
+            batch_size = danh_sach_anh.shape[0]
             total_loss += loss.detach().float().item() * batch_size
             sample_count += batch_size
-            for key, values in segmentation_metrics(logits.detach(), masks).items():
+            for key, values in segmentation_metrics(logits.detach(), danh_sach_mat_na).items():
                 metric_values[key].extend(values)
     return {
         "loss": total_loss / max(sample_count, 1),
@@ -260,11 +260,11 @@ def train_stage1(
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
-    train_dataset = OvarianUltrasoundDataset(str(split_dir / "train.csv"), is_train=True, seed=seed)
-    val_dataset = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
+    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(str(split_dir / "train.csv"), is_train=True, seed=seed)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
-        train_dataset,
+        tap_du_lieu_huan_luyen,
         batch_size=batch_size,
         shuffle=True,
         num_workers=0,
@@ -272,40 +272,40 @@ def train_stage1(
         generator=generator,
     )
     val_loader = DataLoader(
-        val_dataset,
+        tap_du_lieu_kiem_dinh,
         batch_size=batch_size,
         shuffle=False,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
     )
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model(pretrained=True).to(device)
+    mo_hinh = build_model(pretrained=True).to(device)
     criterion = AdvancedHybridLoss().to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=2e-4, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
     best_path = output_dir / "boosted_unetplusplus_mmotu_stage1_best.pth"
     last_path = output_dir / "boosted_unetplusplus_mmotu_stage1_last.pth"
-    history: list[dict] = []
+    lich_su: list[dict] = []
     best_dice = -1.0
     best_epoch = 0
     no_improvement = 0
     started = time.perf_counter()
     for epoch in range(1, epochs + 1):
         epoch_started = time.perf_counter()
-        train_stats = run_epoch(model, train_loader, criterion, device, optimizer, scaler)
-        val_stats = run_epoch(model, val_loader, criterion, device)
+        train_stats = run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_stats = run_epoch(mo_hinh, val_loader, criterion, device)
         scheduler.step()
         improved = val_stats["dice"] > best_dice + 1e-6
         if improved:
             best_dice = val_stats["dice"]
             best_epoch = epoch
             no_improvement = 0
-            torch.save(model.state_dict(), best_path)
+            torch.save(mo_hinh.state_dict(), best_path)
         else:
             no_improvement += 1
-        torch.save(model.state_dict(), last_path)
-        record = {
+        torch.save(mo_hinh.state_dict(), last_path)
+        ban_ghi = {
             "epoch": epoch,
             "train": train_stats,
             "validation": val_stats,
@@ -314,14 +314,14 @@ def train_stage1(
             "is_best": improved,
             "epoch_seconds": round(time.perf_counter() - epoch_started, 2),
         }
-        history.append(record)
-        (output_dir / "training_history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        lich_su.append(ban_ghi)
+        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"stage=1 epoch={epoch:02d}/{epochs} train_loss={train_stats['loss']:.4f} "
             f"train_dice={train_stats['dice']:.4f} val_loss={val_stats['loss']:.4f} "
             f"val_dice={val_stats['dice']:.4f} val_iou={val_stats['iou']:.4f} "
             f"val_recall={val_stats['recall']:.4f} best_val_dice={best_dice:.4f} "
-            f"seconds={record['epoch_seconds']:.1f}",
+            f"seconds={ban_ghi['epoch_seconds']:.1f}",
             flush=True,
         )
         if no_improvement >= patience:
@@ -344,7 +344,7 @@ def train_stage1(
         "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
         "batch_size": batch_size,
         "epochs_requested": epochs,
-        "epochs_completed": len(history),
+        "epochs_completed": len(lich_su),
         "early_stopping_patience": patience,
         "selection_metric": "mean per-image validation Dice at threshold 0.5",
         "split_integrity": split_integrity,
@@ -356,7 +356,7 @@ def train_stage1(
         "vinmec_fine_tuned": False,
         "test_split_accessed": False,
         "best_epoch": best_epoch,
-        "best_validation": history[best_epoch - 1]["validation"],
+        "best_validation": lich_su[best_epoch - 1]["validation"],
         "best_checkpoint": str(best_path),
         "best_checkpoint_sha256": sha256_file(best_path),
         "last_checkpoint": str(last_path),
@@ -450,7 +450,7 @@ def _fit_finetuning_stage(
     last_path = output_dir / f"boosted_unetplusplus_stage{stage_number}_last.pth"
     criterion = AdvancedHybridLoss().to(device)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")
-    history: list[dict] = []
+    lich_su: list[dict] = []
     best_dice = -1.0
     best_epoch = 0
     no_improvement = 0
@@ -475,7 +475,7 @@ def _fit_finetuning_stage(
         else:
             no_improvement += 1
         torch.save(model.state_dict(), last_path)
-        record = {
+        ban_ghi = {
             "epoch": epoch,
             "train": train_stats,
             "validation": val_stats,
@@ -485,13 +485,13 @@ def _fit_finetuning_stage(
             "is_best": improved,
             "epoch_seconds": round(time.perf_counter() - epoch_started, 2),
         }
-        history.append(record)
-        (output_dir / "training_history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        lich_su.append(ban_ghi)
+        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"stage={stage_number} epoch={epoch:02d}/{epochs} train_dice={train_stats['dice']:.4f} "
             f"val_dice={val_stats['dice']:.4f} val_iou={val_stats['iou']:.4f} "
             f"val_recall={val_stats['recall']:.4f} best_val_dice={best_dice:.4f} "
-            f"seconds={record['epoch_seconds']:.1f}",
+            f"seconds={ban_ghi['epoch_seconds']:.1f}",
             flush=True,
         )
         if no_improvement >= patience:
@@ -514,7 +514,7 @@ def _fit_finetuning_stage(
             for index, group in enumerate(optimizer.param_groups)
         ],
         "epochs_requested": epochs,
-        "epochs_completed": len(history),
+        "epochs_completed": len(lich_su),
         "early_stopping_patience": patience,
         "selection_metric": "mean per-image validation Dice at threshold 0.5",
         "validation_tta_horizontal_flip": tta_horizontal_flip,
@@ -523,7 +523,7 @@ def _fit_finetuning_stage(
         "patient_level_independence_verified": False,
         "test_split_accessed": False,
         "best_epoch": best_epoch,
-        "best_validation": history[best_epoch - 1]["validation"],
+        "best_validation": lich_su[best_epoch - 1]["validation"],
         "best_checkpoint": str(best_path),
         "best_checkpoint_sha256": sha256_file(best_path),
         "last_checkpoint": str(last_path),
@@ -560,15 +560,11 @@ def train_stage2(
         str(mmotu_split_dir / "train.csv"),
         is_train=True,
         seed=seed,
-        rotation_limit=15,
-        elastic_probability=0.2,
     )
     vinmec_train = OvarianUltrasoundDataset(
         str(vinmec_split_dir / "train.csv"),
         is_train=True,
         seed=seed + 1,
-        rotation_limit=15,
-        elastic_probability=0.2,
     )
     vinmec_val = OvarianUltrasoundDataset(str(vinmec_split_dir / "val.csv"), is_train=False)
     combined = ConcatDataset((mmotu_train, vinmec_train))
@@ -587,15 +583,15 @@ def train_stage2(
     )
     train_loader, val_loader = _make_loaders(combined, vinmec_val, batch_size, seed, sampler=sampler)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model(pretrained=False).to(device)
+    mo_hinh = build_model(pretrained=False).to(device)
     state_dict = torch.load(stage1_checkpoint, map_location=device, weights_only=True)
-    model.load_state_dict(state_dict, strict=True)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4, weight_decay=1e-4)
+    mo_hinh.load_state_dict(state_dict, strict=True)
+    optimizer = torch.optim.AdamW(mo_hinh.parameters(), lr=2e-4, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     return _fit_finetuning_stage(
         stage_number=2,
         stage_name="balanced MMOTU + Vinmec image-level co-training",
-        model=model,
+        model=mo_hinh,
         train_loader=train_loader,
         val_loader=val_loader,
         optimizer=optimizer,
@@ -609,7 +605,7 @@ def train_stage2(
             "mmotu_split_integrity": mmotu_integrity,
             "vinmec_split_integrity": vinmec_integrity,
             "train_source_sampling": "equal expected draws from MMOTU train and Vinmec train",
-            "train_augmentation": "horizontal flip, affine rotation +/-15 degrees, mild elastic transform",
+            "train_augmentation": "horizontal flip and brightness/contrast only; no geometric deformation",
             "validation_source": "Vinmec validation only",
             "cross_source_sha256_overlap": 0,
             "test_split_accessed": False,
@@ -631,20 +627,18 @@ def train_stage3(
         str(vinmec_split_dir / "train.csv"),
         is_train=True,
         seed=seed,
-        rotation_limit=15,
-        elastic_probability=0.2,
     )
     vinmec_val = OvarianUltrasoundDataset(str(vinmec_split_dir / "val.csv"), is_train=False)
     train_loader, val_loader = _make_loaders(vinmec_train, vinmec_val, batch_size, seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model(pretrained=False).to(device)
+    mo_hinh = build_model(pretrained=False).to(device)
     state_dict = torch.load(stage2_checkpoint, map_location=device, weights_only=True)
-    model.load_state_dict(state_dict, strict=True)
+    mo_hinh.load_state_dict(state_dict, strict=True)
     optimizer = torch.optim.AdamW(
         (
-            {"params": model.encoder.parameters(), "lr": 5e-6},
+            {"params": mo_hinh.encoder.parameters(), "lr": 5e-6},
             {
-                "params": list(model.decoder.parameters()) + list(model.segmentation_head.parameters()),
+                "params": list(mo_hinh.decoder.parameters()) + list(mo_hinh.segmentation_head.parameters()),
                 "lr": 5e-5,
             },
         ),
@@ -663,7 +657,7 @@ def train_stage3(
     result = _fit_finetuning_stage(
         stage_number=3,
         stage_name="Vinmec-only target fine-tuning",
-        model=model,
+        model=mo_hinh,
         train_loader=train_loader,
         val_loader=val_loader,
         optimizer=optimizer,
@@ -676,7 +670,7 @@ def train_stage3(
             "stage2_checkpoint_sha256": sha256_file(stage2_checkpoint),
             "vinmec_split_integrity": vinmec_integrity,
             "training_source": "Vinmec train only",
-            "train_augmentation": "horizontal flip, affine rotation +/-15 degrees, mild elastic transform",
+            "train_augmentation": "horizontal flip and brightness/contrast only; no geometric deformation",
             "validation_source": "Vinmec validation only",
             "encoder_learning_rate": 5e-6,
             "decoder_learning_rate": 5e-5,

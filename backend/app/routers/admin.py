@@ -56,41 +56,41 @@ router = APIRouter(tags=["Admin Governance"], dependencies=[Depends(require_admi
 
 def _facility_scoped_study_query(db: Session, current_user: UserModel):
     query = db.query(StudyModel)
-    facility_id = getattr(current_user, "facility_id", None)
+    ma_co_so = getattr(current_user, "facility_id", None)
     if is_global_admin(current_user):
         return query
-    if not facility_id:
+    if not ma_co_so:
         return query.filter(false())
-    return query.filter(StudyModel.facility_id == facility_id)
+    return query.filter(StudyModel.facility_id == ma_co_so)
 
 
 def _facility_scoped_review_query(db: Session, current_user: UserModel):
     query = db.query(ReviewModel)
-    facility_id = getattr(current_user, "facility_id", None)
+    ma_co_so = getattr(current_user, "facility_id", None)
     if is_global_admin(current_user):
         return query
-    if not facility_id:
+    if not ma_co_so:
         return query.filter(false())
     return (
         query.join(ImageModel, ReviewModel.image_id == ImageModel.id)
         .join(StudyModel, ImageModel.study_id == StudyModel.id)
-        .filter(StudyModel.facility_id == facility_id)
+        .filter(StudyModel.facility_id == ma_co_so)
     )
 
 
 def _facility_scoped_audit_query(db: Session, current_user: UserModel):
     """Filter audit rows to resolvable records in the admin's facility."""
     query = db.query(AuditLogModel)
-    facility_id = getattr(current_user, "facility_id", None)
+    ma_co_so = getattr(current_user, "facility_id", None)
     if is_global_admin(current_user):
         return query
-    if not facility_id:
+    if not ma_co_so:
         return query.filter(false())
 
-    study_subq = db.query(StudyModel.id).filter(StudyModel.facility_id == facility_id)
+    study_subq = db.query(StudyModel.id).filter(StudyModel.facility_id == ma_co_so)
     image_subq = db.query(ImageModel.id).filter(ImageModel.study_id.in_(study_subq))
     review_subq = db.query(ReviewModel.id).filter(ReviewModel.image_id.in_(image_subq))
-    visit_subq = db.query(VisitModel.id).filter(VisitModel.facility_id == facility_id)
+    visit_subq = db.query(VisitModel.id).filter(VisitModel.facility_id == ma_co_so)
     region_subq = db.query(RegionCaliperEventModel.region_id).filter(RegionCaliperEventModel.image_id.in_(image_subq))
     return query.filter(
         or_(
@@ -168,7 +168,7 @@ def get_doctor_productivity_stats(
     current_user: UserModel = Depends(require_admin),
 ):
     """Returns aggregated productivity and AI consensus metrics per clinician."""
-    facility_id = getattr(current_user, "facility_id", None)
+    ma_co_so = getattr(current_user, "facility_id", None)
     users_query = (
         db.query(UserModel)
         .join(UserRoleGrantModel, UserRoleGrantModel.user_id == UserModel.id)
@@ -177,14 +177,14 @@ def get_doctor_productivity_stats(
     )
     if is_global_admin(current_user):
         pass
-    elif facility_id:
-        users_query = users_query.filter(UserModel.facility_id == facility_id)
+    elif ma_co_so:
+        users_query = users_query.filter(UserModel.facility_id == ma_co_so)
     else:
         users_query = users_query.filter(false())
-    doctors = users_query.all()
+    danh_sach_bac_si = users_query.all()
 
-    doctor_map = {d.username: d for d in doctors}
-    for d in doctors:
+    doctor_map = {d.username: d for d in danh_sach_bac_si}
+    for d in danh_sach_bac_si:
         doctor_map[d.id] = d
 
     review_query = _facility_scoped_review_query(db, current_user)
@@ -193,7 +193,7 @@ def get_doctor_productivity_stats(
     results: list[DoctorProductivityItem] = []
     processed_keys = set()
 
-    for doc in doctors:
+    for doc in danh_sach_bac_si:
         if doc.username in processed_keys:
             continue
         processed_keys.add(doc.username)
@@ -302,18 +302,18 @@ def _classify_lesion_category(lesion_text: str | None) -> str:
 
 
 def _latest_review_for_study(study: StudyModel) -> ReviewModel | None:
-    reviews = [review for image in study.images for review in image.reviews]
-    return max(reviews, key=lambda review: (review.created_at, review.id), default=None)
+    danh_sach_ban_xem_xet = [review for image in study.images for review in image.reviews]
+    return max(danh_sach_ban_xem_xet, key=lambda review: (review.created_at, review.id), default=None)
 
 
 def _doctor_filter_keys(db: Session, doctor_id: str) -> tuple[set[str], str]:
     """Resolve the UI's user ID to persisted review and assignment identifiers."""
-    doctor = db.query(UserModel).filter(UserModel.id == doctor_id).first()
-    if doctor is None:
-        doctor = db.query(UserModel).filter(UserModel.username == doctor_id).first()
-    if doctor is None:
+    bac_si = db.query(UserModel).filter(UserModel.id == doctor_id).first()
+    if bac_si is None:
+        bac_si = db.query(UserModel).filter(UserModel.username == doctor_id).first()
+    if bac_si is None:
         return {doctor_id}, doctor_id
-    return {doctor.id, doctor.username}, doctor.id
+    return {bac_si.id, bac_si.username}, bac_si.id
 
 
 def _study_matches_doctor(
@@ -358,14 +358,14 @@ def get_admin_analytics_summary(
     study_list = study_query.options(selectinload(StudyModel.images).selectinload(ImageModel.reviews)).all()
     latest_reviews_by_study = {study.id: _latest_review_for_study(study) for study in study_list}
     if doctor_id:
-        review_doctor_ids, assignee_id = _doctor_filter_keys(db, doctor_id)
+        danh_sach_ma_bac_si_ban_xem_xet, assignee_id = _doctor_filter_keys(db, doctor_id)
         study_list = [
             study
             for study in study_list
             if _study_matches_doctor(
                 study,
                 latest_reviews_by_study[study.id],
-                review_doctor_ids,
+                danh_sach_ma_bac_si_ban_xem_xet,
                 assignee_id,
             )
         ]
@@ -443,8 +443,8 @@ def get_admin_analytics_summary(
         "Chưa ghi nhận": 0,
     }
     for study in study_list:
-        latest_review = latest_reviews_by_study[study.id]
-        fb = latest_review.hitl_feedback if latest_review else None
+        ban_xem_xet_moi_nhat = latest_reviews_by_study[study.id]
+        fb = ban_xem_xet_moi_nhat.hitl_feedback if ban_xem_xet_moi_nhat else None
         if isinstance(fb, dict):
             val = str(fb.get("orads") or fb.get("orads_score") or "").upper().strip()
             matched = False
@@ -477,9 +477,9 @@ def get_admin_analytics_summary(
         "Khác / Chưa ghi nhận": 0,
     }
     for study in study_list:
-        latest_review = latest_reviews_by_study[study.id]
-        fb = latest_review.hitl_feedback if latest_review and isinstance(latest_review.hitl_feedback, dict) else {}
-        raw_val = latest_review.lesion_type if latest_review else None
+        ban_xem_xet_moi_nhat = latest_reviews_by_study[study.id]
+        fb = ban_xem_xet_moi_nhat.hitl_feedback if ban_xem_xet_moi_nhat and isinstance(ban_xem_xet_moi_nhat.hitl_feedback, dict) else {}
+        raw_val = ban_xem_xet_moi_nhat.lesion_type if ban_xem_xet_moi_nhat else None
         if (not raw_val or raw_val == "UNSPECIFIED") and isinstance(fb, dict):
             raw_val = fb.get("lesion_type") or fb.get("morphology_description")
         category = _classify_lesion_category(raw_val)
@@ -561,9 +561,10 @@ def get_admin_drilldown_cases(
     current_user: UserModel = Depends(require_admin),
 ):
     """
-    Returns drill-down case metadata matching selected clinical chart filters.
-    Only aggregated operational metadata is returned; patient pixel images and PII are omitted.
+    Case-level clinical drill-down is not available in the admin reporting context.
     """
+    raise HTTPException(status_code=403, detail="Báo cáo quản trị chỉ cung cấp số liệu tổng hợp.")
+
     query = _facility_scoped_study_query(db, current_user)
 
     if days:
@@ -624,8 +625,8 @@ def get_admin_drilldown_cases(
                 continue
 
         if doctor_id:
-            review_doctor_ids, assignee_id = doctor_filter_keys
-            if not _study_matches_doctor(s, latest_rev, review_doctor_ids, assignee_id):
+            danh_sach_ma_bac_si_ban_xem_xet, assignee_id = doctor_filter_keys
+            if not _study_matches_doctor(s, latest_rev, danh_sach_ma_bac_si_ban_xem_xet, assignee_id):
                 continue
 
         if matched_before_offset < offset:
@@ -671,8 +672,10 @@ def export_admin_drilldown_cases_csv(
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(require_admin),
 ):
-    """Export drill-down filtered cases to CSV."""
-    cases = get_admin_drilldown_cases(
+    """Disabled because admin reports are limited to aggregate operational data."""
+    raise HTTPException(status_code=403, detail="Báo cáo quản trị chỉ cung cấp số liệu tổng hợp.")
+
+    danh_sach_ca_benh = get_admin_drilldown_cases(
         orads=orads,
         lesion_type=lesion_type,
         doctor_id=doctor_id,
@@ -697,7 +700,7 @@ def export_admin_drilldown_cases_csv(
             "Kích thước",
         ]
     )
-    for c in cases:
+    for c in danh_sach_ca_benh:
         writer.writerow(
             [
                 c.study_code,
@@ -771,12 +774,12 @@ def export_ground_truth_dataset(
 ):
     """Export observed review counts without inferring historical clinical approval."""
     studies = _facility_scoped_study_query(db, current_user)
-    reviews = _facility_scoped_review_query(db, current_user)
+    danh_sach_ban_xem_xet = _facility_scoped_review_query(db, current_user)
     data_export = {
         "export_date": datetime.now(UTC).isoformat(),
         "dataset_name": "observed_reviews",
         "total_cases_cataloged": studies.count(),
-        "total_verified_ground_truth": reviews.filter(ReviewModel.is_official_ground_truth.is_(True)).count(),
+        "total_verified_ground_truth": danh_sach_ban_xem_xet.filter(ReviewModel.is_official_ground_truth.is_(True)).count(),
         "historical_m1_claims_status": "unverified_source_patient_ids_and_clinical_mask_approval",
     }
     return JSONResponse(
@@ -874,17 +877,17 @@ def _settings_facility(db: Session, current_user: UserModel, requested_id: str |
     if is_global:
         if not requested_id:
             raise HTTPException(status_code=422, detail="Quản trị viên toàn hệ thống cần chọn cơ sở.")
-        facility_id = requested_id
+        ma_co_so = requested_id
     else:
         if not current_user.facility_id:
-            raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
+            raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
         if requested_id and requested_id != current_user.facility_id:
             raise HTTPException(status_code=403, detail="Không có quyền cấu hình cơ sở khác.")
-        facility_id = current_user.facility_id
-    facility = db.get(FacilityModel, facility_id)
-    if facility is None or not facility.is_active:
+        ma_co_so = current_user.facility_id
+    co_so = db.get(FacilityModel, ma_co_so)
+    if co_so is None or not co_so.is_active:
         raise HTTPException(status_code=404, detail="Cơ sở không tồn tại hoặc đã ngừng hoạt động.")
-    return facility
+    return co_so
 
 
 def _facility_settings(facility: FacilityModel) -> dict:
@@ -1260,7 +1263,7 @@ def create_admin_user(
 ):
     is_global = is_global_admin(current_user)
     if not is_global and not current_user.facility_id:
-        raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
+        raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
     user_fac_id = getattr(user_data, "facility_id", None)
     if not is_global and user_fac_id and user_fac_id != current_user.facility_id:
         raise HTTPException(status_code=403, detail="Không có quyền tạo tài khoản cho cơ sở khác.")
@@ -1272,17 +1275,17 @@ def create_admin_user(
     if db.query(UserModel.id).filter(func.lower(UserModel.email) == email).first():
         raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.")
 
-    facility = db.get(FacilityModel, assigned_facility_id)
-    if facility is None or not facility.is_active:
+    co_so = db.get(FacilityModel, assigned_facility_id)
+    if co_so is None or not co_so.is_active:
         raise HTTPException(status_code=422, detail="Cơ sở y tế không tồn tại hoặc đã ngừng hoạt động.")
 
-    username = f"doctor-{uuid.uuid4().hex[:16]}"
-    while db.query(UserModel.id).filter_by(username=username).first():
-        username = f"doctor-{uuid.uuid4().hex[:16]}"
+    ten_dang_nhap = f"doctor-{uuid.uuid4().hex[:16]}"
+    while db.query(UserModel.id).filter_by(username=ten_dang_nhap).first():
+        ten_dang_nhap = f"doctor-{uuid.uuid4().hex[:16]}"
 
-    user = UserModel(
+    nguoi_dung = UserModel(
         id=str(uuid.uuid4()),
-        username=username,
+        username=ten_dang_nhap,
         email=email,
         email_verified=False,
         full_name=user_data.full_name,
@@ -1292,14 +1295,14 @@ def create_admin_user(
         is_global_admin=False,
         password_hash=None,
     )
-    db.add(user)
+    db.add(nguoi_dung)
     try:
         db.flush()
-        db.add(UserRoleGrantModel(user_id=user.id, role="DOCTOR"))
+        db.add(UserRoleGrantModel(user_id=nguoi_dung.id, role="DOCTOR"))
         db.add(
             AuditLogModel(
                 entity_name="user",
-                entity_id=user.id,
+                entity_id=nguoi_dung.id,
                 action_type="ADMIN_USER_CREATE",
                 actor_id=current_user.username,
                 details={"email": email, "role_grants": ["DOCTOR"], "facility_id": assigned_facility_id},
@@ -1312,9 +1315,9 @@ def create_admin_user(
         raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.") from exc
     return {
         "status": "SUCCESS",
-        "user_id": user.id,
-        "username": user.username,
-        "email": user.email,
+        "user_id": nguoi_dung.id,
+        "username": nguoi_dung.username,
+        "email": nguoi_dung.email,
         "roles": ["DOCTOR"],
     }
 
@@ -1359,25 +1362,25 @@ def approve_google_identity_link(
     if pending.user_id != payload.user_id:
         raise HTTPException(status_code=409, detail="Yêu cầu chỉ được liên kết với tài khoản đã xác định.")
 
-    user = db.get(UserModel, pending.user_id)
-    if user is None or not user.is_active:
+    nguoi_dung = db.get(UserModel, pending.user_id)
+    if nguoi_dung is None or not nguoi_dung.is_active:
         raise HTTPException(status_code=409, detail="Tài khoản được yêu cầu không còn hoạt động.")
-    if not is_global_admin(current_user) and user.facility_id != current_user.facility_id:
+    if not is_global_admin(current_user) and nguoi_dung.facility_id != current_user.facility_id:
         raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu liên kết.")
-    if (user.email or "").casefold() != pending.email.casefold():
+    if (nguoi_dung.email or "").casefold() != pending.email.casefold():
         raise HTTPException(status_code=409, detail="Email yêu cầu không khớp tài khoản đã cấp.")
-    if user.google_subject and user.google_subject != pending.google_subject:
+    if nguoi_dung.google_subject and nguoi_dung.google_subject != pending.google_subject:
         raise HTTPException(status_code=409, detail="Tài khoản đã liên kết với một Google identity khác.")
     subject_owner = (
         db.query(UserModel.id)
-        .filter(UserModel.google_subject == pending.google_subject, UserModel.id != user.id)
+        .filter(UserModel.google_subject == pending.google_subject, UserModel.id != nguoi_dung.id)
         .first()
     )
     if subject_owner:
         raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.")
 
-    user.google_subject = pending.google_subject
-    user.email_verified = True
+    nguoi_dung.google_subject = pending.google_subject
+    nguoi_dung.email_verified = True
     pending.status = "APPROVED"
     pending.reviewed_at = datetime.now(UTC)
     pending.reviewed_by_user_id = current_user.id
@@ -1387,7 +1390,7 @@ def approve_google_identity_link(
             entity_id=pending.id,
             action_type="GOOGLE_IDENTITY_LINK_APPROVE",
             actor_id=current_user.username,
-            details={"target_user_id": user.id, "provider": "google"},
+            details={"target_user_id": nguoi_dung.id, "provider": "google"},
             timestamp=datetime.now(UTC),
         )
     )
@@ -1396,7 +1399,7 @@ def approve_google_identity_link(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.") from exc
-    return {"status": "SUCCESS", "link_id": pending.id, "user_id": user.id}
+    return {"status": "SUCCESS", "link_id": pending.id, "user_id": nguoi_dung.id}
 
 
 @router.patch("/api/admin/users/{user_id}")
@@ -1408,50 +1411,29 @@ def update_admin_user(
 ):
     """Update user account attributes."""
     is_global = is_global_admin(current_user)
-    user = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
-    if not user:
+    nguoi_dung = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
+    if not nguoi_dung:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    if not is_global and user.facility_id != current_user.facility_id:
+    if not is_global and nguoi_dung.facility_id != current_user.facility_id:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
     payload_data = payload.model_dump(exclude_unset=True)
-    if "username" in payload_data and payload_data["username"].lower() != user.username:
+    if "username" in payload_data and payload_data["username"].lower() != nguoi_dung.username:
         raise HTTPException(status_code=422, detail="Tên đăng nhập không thể thay đổi.")
+    if "role" in payload_data:
+        requested_role = canonicalize_user_role(payload_data["role"])
+        if nguoi_dung.id == current_user.id and has_role(nguoi_dung, "ADMIN") and requested_role != "ADMIN":
+            raise HTTPException(status_code=400, detail="Không thể tự hạ cấp tài khoản của chính mình.")
+    if "role" in payload_data or "facility_id" in payload_data:
+        raise HTTPException(
+            status_code=501,
+            detail="Thay đổi vai trò hoặc phạm vi cơ sở chưa được hỗ trợ qua API này.",
+        )
     updated_fields = {}
     if "full_name" in payload_data:
-        user.full_name = payload_data["full_name"]
+        nguoi_dung.full_name = payload_data["full_name"]
         updated_fields["full_name"] = payload_data["full_name"]
-    if "role" in payload_data:
-        new_role = canonicalize_user_role(payload_data["role"])
-        if user.id == current_user.id and has_role(user, "ADMIN") and new_role != "ADMIN":
-            raise HTTPException(status_code=400, detail="Không thể tự hạ cấp tài khoản của chính mình.")
-        if has_role(user, "ADMIN") and new_role != "ADMIN":
-            remaining = (
-                db.query(UserRoleGrantModel)
-                .filter(
-                    UserRoleGrantModel.role == "ADMIN",
-                    UserRoleGrantModel.user_id != user.id,
-                )
-                .count()
-            )
-            if remaining == 0:
-                raise HTTPException(status_code=400, detail="Không thể hạ cấp quản trị viên hệ thống duy nhất.")
-        if (
-            new_role == "ADMIN"
-            and db.query(UserRoleGrantModel)
-            .filter(
-                UserRoleGrantModel.role == "ADMIN",
-                UserRoleGrantModel.user_id != user.id,
-            )
-            .count()
-        ):
-            raise HTTPException(status_code=409, detail="Quản trị viên duy nhất đã được cấu hình.")
-        if not user.is_global_admin:
-            db.query(UserRoleGrantModel).filter(UserRoleGrantModel.user_id == user.id).delete()
-            db.add(UserRoleGrantModel(user_id=user.id, role=new_role))
-        user.role = new_role
-        updated_fields["role"] = user.role
     if "department" in payload_data:
-        user.department = payload_data["department"]
+        nguoi_dung.department = payload_data["department"]
         updated_fields["department"] = payload_data["department"]
     if "is_active" in payload_data:
         val = payload_data["is_active"]
@@ -1477,35 +1459,35 @@ def update_admin_user(
                 detail="Giá trị is_active không hợp lệ. Phải là kiểu boolean (true/false).",
             )
 
-        if user.id == current_user.id and not new_active:
+        if nguoi_dung.id == current_user.id and not new_active:
             raise HTTPException(status_code=400, detail="Không thể tự khóa tài khoản của chính mình.")
-        if new_active and (user.email or "").strip() and not user.email_verified:
+        if new_active and (nguoi_dung.email or "").strip() and not nguoi_dung.email_verified:
             raise HTTPException(
                 status_code=409,
                 detail="Không thể kích hoạt tài khoản trước khi email được xác thực.",
             )
-        if getattr(user, "is_global_admin", False) and not new_active:
+        if getattr(nguoi_dung, "is_global_admin", False) and not new_active:
             remaining = (
                 db.query(UserModel)
                 .filter(
                     UserModel.is_global_admin.is_(True),
-                    UserModel.id != user.id,
+                    UserModel.id != nguoi_dung.id,
                     UserModel.is_active.is_(True),
                 )
                 .count()
             )
             if remaining == 0:
                 raise HTTPException(status_code=400, detail="Không thể khóa quản trị viên hệ thống duy nhất.")
-        if user.is_active and not new_active:
-            user.tokens_revoked_at = datetime.now(UTC)
-            user.token_version = (user.token_version or 1) + 1
-        user.is_active = new_active
-        updated_fields["is_active"] = user.is_active
+        if nguoi_dung.is_active and not new_active:
+            nguoi_dung.tokens_revoked_at = datetime.now(UTC)
+            nguoi_dung.token_version = (nguoi_dung.token_version or 1) + 1
+        nguoi_dung.is_active = new_active
+        updated_fields["is_active"] = nguoi_dung.is_active
 
     db.add(
         AuditLogModel(
             entity_name="user",
-            entity_id=user.id,
+            entity_id=nguoi_dung.id,
             action_type="ADMIN_USER_UPDATE",
             actor_id=current_user.username,
             details=updated_fields,
@@ -1513,7 +1495,7 @@ def update_admin_user(
         )
     )
     db.commit()
-    return {"status": "SUCCESS", "user_id": user.id, "username": user.username}
+    return {"status": "SUCCESS", "user_id": nguoi_dung.id, "username": nguoi_dung.username}
 
 
 @router.delete("/api/admin/users/{user_id}")
@@ -1524,18 +1506,18 @@ def delete_admin_user(
 ):
     """Delete a user account administratively."""
     is_global = is_global_admin(current_user)
-    user = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
-    if not user:
+    nguoi_dung = db.query(UserModel).filter((UserModel.id == user_id) | (UserModel.username == user_id)).first()
+    if not nguoi_dung:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    if not is_global and user.facility_id != current_user.facility_id:
+    if not is_global and nguoi_dung.facility_id != current_user.facility_id:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng.")
-    if user.id == current_user.id:
+    if nguoi_dung.id == current_user.id:
         raise HTTPException(status_code=400, detail="Không thể tự xóa tài khoản của chính mình.")
-    if getattr(user, "is_global_admin", False):
-        remaining = db.query(UserModel).filter(UserModel.is_global_admin.is_(True), UserModel.id != user.id).count()
+    if getattr(nguoi_dung, "is_global_admin", False):
+        remaining = db.query(UserModel).filter(UserModel.is_global_admin.is_(True), UserModel.id != nguoi_dung.id).count()
         if remaining == 0:
             raise HTTPException(status_code=400, detail="Không thể xóa quản trị viên hệ thống duy nhất.")
-    db.delete(user)
+    db.delete(nguoi_dung)
     db.commit()
     return {"status": "SUCCESS", "message": "Đã xóa tài khoản."}
 
@@ -1636,8 +1618,8 @@ def get_admin_settings(
     db: Session = Depends(get_db),
 ):
     """Return report settings for the administrator's facility."""
-    facility = _settings_facility(db, current_user, facility_id)
-    return _facility_settings(facility)
+    co_so = _settings_facility(db, current_user, facility_id)
+    return _facility_settings(co_so)
 
 
 @router.put("/api/admin/settings")
@@ -1647,19 +1629,19 @@ def update_admin_settings(
     db: Session = Depends(get_db),
 ):
     """Update settings only for the administrator's assigned facility."""
-    facility = _settings_facility(db, current_user, settings.facility_id)
+    co_so = _settings_facility(db, current_user, settings.facility_id)
     values = settings.model_dump(exclude_unset=True)
     values.pop("facility_id", None)
-    config = dict(facility.config) if isinstance(facility.config, dict) else {}
+    config = dict(co_so.config) if isinstance(co_so.config, dict) else {}
     current = config.get("admin_settings")
     facility_settings = dict(current) if isinstance(current, dict) else {}
     facility_settings.update(values)
     config["admin_settings"] = facility_settings
-    facility.config = config
+    co_so.config = config
     db.add(
         AuditLogModel(
             entity_name="facility_settings",
-            entity_id=facility.id,
+            entity_id=co_so.id,
             action_type="SETTINGS_UPDATED",
             actor_id=current_user.id,
             details={"fields": sorted(values)},
@@ -1674,7 +1656,7 @@ def update_admin_settings(
     return {
         "status": "SUCCESS",
         "message": "Đã lưu cấu hình.",
-        "settings": _facility_settings(facility),
+        "settings": _facility_settings(co_so),
     }
 
 
@@ -1685,15 +1667,15 @@ def get_admin_metadata(
     current_user: UserModel = Depends(require_admin),
 ):
     """Return administrative metadata for one authorized facility."""
-    facility = _settings_facility(db, current_user, facility_id)
-    study_ids = db.query(StudyModel.id).filter(StudyModel.facility_id == facility.id)
-    image_ids = db.query(ImageModel.id).filter(ImageModel.study_id.in_(study_ids))
+    co_so = _settings_facility(db, current_user, facility_id)
+    study_ids = db.query(StudyModel.id).filter(StudyModel.facility_id == co_so.id)
+    danh_sach_ma_anh = db.query(ImageModel.id).filter(ImageModel.study_id.in_(study_ids))
     return {
-        "hospital_name": _facility_settings(facility)["hospital_name"],
-        "facility_id": facility.id,
+        "hospital_name": _facility_settings(co_so)["hospital_name"],
+        "facility_id": co_so.id,
         "system_version": "2.0.0",
-        "total_cases": db.query(StudyModel).filter(StudyModel.facility_id == facility.id).count(),
+        "total_cases": db.query(StudyModel).filter(StudyModel.facility_id == co_so.id).count(),
         "total_images": db.query(ImageModel).filter(ImageModel.study_id.in_(study_ids)).count(),
-        "total_reviews": db.query(ReviewModel).filter(ReviewModel.image_id.in_(image_ids)).count(),
-        "total_users": db.query(UserModel).filter(UserModel.facility_id == facility.id).count(),
+        "total_reviews": db.query(ReviewModel).filter(ReviewModel.image_id.in_(danh_sach_ma_anh)).count(),
+        "total_users": db.query(UserModel).filter(UserModel.facility_id == co_so.id).count(),
     }

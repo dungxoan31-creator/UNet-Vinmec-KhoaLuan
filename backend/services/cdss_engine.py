@@ -238,7 +238,7 @@ class CDSSReasoningEngine:
         unknown_fields = sorted(set(findings) - VISION_FINDING_FIELDS, key=str)
         if unknown_fields:
             invalid_fields = [f"vision_findings.{field}" for field in unknown_fields]
-            response = self._response(
+            phan_hoi = self._response(
                 "UNSUPPORTED_PATTERN",
                 "Mô tả siêu âm chứa trường không được hỗ trợ; chưa thể phân tầng.",
             )
@@ -246,7 +246,7 @@ class CDSSReasoningEngine:
                 "ADNEX was not evaluated because vision findings contain unsupported fields.",
                 invalid_fields=invalid_fields,
             )
-            return self._with_adnex(response, adnex_evaluation)
+            return self._with_adnex(phan_hoi, adnex_evaluation)
 
         adnex_evaluation = self._evaluate_adnex(
             adnex_inputs, findings, patient_context
@@ -323,8 +323,8 @@ class CDSSReasoningEngine:
                 adnex_evaluation,
             )
 
-        diameter = findings["max_diameter_mm"]
-        if not _is_finite_measurement(diameter) or diameter <= 30:
+        duong_kinh = findings["max_diameter_mm"]
+        if not _is_finite_measurement(duong_kinh) or duong_kinh <= 30:
             return self._with_adnex(
                 self._response(
                     "UNSUPPORTED_PATTERN",
@@ -358,7 +358,7 @@ class CDSSReasoningEngine:
                 adnex_evaluation,
             )
 
-        if diameter < 100:
+        if duong_kinh < 100:
             return self._with_adnex(
                 self._response(
                     "RULE_MATCHED",
@@ -408,13 +408,13 @@ class CDSSReasoningEngine:
                 iota_evaluation=iota_evaluation,
             )
 
-        diameter = findings["max_diameter_mm"]
+        duong_kinh = findings["max_diameter_mm"]
         if (
             findings["physiologic_lesion_type"] != "follicle"
             or patient_context["is_premenopausal"] is not True
             or findings["physiologic_morphology_confirmed"] is not True
-            or not _is_finite_measurement(diameter)
-            or not 0 < diameter < 30
+            or not _is_finite_measurement(duong_kinh)
+            or not 0 < duong_kinh < 30
         ):
             return CDSSReasoningEngine._response(
                 "UNSUPPORTED_PATTERN",
@@ -481,13 +481,13 @@ class CDSSReasoningEngine:
                 iota_evaluation=iota_evaluation,
             )
 
-        diameter = findings["max_diameter_mm"]
+        duong_kinh = findings["max_diameter_mm"]
         features = findings["dermoid_features"]
         if (
             findings["classic_benign_lesion_type"] != "dermoid"
             or findings["classic_benign_morphology_confirmed"] is not True
-            or not _is_finite_measurement(diameter)
-            or diameter <= 0
+            or not _is_finite_measurement(duong_kinh)
+            or duong_kinh <= 0
             or type(findings["locules_count"]) is not int
             or findings["locules_count"] < 1
             or findings["locules_count"] > 3
@@ -517,7 +517,7 @@ class CDSSReasoningEngine:
                 iota_evaluation=iota_evaluation,
             )
 
-        category = "O-RADS 2" if diameter < 100 else "O-RADS 3"
+        category = "O-RADS 2" if duong_kinh < 100 else "O-RADS 3"
         return CDSSReasoningEngine._response(
             "RULE_MATCHED",
             "Bác sĩ xác nhận hình thái u bì điển hình; phân loại theo ngưỡng kích thước ACR O-RADS US v2022.",
@@ -698,7 +698,7 @@ class CDSSReasoningEngine:
         all_matched = True
 
         for idx, item in enumerate(lesions):
-            lesion_id = item.get("lesion_id") or item.get("id") or f"lesion_{idx+1}"
+            ma_ton_thuong = item.get("lesion_id") or item.get("id") or f"lesion_{idx+1}"
             findings = item.get("findings") if isinstance(item.get("findings"), dict) else item
             lesion_adnex = item.get("adnex_inputs") or adnex_inputs
 
@@ -716,7 +716,7 @@ class CDSSReasoningEngine:
 
             categories.append(cat)
             evaluations.append({
-                "lesion_id": lesion_id,
+                "lesion_id": ma_ton_thuong,
                 "category": cat,
                 "status": status,
                 "evaluation": res,
@@ -978,7 +978,7 @@ class CDSSReasoningEngine:
             )
 
         age = float(adnex_inputs["age_years"])
-        diameter = float(adnex_inputs["max_lesion_diameter_mm"])
+        duong_kinh = float(adnex_inputs["max_lesion_diameter_mm"])
         solid_component = float(adnex_inputs["largest_solid_component_mm"])
         ca125 = (
             float(adnex_inputs["ca125_u_ml"])
@@ -988,9 +988,9 @@ class CDSSReasoningEngine:
         invalid_fields = []
         if not 0 <= age <= ADNEX_MAX_AGE_YEARS:
             invalid_fields.append("age_years")
-        if not 0 < diameter <= ADNEX_MAX_LESION_DIAMETER_MM:
+        if not 0 < duong_kinh <= ADNEX_MAX_LESION_DIAMETER_MM:
             invalid_fields.append("max_lesion_diameter_mm")
-        if not 0 <= solid_component <= diameter:
+        if not 0 <= solid_component <= duong_kinh:
             invalid_fields.append("largest_solid_component_mm")
         if ca125 is not None and not 0 < ca125 <= ADNEX_MAX_CA125_U_ML:
             invalid_fields.append("ca125_u_ml")
@@ -1014,7 +1014,7 @@ class CDSSReasoningEngine:
                 model_variant=model_variant,
             )
 
-        solid_proportion = solid_component / diameter
+        solid_proportion = solid_component / duong_kinh
         locules_over_ten = int(adnex_inputs["cyst_locules_count"] > 10)
         papillary_projection_category = min(
             adnex_inputs["papillary_projections_count"], 4
@@ -1027,7 +1027,7 @@ class CDSSReasoningEngine:
             predictors = (
                 age,
                 math.log2(ca125),
-                math.log2(diameter),
+                math.log2(duong_kinh),
                 solid_proportion,
                 solid_proportion * solid_proportion,
                 locules_over_ten,
@@ -1040,7 +1040,7 @@ class CDSSReasoningEngine:
         else:
             predictors = (
                 age,
-                math.log2(diameter),
+                math.log2(duong_kinh),
                 solid_proportion,
                 solid_proportion * solid_proportion,
                 locules_over_ten,

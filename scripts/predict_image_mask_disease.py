@@ -44,10 +44,10 @@ logger = logging.getLogger("predict_image_mask_disease")
 def load_image(image_path: Path) -> np.ndarray:
     if not image_path.is_file():
         raise FileNotFoundError(f"Không tìm thấy file ảnh: {image_path}")
-    image = decode_ultrasound_image(str(image_path))
-    if image is None:
+    anh = decode_ultrasound_image(str(image_path))
+    if anh is None:
         raise ValueError(f"Không thể giải mã file ảnh: {image_path}")
-    return image
+    return anh
 
 
 def load_or_generate_mask(
@@ -63,19 +63,19 @@ def load_or_generate_mask(
             raise FileNotFoundError(f"Không tìm thấy mask: {mask_path}")
         logger.info(f"Đọc mask có sẵn từ: {mask_path}")
         if mask_path.suffix.lower() == ".npy":
-            mask_raw = np.load(str(mask_path))
+            mat_na_tho = np.load(str(mask_path))
         else:
-            mask_raw = cv2_imread_unicode(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if (mask_raw is None or mask_raw.ndim != 2 or mask_raw.shape != image.shape[:2]
-                or not np.isfinite(mask_raw).all()):
+            mat_na_tho = cv2_imread_unicode(str(mask_path), cv2.IMREAD_GRAYSCALE)
+        if (mat_na_tho is None or mat_na_tho.ndim != 2 or mat_na_tho.shape != image.shape[:2]
+                or not np.isfinite(mat_na_tho).all()):
             raise ValueError("Provided mask must match source image dimensions.")
-        mask_binary, _ = preprocessor.letterbox_resize((mask_raw > 0).astype(np.uint8), is_mask=True)
-        measurements = measure_source_mask(
-            image, InferenceEngine.mask_to_rle(mask_binary), preprocessor, inference_engine,
+        mat_na_nhi_phan, _ = preprocessor.letterbox_resize((mat_na_tho > 0).astype(np.uint8), is_mask=True)
+        danh_sach_phep_do = measure_source_mask(
+            image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, inference_engine,
             {"pixel_spacing_mm": pixel_spacing_mm, "calibrated": pixel_spacing_mm is not None,
              "calibration_source": "MANUAL" if pixel_spacing_mm is not None else "NONE"},
         )
-        return mask_binary, measurements
+        return mat_na_nhi_phan, danh_sach_phep_do
 
     logger.info("Chạy mô hình phân đoạn U-Net để sinh Mask tự động...")
     if not inference_engine.is_model_ready:
@@ -83,15 +83,15 @@ def load_or_generate_mask(
     tensor_512, padded_gray, params, iqa = preprocessor.preprocess_for_inference(image, enable_caliper_removal=False)
     seg_result = inference_engine.predict(tensor_512, padded_gray, pixel_spacing_mm=pixel_spacing_mm,
                                           scale=params["scale"], generate_overlay=False)
-    mask_binary = seg_result.get("binary_mask_np")
-    if mask_binary is None:
-        mask_binary = np.zeros((512, 512), dtype=np.uint8)
-    measurements = measure_source_mask(
-        image, InferenceEngine.mask_to_rle(mask_binary), preprocessor, inference_engine,
+    mat_na_nhi_phan = seg_result.get("binary_mask_np")
+    if mat_na_nhi_phan is None:
+        mat_na_nhi_phan = np.zeros((512, 512), dtype=np.uint8)
+    danh_sach_phep_do = measure_source_mask(
+        image, InferenceEngine.mask_to_rle(mat_na_nhi_phan), preprocessor, inference_engine,
         {"pixel_spacing_mm": pixel_spacing_mm, "calibrated": pixel_spacing_mm is not None,
          "calibration_source": "MANUAL" if pixel_spacing_mm is not None else "NONE"},
     )
-    return mask_binary, measurements
+    return mat_na_nhi_phan, danh_sach_phep_do
 
 
 def render_visualization(
@@ -192,39 +192,39 @@ def main():
 
     # 1. Ingest image
     logger.info(f"Đang đọc ảnh: {args.image}")
-    image = load_image(args.image)
+    anh = load_image(args.image)
 
     # 2. Get or generate segmentation mask
     from backend.app.config import model_registry
     preprocessor = UltrasoundPreprocessor()
     inference_engine = model_registry.get_primary_adapter().engine
-    mask_512, measurements = load_or_generate_mask(image, args.mask, preprocessor, inference_engine, args.pixel_spacing)
+    mask_512, danh_sach_phep_do = load_or_generate_mask(anh, args.mask, preprocessor, inference_engine, args.pixel_spacing)
 
     # 3. Classify disease pathology
     logger.info("Chạy mô hình phân loại bệnh học 8 nhóm MMOTU...")
     classifier = DiseaseClassifierService()
-    _, transform = preprocessor.letterbox_resize(image)
-    source_mask = preprocessor.inverse_letterbox_mask(mask_512, transform)
-    diagnosis = classifier.predict_disease(image, mask=source_mask, pixel_spacing_mm=args.pixel_spacing)
+    _, transform = preprocessor.letterbox_resize(anh)
+    mat_na_nguon = preprocessor.inverse_letterbox_mask(mask_512, transform)
+    chan_doan = classifier.predict_disease(anh, mask=mat_na_nguon, pixel_spacing_mm=args.pixel_spacing)
 
     # Display results
     print("\n" + "=" * 65)
     print("      KẾT QUẢ PHÂN LOẠI BỆNH HỌC SIÊU ÂM BUỒNG TRỨNG (RUO)")
     print("=" * 65)
     print(f"Ảnh đầu vào        : {args.image}")
-    print(f"Trạng thái         : {diagnosis['status']}")
-    if diagnosis["abstain"]:
-        print(f"Lý do Abstain      : {diagnosis['abstain_reason']}")
-    print(f"Bệnh dự đoán (Top1): {diagnosis['suggested_label_vi']}")
-    print(f"Tên khoa học       : {diagnosis['suggested_label']}")
-    print(f"Độ tin cậy         : {diagnosis['confidence'] * 100:.2f}%")
-    print(f"Phân loại bệnh học : {diagnosis['pathology_category']}")
+    print(f"Trạng thái         : {chan_doan['status']}")
+    if chan_doan["abstain"]:
+        print(f"Lý do Abstain      : {chan_doan['abstain_reason']}")
+    print(f"Bệnh dự đoán (Top1): {chan_doan['suggested_label_vi']}")
+    print(f"Tên khoa học       : {chan_doan['suggested_label']}")
+    print(f"Độ tin cậy         : {chan_doan['confidence'] * 100:.2f}%")
+    print(f"Phân loại bệnh học : {chan_doan['pathology_category']}")
     print("-" * 65)
     print("BẢNG XẾP HẠNG TOP 3 BỆNH NGHI NGỜ NHẤT:")
-    for idx, (code, name_vi, p) in enumerate(diagnosis.get("top3", []), start=1):
+    for idx, (code, name_vi, p) in enumerate(chan_doan.get("top3", []), start=1):
         print(f"  {idx}. {name_vi: <35} ({code}): {p * 100:.2f}%")
     print("-" * 65)
-    meas = diagnosis.get("mask_measurements", {})
+    meas = chan_doan.get("mask_measurements", {})
     if meas.get("lesion_detected"):
         print(f"Tổn thương phát hiện : CÓ (Diện tích: {meas.get('area_cm2', 'N/A')} cm2, ĐK: {meas.get('max_diameter_mm', 'N/A')} mm)")
     else:
@@ -237,8 +237,8 @@ def main():
         "image": str(args.image),
         "mask_provided": bool(args.mask),
         "pixel_spacing_mm": args.pixel_spacing,
-        "diagnosis": diagnosis,
-        "segmentation_measurements": measurements,
+        "diagnosis": chan_doan,
+        "segmentation_measurements": danh_sach_phep_do,
     }
 
     if args.output_json:
@@ -247,7 +247,7 @@ def main():
         logger.info(f"Đã lưu kết quả JSON: {args.output_json}")
 
     if args.output_vis:
-        render_visualization(image, mask_512, diagnosis, args.output_vis)
+        render_visualization(anh, mask_512, chan_doan, args.output_vis)
 
 
 if __name__ == "__main__":

@@ -10,18 +10,19 @@ Validates:
 """
 
 from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
 import torch
 
+from backend.services.preprocessor import UltrasoundPreprocessor
 from scripts.ultrasound_preprocessing_enhancement import (
     CaliperInpainter,
     SpeckleFilter,
     UltrasoundEnhancer,
     UltrasoundMetrics,
 )
-from backend.services.preprocessor import UltrasoundPreprocessor
 
 
 @pytest.fixture
@@ -97,10 +98,10 @@ def test_srad_filter_convergence_and_edge_preservation():
 
 def test_caliper_detector_identifies_crosshairs_and_text(synthetic_cyst_with_calipers):
     """Verify caliper detector flags measurement markers, crosses, and text."""
-    image = synthetic_cyst_with_calipers
-    caliper_mask = CaliperInpainter.detect_calipers(image)
+    anh = synthetic_cyst_with_calipers
+    caliper_mask = CaliperInpainter.detect_calipers(anh)
 
-    assert caliper_mask.shape == image.shape
+    assert caliper_mask.shape == anh.shape
     assert caliper_mask.dtype == np.uint8
 
     # Ensure crosshairs at (200, 80) and (200, 220) are detected
@@ -114,11 +115,11 @@ def test_caliper_detector_identifies_crosshairs_and_text(synthetic_cyst_with_cal
 
 def test_caliper_detector_preserves_true_cyst_walls():
     """Clinical Safety: Ensure isolated true cyst wall is NOT classified as a caliper."""
-    clean_cyst = np.zeros((300, 300), dtype=np.uint8)
+    nang_sach = np.zeros((300, 300), dtype=np.uint8)
     # Complete circular cyst wall (radius 80, thickness 2px, length > 500 px)
-    cv2.circle(clean_cyst, (150, 150), 80, 200, thickness=2)
+    cv2.circle(nang_sach, (150, 150), 80, 200, thickness=2)
 
-    caliper_mask = CaliperInpainter.detect_calipers(clean_cyst)
+    caliper_mask = CaliperInpainter.detect_calipers(nang_sach)
 
     # Large connected cyst wall area (~1000 px) exceeds max_component_area (650)
     # and should be completely preserved (0 false positive pixels)
@@ -128,18 +129,18 @@ def test_caliper_detector_preserves_true_cyst_walls():
 
 def test_caliper_inpainting_restores_texture(synthetic_cyst_with_calipers):
     """Verify inpainting replaces artificial caliper/text values smoothly."""
-    image = synthetic_cyst_with_calipers
+    anh = synthetic_cyst_with_calipers
     inpainter = CaliperInpainter(inpaint_method="telea", inpaint_radius=3)
 
-    inpainted, mask = inpainter.inpaint(image)
+    inpainted, mat_na = inpainter.inpaint(anh)
 
-    assert np.sum(mask > 0) > 0
+    assert np.sum(mat_na > 0) > 0
     # Before inpainting, detected marker pixels are bright (>= 238) with average > 250
-    assert np.all(image[mask > 0] >= 238)
-    assert np.mean(image[mask > 0]) > 250.0
+    assert np.all(anh[mat_na > 0] >= 238)
+    assert np.mean(anh[mat_na > 0]) > 250.0
 
     # After inpainting, caliper pixels are smoothly restored to surrounding ultrasound levels (< 200)
-    assert np.mean(inpainted[mask > 0]) < 180.0
+    assert np.mean(inpainted[mat_na > 0]) < 180.0
 
 
 def test_enhancer_full_pipeline_contract(synthetic_cyst_with_calipers):

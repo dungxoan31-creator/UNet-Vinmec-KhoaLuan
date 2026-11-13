@@ -12,14 +12,14 @@ def enqueue_upload_deletions(db: Session, raw_paths: list[str], upload_root: str
     """Add in-root uploads to the same transaction as their owning case deletion."""
     root = Path(upload_root).resolve()
     deletion_ids = []
-    for raw_path in raw_paths:
-        if not raw_path:
+    for duong_dan_tho in raw_paths:
+        if not duong_dan_tho:
             continue
-        source = Path(raw_path)
-        parent = source.parent.resolve()
-        if not parent.is_relative_to(root) or source.name.startswith("sample_"):
+        nguon = Path(duong_dan_tho)
+        parent = nguon.parent.resolve()
+        if not parent.is_relative_to(root) or nguon.name.startswith("sample_"):
             continue
-        candidate = parent / source.name
+        candidate = parent / nguon.name
         deletion_id = str(uuid.uuid4())
         db.add(
             PendingFileDeletionModel(
@@ -38,11 +38,11 @@ def _resolve_pending_path(relative_path: str, upload_root: str | Path) -> Path |
     relative = Path(relative_path)
     if relative.is_absolute() or ".." in relative.parts:
         return None
-    source = root / relative
-    parent = source.parent.resolve()
-    if not parent.is_relative_to(root) or source.name.startswith("sample_"):
+    nguon = root / relative
+    parent = nguon.parent.resolve()
+    if not parent.is_relative_to(root) or nguon.name.startswith("sample_"):
         return None
-    return parent / source.name
+    return parent / nguon.name
 
 
 def retry_pending_file_deletions(
@@ -59,11 +59,11 @@ def retry_pending_file_deletions(
 
     completed_ids = []
     for pending in query.all():
-        path = _resolve_pending_path(pending.relative_path, upload_root)
-        if path is None:
+        duong_dan = _resolve_pending_path(pending.relative_path, upload_root)
+        if duong_dan is None:
             continue
         try:
-            path.unlink(missing_ok=True)
+            duong_dan.unlink(missing_ok=True)
         except (OSError, RuntimeError):
             continue
         completed_ids.append(pending.id)

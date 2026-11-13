@@ -29,10 +29,10 @@ def test_threshold_includes_half():
     engine.is_model_ready = True
 
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
-    binary_mask = engine.predict_binary(dummy_tensor)
+    mat_na_nhi_phan = engine.predict_binary(dummy_tensor)
 
-    assert binary_mask.shape == (512, 512)
-    assert np.all(binary_mask == 1), "Probability 0.5 must be included in binary mask (threshold >= 0.5)"
+    assert mat_na_nhi_phan.shape == (512, 512)
+    assert np.all(mat_na_nhi_phan == 1), "Probability 0.5 must be included in binary mask (threshold >= 0.5)"
 
     # Test probability slightly below 0.5 -> logits < 0 -> output 0
     engine.model = DummyModel(logits_value=-0.05)

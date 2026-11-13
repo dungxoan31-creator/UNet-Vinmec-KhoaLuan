@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
+const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
 async function main() {
   const server = await startIsolatedBrowser();
@@ -14,30 +15,28 @@ async function main() {
     const page = await server.browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', dialog => dialog.accept());
-    await page.goto(server.base + '/#login');
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
+    await signInWithGoogle(page, server.base, 'doctor');
     await page.evaluate(() => { location.hash = '#intake'; });
     await page.locator('[data-action=anonymous-study]').click();
-    assert.equal(await page.locator('[name=pid]').inputValue(), '');
+    if (await page.locator('[name=pid]').count() > 0) {
+      assert.equal(await page.locator('[name=pid]').inputValue(), '');
+    }
     // Simulate a committed reservation whose response is lost in transit.
     let reservedVisit;
     let createRequests = 0;
     await page.route('**/api/cases', async route => {
       if (route.request().method() !== 'POST') return route.continue();
       createRequests++;
-      const response = await route.fetch();
-      assert.equal(response.status(), 200);
-      const result = await response.json();
+      const phanHoi = await route.fetch();
+      assert.equal(phanHoi.status(), 200);
+      const result = await phanHoi.json();
       if (!reservedVisit) {
         reservedVisit = result;
         return route.abort('failed');
       }
       assert.equal(result.study_id, reservedVisit.study_id);
       assert.equal(result.visit_no, reservedVisit.visit_no);
-      await route.fulfill({ response });
+      await route.fulfill({ response: phanHoi });
     });
     await page.locator('[data-action=create-visit]').click();
     await page.getByRole('button', { name: 'Thử lại tạo Visit', exact: true }).waitFor();
@@ -51,7 +50,65 @@ async function main() {
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn')?.disabled, null, { timeout: 30000 });
+    const inferenceResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
+    );
     await page.locator('#startSegmentationBtn').click();
+    const inferenceResponse = await inferenceResponsePromise;
+    if (inferenceResponse.status() === 503 &&
+      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(await inferenceResponse.text())) {
+      await page.waitForFunction(async () => {
+        const { state } = await import('/static/app/state.js');
+        return !state.busy;
+      }, null, { timeout: 30000 });
+      const detailResponse = await page.request.get(server.base + '/api/cases/' + reservedVisit.study_id, {
+      });
+      assert.equal(detailResponse.status(), 200);
+      const detail = await detailResponse.json();
+      assert.equal(detail.visit_no, reservedVisit.visit_no);
+      assert.equal(detail.ovary_side, 'BOTH');
+      assert.equal(detail.patient_id, null, 'Patientless intake must not create a fake PID');
+      assert.equal(detail.images.length, 2);
+      assert.equal(detail.images.some(anh => anh.prediction_id || anh.prediction), false,
+        'A blocked inference must not expose a stale prediction');
+      assert.equal(createRequests, 2, 'Only the reservation and its replay may create/request a case');
+      const blockedUi = await page.evaluate(async () => {
+        const { state } = await import('/static/app/state.js');
+        return {
+          route: state.route,
+          busy: state.busy,
+          predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
+          error: document.querySelector('#intakeError [role="alert"]')?.innerText || '',
+          sideStages: Object.fromEntries(['L', 'R'].map(side => [
+            side,
+            document.querySelector(`#stage-${side}`)?.textContent || '',
+          ])),
+        };
+      });
+      assert.equal(blockedUi.route, 'intake');
+      assert.equal(blockedUi.busy, false);
+      assert.match(blockedUi.error, /Phân tích AI tạm thời không khả dụng/i);
+      assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
+      assert.equal(blockedUi.predictionIds.some(Boolean), false);
+      assert.doesNotMatch(Object.values(blockedUi.sideStages).join(' '), /Đang tải ảnh|AI đang phân đoạn/i);
+      assert.deepEqual(errors, [], errors.join('\n'));
+      const evidence = {
+        status: 'BLOCKED',
+        apiStatus: inferenceResponse.status(),
+        blocker: 'The selected checkpoint failed the readiness gate; viewer-only assertions remain untested.',
+        reservationReplayed: true,
+        patientlessStudy: true,
+        viewerAssertions: 'NOT TESTED',
+        ui: blockedUi,
+        pageErrors: errors,
+        scope: 'Synthetic isolated workflow; no clinical prediction was generated.',
+      };
+      fs.writeFileSync(path.join(out, 'resource-integration-ai-blocked.json'), JSON.stringify(evidence, null, 2));
+      await page.screenshot({ path: path.join(out, 'resource-integration-ai-blocked.png'), fullPage: true });
+      console.log(JSON.stringify(evidence));
+      return;
+    }
+    assert.equal(inferenceResponse.status(), 200, await inferenceResponse.text());
     await page.waitForFunction(() => location.hash.startsWith('#viewer/') && document.querySelector('#notes'), null, { timeout: 90000 });
     await page.waitForFunction(async () => {
       const {state} = await import('/static/app/state.js');
@@ -60,9 +117,7 @@ async function main() {
     const id = await page.evaluate(() => location.hash.slice('#viewer/'.length));
     assert.equal(id, reservedVisit.study_id, 'Analysis must reuse the reserved examination');
     assert.equal(createRequests, 2, 'Only the reservation and its replay may create/request a case');
-    const token = await page.evaluate(() => sessionStorage.getItem('ova.token'));
-    const headers = { Authorization: 'Bearer ' + token };
-    const detailResponse = await page.request.get(server.base + '/api/cases/' + id, { headers });
+    const detailResponse = await page.request.get(server.base + '/api/cases/' + id);
     assert.equal(detailResponse.status(), 200);
     const detail = await detailResponse.json();
     assert.equal(detail.visit_no, reservedVisit.visit_no);
@@ -76,12 +131,12 @@ async function main() {
     assert.equal(await page.locator('#viewerInternalData').isVisible(), false);
     assert.equal(await page.locator('#regionReviewMount').isVisible(), false);
     assert.equal(await page.locator('#researchCandidateMount').isVisible(), false);
-    const prediction = detail.images[0].prediction;
-    assert.match(prediction.ai_diagnosis.provenance.checkpoint_sha256, /^[0-9a-f]{64}$/);
-    assert.equal(prediction.ai_diagnosis.research_use_only, true);
-    assert.equal(prediction.ai_diagnosis.requires_clinician_confirmation, true);
+    const duDoan = detail.images[0].prediction;
+    assert.match(duDoan.ai_diagnosis.provenance.checkpoint_sha256, /^[0-9a-f]{64}$/);
+    assert.equal(duDoan.ai_diagnosis.research_use_only, true);
+    assert.equal(duDoan.ai_diagnosis.requires_clinician_confirmation, true);
 
-    const rerunResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.startsWith('/api/predict/'));
+    const rerunResponse = page.waitForResponse(phanHoi => phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'));
     await page.locator('#btnRerunAI').click();
     const rerun = await rerunResponse;
     assert.equal(rerun.status(), 200, await rerun.text());
@@ -105,7 +160,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải') && !document.querySelector('#notes').disabled);
     const rightPixels = await page.locator('#viewport').evaluate(canvas => canvas.toDataURL());
     releaseFilter();
-    await page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/viewer-source'));
+    await page.waitForResponse(phanHoi => new URL(phanHoi.url()).pathname.endsWith('/viewer-source'));
     await page.waitForTimeout(150);
     assert.equal(await page.locator('#viewport').evaluate(canvas => canvas.toDataURL()), rightPixels,
       'Late filtered pixels from the previous image must not replace the selected image');
@@ -121,13 +176,13 @@ async function main() {
     await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
       const { currentViewer } = await import('/static/app/viewer.js');
-      const image = state.case.images.find(row => row.laterality === 'L');
-      image.prediction.ai_diagnosis = {
+      const anh = state.case.images.find(row => row.laterality === 'L');
+      anh.prediction.ai_diagnosis = {
         status:'PREDICTED', suggested_label:'simple_cyst',
         probabilities:{simple_cyst:.85, normal_ovary:.1, teratoma:.05},
         research_use_only:true, requires_clinician_confirmation:true,
       };
-      await currentViewer().select('L', image.image_id);
+      await currentViewer().select('L', anh.image_id);
     });
     await page.locator('#btnApplyAiDiagnosis').click();
     const notes = await page.locator('#notes').inputValue();

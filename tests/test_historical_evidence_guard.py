@@ -46,9 +46,9 @@ def test_admin_export_does_not_count_historical_claims_as_verified():
     try:
         with Session(engine) as db:
             payload = json.loads(export_ground_truth_dataset(db).body)
-            doctors = get_doctor_productivity_stats(db)
+            danh_sach_bac_si = get_doctor_productivity_stats(db)
         assert payload["total_cases_cataloged"] == 0
         assert payload["total_verified_ground_truth"] == 0
-        assert doctors == []
+        assert danh_sach_bac_si == []
     finally:
         engine.dispose()

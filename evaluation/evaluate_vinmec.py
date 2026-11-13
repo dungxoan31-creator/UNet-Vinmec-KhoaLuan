@@ -19,10 +19,10 @@ from backend.services.preprocessor import UltrasoundPreprocessor
 
 
 def _resolve_path(value: str, splits_dir: Path) -> Path:
-    path = Path(value)
-    if path.is_absolute():
-        return path
-    for candidate in (path, splits_dir.parent / path, splits_dir / path):
+    duong_dan = Path(value)
+    if duong_dan.is_absolute():
+        return duong_dan
+    for candidate in (duong_dan, splits_dir.parent / duong_dan, splits_dir / duong_dan):
         if candidate.is_file():
             return candidate
     raise FileNotFoundError(f"File listed in split CSV not found: {value}")
@@ -42,21 +42,21 @@ def _read_pairs(splits_dir: Path, split: str) -> list[tuple[str, Path, Path, np.
     pairs = []
     seen_ids = set()
     for row in rows:
-        case_id = row["case_id"].strip()
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", case_id) or case_id in seen_ids:
-            raise ValueError(f"Invalid or duplicate case_id: {case_id!r}")
-        seen_ids.add(case_id)
-        image_path = _resolve_path(row["image_path"], splits_dir)
-        mask_path = _resolve_path(row["mask_path"], splits_dir)
-        image = cv2_imread_unicode(str(image_path), cv2.IMREAD_GRAYSCALE)
-        mask = cv2_imread_unicode(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if image is None or mask is None:
-            raise ValueError(f"Unreadable image or mask: {case_id}")
-        if image.shape != mask.shape:
-            raise ValueError(f"Image/mask shape mismatch: {case_id}: {image.shape} vs {mask.shape}")
-        if not set(np.unique(mask)).issubset({0, 1, 255}):
-            raise ValueError(f"Mask is not binary (0/1 or 0/255): {case_id}")
-        pairs.append((case_id, image_path, mask_path, image, (mask > 0).astype(np.uint8)))
+        ma_ca_benh = row["case_id"].strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", ma_ca_benh) or ma_ca_benh in seen_ids:
+            raise ValueError(f"Invalid or duplicate case_id: {ma_ca_benh!r}")
+        seen_ids.add(ma_ca_benh)
+        duong_dan_anh = _resolve_path(row["image_path"], splits_dir)
+        duong_dan_mat_na = _resolve_path(row["mask_path"], splits_dir)
+        anh = cv2_imread_unicode(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
+        mat_na = cv2_imread_unicode(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+        if anh is None or mat_na is None:
+            raise ValueError(f"Unreadable image or mask: {ma_ca_benh}")
+        if anh.shape != mat_na.shape:
+            raise ValueError(f"Image/mask shape mismatch: {ma_ca_benh}: {anh.shape} vs {mat_na.shape}")
+        if not set(np.unique(mat_na)).issubset({0, 1, 255}):
+            raise ValueError(f"Mask is not binary (0/1 or 0/255): {ma_ca_benh}")
+        pairs.append((ma_ca_benh, duong_dan_anh, duong_dan_mat_na, anh, (mat_na > 0).astype(np.uint8)))
     return pairs
 
 
@@ -77,8 +77,8 @@ def _sha256(path: Path) -> str:
 
 
 def _labeled_panel(image: np.ndarray, label: str) -> np.ndarray:
-    height, width = image.shape[:2]
-    heading = np.full((32, width, 3), 255, dtype=np.uint8)
+    chieu_cao, chieu_rong = image.shape[:2]
+    heading = np.full((32, chieu_rong, 3), 255, dtype=np.uint8)
     cv2.putText(heading, label, (8, 23), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (20, 20, 20), 1, cv2.LINE_AA)
     return np.vstack((heading, image))
 
@@ -126,30 +126,30 @@ def evaluate(
 
     pairs = _read_pairs(splits_dir, split)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
-    model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
+    mo_hinh = StandardUNet(in_channels=1, num_classes=1, base_filters=32).to(device)
+    mo_hinh.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True), strict=True)
     if _sha256(checkpoint) != checkpoint_sha256:
         raise ValueError("Checkpoint changed after provenance verification")
-    model.eval()
+    mo_hinh.eval()
     preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
     rows = []
-    for index, (case_id, image_path, mask_path, image, ground_truth) in enumerate(pairs):
-        padded, transform = preprocessor.letterbox_resize(image, is_mask=False)
+    for index, (ma_ca_benh, duong_dan_anh, duong_dan_mat_na, anh, ground_truth) in enumerate(pairs):
+        padded, transform = preprocessor.letterbox_resize(anh, is_mask=False)
         enhanced = preprocessor.clahe.apply(padded)
         tensor = torch.from_numpy(enhanced).unsqueeze(0).unsqueeze(0).float().to(device) / 255.0
         with torch.inference_mode():
-            probability = torch.sigmoid(model(tensor))[0, 0].cpu().numpy()
-        prediction = preprocessor.inverse_letterbox_mask((probability >= threshold).astype(np.uint8), transform)
-        metrics = compute_sample_clinical_metrics(prediction, ground_truth)
-        rows.append({"case_id": case_id, "image_path": str(image_path), "mask_path": str(mask_path), **metrics})
-        _write_png(output_dir / "prediction_masks" / f"{case_id}.png", prediction * 255)
+            probability = torch.sigmoid(mo_hinh(tensor))[0, 0].cpu().numpy()
+        du_doan = preprocessor.inverse_letterbox_mask((probability >= threshold).astype(np.uint8), transform)
+        metrics = compute_sample_clinical_metrics(du_doan, ground_truth)
+        rows.append({"case_id": ma_ca_benh, "image_path": str(duong_dan_anh), "mask_path": str(duong_dan_mat_na), **metrics})
+        _write_png(output_dir / "prediction_masks" / f"{ma_ca_benh}.png", du_doan * 255)
 
-        original = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+        original = cv2.cvtColor(anh, cv2.COLOR_GRAY2BGR)
         gt_panel = cv2.cvtColor(ground_truth * 255, cv2.COLOR_GRAY2BGR)
-        pred_panel = cv2.cvtColor(prediction * 255, cv2.COLOR_GRAY2BGR)
+        pred_panel = cv2.cvtColor(du_doan * 255, cv2.COLOR_GRAY2BGR)
         blended = original.copy()
-        blended[prediction > 0] = (
-            0.5 * blended[prediction > 0] + 0.5 * np.array([0, 0, 255])
+        blended[du_doan > 0] = (
+            0.5 * blended[du_doan > 0] + 0.5 * np.array([0, 0, 255])
         ).astype(np.uint8)
         comparison = np.concatenate((
             _labeled_panel(original, "Image"),
@@ -157,12 +157,12 @@ def evaluate(
             _labeled_panel(pred_panel, "Prediction"),
             _labeled_panel(blended, "Overlay"),
         ), axis=1)
-        _write_png(output_dir / "comparison_panels" / f"{case_id}.png", comparison)
+        _write_png(output_dir / "comparison_panels" / f"{ma_ca_benh}.png", comparison)
         if index < 5:
-            overlay = np.zeros((*image.shape, 4), dtype=np.uint8)
-            overlay[prediction > 0] = (0, 0, 255, 125)  # BGRA red, transparent elsewhere
-            _write_png(output_dir / "overlays" / f"{case_id}.png", overlay)
-            _write_png(output_dir / "samples" / f"{case_id}.png", comparison)
+            overlay = np.zeros((*anh.shape, 4), dtype=np.uint8)
+            overlay[du_doan > 0] = (0, 0, 255, 125)  # BGRA red, transparent elsewhere
+            _write_png(output_dir / "overlays" / f"{ma_ca_benh}.png", overlay)
+            _write_png(output_dir / "samples" / f"{ma_ca_benh}.png", comparison)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     with (output_dir / "per_image.csv").open("w", newline="", encoding="utf-8") as stream:

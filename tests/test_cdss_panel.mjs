@@ -107,7 +107,7 @@ class FakeForm extends FakeElement {
 function createPanel({ canEvaluate = () => true, getContext, signal, requireSavedRegion = false } = {}) {
   const form = new FakeForm();
   const result = new FakeElement();
-  const regionHistory = new FakeElement();
+  const lichSuVung = new FakeElement();
   const regionHistoryStatus = new FakeElement();
   const regionHistoryContent = new FakeElement();
   const regionHistoryMore = new FakeElement();
@@ -115,7 +115,7 @@ function createPanel({ canEvaluate = () => true, getContext, signal, requireSave
     querySelector(selector) {
       if (selector === "#cdssForm") return form;
       if (selector === "#cdssResult") return result;
-      if (selector === "#cdssRegionHistory") return regionHistory;
+      if (selector === "#cdssRegionHistory") return lichSuVung;
       if (selector === "#cdssRegionHistoryStatus") return regionHistoryStatus;
       if (selector === "#cdssRegionHistoryContent") return regionHistoryContent;
       if (selector === "#cdssRegionHistoryMore") return regionHistoryMore;
@@ -133,7 +133,7 @@ function createPanel({ canEvaluate = () => true, getContext, signal, requireSave
     signal,
     requireSavedRegion,
   });
-  return { form, result, panel, getContext: context, regionHistory, regionHistoryStatus, regionHistoryContent, regionHistoryMore };
+  return { form, result, panel, getContext: context, regionHistory: lichSuVung, regionHistoryStatus, regionHistoryContent, regionHistoryMore };
 }
 
 function cdssResponse({ status = "INSUFFICIENT_DATA", category = null } = {}) {
@@ -166,14 +166,14 @@ function stubFetch(responseOrFactory) {
   globalThis.fetch = async (url, options) => {
     const call = { url, options, body: options.body ? JSON.parse(options.body) : undefined };
     calls.push(call);
-    const response = typeof responseOrFactory === "function"
+    const phanHoi = typeof responseOrFactory === "function"
       ? await responseOrFactory(call, calls.length - 1)
       : responseOrFactory;
     return {
       status: 200,
       ok: true,
       headers: { get: () => null },
-      json: async () => response,
+      json: async () => phanHoi,
     };
   };
   return {
@@ -249,7 +249,7 @@ test("region history is visible, cursor-paged, and rendered as text", async () =
     regionId: "region-a",
     reviewRevision: 1,
   };
-  const { panel, regionHistory, regionHistoryContent, regionHistoryMore } = createPanel({
+  const { panel, regionHistory: lichSuVung, regionHistoryContent, regionHistoryMore } = createPanel({
     getContext: () => context,
     requireSavedRegion: true,
   });
@@ -290,7 +290,7 @@ test("region history is visible, cursor-paged, and rendered as text", async () =
   try {
     panel.setRegionContext(context);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(regionHistory.hidden, false);
+    assert.equal(lichSuVung.hidden, false);
     assert.equal(regionHistoryMore.hidden, false);
     assert.match(regionHistoryContent.textContent, /4\.500 mm/);
     assert.match(regionHistoryContent.textContent, /Chưa đủ dữ liệu/);
@@ -323,10 +323,10 @@ test("late history responses from a previously selected region never replace the
   const resolvers = new Map();
   const fetch = stubFetch((call) => new Promise((resolve) => resolvers.set(call.url, resolve)));
   const flush = () => new Promise((resolve) => setImmediate(resolve));
-  const calipers = (requestId, diameter) => ({
+  const calipers = (requestId, duongKinh) => ({
     current: true,
     measurements: {},
-    history: [{ request_id: requestId, label: "D1", measurement_revision: 1, diameter_mm: diameter, current: true }],
+    history: [{ request_id: requestId, label: "D1", measurement_revision: 1, diameter_mm: duongKinh, current: true }],
     history_next_cursor: null,
   });
   const assessments = (requestId, revision) => ({
@@ -375,7 +375,7 @@ test("stale saved assessment requires region reload before a new revision is sub
     leaseToken: "lease-a",
     pageInstanceId: "page-a",
   };
-  const region = {
+  const vung = {
     studyId: context.studyId,
     imageId: context.imageId,
     assignmentRequestId: "assignment-a",
@@ -407,7 +407,7 @@ test("stale saved assessment requires region reload before a new revision is sub
     };
   });
   try {
-    panel.setRegionContext(region);
+    panel.setRegionContext(vung);
     await new Promise((resolve) => setTimeout(resolve, 0));
     form.confirmation.checked = true;
     await form.dispatch("submit");
@@ -420,7 +420,7 @@ test("stale saved assessment requires region reload before a new revision is sub
     assert.equal(result.dataset.status, "STALE");
     assert.match(result.textContent, /chọn lại vùng/i);
 
-    panel.setRegionContext(region);
+    panel.setRegionContext(vung);
     await new Promise((resolve) => setTimeout(resolve, 0));
     form.confirmation.checked = true;
     await form.dispatch("submit");

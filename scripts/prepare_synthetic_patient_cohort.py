@@ -29,8 +29,8 @@ BENCHMARK_TAG = "[SIMULATED - TECHNICAL BENCHMARK ONLY]"
 
 
 def _read_and_validate_source(source_path: Path) -> tuple[list[dict[str, str]], list[str]]:
-    with source_path.open("r", newline="", encoding="utf-8-sig") as source:
-        reader = csv.DictReader(source)
+    with source_path.open("r", newline="", encoding="utf-8-sig") as nguon:
+        reader = csv.DictReader(nguon)
         columns = list(reader.fieldnames or [])
         missing = sorted(REQUIRED_COLUMNS - set(columns))
         if missing:
@@ -42,24 +42,24 @@ def _read_and_validate_source(source_path: Path) -> tuple[list[dict[str, str]], 
         split_counts: Counter[str] = Counter()
         for line_number, source_row in enumerate(reader, start=2):
             row = {key: (value or "") for key, value in source_row.items() if key is not None}
-            case_id = row["case_id"].strip()
-            if not case_id:
+            ma_ca_benh = row["case_id"].strip()
+            if not ma_ca_benh:
                 raise ValueError(f"case_id is empty at row {line_number}")
-            if case_id in seen_cases:
-                raise ValueError(f"duplicate case_id: {case_id}")
-            seen_cases.add(case_id)
+            if ma_ca_benh in seen_cases:
+                raise ValueError(f"duplicate case_id: {ma_ca_benh}")
+            seen_cases.add(ma_ca_benh)
 
             split = row["split"].strip().lower()
             if split not in SPLITS:
                 raise ValueError(f"invalid split at row {line_number}: {row['split']!r}")
             split_counts[split] += 1
 
-            image_hash = row["image_sha256"].strip().lower()
-            if not HASH_RE.fullmatch(image_hash):
+            ma_bam_anh = row["image_sha256"].strip().lower()
+            if not HASH_RE.fullmatch(ma_bam_anh):
                 raise ValueError(f"invalid image SHA-256 at row {line_number}: {row['image_sha256']!r}")
-            if image_hash in seen_hashes:
-                raise ValueError(f"duplicate image SHA-256: {image_hash}")
-            seen_hashes.add(image_hash)
+            if ma_bam_anh in seen_hashes:
+                raise ValueError(f"duplicate image SHA-256: {ma_bam_anh}")
+            seen_hashes.add(ma_bam_anh)
 
             for field in ("image_path", "mask_path"):
                 row[field] = row[field].strip()
@@ -69,14 +69,14 @@ def _read_and_validate_source(source_path: Path) -> tuple[list[dict[str, str]], 
             # If source bytes are available in this checkout, reject a manifest
             # hash that does not identify those bytes. Missing paths in isolated
             # fixtures are allowed; the CSV itself is never rewritten.
-            image_path = resolve_dataset_path(ROOT, row["image_path"])
-            if image_path.is_file():
-                actual_hash = hashlib.sha256(image_path.read_bytes()).hexdigest()
-                if actual_hash != image_hash:
+            duong_dan_anh = resolve_dataset_path(ROOT, row["image_path"])
+            if duong_dan_anh.is_file():
+                actual_hash = hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest()
+                if actual_hash != ma_bam_anh:
                     raise ValueError(f"image SHA-256 does not match source file at row {line_number}")
 
-            row["case_id"] = case_id
-            row["image_sha256"] = image_hash
+            row["case_id"] = ma_ca_benh
+            row["image_sha256"] = ma_bam_anh
             row["split"] = split
             rows.append(row)
 

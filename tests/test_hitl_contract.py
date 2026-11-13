@@ -39,8 +39,8 @@ def test_unvalidated_clinical_pdf_export_is_unavailable():
     from backend.app.main import app
 
     with TestClient(app) as client:
-        response = client.post("/api/generate-report", json={})
-    assert response.status_code == 501
+        phan_hoi = client.post("/api/generate-report", json={})
+    assert phan_hoi.status_code == 501
 
 
 def test_unavailable_report_endpoint_does_not_validate_unused_payload_shape():
@@ -49,9 +49,9 @@ def test_unavailable_report_endpoint_does_not_validate_unused_payload_shape():
     from backend.app.main import app
 
     with TestClient(app) as client:
-        response = client.post("/api/generate-report", json=["unused"])
+        phan_hoi = client.post("/api/generate-report", json=["unused"])
 
-    assert response.status_code == 501
+    assert phan_hoi.status_code == 501
 
 
 def test_review_requires_prediction_id():
@@ -81,9 +81,9 @@ def test_baseline_threshold_keeps_small_regions():
     engine.architecture_name = "Standard U-Net (Baseline)"
     probability = np.zeros((16, 16), dtype=np.float32)
     probability[2, 3] = 0.8
-    prediction = engine.post_process_mask(probability)
-    assert prediction.sum() == 1
-    assert prediction[2, 3] == 1
+    du_doan = engine.post_process_mask(probability)
+    assert du_doan.sum() == 1
+    assert du_doan[2, 3] == 1
 
 
 def test_admin_overview_has_no_fabricated_benchmark():
@@ -185,8 +185,8 @@ def test_dashboard_counts_only_database_records():
         simulated = get_dashboard_statistics(db)
         assert simulated["doctor_approved_cases"] == 0
         assert simulated["ground_truth_confirmed"] == 0
-        assert simulated["ai_consensus_rate_pct"] == 0.0
-        assert simulated["average_review_time_seconds"] == 0.0
+        assert simulated["ai_consensus_rate_pct"] is None
+        assert simulated["average_review_time_seconds"] is None
         db.get(ReviewModel, "review-1").is_official_ground_truth = True
         db.commit()
         official_fixture = get_dashboard_statistics(db)
@@ -194,15 +194,20 @@ def test_dashboard_counts_only_database_records():
         assert official_fixture["ground_truth_confirmed"] == 1
         assert official_fixture["ai_consensus_rate_pct"] == 100.0
         assert official_fixture["average_review_time_seconds"] == 17.0
+        db.get(ReviewModel, "review-1").time_spent_seconds = 0
+        db.commit()
+        measured_zero = get_dashboard_statistics(db)
+        assert measured_zero["ai_consensus_rate_pct"] == 100.0
+        assert measured_zero["average_review_time_seconds"] == 0.0
 
 
 def test_inference_uses_training_clahe_pipeline():
     import numpy as np
 
-    image = np.arange(512 * 512, dtype=np.uint8).reshape(512, 512)
+    anh = np.arange(512 * 512, dtype=np.uint8).reshape(512, 512)
     preprocessor = UltrasoundPreprocessor()
-    tensor, _, _, _ = preprocessor.preprocess_for_inference(image)
-    expected = preprocessor.clahe.apply(image).astype(np.float32) / 255.0
+    tensor, _, _, _ = preprocessor.preprocess_for_inference(anh)
+    expected = preprocessor.clahe.apply(anh).astype(np.float32) / 255.0
     np.testing.assert_array_equal(tensor.squeeze().numpy(), expected)
 
 
@@ -233,7 +238,16 @@ def test_predict_rejects_missing_checkpoint(monkeypatch):
             return Query()
 
     with pytest.raises(HTTPException) as error:
-        inference.run_ai_prediction("image-1", db=Database())
+        inference.run_ai_prediction(
+            "image-1",
+            db=Database(),
+            current_user=SimpleNamespace(
+                id="doctor-test",
+                username="doctor-test",
+                role="DOCTOR",
+                facility_id="FAC-DEFAULT-TEST",
+            ),
+        )
     assert error.value.status_code == 503
 
 
@@ -247,21 +261,21 @@ def test_review_stores_final_mask_and_prediction_link():
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
-    mask = {"shape": [512, 512], "first_val": 0, "counts": [512 * 512]}
-    reviewer = UserModel(id="doctor-test", username="doctor", full_name="Test Doctor", role="DOCTOR")
+    mat_na = {"shape": [512, 512], "first_val": 0, "counts": [512 * 512]}
+    nguoi_xem_xet = UserModel(id="doctor-test", username="doctor", full_name="Test Doctor", role="DOCTOR")
     with Session(engine) as db:
         db.add(PatientModel(id="patient-1", anonymized_pid="test-patient"))
         db.add(StudyModel(id="study-1", patient_id="patient-1", study_date="2026-09-29"))
         db.add(ImageModel(id="image-1", study_id="study-1", filename="test.png", raw_path="test.png"))
-        db.add(PredictionModel(id="prediction-1", image_id="image-1", raw_mask_rle=mask, measurements={}))
-        db.add(reviewer)
+        db.add(PredictionModel(id="prediction-1", image_id="image-1", raw_mask_rle=mat_na, measurements={}))
+        db.add(nguoi_xem_xet)
         db.commit()
 
         page_instance_id = "test-page-hitl-0123456789abcdef"
         lease = acquire_case_lease(
             db,
             "study-1",
-            reviewer,
+            nguoi_xem_xet,
             "test-tab-hitl-0123456789abcdef",
             page_instance_id,
             None,
@@ -269,20 +283,20 @@ def test_review_stores_final_mask_and_prediction_link():
         request = DoctorReviewRequest(
             image_id="image-1",
             prediction_id="prediction-1",
-            verified_mask_rle=mask,
+            verified_mask_rle=mat_na,
             expected_revision=0,
             request_id=str(uuid.uuid4()),
             lease_token=lease["lease_token"],
             page_instance_id=page_instance_id,
         )
-        result = submit_doctor_review(request, db, reviewer)
+        result = submit_doctor_review(request, db, nguoi_xem_xet)
         saved = db.query(ReviewModel).filter(ReviewModel.id == result["review_id"]).one()
         assert saved.prediction_id == "prediction-1"
-        assert saved.verified_mask_rle == mask
+        assert saved.verified_mask_rle == mat_na
 
         request.prediction_id = "another-prediction"
         request.request_id = str(uuid.uuid4())
         request.expected_revision = 1
         with pytest.raises(Exception) as error:
-            submit_doctor_review(request, db, reviewer)
+            submit_doctor_review(request, db, nguoi_xem_xet)
         assert error.value.status_code == 404

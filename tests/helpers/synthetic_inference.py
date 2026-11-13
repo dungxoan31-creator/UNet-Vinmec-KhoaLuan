@@ -18,15 +18,15 @@ def enable_synthetic_inference(monkeypatch, registry):
     monkeypatch.setattr(adapter, "is_loaded", True)
 
     def predict(_tensor, _padded_gray, *, pixel_spacing_mm=None, generate_overlay=False, **_kwargs):
-        mask = np.zeros((512, 512), dtype=np.uint8)
-        mask[224:288, 224:288] = 1
-        encoded, png = cv2.imencode(".png", mask * 255)
+        mat_na = np.zeros((512, 512), dtype=np.uint8)
+        mat_na[224:288, 224:288] = 1
+        encoded, png = cv2.imencode(".png", mat_na * 255)
         overlay = (
             "data:image/png;base64," + base64.b64encode(png).decode("ascii")
             if generate_overlay and encoded
             else None
         )
-        measurements = {
+        danh_sach_phep_do = {
             "has_lesion": True,
             "calibrated": pixel_spacing_mm is not None,
             "max_diameter_px": 64.0,
@@ -55,12 +55,12 @@ def enable_synthetic_inference(monkeypatch, registry):
             },
         }
         return {
-            "rle_mask": InferenceEngine.mask_to_rle(mask),
-            "binary_mask_np": mask,
+            "rle_mask": InferenceEngine.mask_to_rle(mat_na),
+            "binary_mask_np": mat_na,
             "confidence_score": 0.5,
             "mask_pixel_confidence": 0.5,
             "score_type": "synthetic_test_stub_no_model",
-            "measurements": measurements,
+            "measurements": danh_sach_phep_do,
             "uncertainty": {"is_uncertain": True, "uncertainty_level": "HIGH"},
             "quality_gate": {
                 "passed": False,

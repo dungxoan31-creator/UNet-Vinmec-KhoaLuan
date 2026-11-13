@@ -1,8 +1,6 @@
 import json
 import os
-import secrets
 import sys
-import uuid
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -17,16 +15,18 @@ os.environ["APP_DATA_DIR"] = str(RUNTIME)
 os.environ["APP_DB_PATH"] = os.environ.get("APP_DB_PATH", str(RUNTIME / "technical_test.sqlite3"))
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "test-only-patient-id-hmac-key-2026-10-21")
-os.environ.setdefault("APP_DOCTOR_PASSWORD", "doctor-local-test-2026")
-os.environ.setdefault("APP_ADMIN_PASSWORD", "admin-local-test-2026")
 os.environ.setdefault("APP_DOCTOR_FACILITY_ID", "fac-vinmec-times-city")
+# These values are forcibly synthetic so a developer's configured production identity is never loaded.
+os.environ["APP_ADMIN_EMAIL"] = "admin@example.test"
+os.environ["APP_ADMIN_FULL_NAME"] = "Synthetic Test Administrator"
+os.environ["GOOGLE_CLIENT_ID"] = "isolated-e2e-google-client"
 
 from backend.app import config
 from backend.db import database
 
 database.DB_PATH = str(Path(os.environ["APP_DB_PATH"]).resolve())
 database.DATABASE_URL = f"sqlite:///{database.DB_PATH}"
-database.engine = create_engine(database.DATABASE_URL, connect_args={"check_same_thread": False})
+database.engine = create_engine(database.DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30})
 database.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=database.engine)
 
 config.DATA_DIR = str(RUNTIME)
@@ -35,37 +35,79 @@ config.REPORTS_DIR = str(RUNTIME / "reports")
 Path(config.UPLOAD_DIR).mkdir(exist_ok=True)
 Path(config.REPORTS_DIR).mkdir(exist_ok=True)
 
+from backend.services.google_identity import GoogleIdentityError, VerifiedGoogleIdentity
+
+_TEST_GOOGLE_IDENTITIES = {
+    "e2e-fixture:doctor": VerifiedGoogleIdentity(
+        subject="e2e-doctor-subject",
+        email="doctor@example.test",
+        email_verified=True,
+        hosted_domain=None,
+    ),
+    "e2e-fixture:admin": VerifiedGoogleIdentity(
+        subject="e2e-admin-subject",
+        email="admin@example.test",
+        email_verified=True,
+        hosted_domain=None,
+    ),
+}
+
+# main.py initializes the database during import, so prepare the synthetic
+# configured admin before importing it. Startup then performs its normal role
+# migration and adds the DOCTOR grant to this same account.
+database.Base.metadata.create_all(database.engine)
+with database.SessionLocal() as db:
+    if not db.query(database.UserModel).filter_by(email="admin@example.test").first():
+        db.add(database.UserModel(
+            id="e2e-admin-user",
+            username="admin",
+            email="admin@example.test",
+            email_verified=True,
+            google_subject="e2e-admin-subject",
+            full_name="Synthetic Test Administrator",
+            role="ADMIN",
+            facility_id=None,
+            is_global_admin=True,
+            is_active=True,
+            password_hash=None,
+        ))
+        db.commit()
+
+
+def _verify_isolated_google_identity(credential, client_id):
+    identity = _TEST_GOOGLE_IDENTITIES.get(credential)
+    if client_id != config.GOOGLE_CLIENT_ID or identity is None:
+        raise GoogleIdentityError("Invalid isolated Google fixture credential.")
+    return identity
+
+
+from backend.app.routers import auth as auth_router
+
+auth_router.verify_google_id_token = _verify_isolated_google_identity
+
 from backend.app.main import app
 
-database.init_db()
-
-# Test-only account: do not add example identities to the application's real database.
-from backend.app.security import hash_password
-
 with database.SessionLocal() as db:
-    if not db.query(database.UserModel).filter_by(username="dungnh").first():
-        db.add(database.UserModel(
-            id=str(uuid.uuid4()),
-            username="dungnh",
-            full_name="Nguyễn Hữu Dũng (tổng hợp)",
+    doctor = db.query(database.UserModel).filter_by(email="doctor@example.test").first()
+    if doctor is None:
+        doctor = database.UserModel(
+            id="e2e-doctor-user",
+            username="doctor",
+            email="doctor@example.test",
+            email_verified=True,
+            google_subject="e2e-doctor-subject",
+            full_name="Synthetic Test Doctor",
             role="DOCTOR",
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-        ))
-        db.commit()
-    if not db.query(database.UserModel).filter_by(username="reviewer").first():
-        reviewer_password = os.environ.get("APP_E2E_REVIEWER_PASSWORD", "synthetic-safety-reviewer-2026")
-        db.add(database.UserModel(
-            id=str(uuid.uuid4()),
-            username="reviewer",
-            full_name="Synthetic Senior Reviewer",
-            role="SENIOR",
-            facility_id=os.environ.get("APP_DOCTOR_FACILITY_ID", "fac-vinmec-times-city"),
-            password_hash=hash_password(reviewer_password),
+            department="Khoa Chẩn đoán Hình ảnh",
+            facility_id=os.environ["APP_DOCTOR_FACILITY_ID"],
+            is_global_admin=False,
             is_active=True,
-            must_change_password=False,
-        ))
-        db.commit()
-
+            password_hash=None,
+        )
+        db.add(doctor)
+        db.flush()
+        db.add(database.UserRoleGrantModel(user_id=doctor.id, role="DOCTOR"))
+    db.commit()
 if __name__ == "__main__":
     import uvicorn
     host = os.environ.get("HOST", "127.0.0.1")

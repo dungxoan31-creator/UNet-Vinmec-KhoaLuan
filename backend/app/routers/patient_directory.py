@@ -8,7 +8,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.app.security import require_clinical
-from backend.db.database import AuditLogModel, PatientDirectoryModel, UserModel, get_db
+from backend.db.database import AuditLogModel, PatientDirectoryModel, UserModel, generate_patient_code, get_db
 from backend.schemas.schemas import PatientDirectoryCreateRequest, PatientDirectoryItem, PatientDirectoryUpdateRequest
 
 router = APIRouter(tags=["Patient Directory"])
@@ -23,6 +23,7 @@ def _facility_id(current_user: UserModel) -> str:
 def _item(row: PatientDirectoryModel) -> PatientDirectoryItem:
     return PatientDirectoryItem(
         id=row.id,
+        patient_code=row.patient_code,
         display_name=row.display_name,
         birth_year=row.birth_year,
         version=row.version,
@@ -52,13 +53,16 @@ def list_patient_directory(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
-    facility_id = _facility_id(current_user)
+    ma_co_so = _facility_id(current_user)
     query = db.query(PatientDirectoryModel).filter(
-        PatientDirectoryModel.facility_id == facility_id,
+        PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
     )
     if search and search.strip():
-        query = query.filter(PatientDirectoryModel.display_name.ilike(f"%{search.strip()}%"))
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            (PatientDirectoryModel.display_name.ilike(term)) | (PatientDirectoryModel.patient_code.ilike(term))
+        )
     total = query.count()
     rows = query.order_by(PatientDirectoryModel.display_name, PatientDirectoryModel.id).offset(offset).limit(limit).all()
     return {"items": [_item(row).model_dump(mode="json") for row in rows], "total": total, "limit": limit, "offset": offset}
@@ -70,11 +74,13 @@ def create_patient_directory_entry(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
-    facility_id = _facility_id(current_user)
+    ma_co_so = _facility_id(current_user)
     now = datetime.now(UTC)
+    patient_code = (payload.patient_code or "").strip() or generate_patient_code()
     row = PatientDirectoryModel(
         id=str(uuid.uuid4()),
-        facility_id=facility_id,
+        facility_id=ma_co_so,
+        patient_code=patient_code,
         display_name=payload.display_name,
         birth_year=payload.birth_year,
         version=1,
@@ -83,7 +89,7 @@ def create_patient_directory_entry(
         updated_at=now,
     )
     db.add(row)
-    _record_audit(db, row, "PATIENT_DIRECTORY_CREATED", current_user, ["display_name", "birth_year"])
+    _record_audit(db, row, "PATIENT_DIRECTORY_CREATED", current_user, ["patient_code", "display_name", "birth_year"])
     try:
         db.commit()
         db.refresh(row)
@@ -116,7 +122,7 @@ def update_patient_directory_entry(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
-    facility_id = _facility_id(current_user)
+    ma_co_so = _facility_id(current_user)
     now = datetime.now(UTC)
     changes = {
         "display_name": payload.display_name,
@@ -124,13 +130,18 @@ def update_patient_directory_entry(
         "updated_at": now,
     }
     fields = ["display_name"]
+    if "patient_code" in payload.model_fields_set and payload.patient_code is not None:
+        clean_code = payload.patient_code.strip()
+        if clean_code:
+            changes["patient_code"] = clean_code
+            fields.append("patient_code")
     if "birth_year" in payload.model_fields_set:
         changes["birth_year"] = payload.birth_year
         fields.append("birth_year")
     try:
         updated = db.query(PatientDirectoryModel).filter(
             PatientDirectoryModel.id == patient_id,
-            PatientDirectoryModel.facility_id == facility_id,
+            PatientDirectoryModel.facility_id == ma_co_so,
             PatientDirectoryModel.is_active.is_(True),
             PatientDirectoryModel.version == payload.expected_version,
         ).update(changes, synchronize_session=False)
@@ -138,7 +149,7 @@ def update_patient_directory_entry(
         db.rollback()
         latest = db.query(PatientDirectoryModel).filter(
             PatientDirectoryModel.id == patient_id,
-            PatientDirectoryModel.facility_id == facility_id,
+            PatientDirectoryModel.facility_id == ma_co_so,
             PatientDirectoryModel.is_active.is_(True),
         ).first()
         if latest is None:
@@ -150,7 +161,7 @@ def update_patient_directory_entry(
         db.rollback()
         latest = db.query(PatientDirectoryModel).filter(
             PatientDirectoryModel.id == patient_id,
-            PatientDirectoryModel.facility_id == facility_id,
+            PatientDirectoryModel.facility_id == ma_co_so,
             PatientDirectoryModel.is_active.is_(True),
         ).first()
         if latest is None:
@@ -158,7 +169,7 @@ def update_patient_directory_entry(
         raise HTTPException(status_code=409, detail="Hồ sơ đã được cập nhật ở phiên khác. Tải lại trước khi lưu.")
     row = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.id == patient_id,
-        PatientDirectoryModel.facility_id == facility_id,
+        PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
     ).first()
     if row is None:
@@ -181,10 +192,10 @@ def deactivate_patient_directory_entry(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
-    facility_id = _facility_id(current_user)
+    ma_co_so = _facility_id(current_user)
     row = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.id == patient_id,
-        PatientDirectoryModel.facility_id == facility_id,
+        PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
     ).first()
     if row is None:
@@ -194,7 +205,7 @@ def deactivate_patient_directory_entry(
     now = datetime.now(UTC)
     updated = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.id == patient_id,
-        PatientDirectoryModel.facility_id == facility_id,
+        PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
         PatientDirectoryModel.version == expected_version,
     ).update(

@@ -105,21 +105,21 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
     client = TestClient(app)
     db = next(database.get_db())
     try:
-        patient = database.PatientModel(
+        benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
             anonymized_pid=f"TEST_PID_{uuid.uuid4().hex[:6]}",
         )
-        db.add(patient)
+        db.add(benh_nhan)
         study = database.StudyModel(
             id=str(uuid.uuid4()),
-            patient_id=patient.id,
+            patient_id=benh_nhan.id,
             study_code="LEGACY_STUDY",
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
         )
         db.add(study)
-        image = database.ImageModel(
+        anh = database.ImageModel(
             id=str(uuid.uuid4()),
             study_id=study.id,
             filename="legacy_sample.png",
@@ -127,10 +127,10 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
             width=640,
             height=480,
         )
-        db.add(image)
+        db.add(anh)
         pred = database.PredictionModel(
             id=str(uuid.uuid4()),
-            image_id=image.id,
+            image_id=anh.id,
             model_version="LegacyModel-v1.0",
             raw_mask_rle={"counts": [307200], "first_val": 0, "shape": [512, 512]},
             measurements={},
@@ -173,21 +173,21 @@ def test_prediction_provenance_survives_restart(tmp_path):
     client = TestClient(app)
     db = next(database.get_db())
     try:
-        patient = database.PatientModel(
+        benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
             anonymized_pid=f"TEST_PROV_{uuid.uuid4().hex[:6]}",
         )
-        db.add(patient)
+        db.add(benh_nhan)
         study = database.StudyModel(
             id=str(uuid.uuid4()),
-            patient_id=patient.id,
+            patient_id=benh_nhan.id,
             study_code="PROV_STUDY",
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
         )
         db.add(study)
-        image = database.ImageModel(
+        anh = database.ImageModel(
             id=str(uuid.uuid4()),
             study_id=study.id,
             filename="prov_sample.png",
@@ -195,7 +195,7 @@ def test_prediction_provenance_survives_restart(tmp_path):
             width=640,
             height=480,
         )
-        db.add(image)
+        db.add(anh)
 
         prov_payload = {
             "checkpoint_sha256": active_checksum,
@@ -216,7 +216,7 @@ def test_prediction_provenance_survives_restart(tmp_path):
         }
         pred = database.PredictionModel(
             id=str(uuid.uuid4()),
-            image_id=image.id,
+            image_id=anh.id,
             model_version="AttentionUNet-v1.2",
             raw_mask_rle={"counts": [262144], "first_val": 0, "shape": [512, 512]},
             measurements={},

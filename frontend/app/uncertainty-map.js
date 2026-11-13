@@ -15,11 +15,11 @@ export async function loadUncertaintyMap(dataUrl, browser = globalThis) {
     if (typeof decodeBase64 !== "function" || typeof BlobConstructor !== "function")
       return null;
     const binary = decodeBase64(dataUrl.slice(PNG_DATA_URI_PREFIX.length));
-    const bytes = new Uint8Array(binary.length);
+    const byte = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++)
-      bytes[index] = binary.charCodeAt(index);
+      byte[index] = binary.charCodeAt(index);
     bitmap = await browser.createImageBitmap(
-      new BlobConstructor([bytes], { type: "image/png" }),
+      new BlobConstructor([byte], { type: "image/png" }),
     );
     if (bitmap.width !== 512 || bitmap.height !== 512) {
       bitmap.close?.();

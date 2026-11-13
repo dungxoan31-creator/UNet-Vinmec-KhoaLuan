@@ -47,8 +47,8 @@ export const button = (text, action = "", kind = "", ico = "") =>
   `<button type="button" class="btn ${kind}" ${action ? `data-action="${esc(action)}"` : ""}>${ico ? icon(ico) : ""}${esc(text)}</button>`;
 export const badge = (status) =>
   `<span class="badge status-${esc(status)}">${esc(statusLabels[status] || status)}</span>`;
-export const field = (label, name, type = "text", value = "", extra = "") =>
-  `<label class="field">${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${extra}></label>`;
+export const field = (nhan, name, type = "text", value = "", extra = "") =>
+  `<label class="field">${esc(nhan)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 export const pageHead = (title, description = "", actions = "") =>
   `<div class="page-heading"><div><h1>${esc(title)}</h1>${description ? `<p class="muted">${esc(description)}</p>` : ""}</div><div class="actions">${actions}</div></div>`;
 export const empty = (

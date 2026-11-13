@@ -54,7 +54,7 @@ def parse_class_labels(labels_path: Path, images_dir: Path) -> list[dict[str, An
     if not images_dir.is_dir():
         raise FileNotFoundError(f"MMOTU image directory not found: {images_dir}")
 
-    records: list[dict[str, Any]] = []
+    danh_sach_ban_ghi: list[dict[str, Any]] = []
     seen_names: set[str] = set()
     for line_number, line in enumerate(labels_path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         stripped = line.strip()
@@ -76,21 +76,21 @@ def parse_class_labels(labels_path: Path, images_dir: Path) -> list[dict[str, An
         if normalized_name in seen_names:
             raise ValueError(f"Duplicate image label at {labels_path}:{line_number}: {filename}")
         seen_names.add(normalized_name)
-        image_path = images_dir / filename
-        if not image_path.is_file():
-            raise FileNotFoundError(f"Labeled MMOTU image does not exist: {image_path}")
-        records.append(
+        duong_dan_anh = images_dir / filename
+        if not duong_dan_anh.is_file():
+            raise FileNotFoundError(f"Labeled MMOTU image does not exist: {duong_dan_anh}")
+        danh_sach_ban_ghi.append(
             {
                 "image_id": filename,
-                "image_path": image_path.resolve(),
+                "image_path": duong_dan_anh.resolve(),
                 "label": class_id,
                 "label_name": MMOTU_8_CLASSES[class_id],
-                "image_sha256": _sha256_file(image_path),
+                "image_sha256": _sha256_file(duong_dan_anh),
             }
         )
-    if not records:
+    if not danh_sach_ban_ghi:
         raise ValueError(f"No image labels were found in {labels_path}")
-    return records
+    return danh_sach_ban_ghi
 
 
 def validate_image_level_partitions(train_records: list[dict[str, Any]], val_records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -134,9 +134,9 @@ def build_classifier_model(
     if in_channels not in (1, 3):
         raise ValueError("The MMOTU classifier accepts one grayscale or three color channels")
     weights = ResNet34_Weights.DEFAULT if pretrained else None
-    model = resnet34(weights=weights)
+    mo_hinh = resnet34(weights=weights)
     if in_channels == 1:
-        original = model.conv1
+        original = mo_hinh.conv1
         replacement = nn.Conv2d(
             1,
             original.out_channels,
@@ -148,9 +148,9 @@ def build_classifier_model(
         if pretrained:
             with torch.no_grad():
                 replacement.weight.copy_(original.weight.mean(dim=1, keepdim=True))
-        model.conv1 = replacement
-    model.fc = nn.Linear(model.fc.in_features, num_classes)
-    return model
+        mo_hinh.conv1 = replacement
+    mo_hinh.fc = nn.Linear(mo_hinh.fc.in_features, num_classes)
+    return mo_hinh
 
 
 class MMOTUClassificationDataset(Dataset):
@@ -177,10 +177,10 @@ class MMOTUClassificationDataset(Dataset):
         lab[:, :, 0] = self.clahe.apply(lab[:, :, 0])
         image_rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
 
-        height, width = image_rgb.shape[:2]
-        scale = min(self.image_size / width, self.image_size / height)
-        new_width = max(1, int(round(width * scale)))
-        new_height = max(1, int(round(height * scale)))
+        chieu_cao, chieu_rong = image_rgb.shape[:2]
+        scale = min(self.image_size / chieu_rong, self.image_size / chieu_cao)
+        new_width = max(1, int(round(chieu_rong * scale)))
+        new_height = max(1, int(round(chieu_cao * scale)))
         interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
         resized = cv2.resize(image_rgb, (new_width, new_height), interpolation=interpolation)
         canvas = np.zeros((self.image_size, self.image_size, 3), dtype=np.uint8)
@@ -196,29 +196,29 @@ class MMOTUClassificationDataset(Dataset):
         return canvas
 
     def __getitem__(self, index: int) -> dict[str, Any]:
-        record = self.records[index]
-        image = self._load_image(Path(record["image_path"]))
-        tensor = torch.from_numpy(image.transpose(2, 0, 1).copy()).float().div_(255.0)
+        ban_ghi = self.records[index]
+        anh = self._load_image(Path(ban_ghi["image_path"]))
+        tensor = torch.from_numpy(anh.transpose(2, 0, 1).copy()).float().div_(255.0)
         mean = torch.tensor(IMAGENET_MEAN, dtype=tensor.dtype).view(3, 1, 1)
         std = torch.tensor(IMAGENET_STD, dtype=tensor.dtype).view(3, 1, 1)
         tensor = (tensor - mean) / std
         return {
             "image": tensor,
-            "target": torch.tensor(record["label"], dtype=torch.long),
-            "image_id": record["image_id"],
+            "target": torch.tensor(ban_ghi["label"], dtype=torch.long),
+            "image_id": ban_ghi["image_id"],
         }
 
 
 def compute_multiclass_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[str, Any]:
-    predictions = torch.argmax(logits, dim=1).detach().cpu().numpy().astype(np.int64)
+    danh_sach_du_doan = torch.argmax(logits, dim=1).detach().cpu().numpy().astype(np.int64)
     truth = targets.detach().cpu().numpy().astype(np.int64)
-    labels = list(range(len(MMOTU_8_CLASSES)))
+    danh_sach_nhan = list(range(len(MMOTU_8_CLASSES)))
     if truth.size == 0:
         raise ValueError("Cannot calculate metrics for an empty sample set")
     per_class: dict[str, dict[str, int | float]] = {}
-    confusion = np.zeros((len(labels), len(labels)), dtype=np.int64)
-    for actual, predicted in zip(truth, predictions, strict=True):
-        confusion[actual, predicted] += 1
+    confusion = np.zeros((len(danh_sach_nhan), len(danh_sach_nhan)), dtype=np.int64)
+    for actual, du_doan in zip(truth, danh_sach_du_doan, strict=True):
+        confusion[actual, du_doan] += 1
     for class_id, class_name in enumerate(MMOTU_8_CLASSES):
         tp = int(confusion[class_id, class_id])
         support = int(confusion[class_id, :].sum())
@@ -233,8 +233,8 @@ def compute_multiclass_metrics(logits: torch.Tensor, targets: torch.Tensor) -> d
             "f1": round(f1, 4),
         }
     return {
-        "accuracy": round(float(np.mean(predictions == truth)), 4),
-        "macro_f1": round(float(f1_score(truth, predictions, labels=labels, average="macro", zero_division=0)), 4),
+        "accuracy": round(float(np.mean(danh_sach_du_doan == truth)), 4),
+        "macro_f1": round(float(f1_score(truth, danh_sach_du_doan, labels=danh_sach_nhan, average="macro", zero_division=0)), 4),
         "balanced_accuracy": round(
             float(np.mean([per_class[name]["recall"] for name in MMOTU_8_CLASSES])), 4
         ),
@@ -270,34 +270,34 @@ def _run_epoch(
     context = torch.enable_grad if training else torch.no_grad
     with context():
         for batch in loader:
-            images = batch["image"].to(device, non_blocking=True)
+            danh_sach_anh = batch["image"].to(device, non_blocking=True)
             targets = batch["target"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
-                logits = model(images)
+                logits = model(danh_sach_anh)
                 loss = criterion(logits, targets)
             if training:
                 assert scaler is not None and optimizer is not None
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
-            total_loss += float(loss.detach().item()) * images.shape[0]
+            total_loss += float(loss.detach().item()) * danh_sach_anh.shape[0]
             all_logits.append(logits.detach().float().cpu())
             all_targets.append(targets.detach().cpu())
             probabilities = torch.softmax(logits.detach().float(), dim=1).cpu()
             predicted_classes = probabilities.argmax(dim=1)
-            for row_index, image_id in enumerate(batch["image_id"]):
-                predicted = int(predicted_classes[row_index])
+            for row_index, ma_anh in enumerate(batch["image_id"]):
+                du_doan = int(predicted_classes[row_index])
                 actual = int(targets[row_index].detach().cpu())
                 predictions_rows.append(
                     {
-                        "image_id": image_id,
+                        "image_id": ma_anh,
                         "target_id": actual,
                         "target_category": MMOTU_8_CLASSES[actual],
-                        "predicted_id": predicted,
-                        "predicted_category": MMOTU_8_CLASSES[predicted],
-                        "predicted_probability": float(probabilities[row_index, predicted]),
+                        "predicted_id": du_doan,
+                        "predicted_category": MMOTU_8_CLASSES[du_doan],
+                        "predicted_probability": float(probabilities[row_index, du_doan]),
                     }
                 )
     joined_logits = torch.cat(all_logits)
@@ -342,14 +342,14 @@ def train_classifier(
         torch.cuda.manual_seed_all(seed)
         torch.backends.cudnn.benchmark = True
 
-    train_records = parse_class_labels(train_labels, images_dir)
-    val_records = parse_class_labels(val_labels, images_dir)
-    split_audit = validate_image_level_partitions(train_records, val_records)
-    train_dataset = MMOTUClassificationDataset(train_records, image_size=image_size, is_train=True)
-    val_dataset = MMOTUClassificationDataset(val_records, image_size=image_size, is_train=False)
-    train_counts = Counter(record["label"] for record in train_records)
+    danh_sach_ban_ghi_huan_luyen = parse_class_labels(train_labels, images_dir)
+    danh_sach_ban_ghi_kiem_dinh = parse_class_labels(val_labels, images_dir)
+    split_audit = validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, danh_sach_ban_ghi_kiem_dinh)
+    tap_du_lieu_huan_luyen = MMOTUClassificationDataset(danh_sach_ban_ghi_huan_luyen, image_size=image_size, is_train=True)
+    tap_du_lieu_kiem_dinh = MMOTUClassificationDataset(danh_sach_ban_ghi_kiem_dinh, image_size=image_size, is_train=False)
+    train_counts = Counter(record["label"] for record in danh_sach_ban_ghi_huan_luyen)
     class_weights = torch.tensor(
-        [len(train_records) / (len(MMOTU_8_CLASSES) * train_counts[index]) for index in range(len(MMOTU_8_CLASSES))],
+        [len(danh_sach_ban_ghi_huan_luyen) / (len(MMOTU_8_CLASSES) * train_counts[index]) for index in range(len(MMOTU_8_CLASSES))],
         dtype=torch.float32,
     )
 
@@ -357,16 +357,16 @@ def train_classifier(
     sampler = None
     if balanced_sampling:
         sample_weights = torch.tensor(
-            [1.0 / train_counts[record["label"]] for record in train_records], dtype=torch.double
+            [1.0 / train_counts[record["label"]] for record in danh_sach_ban_ghi_huan_luyen], dtype=torch.double
         )
         sampler = WeightedRandomSampler(
             sample_weights,
-            num_samples=len(train_records),
+            num_samples=len(danh_sach_ban_ghi_huan_luyen),
             replacement=True,
             generator=generator,
         )
     train_loader = DataLoader(
-        train_dataset,
+        tap_du_lieu_huan_luyen,
         batch_size=batch_size,
         shuffle=sampler is None,
         sampler=sampler,
@@ -375,31 +375,31 @@ def train_classifier(
         generator=generator,
     )
     val_loader = DataLoader(
-        val_dataset,
+        tap_du_lieu_kiem_dinh,
         batch_size=batch_size,
         shuffle=False,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
     )
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_classifier_model(pretrained=pretrained).to(device)
+    mo_hinh = build_classifier_model(pretrained=pretrained).to(device)
     if freeze_encoder:
-        for name, parameter in model.named_parameters():
+        for name, parameter in mo_hinh.named_parameters():
             parameter.requires_grad = name.startswith("fc.")
     criterion = nn.CrossEntropyLoss(weight=None if balanced_sampling else class_weights.to(device))
     if head_learning_rate is None:
         optimizer = torch.optim.AdamW(
-            [parameter for parameter in model.parameters() if parameter.requires_grad],
+            [parameter for parameter in mo_hinh.parameters() if parameter.requires_grad],
             lr=learning_rate,
             weight_decay=1e-4,
         )
     else:
         encoder_parameters = [
             parameter
-            for name, parameter in model.named_parameters()
+            for name, parameter in mo_hinh.named_parameters()
             if parameter.requires_grad and not name.startswith("fc.")
         ]
-        head_parameters = [parameter for parameter in model.fc.parameters() if parameter.requires_grad]
+        head_parameters = [parameter for parameter in mo_hinh.fc.parameters() if parameter.requires_grad]
         parameter_groups = []
         if encoder_parameters:
             parameter_groups.append({"params": encoder_parameters, "lr": learning_rate})
@@ -420,10 +420,10 @@ def train_classifier(
     best_selection_score = -1.0
     best_epoch = 0
     epochs_without_improvement = 0
-    history: list[dict[str, Any]] = []
+    lich_su: list[dict[str, Any]] = []
     started = time.perf_counter()
     print(
-        f"Image-level MMOTU training: train={len(train_dataset)}, validation={len(val_dataset)}, "
+        f"Image-level MMOTU training: train={len(tap_du_lieu_huan_luyen)}, validation={len(tap_du_lieu_kiem_dinh)}, "
         f"device={device}, gpu={torch.cuda.get_device_name(0) if device.type == 'cuda' else 'none'}, "
         f"batch={batch_size}, image_size={image_size}, balanced_sampling={balanced_sampling}, "
         f"encoder_lr={learning_rate}, head_lr={head_learning_rate or learning_rate}, "
@@ -432,8 +432,8 @@ def train_classifier(
     )
 
     for epoch in range(1, epochs + 1):
-        train_loss, train_metrics, _ = _run_epoch(model, train_loader, criterion, device, optimizer, scaler)
-        val_loss, val_metrics, val_predictions = _run_epoch(model, val_loader, criterion, device)
+        train_loss, train_metrics, _ = _run_epoch(mo_hinh, train_loader, criterion, device, optimizer, scaler)
+        val_loss, val_metrics, danh_sach_du_doan_kiem_dinh = _run_epoch(mo_hinh, val_loader, criterion, device)
         selection_score = val_metrics[selection_metric]
         scheduler.step(selection_score)
         improved = selection_score > best_selection_score
@@ -441,14 +441,14 @@ def train_classifier(
             best_selection_score = selection_score
             best_epoch = epoch
             epochs_without_improvement = 0
-            torch.save(model.state_dict(), best_path)
+            torch.save(mo_hinh.state_dict(), best_path)
             (output_dir / "validation_metrics.json").write_text(
                 json.dumps(val_metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
             )
-            _write_csv(output_dir / "validation_predictions.csv", val_predictions)
+            _write_csv(output_dir / "validation_predictions.csv", danh_sach_du_doan_kiem_dinh)
         else:
             epochs_without_improvement += 1
-        torch.save(model.state_dict(), last_path)
+        torch.save(mo_hinh.state_dict(), last_path)
         record = {
             "epoch": epoch,
             "train_loss": train_loss,
@@ -461,9 +461,9 @@ def train_classifier(
             "learning_rate": optimizer.param_groups[0]["lr"],
             "is_best": improved,
         }
-        history.append(record)
+        lich_su.append(record)
         (output_dir / "training_history.json").write_text(
-            json.dumps(history, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(lich_su, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         print(
             f"epoch={epoch:02d}/{epochs} train_loss={train_loss:.4f} "
@@ -504,8 +504,8 @@ def train_classifier(
         "train_label_file_sha256": _sha256_file(Path(train_labels)),
         "validation_label_file": str(Path(val_labels).resolve()),
         "validation_label_file_sha256": _sha256_file(Path(val_labels)),
-        "train_count": len(train_records),
-        "validation_count": len(val_records),
+        "train_count": len(danh_sach_ban_ghi_huan_luyen),
+        "validation_count": len(danh_sach_ban_ghi_kiem_dinh),
         "validation_role": "model selection partition; not an independent or patient-level clinical test",
         "test_split_used": False,
         "patient_identity_available": False,
@@ -515,7 +515,7 @@ def train_classifier(
         "gpu_name": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
         "batch_size": batch_size,
         "epochs_requested": epochs,
-        "epochs_completed": len(history),
+        "epochs_completed": len(lich_su),
         "best_epoch": best_epoch,
         "best_selection_metric": selection_metric,
         "best_selection_score": best_selection_score,

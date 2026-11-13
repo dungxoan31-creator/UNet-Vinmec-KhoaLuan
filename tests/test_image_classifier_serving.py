@@ -2,16 +2,16 @@ import cv2
 import numpy as np
 import torch
 
-from backend.services.image_classifier import ResearchImageClassifier, classification_tensor, CHECKSUM
 from ai_training.train_classifier_8class import MMOTUClassificationDataset
+from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier, classification_tensor
 
 
 def test_classification_preprocessing_matches_training(tmp_path):
-    image = np.random.default_rng(42).integers(0, 256, (180, 320, 3), dtype=np.uint8)
-    path = tmp_path / 'synthetic.png'
-    cv2.imwrite(str(path), image)
-    dataset = MMOTUClassificationDataset([{'image_path': str(path), 'label': 0, 'image_id': 'synthetic'}], image_size=256)
-    assert torch.equal(classification_tensor(image)[0], dataset[0]['image'])
+    anh = np.random.default_rng(42).integers(0, 256, (180, 320, 3), dtype=np.uint8)
+    duong_dan = tmp_path / 'synthetic.png'
+    cv2.imwrite(str(duong_dan), anh)
+    tap_du_lieu = MMOTUClassificationDataset([{'image_path': str(duong_dan), 'label': 0, 'image_id': 'synthetic'}], image_size=256)
+    assert torch.equal(classification_tensor(anh)[0], tap_du_lieu[0]['image'])
 
 
 def test_real_checkpoint_predicts_finite_eight_class_distribution():
@@ -35,32 +35,34 @@ def test_wrong_checksum_is_rejected(monkeypatch):
 
 def test_prediction_api_persists_classification_and_case_reopens_it(doctor_access, active_case_lease, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from backend.app.config import model_registry
     from backend.app.main import app
-    from backend.db.database import SessionLocal, PredictionModel
-    from tests.helpers.fixture_factory import create_test_study, create_test_image
+    from backend.db.database import PredictionModel, SessionLocal
+    from tests.helpers.fixture_factory import create_test_image, create_test_study
     from tests.helpers.synthetic_inference import enable_synthetic_inference
 
     enable_synthetic_inference(monkeypatch, model_registry)
-    path = tmp_path / 'synthetic.png'
-    cv2.imwrite(str(path), np.random.default_rng(5).integers(20,180,(256,320),dtype=np.uint8))
+    duong_dan = tmp_path / 'synthetic.png'
+    cv2.imwrite(str(duong_dan), np.random.default_rng(5).integers(20,180,(256,320),dtype=np.uint8))
     with SessionLocal() as db:
         study = create_test_study(db, facility_id='FAC-DEFAULT-TEST')
-        image = create_test_image(db, study.id, raw_path=str(path))
-        study_id, image_id = study.id, image.id
+        anh = create_test_image(db, study.id, raw_path=str(duong_dan))
+        study_id, ma_anh = study.id, anh.id
     with TestClient(app) as client:
         lease = active_case_lease(client, study_id)
-        response = client.post('/api/predict/'+image_id, headers={
+        phan_hoi = client.post('/api/predict/'+ma_anh, headers={
             'X-Case-Lease-Token': lease['lease_token'],
             'X-Case-Page-Instance-Id': lease['page_instance_id'],
+            'X-Case-Expected-Revision': '0',
         })
-        assert response.status_code == 200, response.text
-        result = response.json()
-        classification = result['ai_diagnosis']
-        assert classification['status'] in {'PREDICTED','ABSTAIN'}, classification
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        result = phan_hoi.json()
+        phan_loai = result['ai_diagnosis']
+        assert phan_loai['status'] in {'PREDICTED','ABSTAIN'}, phan_loai
         with SessionLocal() as db:
             saved = db.get(PredictionModel, result['prediction_id'])
-            assert saved.response_extras_json['ai_diagnosis'] == classification
+            assert saved.response_extras_json['ai_diagnosis'] == phan_loai
         reopened = client.get('/api/cases/'+study_id)
         assert reopened.status_code == 200, reopened.text
-        assert reopened.json()['images'][0]['prediction']['ai_diagnosis'] == classification
+        assert reopened.json()['images'][0]['prediction']['ai_diagnosis'] == phan_loai

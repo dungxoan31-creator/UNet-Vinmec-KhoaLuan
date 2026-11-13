@@ -12,6 +12,7 @@ from backend.db.database import AuditLogModel, ImageModel, RegionAssignmentBatch
 from backend.services.case_lease_service import require_active_case_lease
 from backend.services.inference_engine import InferenceEngine
 from backend.services.lesion_reconciliation import MAX_TRACKS, propose_component_links, review_component_candidates
+from backend.services.user_roles import has_role
 
 
 class RegionAssignment(BaseModel):
@@ -50,24 +51,24 @@ def verified_previous_regions(db, batch, image_id):
         assignments = snapshot["assignments"]
         if not isinstance(assignments, list) or len(assignments) != len(previous["components"]):
             raise ValueError("Incomplete snapshot")
-        _count, labels, _stats, _centroids = cv2.connectedComponentsWithStats(previous_mask, connectivity=8)
-        old_regions, indices = {}, set()
+        _count, danh_sach_nhan, _stats, _centroids = cv2.connectedComponentsWithStats(previous_mask, connectivity=8)
+        danh_sach_vung_cu, indices = {}, set()
         for row in assignments:
             index = row["component_index"]
-            region_id = str(uuid.UUID(row["region_id"]))
-            if type(index) is not int or index in indices or region_id in old_regions:
+            ma_vung = str(uuid.UUID(row["region_id"]))
+            if type(index) is not int or index in indices or ma_vung in danh_sach_vung_cu:
                 raise ValueError("Duplicate component or region")
             indices.add(index)
-            old_regions[region_id] = (labels == index).astype("uint8")
+            danh_sach_vung_cu[ma_vung] = (danh_sach_nhan == index).astype("uint8")
         if indices != {item["component_index"] for item in previous["components"]}:
             raise ValueError("Component mismatch")
-        return old_regions
+        return danh_sach_vung_cu
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError) as exc:
         raise HTTPException(409, "Không thể xác minh snapshot vùng trước đó; cần rà soát lại.") from exc
 
 
 def confirm_regions(db, study_id, image_id, review_id, request, user):
-    if user.role != "DOCTOR":
+    if not has_role(user, "DOCTOR"):
         raise HTTPException(403, "Chỉ bác sĩ được xác nhận vùng.")
     content = request.model_dump(mode="json", exclude={"lease_token", "page_instance_id"})
     if not content["retired_region_ids"]:
@@ -92,20 +93,20 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
         return replay(existing)
     if not request.confirmed:
         raise HTTPException(422, "Cần xác nhận của bác sĩ.")
-    image = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    review = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if image else None
-    if review is None:
+    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
+    ban_xem_xet = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if anh else None
+    if ban_xem_xet is None:
         raise HTTPException(404, "Không tìm thấy bản rà soát của ảnh trong ca.")
     require_active_case_lease(db, study_id, user, request.lease_token, request.page_instance_id, allow_reviewed=True)
     study = db.get(StudyModel, study_id)
     if study.review_revision != request.expected_revision:
         return revision_conflict()
-    latest_review = (db.query(ReviewModel).filter_by(image_id=image_id)
+    ban_xem_xet_moi_nhat = (db.query(ReviewModel).filter_by(image_id=image_id)
                      .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc()).first())
-    if latest_review.id != review_id:
+    if ban_xem_xet_moi_nhat.id != review_id:
         raise HTTPException(409, "Bản rà soát của ảnh đã thay đổi.")
     try:
-        candidates = review_component_candidates(InferenceEngine.rle_to_mask(review.verified_mask_rle))
+        candidates = review_component_candidates(InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle))
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(422, "Không thể phân tích mask của bản rà soát.") from exc
     if candidates["mask_sha256"] != request.mask_sha256:
@@ -151,23 +152,23 @@ def confirm_regions(db, study_id, image_id, review_id, request, user):
 
 def region_proposals(db, study_id, image_id, review_id):
     """Compare the latest confirmed snapshot to the latest review; never persist links."""
-    image = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    review = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if image else None
-    if review is None:
+    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
+    ban_xem_xet = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if anh else None
+    if ban_xem_xet is None:
         raise HTTPException(404, "Không tìm thấy bản rà soát của ảnh trong ca.")
     latest = (db.query(ReviewModel).filter_by(image_id=image_id)
               .order_by(ReviewModel.created_at.desc(), ReviewModel.id.desc()).first())
     if latest.id != review_id:
         raise HTTPException(409, "Bản rà soát của ảnh đã thay đổi.")
     try:
-        current_mask = InferenceEngine.rle_to_mask(review.verified_mask_rle)
+        current_mask = InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle)
         current = review_component_candidates(current_mask)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(422, "Không thể phân tích mask của bản rà soát.") from exc
     batch = (db.query(RegionAssignmentBatchModel).filter_by(study_id=study_id, image_id=image_id)
              .order_by(RegionAssignmentBatchModel.review_revision.desc()).first())
-    old_regions = verified_previous_regions(db, batch, image_id) if batch else {}
-    result = propose_component_links(old_regions, current_mask)
+    danh_sach_vung_cu = verified_previous_regions(db, batch, image_id) if batch else {}
+    result = propose_component_links(danh_sach_vung_cu, current_mask)
     return {"study_id": study_id, "image_id": image_id, "review_id": review_id,
             "mask_sha256": current["mask_sha256"], "algorithm": current["algorithm"],
             "previous_review_id": batch.review_id if batch else None,

@@ -34,20 +34,20 @@ def test_case_setup():
     from backend.db import database
     db = next(database.get_db())
     try:
-        facility = db.query(database.FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
-        if not facility:
-            facility = database.FacilityModel(
+        co_so = db.query(database.FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
+        if not co_so:
+            co_so = database.FacilityModel(
                 id="FAC-DEFAULT-TEST",
                 facility_code="FAC-DEF-TEST",
                 name="Default Test Facility",
                 is_active=True,
             )
-            db.add(facility)
+            db.add(co_so)
             db.commit()
 
-        doctor = db.query(database.UserModel).filter_by(username="doctor").first()
-        if doctor and doctor.facility_id != "FAC-DEFAULT-TEST":
-            doctor.facility_id = "FAC-DEFAULT-TEST"
+        bac_si = db.query(database.UserModel).filter_by(username="doctor").first()
+        if bac_si and bac_si.facility_id != "FAC-DEFAULT-TEST":
+            bac_si.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
         other_doctor = db.query(database.UserModel).filter_by(username="bacsi").first()
@@ -55,20 +55,20 @@ def test_case_setup():
             other_doctor.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        admin = db.query(database.UserModel).filter_by(username="admin").first()
-        if admin:
-            admin.is_global_admin = True
-            admin.facility_id = "FAC-DEFAULT-TEST"
+        quan_tri_vien = db.query(database.UserModel).filter_by(username="admin").first()
+        if quan_tri_vien:
+            quan_tri_vien.is_global_admin = True
+            quan_tri_vien.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        patient = database.PatientModel(
+        benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
             anonymized_pid=f"TEST_HITL_{uuid.uuid4().hex[:8]}",
         )
-        db.add(patient)
+        db.add(benh_nhan)
         study = database.StudyModel(
             id=str(uuid.uuid4()),
-            patient_id=patient.id,
+            patient_id=benh_nhan.id,
             study_code="STUDY_HITL_001",
             study_date="2026-10-16",
             status="ANALYZED",
@@ -117,12 +117,12 @@ def test_case_setup():
 
         from backend.services.case_lease_service import acquire_case_lease
 
-        doctor = db.query(database.UserModel).filter_by(username="doctor").one()
+        bac_si = db.query(database.UserModel).filter_by(username="doctor").one()
         page_instance_id = f"test-page-{uuid.uuid4().hex}"
         lease = acquire_case_lease(
             db,
             study.id,
-            doctor,
+            bac_si,
             f"test-tab-{uuid.uuid4().hex}",
             page_instance_id,
             None,
@@ -544,10 +544,10 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
     from backend.db.database import HITLEventModel, SessionLocal
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "LIMIT_RACE"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "LIMIT_RACE"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
@@ -560,7 +560,7 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
                 event_id=str(uuid.uuid4()),
                 session_id=session_id,
                 task_id=str(uuid.uuid4()),
-                image_id=case["img_l_id"],
+                image_id=ca_benh["img_l_id"],
                 seq=1,
                 event_type="PREDICTION_VIEWED",
                 client_utc="2026-10-29T12:00:00Z",
@@ -589,7 +589,7 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
                         event_id=str(uuid.uuid4()),
                         session_id=session_id,
                         task_id=str(uuid.uuid4()),
-                        image_id=case["img_l_id"],
+                        image_id=ca_benh["img_l_id"],
                         seq=1,
                         event_type="PREDICTION_VIEWED",
                         client_utc="2026-10-29T12:00:00Z",
@@ -604,14 +604,14 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
         return claim_lock(db, session)
 
     monkeypatch.setattr(hitl, "_claim_hitl_session_for_append", append_one_concurrent_event_before_claim)
-    response = client.post(
+    phan_hoi = client.post(
         f"/api/hitl/sessions/{session_id}/events",
         json={
             "events": [
                 {
                     "event_id": str(uuid.uuid4()),
                     "task_id": str(uuid.uuid4()),
-                    "image_id": case["img_l_id"],
+                    "image_id": ca_benh["img_l_id"],
                     "seq": 1,
                     "event_type": "PREDICTION_VIEWED",
                     "client_utc": "2026-10-29T12:00:01Z",
@@ -624,7 +624,7 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
     )
 
     assert injected is True
-    assert response.status_code == 422, response.text
+    assert phan_hoi.status_code == 422, phan_hoi.text
     with SessionLocal() as db:
         assert db.query(HITLEventModel).filter_by(session_id=session_id).count() == 10000
 
@@ -643,10 +643,10 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
     from backend.db.database import HITLEventModel, SessionLocal
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "INTEGRITY_RECOVERY"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "INTEGRITY_RECOVERY"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
@@ -654,7 +654,7 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
     event = {
         "event_id": str(uuid.uuid4()),
         "task_id": str(uuid.uuid4()),
-        "image_id": case["img_l_id"],
+        "image_id": ca_benh["img_l_id"],
         "seq": 1,
         "event_type": "PREDICTION_VIEWED",
         "client_utc": "2026-10-29T12:10:00Z",
@@ -707,7 +707,7 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
         return original_commit(db)
 
     monkeypatch.setattr(Session, "commit", commit_with_concurrent_integrity_failure)
-    response = client.post(
+    phan_hoi = client.post(
         f"/api/hitl/sessions/{session_id}/events",
         json={"events": [event]},
         headers=auth_tokens["doctor"],
@@ -715,12 +715,12 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
 
     assert injected is True
     if concurrent_winner_committed:
-        assert response.status_code == 200, response.text
-        assert response.json()["accepted_count"] == 0
-        assert response.json()["duplicate_count"] == 1
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        assert phan_hoi.json()["accepted_count"] == 0
+        assert phan_hoi.json()["duplicate_count"] == 1
         expected_count = 1
     else:
-        assert response.status_code == 409, response.text
+        assert phan_hoi.status_code == 409, phan_hoi.text
         expected_count = 0
     with SessionLocal() as db:
         assert db.query(HITLEventModel).filter_by(session_id=session_id).count() == expected_count
@@ -732,10 +732,10 @@ def test_terminal_hitl_session_rejects_new_events(auth_tokens, test_case_setup, 
     from backend.db.database import HITLEventModel, HITLSessionModel, SessionLocal
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "TERMINAL_TEST"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "TERMINAL_TEST"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
@@ -745,7 +745,7 @@ def test_terminal_hitl_session_rejects_new_events(auth_tokens, test_case_setup, 
             {
                 "event_id": str(uuid.uuid4()),
                 "task_id": str(uuid.uuid4()),
-                "image_id": case["img_l_id"],
+                "image_id": ca_benh["img_l_id"],
                 "seq": 1,
                 "event_type": "PREDICTION_VIEWED",
                 "client_utc": "2026-10-21T12:00:00Z",
@@ -774,12 +774,12 @@ def test_terminal_hitl_session_rejects_new_events(auth_tokens, test_case_setup, 
     assert replay.json()["duplicate_count"] == 1
     payload["events"][0]["event_id"] = str(uuid.uuid4())
     payload["events"][0]["seq"] = 2
-    response = client.post(
+    phan_hoi = client.post(
         f"/api/hitl/sessions/{session_id}/events",
         json=payload,
         headers=auth_tokens["doctor"],
     )
-    assert response.status_code == 409
+    assert phan_hoi.status_code == 409
     with SessionLocal() as db:
         assert db.query(HITLEventModel).filter_by(session_id=session_id).count() == 1
 
@@ -792,14 +792,14 @@ def test_review_batch_cannot_reopen_terminal_hitl_session(
     from backend.db.database import HITLSessionModel, ReviewModel, SessionLocal, StudyModel
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     lease = {
-        "lease_token": case["lease_token"],
-        "page_instance_id": case["page_instance_id"],
+        "lease_token": ca_benh["lease_token"],
+        "page_instance_id": ca_benh["page_instance_id"],
     }
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "TERMINAL_REVIEW_TEST"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "TERMINAL_REVIEW_TEST"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
@@ -810,39 +810,39 @@ def test_review_batch_cannot_reopen_terminal_hitl_session(
         db.commit()
 
     request_id = str(uuid.uuid4())
-    empty_mask = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
-    response = client.post(
+    mat_na_rong = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
+    phan_hoi = client.post(
         "/api/reviews/batch",
         json={
-            "study_id": case["study_id"],
+            "study_id": ca_benh["study_id"],
             "expected_revision": 0,
             "request_id": request_id,
             **lease,
             "hitl_session_id": session_id,
             "reviews": [
                 {
-                    "image_id": case["img_l_id"],
-                    "prediction_id": case["pred_l_id"],
+                    "image_id": ca_benh["img_l_id"],
+                    "prediction_id": ca_benh["pred_l_id"],
                     "doctor_action": "ACCEPTED_RAW",
-                    "verified_mask_rle": empty_mask,
+                    "verified_mask_rle": mat_na_rong,
                 },
                 {
-                    "image_id": case["img_r_id"],
-                    "prediction_id": case["pred_r_id"],
+                    "image_id": ca_benh["img_r_id"],
+                    "prediction_id": ca_benh["pred_r_id"],
                     "doctor_action": "ACCEPTED_RAW",
-                    "verified_mask_rle": empty_mask,
+                    "verified_mask_rle": mat_na_rong,
                 },
             ],
         },
         headers=auth_tokens["doctor"],
     )
-    assert response.status_code == 409
+    assert phan_hoi.status_code == 409
     with SessionLocal() as db:
         session = db.get(HITLSessionModel, session_id)
-        study = db.get(StudyModel, case["study_id"])
+        study = db.get(StudyModel, ca_benh["study_id"])
         assert session.status == terminal_status
         assert study.review_revision == 0
-        assert db.query(ReviewModel).filter_by(image_id=case["img_l_id"]).count() == 0
+        assert db.query(ReviewModel).filter_by(image_id=ca_benh["img_l_id"]).count() == 0
 
 
 def test_hitl_session_cannot_be_linked_to_multiple_review_batches(
@@ -852,39 +852,39 @@ def test_hitl_session_cannot_be_linked_to_multiple_review_batches(
     from backend.db.database import HITLSessionModel, ReviewBatchModel, SessionLocal, StudyModel
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     lease = {
-        "lease_token": case["lease_token"],
-        "page_instance_id": case["page_instance_id"],
+        "lease_token": ca_benh["lease_token"],
+        "page_instance_id": ca_benh["page_instance_id"],
     }
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "SINGLE_BATCH_TEST"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "SINGLE_BATCH_TEST"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
     session_id = created.json()["id"]
-    empty_mask = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
+    mat_na_rong = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
 
     def batch_payload(expected_revision, request_id):
         return {
-            "study_id": case["study_id"],
+            "study_id": ca_benh["study_id"],
             "expected_revision": expected_revision,
             "request_id": request_id,
             **lease,
             "hitl_session_id": session_id,
             "reviews": [
                 {
-                    "image_id": case["img_l_id"],
-                    "prediction_id": case["pred_l_id"],
+                    "image_id": ca_benh["img_l_id"],
+                    "prediction_id": ca_benh["pred_l_id"],
                     "doctor_action": "ACCEPTED_RAW",
-                    "verified_mask_rle": empty_mask,
+                    "verified_mask_rle": mat_na_rong,
                 },
                 {
-                    "image_id": case["img_r_id"],
-                    "prediction_id": case["pred_r_id"],
+                    "image_id": ca_benh["img_r_id"],
+                    "prediction_id": ca_benh["pred_r_id"],
                     "doctor_action": "ACCEPTED_RAW",
-                    "verified_mask_rle": empty_mask,
+                    "verified_mask_rle": mat_na_rong,
                 },
             ],
         }
@@ -910,11 +910,11 @@ def test_hitl_session_cannot_be_linked_to_multiple_review_batches(
     assert second_response.status_code == 409
     with SessionLocal() as db:
         session = db.get(HITLSessionModel, session_id)
-        study = db.get(StudyModel, case["study_id"])
+        study = db.get(StudyModel, ca_benh["study_id"])
         assert session.review_batch_id == first_batch_id
         assert session.status == "INCOMPLETE"
         assert study.review_revision == 1
-        assert db.query(ReviewBatchModel).filter_by(study_id=case["study_id"]).count() == 1
+        assert db.query(ReviewBatchModel).filter_by(study_id=ca_benh["study_id"]).count() == 1
 
 
 def test_stale_hitl_session_snapshot_cannot_claim_new_events(auth_tokens, test_case_setup):
@@ -992,10 +992,10 @@ def test_session_abort_must_be_last_event_in_batch(auth_tokens, test_case_setup)
     from backend.db.database import HITLEventModel, HITLSessionModel, SessionLocal
 
     client = TestClient(app)
-    case = test_case_setup
+    ca_benh = test_case_setup
     created = client.post(
         "/api/hitl/sessions",
-        json={"study_id": case["study_id"], "participant_code": "ABORT_ORDER_TEST"},
+        json={"study_id": ca_benh["study_id"], "participant_code": "ABORT_ORDER_TEST"},
         headers=auth_tokens["doctor"],
     )
     assert created.status_code == 200, created.text
@@ -1006,7 +1006,7 @@ def test_session_abort_must_be_last_event_in_batch(auth_tokens, test_case_setup)
             {
                 "event_id": str(uuid.uuid4()),
                 "task_id": task_id,
-                "image_id": case["img_l_id"],
+                "image_id": ca_benh["img_l_id"],
                 "seq": 1,
                 "event_type": "SESSION_ABORTED",
                 "client_utc": "2026-10-21T12:00:00Z",
@@ -1016,7 +1016,7 @@ def test_session_abort_must_be_last_event_in_batch(auth_tokens, test_case_setup)
             {
                 "event_id": str(uuid.uuid4()),
                 "task_id": task_id,
-                "image_id": case["img_l_id"],
+                "image_id": ca_benh["img_l_id"],
                 "seq": 2,
                 "event_type": "PREDICTION_VIEWED",
                 "client_utc": "2026-10-21T12:00:01Z",
@@ -1025,12 +1025,12 @@ def test_session_abort_must_be_last_event_in_batch(auth_tokens, test_case_setup)
             },
         ]
     }
-    response = client.post(
+    phan_hoi = client.post(
         f"/api/hitl/sessions/{session_id}/events",
         json=payload,
         headers=auth_tokens["doctor"],
     )
-    assert response.status_code == 409
+    assert phan_hoi.status_code == 409
     with SessionLocal() as db:
         session = db.get(HITLSessionModel, session_id)
         assert session.status == "IN_PROGRESS"

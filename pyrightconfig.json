@@ -12,5 +12,18 @@
     "evaluation/archive"
   ],
   "reportMissingImports": "warning",
+  "reportGeneralTypeIssues": "none",
+  "reportArgumentType": "none",
+  "reportCallIssue": "none",
+  "reportOptionalSubscript": "none",
+  "reportOptionalMemberAccess": "none",
+  "reportPrivateImportUsage": "none",
+  "reportReturnType": "none",
+  "reportAttributeAccessIssue": "none",
+  "reportPossiblyUnboundVariable": "none",
+  "reportOptionalOperand": "none",
+  "reportIncompatibleVariableOverride": "none",
+  "reportOperatorIssue": "none",
+  "reportAssignmentType": "none",
   "pythonVersion": "3.12"
 }

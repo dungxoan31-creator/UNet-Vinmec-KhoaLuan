@@ -1,5 +1,41 @@
 import { request } from "./api.js";
-import { $, $$, esc, errorBox, loading } from "./ui.js";
+import { $, esc, errorBox, loading } from "./ui.js";
+
+const REPORT_REFRESH_INTERVAL_MS = 5000;
+
+export function startAdminReportsAutoRefresh(
+  refresh,
+  { isConnected, isVisible },
+  timers = globalThis,
+) {
+  let inFlight = false;
+  let stopped = false;
+  let intervalId;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    timers.clearInterval(intervalId);
+  };
+
+  intervalId = timers.setInterval(async () => {
+    if (!isConnected()) {
+      stop();
+      return;
+    }
+    if (!isVisible() || inFlight) return;
+
+    inFlight = true;
+    try {
+      await refresh();
+    } catch (error) {
+      console.error("Admin reports auto-refresh failed", error);
+    } finally {
+      inFlight = false;
+    }
+  }, REPORT_REFRESH_INTERVAL_MS);
+
+  return stop;
+}
 
 export function formatAdminMetric(value, unit = "") {
   return typeof value === "number" && Number.isFinite(value)
@@ -42,27 +78,21 @@ export function renderExecutiveMetrics(summary) {
   `;
 }
 
-export function renderChartDrilldownButton({ type, value, label, count, percentage, color, selected }) {
-  const dataAttribute = type === "ORADS" ? "data-orads" : "data-lesion";
-  const context = type === "ORADS" ? `${value} (${label})` : value;
-  const percentageLabel = percentage === null ? "tỷ lệ chưa có số liệu" : `${percentage}%`;
+export function renderAggregateBar({ value, label: nhan, count, percentage, color }) {
+  const percentageLabel = percentage === null ? "Chưa có tỷ lệ" : `${percentage}%`;
   return `
-    <button type="button" class="chart-drilldown-row" ${dataAttribute}="${esc(value)}"
-      aria-pressed="${selected ? "true" : "false"}"
-      aria-label="Lọc danh sách ca theo ${esc(context)}, ${count} ca, ${percentageLabel}"
-      title="Bấm để lọc ca ${esc(value)}"
-      style="cursor:pointer; display:block; width:100%; text-align:left; color:inherit; font:inherit; padding:6px 8px; border-radius:6px; border:1px solid ${selected ? (type === "ORADS" ? "#0284c7" : "#8b5cf6") : "transparent"}; background:${selected ? (type === "ORADS" ? "#f0f9ff" : "#faf5ff") : "transparent"}; transition:all 0.15s ease;">
+    <div style="display:block; width:100%; padding:6px 8px;">
       <span style="display:flex; justify-content:space-between; margin-bottom:3px; font-size:12.5px;">
         <span style="font-weight:600; display:inline-flex; align-items:center; gap:6px;">
           <span aria-hidden="true" style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${color};"></span>
-          ${esc(value)} ${label ? `<small class="muted" style="font-weight:400;">(${esc(label)})</small>` : ""}
+          ${esc(value)} ${nhan ? `<small class="muted" style="font-weight:400;">(${esc(nhan)})</small>` : ""}
         </span>
         <span style="font-weight:700;">${count} ca (${percentageLabel})</span>
       </span>
       <span aria-hidden="true" style="display:block; background:#e2e8f0; height:7px; border-radius:4px; overflow:hidden;">
         <span style="display:block; width:${percentage ?? 0}%; background:${color}; height:100%;"></span>
       </span>
-    </button>
+    </div>
   `;
 }
 
@@ -75,6 +105,7 @@ export async function renderReports(target) {
 
     // Palette & Labels
     const oradsBadges = {
+      "O-RADS 0": { color: "#64748b", label: "Đánh giá chưa đầy đủ do yếu tố kỹ thuật" },
       "O-RADS 1": { color: "#10b981", label: "Sinh lý / Bình thường" },
       "O-RADS 2": { color: "#0284c7", label: "Lành tính cao (<1%)" },
       "O-RADS 3": { color: "#f59e0b", label: "Nguy cơ thấp (1–<10%)" },
@@ -118,15 +149,16 @@ export async function renderReports(target) {
       days: "",
       status: "",
       doctor_id: "",
-      chartFilter: { type: null, value: null, label: null },
     };
+    let lastDoctorStatsSnapshot = JSON.stringify(initialDoctors);
+    let lastSuccessfulUpdate = null;
 
     // Build Base Layout
     target.innerHTML = `
       <!-- TOP BANNER -->
       <div class="banner info" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
         <div>
-          <strong style="font-size:15px; letter-spacing:0.02em;">BÁO CÁO QUẢN TRỊ & THỐNG KÊ LÂM SÀNG (MIS EXECUTIVE BI DASHBOARD)</strong>
+          <strong style="font-size:15px; letter-spacing:0.02em;">BÁO CÁO QUẢN TRỊ & SỐ LIỆU TỔNG HỢP</strong>
           <p class="small muted" style="margin:2px 0 0 0;" id="lastUpdateText">Đang tải số liệu mới nhất từ máy chủ...</p>
         </div>
         <div class="actions" style="display:flex; align-items:center; gap:8px;">
@@ -192,28 +224,7 @@ export async function renderReports(target) {
         ${loading()}
       </div>
 
-      <!-- 3. DRILL-DOWN DATA GRID (MASTER-DETAIL INTERACTIVE SECTION) -->
-      <section class="panel" id="drilldownSection" style="margin-top:20px;">
-        <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <div>
-            <h2 id="drilldownTitle" style="display:inline-flex; align-items:center; gap:8px; margin:0;">
-              Danh sách Ca khám chi tiết
-            </h2>
-            <small class="muted" id="drilldownSubtitle" style="display:block; margin-top:2px;">
-              Dữ liệu tra cứu chi tiết; nhấp vào các thanh biểu đồ ở trên để lọc tức thì.
-            </small>
-          </div>
-          <div class="actions" style="display:flex; align-items:center; gap:8px;">
-            <button class="btn small quiet" id="clearChartFilterBtn" type="button" style="display:none;">✕ Xóa lọc biểu đồ</button>
-            <a class="btn small" id="exportFilteredCsvBtn" href="/api/admin/reports/cases/export-csv" download="filtered_cases.csv">Xuất CSV danh sách</a>
-          </div>
-        </div>
-        <div class="table-responsive-box" id="drilldownTableContainer">
-          ${loading()}
-        </div>
-      </section>
-
-      <!-- 4. DOCTOR PRODUCTIVITY & CONSENSUS TABLE -->
+      <!-- 3. DOCTOR PRODUCTIVITY & CONSENSUS TABLE -->
       <section class="panel" style="margin-top:20px;">
         <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center;">
           <div>
@@ -229,7 +240,7 @@ export async function renderReports(target) {
         </div>
       </section>
 
-      <!-- 5. ULTRASOUND EQUIPMENT QUALITY CONTROL SUMMARY -->
+      <!-- 4. ULTRASOUND EQUIPMENT QUALITY CONTROL SUMMARY -->
       <section class="panel" style="margin-top:20px;">
         <div class="panel-head">
           <h2 style="margin:0;">Kiểm soát Chất lượng Ảnh & Thiết bị Siêu âm</h2>
@@ -257,7 +268,6 @@ export async function renderReports(target) {
               <th style="padding:10px 12px; text-align:center;">Chỉnh sửa</th>
               <th style="padding:10px 12px; text-align:center;">Từ chối</th>
               <th style="padding:10px 12px;">Tỷ lệ đồng thuận AI</th>
-              <th style="padding:10px 12px; text-align:right;">Thời gian TB</th>
               <th style="padding:10px 12px; text-align:right;">Hoạt động cuối</th>
             </tr>
           </thead>
@@ -282,7 +292,6 @@ export async function renderReports(target) {
                   </div>
                   <small class="muted">${d.signed_count} lượt rà soát</small>
                 </td>
-                <td style="padding:10px 12px; text-align:right;">${formatAdminMetric(d.avg_review_seconds, "s")}<small class="muted">${d.review_duration_count ?? 0} lượt</small></td>
                 <td style="padding:10px 12px; text-align:right; font-size:12px;" class="muted">${esc(d.last_active)}</td>
               </tr>
             `).join("")}
@@ -291,116 +300,52 @@ export async function renderReports(target) {
       `;
     }
 
-    // Function: Load Drill-down Cases Table
-    const loadDrilldownCases = async () => {
-      const container = $("#drilldownTableContainer", target);
-      const title = $("#drilldownTitle", target);
-      const subtitle = $("#drilldownSubtitle", target);
-      const clearBtn = $("#clearChartFilterBtn", target);
-      const exportBtn = $("#exportFilteredCsvBtn", target);
-
-      container.innerHTML = loading();
-
-      const params = new URLSearchParams();
-      if (state.days) params.set("days", state.days);
-      if (state.status) params.set("status", state.status);
-      if (state.doctor_id) params.set("doctor_id", state.doctor_id);
-
-      if (state.chartFilter.type === "ORADS" && state.chartFilter.value) {
-        params.set("orads", state.chartFilter.value);
-      } else if (state.chartFilter.type === "LESION" && state.chartFilter.value) {
-        params.set("lesion_type", state.chartFilter.value);
-      }
-
-      const qs = params.toString() ? `?${params.toString()}` : "";
-      exportBtn.href = `/api/admin/reports/cases/export-csv${qs}`;
-
-      // Title & Subtitle updates
-      let criteria = [];
-      if (state.days) criteria.push(`${state.days} ngày qua`);
-      if (state.status) criteria.push(state.status === "REVIEWED" ? "Đã ký duyệt" : "Chờ xử lý");
-      if (state.doctor_id) criteria.push(`BS: ${state.doctor_id}`);
-      if (state.chartFilter.label) criteria.push(state.chartFilter.label);
-
-      if (state.chartFilter.label) {
-        title.innerHTML = `Danh sách Ca khám chi tiết · <span style="color:#0284c7; font-weight:700;">${esc(state.chartFilter.label)}</span>`;
-        clearBtn.style.display = "inline-flex";
-      } else {
-        title.textContent = "Danh sách Ca khám chi tiết (Tất cả ca theo bộ lọc)";
-        clearBtn.style.display = "none";
-      }
-
-      subtitle.textContent = criteria.length
-        ? `Đang áp dụng bộ lọc: ${criteria.join(" · ")}. Nhấp vào các dòng để xem hoặc bấm Xuất CSV.`
-        : "Hiển thị toàn bộ ca khám trong cơ sở dữ liệu. Nhấp chuột vào biểu đồ để lọc tức thì.";
-
+    const refreshDoctorStats = async () => {
+      let danhSachBacSi;
       try {
-        const cases = await request(`/api/admin/reports/cases${qs}`);
-        if (!cases || !cases.length) {
-          container.innerHTML = `<div style="text-align:center; padding:36px;" class="muted">Không có ca khám nào khớp với các tiêu chí lọc hiện tại.</div>`;
-          return;
+        danhSachBacSi = await request("/api/admin/doctor-stats");
+      } catch (error) {
+        lastDoctorStatsSnapshot = null;
+        const table = $("#doctorsTableContainer", target);
+        const badge = $("#doctorCountBadge", target);
+        if (table) {
+          table.innerHTML = errorBox(`Không thể tải báo cáo năng suất: ${error.message}`);
+          $("[data-action=retry]", table).onclick = () => refreshDoctorStats();
         }
-
-        container.innerHTML = `
-          <table class="medical-data-table" style="width:100%; border-collapse:collapse;">
-            <thead>
-              <tr style="border-bottom:2px solid var(--vm-border, #e2e8f0); text-align:left;">
-                <th style="padding:10px 12px;">Mã ca</th>
-                <th style="padding:10px 12px;">Đợt khám</th>
-                <th style="padding:10px 12px;">Bác sĩ phụ trách</th>
-                <th style="padding:10px 12px;">Phân tầng O-RADS</th>
-                <th style="padding:10px 12px;">Mặt bệnh / Loại tổn thương</th>
-                <th style="padding:10px 12px; text-align:right;">Kích thước (D1×D2)</th>
-                <th style="padding:10px 12px; text-align:center;">Ngày khám</th>
-                <th style="padding:10px 12px; text-align:center;">Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${cases.map(c => {
-                const badge = oradsBadges[c.orads] || { color: "#64748b", label: "Khác" };
-                const lesionColor = lesionColors[c.lesion_type] || "#475569";
-                return `
-                  <tr style="border-bottom:1px solid var(--vm-border, #f1f5f9);">
-                    <td style="padding:10px 12px; font-weight:600;" class="mono">${esc(c.study_code)}</td>
-                    <td style="padding:10px 12px;">${esc(c.visit_no || "—")}</td>
-                    <td style="padding:10px 12px; font-weight:500;">${esc(c.doctor_name)}</td>
-                    <td style="padding:10px 12px;">
-                      <span style="display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:12px;">
-                        <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${badge.color};"></span>
-                        ${esc(c.orads)}
-                      </span>
-                    </td>
-                    <td style="padding:10px 12px;">
-                      <span style="display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:12px;">
-                        <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${lesionColor};"></span>
-                        ${esc(c.lesion_type)}
-                      </span>
-                    </td>
-                    <td style="padding:10px 12px; text-align:right; font-weight:600;" class="mono">${esc(c.measurements_summary)}</td>
-                    <td style="padding:10px 12px; text-align:center; font-size:12px;" class="muted">${esc(c.study_date)}</td>
-                    <td style="padding:10px 12px; text-align:center;">
-                      <span class="badge" style="background:#f1f5f9; color:#334155; font-size:11px;">${esc(c.status)}</span>
-                    </td>
-                  </tr>
-                `;
-              }).join("")}
-            </tbody>
-          </table>
-        `;
-      } catch (err) {
-        container.innerHTML = errorBox("Lỗi nạp danh sách ca: " + err.message);
+        if (badge) badge.textContent = "Không tải được";
+        throw error;
       }
+      const snapshot = JSON.stringify(danhSachBacSi);
+      if (snapshot === lastDoctorStatsSnapshot) return;
+      lastDoctorStatsSnapshot = snapshot;
+
+      const table = $("#doctorsTableContainer", target);
+      const badge = $("#doctorCountBadge", target);
+      const doctorFilter = $("#filterDoctor", target);
+      if (!table || !badge || !doctorFilter) return;
+
+      table.innerHTML = renderDoctorTable(danhSachBacSi);
+      badge.textContent = `${danhSachBacSi.length} Bác sĩ`;
+      doctorFilter.innerHTML = `<option value="">Tất cả bác sĩ</option>${danhSachBacSi
+        .map((bacSi) => `<option value="${esc(bacSi.doctor_id)}">${esc(bacSi.doctor_name)} (${bacSi.signed_count} ca)</option>`)
+        .join("")}`;
+      doctorFilter.value = state.doctor_id;
     };
 
     // Function: Refresh Dashboard with current filters
-    const refreshDashboard = async () => {
+    let dashboardRequestId = 0;
+    let lastDashboardSnapshot = null;
+    const refreshDashboard = async ({ silent = false } = {}) => {
+      const requestId = ++dashboardRequestId;
       const metricsContainer = $("#metricsContainer", target);
       const chartsContainer = $("#chartsContainer", target);
       const qcContainer = $("#equipmentQcContainer", target);
       const lastUpdateText = $("#lastUpdateText", target);
 
-      metricsContainer.innerHTML = loading();
-      chartsContainer.innerHTML = loading();
+      if (!silent) {
+        metricsContainer.innerHTML = loading();
+        chartsContainer.innerHTML = loading();
+      }
 
       const params = new URLSearchParams();
       if (state.days) params.set("days", state.days);
@@ -411,7 +356,12 @@ export async function renderReports(target) {
 
       try {
         const summary = await request(`/api/admin/analytics/summary${qs}`);
-        lastUpdateText.textContent = `Cập nhật lúc: ${esc(summary.generated_at)} · Toàn bộ chỉ số phản ánh lát cắt dữ liệu đang chọn.`;
+        if (requestId !== dashboardRequestId) return;
+        const { generated_at: generatedAt, ...summaryData } = summary;
+        const snapshot = JSON.stringify(summaryData);
+        lastSuccessfulUpdate = generatedAt || null;
+        lastUpdateText.textContent = `Cập nhật lúc: ${generatedAt ? esc(generatedAt) : "máy chủ chưa ghi nhận thời điểm"} · Tự động cập nhật mỗi 5 giây khi tab đang hiển thị.`;
+        if (snapshot === lastDashboardSnapshot) return;
 
         // 1. RENDER 4 TOP EXECUTIVE METRICS
         metricsContainer.innerHTML = renderExecutiveMetrics(summary);
@@ -424,48 +374,46 @@ export async function renderReports(target) {
         const totalDemoCount = Object.values(summary.demographics || {}).reduce((a, b) => a + b, 0);
 
         chartsContainer.innerHTML = `
-          <!-- CHART 1: ORADS RISK STRATIFICATION (INTERACTIVE) -->
+          <!-- CHART 1: O-RADS AGGREGATE DISTRIBUTION -->
           <section class="panel">
             <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center;">
               <div>
                 <h3 style="margin:0; font-size:14px; font-weight:700;">1. Phân tầng Nguy cơ O-RADS</h3>
-                <small class="muted">Nhấp vào từng thanh để lọc danh sách ca bệnh tương ứng.</small>
+                <small class="muted">Phân bố tổng hợp trong phạm vi bộ lọc hiện tại.</small>
               </div>
-              <span class="badge" style="background:#e0f2fe; color:#0369a1; font-size:11px;">Interactive</span>
+              <span class="badge" style="background:#e0f2fe; color:#0369a1; font-size:11px;">Tổng hợp</span>
             </div>
             <div class="panel-body">
               <div style="display:flex; flex-direction:column; gap:8px;">
                 ${Object.entries(summary.orads_distribution || {}).map(([key, count]) => {
                   const badge = oradsBadges[key] || { color: "#64748b", label: "Khác" };
                   const pct = analyticsShare(count, totalOradsCount);
-                  const isSelected = state.chartFilter.type === "ORADS" && state.chartFilter.value === key;
-                  return renderChartDrilldownButton({
-                    type: "ORADS", value: key, label: badge.label, count,
-                    percentage: pct, color: badge.color, selected: isSelected,
+                  return renderAggregateBar({
+                    value: key, label: badge.label, count,
+                    percentage: pct, color: badge.color,
                   });
                 }).join("")}
               </div>
             </div>
           </section>
 
-          <!-- CHART 2: LESION HISTOPATHOLOGY (INTERACTIVE) -->
+          <!-- CHART 2: LESION AGGREGATE DISTRIBUTION -->
           <section class="panel">
             <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center;">
               <div>
                 <h3 style="margin:0; font-size:14px; font-weight:700;">2. Cơ cấu Mặt bệnh & Loại tổn thương</h3>
-                <small class="muted">Thống kê dịch tễ u buồng trứng; nhấp để xem danh sách ca.</small>
+                <small class="muted">Phân bố tổn thương ở cấp tổng hợp trong phạm vi bộ lọc.</small>
               </div>
-              <span class="badge" style="background:#e0f2fe; color:#0369a1; font-size:11px;">Interactive</span>
+              <span class="badge" style="background:#e0f2fe; color:#0369a1; font-size:11px;">Tổng hợp</span>
             </div>
             <div class="panel-body">
               <div style="display:flex; flex-direction:column; gap:8px;">
                 ${Object.entries(summary.lesion_distribution || {}).map(([key, count]) => {
                   const color = lesionColors[key] || "#64748b";
                   const pct = analyticsShare(count, totalLesionCount);
-                  const isSelected = state.chartFilter.type === "LESION" && state.chartFilter.value === key;
-                  return renderChartDrilldownButton({
-                    type: "LESION", value: key, label: "", count,
-                    percentage: pct, color, selected: isSelected,
+                  return renderAggregateBar({
+                    value: key, label: "", count,
+                    percentage: pct, color,
                   });
                 }).join("")}
               </div>
@@ -603,38 +551,6 @@ export async function renderReports(target) {
           </section>
         `;
 
-        // Bind interactive clicks for Chart 1 (ORADS)
-        $$(".chart-drilldown-row[data-orads]", chartsContainer).forEach((row) => {
-          row.onclick = () => {
-            const val = row.getAttribute("data-orads");
-            if (state.chartFilter.type === "ORADS" && state.chartFilter.value === val) {
-              // Toggle off
-              state.chartFilter = { type: null, value: null, label: null };
-            } else {
-              state.chartFilter = { type: "ORADS", value: val, label: `Phân tầng ${val}` };
-            }
-            refreshDashboard();
-            loadDrilldownCases();
-            $("#drilldownSection", target)?.scrollIntoView({ behavior: "smooth", block: "start" });
-          };
-        });
-
-        // Bind interactive clicks for Chart 2 (Lesion)
-        $$(".chart-drilldown-row[data-lesion]", chartsContainer).forEach((row) => {
-          row.onclick = () => {
-            const val = row.getAttribute("data-lesion");
-            if (state.chartFilter.type === "LESION" && state.chartFilter.value === val) {
-              // Toggle off
-              state.chartFilter = { type: null, value: null, label: null };
-            } else {
-              state.chartFilter = { type: "LESION", value: val, label: `Mặt bệnh: ${val}` };
-            }
-            refreshDashboard();
-            loadDrilldownCases();
-            $("#drilldownSection", target)?.scrollIntoView({ behavior: "smooth", block: "start" });
-          };
-        });
-
         // 3. EQUIPMENT QC SUMMARY
         qcContainer.innerHTML = `
           <div class="grid-2">
@@ -660,34 +576,41 @@ export async function renderReports(target) {
             </div>
           </div>
         `;
+        lastDashboardSnapshot = snapshot;
 
       } catch (err) {
-        metricsContainer.innerHTML = errorBox("Không thể tải chỉ số KPI: " + err.message);
-        chartsContainer.innerHTML = "";
+        if (requestId !== dashboardRequestId) return;
+        if (silent) {
+          const previous = lastDashboardSnapshot
+            ? ` Đang hiển thị dữ liệu lần tải trước${lastSuccessfulUpdate ? ` (${lastSuccessfulUpdate})` : "; thời điểm tải chưa được máy chủ ghi nhận"}.`
+            : " Chưa có dữ liệu thành công để hiển thị.";
+          lastUpdateText.textContent = `Không thể cập nhật lúc này; sẽ thử lại sau 5 giây.${previous} ${err.message}`;
+        } else {
+          metricsContainer.innerHTML = errorBox("Không thể tải chỉ số KPI: " + err.message);
+          chartsContainer.innerHTML = "";
+          qcContainer.innerHTML = "";
+          $("[data-action=retry]", metricsContainer).onclick = () => refreshDashboard();
+        }
       }
     };
 
     // Initial Dashboard Render
     await refreshDashboard();
-    await loadDrilldownCases();
 
     // Event Listeners for Filters
     $("#filterDays", target).onchange = (e) => {
       state.days = e.target.value;
       refreshDashboard();
-      loadDrilldownCases();
     };
 
     $("#filterStatus", target).onchange = (e) => {
       state.status = e.target.value;
       refreshDashboard();
-      loadDrilldownCases();
     };
 
     $("#filterDoctor", target).onchange = (e) => {
       state.doctor_id = e.target.value;
       refreshDashboard();
-      loadDrilldownCases();
     };
 
     // Reset all filters button
@@ -695,27 +618,25 @@ export async function renderReports(target) {
       state.days = "";
       state.status = "";
       state.doctor_id = "";
-      state.chartFilter = { type: null, value: null, label: null };
       $("#filterDays", target).value = "";
       $("#filterStatus", target).value = "";
       $("#filterDoctor", target).value = "";
       refreshDashboard();
-      loadDrilldownCases();
-    };
-
-    // Clear only chart filter button
-    $("#clearChartFilterBtn", target).onclick = () => {
-      state.chartFilter = { type: null, value: null, label: null };
-      refreshDashboard();
-      loadDrilldownCases();
     };
 
     // Actions
-    $("[data-action=refresh-reports]", target).onclick = () => {
-      refreshDashboard();
-      loadDrilldownCases();
+    $("[data-action=refresh-reports]", target).onclick = async () => {
+      await Promise.allSettled([refreshDashboard(), refreshDoctorStats()]);
     };
     $("[data-action=print-report]", target).onclick = () => window.print();
+
+    startAdminReportsAutoRefresh(async () => {
+      const refreshes = [refreshDashboard({ silent: true }), refreshDoctorStats()];
+      await Promise.allSettled(refreshes);
+    }, {
+      isConnected: () => target.isConnected,
+      isVisible: () => document.visibilityState === "visible",
+    });
 
   } catch (err) {
     target.innerHTML = errorBox("Không thể khởi tạo màn hình báo cáo quản trị: " + err.message);

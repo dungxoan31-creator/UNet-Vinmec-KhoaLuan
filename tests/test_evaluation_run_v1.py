@@ -25,26 +25,26 @@ class FakeParityEngine:
 
     def predict_binary(self, tensor_512: torch.Tensor) -> np.ndarray:
         # Return a known 512x512 pattern
-        mask = np.zeros((512, 512), dtype=np.uint8)
+        mat_na = np.zeros((512, 512), dtype=np.uint8)
         if self.mode == "match":
             # Mask on active middle area
-            mask[100:400, 100:400] = 1
+            mat_na[100:400, 100:400] = 1
         elif self.mode == "empty":
             pass
         elif self.mode == "partial":
-            mask[100:250, 100:400] = 1
-        return mask
+            mat_na[100:250, 100:400] = 1
+        return mat_na
 
 
 def _setup_three_case_fixture(tmp_path):
     root_dir = tmp_path / "repo"
     root_dir.mkdir(parents=True)
-    images_dir = root_dir / "images"
-    masks_dir = root_dir / "masks"
-    images_dir.mkdir()
-    masks_dir.mkdir()
+    thu_muc_anh = root_dir / "images"
+    thu_muc_mat_na = root_dir / "masks"
+    thu_muc_anh.mkdir()
+    thu_muc_mat_na.mkdir()
 
-    cases = []
+    danh_sach_ca_benh = []
     # 3 samples:
     # 1. perfect overlap
     # 2. partial overlap
@@ -62,21 +62,21 @@ def _setup_three_case_fixture(tmp_path):
             # GT inside letterboxed active region
             mask_arr[50:250, 50:350] = 255
 
-        img_file = images_dir / f"{sid}.png"
-        mask_file = masks_dir / f"{sid}_mask.png"
+        img_file = thu_muc_anh / f"{sid}.png"
+        tep_mat_na = thu_muc_mat_na / f"{sid}_mask.png"
         cv2.imwrite(str(img_file), img_arr)
-        cv2.imwrite(str(mask_file), mask_arr)
+        cv2.imwrite(str(tep_mat_na), mask_arr)
 
-        cases.append({
+        danh_sach_ca_benh.append({
             "sample_id": sid,
             "source_case_id": f"c_{sid}",
             "patient_id": f"p_{sid}",
             "split": "val",
             "modality": "2d",
             "image_path": str(img_file.relative_to(root_dir)).replace("\\", "/"),
-            "mask_path": str(mask_file.relative_to(root_dir)).replace("\\", "/"),
+            "mask_path": str(tep_mat_na.relative_to(root_dir)).replace("\\", "/"),
             "image_sha256": hashlib.sha256(img_file.read_bytes()).hexdigest(),
-            "mask_sha256": hashlib.sha256(mask_file.read_bytes()).hexdigest(),
+            "mask_sha256": hashlib.sha256(tep_mat_na.read_bytes()).hexdigest(),
             "identity_evidence": "",
             "label_evidence": "",
             "development_history_evidence": ""
@@ -84,9 +84,9 @@ def _setup_three_case_fixture(tmp_path):
 
     manifest_csv = root_dir / "manifest.csv"
     with open(manifest_csv, "w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(cases[0].keys()))
+        writer = csv.DictWriter(f, fieldnames=list(danh_sach_ca_benh[0].keys()))
         writer.writeheader()
-        writer.writerows(cases)
+        writer.writerows(danh_sach_ca_benh)
 
     protocol_json = root_dir / "protocol.json"
     proto_data = {

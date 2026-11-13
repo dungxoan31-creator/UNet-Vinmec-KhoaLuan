@@ -151,6 +151,115 @@ class FacilityModel(Base):
     visits = relationship("VisitModel", back_populates="facility")
 
 
+VINMEC_FACILITY_DIRECTORY = (
+    {
+        "id": "fac-vinmec-times-city",
+        "facility_code": "FAC-VINMEC-TC",
+        "name": "Vinmec Times City",
+        "facility_type": "HOSPITAL",
+        "address": "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.",
+    },
+    {
+        "id": "fac-vinmec-smart-city",
+        "facility_code": "FAC-VINMEC-SC",
+        "name": "Vinmec Smart City",
+        "facility_type": "HOSPITAL",
+        "address": "Số 2A đường Tây Mỗ, Phường Tây Mỗ, Quận Nam Từ Liêm, Hà Nội.",
+    },
+    {
+        "id": "fac-vinmec-central-park",
+        "facility_code": "FAC-VINMEC-CP",
+        "name": "Vinmec Central Park",
+        "facility_type": "HOSPITAL",
+        "address": "Số 720A Điện Biên Phủ, Phường 22, Quận Bình Thạnh, TP. Hồ Chí Minh.",
+    },
+    {
+        "id": "fac-vinmec-ha-long",
+        "facility_code": "FAC-VINMEC-HL",
+        "name": "Vinmec Hạ Long",
+        "facility_type": "HOSPITAL",
+        "address": "Số 10A đường Lê Thánh Tông, Phường Hồng Gai, TP. Hạ Long, Quảng Ninh.",
+    },
+    {
+        "id": "fac-vinmec-hai-phong",
+        "facility_code": "FAC-VINMEC-HP",
+        "name": "Vinmec Hải Phòng",
+        "facility_type": "HOSPITAL",
+        "address": "Tổ 31, Phường Vĩnh Niệm, Quận Lê Chân, Hải Phòng.",
+    },
+    {
+        "id": "fac-vinmec-da-nang",
+        "facility_code": "FAC-VINMEC-DN",
+        "name": "Vinmec Đà Nẵng",
+        "facility_type": "HOSPITAL",
+        "address": "Đường 30 tháng 4, Phường Hòa Cường Bắc, Quận Hải Châu, Đà Nẵng.",
+    },
+    {
+        "id": "fac-vinmec-nha-trang",
+        "facility_code": "FAC-VINMEC-NT",
+        "name": "Vinmec Nha Trang",
+        "facility_type": "HOSPITAL",
+        "address": "Đường Trần Phú, Phường Vĩnh Nguyên, TP. Nha Trang, Khánh Hòa.",
+    },
+    {
+        "id": "fac-vinmec-phu-quoc",
+        "facility_code": "FAC-VINMEC-PQ",
+        "name": "Vinmec Phú Quốc",
+        "facility_type": "HOSPITAL",
+        "address": "Khu Bãi Dài, Xã Gành Dầu, TP. Phú Quốc, Kiên Giang.",
+    },
+    {
+        "id": "fac-vinmec-can-tho",
+        "facility_code": "FAC-VINMEC-CT",
+        "name": "Vinmec Cần Thơ",
+        "facility_type": "HOSPITAL",
+        "address": "Số 150A Đường 3 tháng 2, Phường Xuân Khánh, Quận Ninh Kiều, Cần Thơ.",
+    },
+    {
+        "id": "fac-vinmec-royal-city",
+        "facility_code": "FAC-VINMEC-RC",
+        "name": "Vinmec Royal City",
+        "facility_type": "CLINIC",
+        "address": "Tầng 1, Tòa R2, Khu đô thị Royal City, 72A Nguyễn Trãi, Quận Thanh Xuân, Hà Nội.",
+    },
+    {
+        "id": "fac-vinmec-ocean-park",
+        "facility_code": "FAC-VINMEC-OP",
+        "name": "Vinmec Ocean Park",
+        "facility_type": "CLINIC",
+        "address": "Khu đô thị Vinhomes Ocean Park, Huyện Gia Lâm, Hà Nội.",
+    },
+    {
+        "id": "fac-vinmec-ocean-park-2",
+        "facility_code": "FAC-VINMEC-OP2",
+        "name": "Vinmec Ocean Park 2",
+        "facility_type": "CLINIC",
+        "address": "Khu đô thị Vinhomes Ocean Park 2, Xã Nghĩa Trụ, Huyện Văn Giang, Hưng Yên.",
+    },
+    {
+        "id": "fac-vinmec-sai-gon",
+        "facility_code": "FAC-VINMEC-SG",
+        "name": "Vinmec Sài Gòn",
+        "facility_type": "CLINIC",
+        "address": "Số 2 - 2 Bis Trần Cao Vân, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh.",
+    },
+    {
+        "id": "fac-vinmec-grand-park",
+        "facility_code": "FAC-VINMEC-GP",
+        "name": "Vinmec Grand Park",
+        "facility_type": "CLINIC",
+        "address": "Khu đô thị Vinhomes Grand Park, TP. Thủ Đức, TP. Hồ Chí Minh.",
+    },
+    {
+        "id": "fac-vinmec-royal-island",
+        "facility_code": "FAC-VINMEC-RI",
+        "name": "Vinmec Royal Island",
+        "facility_type": "CLINIC",
+        "address": "Khu đô thị Vinhomes Royal Island, Đảo Vũ Yên, Huyện Thủy Nguyên, Hải Phòng.",
+    },
+)
+
+
 class VisitModel(Base):
     __tablename__ = "visits"
 
@@ -568,6 +677,10 @@ class UserModel(Base):
     @property
     def roles(self) -> list[str]:
         return sorted({grant.role for grant in self.role_grants})
+
+    @property
+    def google_linked(self) -> bool:
+        return bool(self.google_subject)
 
 
 class UserRoleGrantModel(Base):
@@ -1051,18 +1164,18 @@ def _run_sqlite_schema_migrations(conn) -> None:
                     has_hash_constraint = True
                     break
         if not has_hash_constraint:
-            images = cursor.execute("SELECT id, study_id, raw_path, file_hash FROM images ORDER BY id").fetchall()
-            claimed = {(study_id, file_hash) for _, study_id, _, file_hash in images if file_hash}
-            for image_id, study_id, raw_path, file_hash in images:
-                if file_hash or not raw_path:
+            danh_sach_anh = cursor.execute("SELECT id, study_id, raw_path, file_hash FROM images ORDER BY id").fetchall()
+            claimed = {(study_id, file_hash) for _, study_id, _, file_hash in danh_sach_anh if file_hash}
+            for ma_anh, study_id, duong_dan_tho, file_hash in danh_sach_anh:
+                if file_hash or not duong_dan_tho:
                     continue
                 try:
-                    with open(raw_path, "rb") as image_file:
-                        digest = hashlib.file_digest(image_file, "sha256").hexdigest()
+                    with open(duong_dan_tho, "rb") as tep_anh:
+                        digest = hashlib.file_digest(tep_anh, "sha256").hexdigest()
                 except OSError:
                     continue
                 if (study_id, digest) not in claimed:
-                    cursor.execute("UPDATE images SET file_hash = ? WHERE id = ?", (digest, image_id))
+                    cursor.execute("UPDATE images SET file_hash = ? WHERE id = ?", (digest, ma_anh))
                     claimed.add((study_id, digest))
             cursor.execute("CREATE UNIQUE INDEX uq_study_file_hash ON images(study_id, file_hash)")
         cursor.execute("DROP INDEX IF EXISTS uq_study_laterality;")
@@ -1158,17 +1271,43 @@ def init_db():
         raise RuntimeError("APP_ADMIN_EMAIL is required; configure the one authorized administrator before startup.")
 
     with SessionLocal() as db:
-        default_facility = db.query(FacilityModel).first()
-        if not default_facility:
-            default_facility = FacilityModel(
-                id="fac-vinmec-times-city",
-                facility_code="FAC-VINMEC-TC",
-                name="Vinmec Times City (Cơ sở Chính)",
-                is_active=True,
+        for facility_data in VINMEC_FACILITY_DIRECTORY:
+            co_so = (
+                db.query(FacilityModel)
+                .filter(FacilityModel.facility_code == facility_data["facility_code"])
+                .first()
             )
-            db.add(default_facility)
-            db.commit()
-            db.refresh(default_facility)
+            if co_so is None:
+                co_so = FacilityModel(
+                    id=facility_data["id"],
+                    facility_code=facility_data["facility_code"],
+                    name=facility_data["name"],
+                    is_active=True,
+                    config={},
+                )
+                db.add(co_so)
+            elif (
+                facility_data["facility_code"] == "FAC-VINMEC-TC"
+                and co_so.name == "Vinmec Times City (Cơ sở Chính)"
+            ):
+                co_so.name = facility_data["name"]
+
+            if co_so.config is not None and not isinstance(co_so.config, dict):
+                continue
+            config = dict(co_so.config) if isinstance(co_so.config, dict) else {}
+            directory_value = config.get("directory")
+            if directory_value is not None and not isinstance(directory_value, dict):
+                continue
+            directory = dict(directory_value) if isinstance(directory_value, dict) else {}
+            directory.update(
+                {
+                    "facility_type": facility_data["facility_type"],
+                    "address": facility_data["address"],
+                }
+            )
+            config["directory"] = directory
+            if config != co_so.config:
+                co_so.config = config
         db.commit()
 
     from backend.services.user_roles import bootstrap_configured_admin, migrate_auth_roles
@@ -1355,7 +1494,7 @@ def _migrate_patient_identity_on_connection(cursor: sqlite3.Cursor) -> None:
     rows = cursor.execute(
         "SELECT id, anonymized_pid, source_pid_hmac, pid_hmac_key_id, legacy_source_pid_hmac FROM patients ORDER BY id"
     ).fetchall()
-    for patient_id, stored_pid, stored_digest, stored_key_id, legacy_digest in rows:
+    for ma_benh_nhan, stored_pid, stored_digest, stored_key_id, legacy_digest in rows:
         if stored_digest is not None:
             if stored_key_id != key_id or not (is_synthetic_patient_id(stored_pid) or stored_pid == stored_digest):
                 raise RuntimeError("Stored patient pseudonyms do not match the configured HMAC key.")
@@ -1412,12 +1551,12 @@ def _migrate_patient_facility_scope(engine) -> None:
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     with session_factory() as db:
         try:
-            patients = db.query(PatientModel).order_by(PatientModel.id).all()
-            for patient in patients:
+            danh_sach_benh_nhan = db.query(PatientModel).order_by(PatientModel.id).all()
+            for benh_nhan in danh_sach_benh_nhan:
                 linked_facilities = {
                     value
                     for (value,) in db.query(StudyModel.facility_id)
-                    .filter(StudyModel.patient_id == patient.id)
+                    .filter(StudyModel.patient_id == benh_nhan.id)
                     .distinct()
                     .all()
                     if value
@@ -1425,52 +1564,52 @@ def _migrate_patient_facility_scope(engine) -> None:
                 linked_facilities.update(
                     value
                     for (value,) in db.query(VisitModel.facility_id)
-                    .filter(VisitModel.patient_id == patient.id)
+                    .filter(VisitModel.patient_id == benh_nhan.id)
                     .distinct()
                     .all()
                     if value
                 )
-                if patient.facility_id:
-                    linked_facilities.add(patient.facility_id)
+                if benh_nhan.facility_id:
+                    linked_facilities.add(benh_nhan.facility_id)
                 if len(linked_facilities) > 1:
                     raise RuntimeError(
                         "A legacy patient identity is linked to multiple facilities; reviewed reconciliation is required."
                     )
 
-                if patient.pid_hmac_scope_version == 0:
-                    if patient.source_pid_hmac:
-                        if patient.pid_hmac_key_id != key_id or not (
-                            is_synthetic_patient_id(patient.anonymized_pid)
-                            or patient.anonymized_pid == patient.source_pid_hmac
+                if benh_nhan.pid_hmac_scope_version == 0:
+                    if benh_nhan.source_pid_hmac:
+                        if benh_nhan.pid_hmac_key_id != key_id or not (
+                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            or benh_nhan.anonymized_pid == benh_nhan.source_pid_hmac
                         ):
                             raise RuntimeError("Stored legacy patient pseudonyms do not match the configured HMAC key.")
-                    if patient.legacy_source_pid_hmac and (
-                        patient.pid_hmac_key_id != key_id
+                    if benh_nhan.legacy_source_pid_hmac and (
+                        benh_nhan.pid_hmac_key_id != key_id
                         or not (
-                            is_synthetic_patient_id(patient.anonymized_pid)
-                            or patient.anonymized_pid == patient.legacy_source_pid_hmac
+                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            or benh_nhan.anonymized_pid == benh_nhan.legacy_source_pid_hmac
                         )
                     ):
                         raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
                     if (
-                        patient.pid_hmac_key_id is not None
-                        and patient.source_pid_hmac is None
-                        and patient.legacy_source_pid_hmac is None
+                        benh_nhan.pid_hmac_key_id is not None
+                        and benh_nhan.source_pid_hmac is None
+                        and benh_nhan.legacy_source_pid_hmac is None
                     ):
                         raise RuntimeError("Patient identity mapping is incomplete; refusing to continue.")
-                elif patient.pid_hmac_scope_version == 1:
-                    if patient.source_pid_hmac and (
-                        patient.pid_hmac_key_id != key_id
+                elif benh_nhan.pid_hmac_scope_version == 1:
+                    if benh_nhan.source_pid_hmac and (
+                        benh_nhan.pid_hmac_key_id != key_id
                         or not (
-                            is_synthetic_patient_id(patient.anonymized_pid)
-                            or patient.anonymized_pid == patient.source_pid_hmac
+                            is_synthetic_patient_id(benh_nhan.anonymized_pid)
+                            or benh_nhan.anonymized_pid == benh_nhan.source_pid_hmac
                         )
-                        or not patient.facility_id
+                        or not benh_nhan.facility_id
                     ):
                         raise RuntimeError(
                             "Stored facility-scoped patient pseudonyms are incomplete or use a different key."
                         )
-                    if patient.legacy_source_pid_hmac and patient.pid_hmac_key_id != key_id:
+                    if benh_nhan.legacy_source_pid_hmac and benh_nhan.pid_hmac_key_id != key_id:
                         raise RuntimeError("Stored legacy patient mappings do not match the configured HMAC key.")
                 else:
                     raise RuntimeError("Unknown patient identity scope version; refusing to continue.")
@@ -1545,8 +1684,8 @@ def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
     studies = cursor.execute(
         "SELECT id, patient_id, study_date, created_at, visit_id, facility_id FROM studies"
     ).fetchall()
-    for study_id, patient_id, study_date, created_at, visit_id, facility_id in studies:
-        if not visit_id:
+    for study_id, ma_benh_nhan, study_date, created_at, ma_luot_kham, ma_co_so in studies:
+        if not ma_luot_kham:
             date_clean = (str(study_date) if study_date else "").replace("-", "")[:8]
             if len(date_clean) != 8 or not date_clean.isdigit():
                 date_clean = datetime.now(UTC).strftime("%Y%m%d")
@@ -1557,7 +1696,7 @@ def _migrate_visits_on_connection(cursor: sqlite3.Cursor) -> None:
             cursor.execute(
                 "INSERT OR IGNORE INTO visits (id, visit_code, facility_id, patient_id, status, is_locked, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, 'ACTIVE', 0, ?, ?)",
-                (new_visit_id, new_visit_code, facility_id, patient_id, created_at or now_iso, now_iso),
+                (new_visit_id, new_visit_code, ma_co_so, ma_benh_nhan, created_at or now_iso, now_iso),
             )
             row = cursor.execute("SELECT id FROM visits WHERE visit_code = ?", (new_visit_code,)).fetchone()
             actual_visit_id = row[0] if row else new_visit_id
@@ -1620,19 +1759,19 @@ def _scrub_client_upload_filenames(cursor: sqlite3.Cursor) -> None:
     image_columns = {row[1] for row in cursor.execute("PRAGMA table_info(images)")}
     if {"id", "filename"} <= image_columns:
         rows = cursor.execute("SELECT id, filename FROM images").fetchall()
-        for image_id, filename in rows:
+        for ma_anh, filename in rows:
             extension = os.path.splitext(str(filename or ""))[1].lower()
             if extension not in {".png", ".jpg", ".jpeg", ".dcm"}:
                 extension = ""
             try:
-                filename_stem = str(uuid.UUID(str(image_id)))
+                filename_stem = str(uuid.UUID(str(ma_anh)))
             except (AttributeError, TypeError, ValueError):
-                filename_stem = hashlib.sha256(str(image_id).encode("utf-8")).hexdigest()
+                filename_stem = hashlib.sha256(str(ma_anh).encode("utf-8")).hexdigest()
             sanitized_filename = f"{filename_stem}{extension}"
             if filename != sanitized_filename:
                 cursor.execute(
                     "UPDATE images SET filename = ? WHERE id = ?",
-                    (sanitized_filename, image_id),
+                    (sanitized_filename, ma_anh),
                 )
 
     audit_columns = {row[1] for row in cursor.execute("PRAGMA table_info(audit_logs)")}

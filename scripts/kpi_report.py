@@ -11,12 +11,7 @@ from backend.db.database import SessionLocal, UIEventModel
 
 
 def calculate_case_kpis(db: Session, case_id: str) -> dict[str, Any]:
-    events = (
-        db.query(UIEventModel)
-        .filter(UIEventModel.case_id == case_id)
-        .order_by(UIEventModel.t_ms.asc())
-        .all()
-    )
+    events = db.query(UIEventModel).filter(UIEventModel.case_id == case_id).order_by(UIEventModel.t_ms.asc()).all()
     if not events:
         return {
             "case_id": case_id,
@@ -27,17 +22,19 @@ def calculate_case_kpis(db: Session, case_id: str) -> dict[str, Any]:
         }
 
     start_t = events[0].t_ms
-    # Find print_click or sign_click or last event
+    # KPIs describe the first workflow through its first print/sign event.
     end_t = events[-1].t_ms
-    for ev in events:
+    workflow_events = events
+    for index, ev in enumerate(events):
         if ev.event_type in ("print_click", "sign_click"):
             end_t = ev.t_ms
+            workflow_events = events[: index + 1]
             break
 
     t_total_sec = max(0.0, (end_t - start_t) / 1000.0)
-    n_actions = len(events)
+    n_actions = len(workflow_events)
     manual_fields = set()
-    for ev in events:
+    for ev in workflow_events:
         if ev.event_type == "field_edit":
             payload = ev.payload_json or {}
             if payload.get("source") == "manual" or payload.get("source") is None:
@@ -54,10 +51,10 @@ def calculate_case_kpis(db: Session, case_id: str) -> dict[str, Any]:
 
 def generate_kpi_summary(db: Session) -> dict[str, Any]:
     # Distinct cases
-    cases = db.query(UIEventModel.case_id).filter(UIEventModel.case_id.isnot(None)).distinct().all()
-    case_ids = [c[0] for c in cases if c[0]]
+    danh_sach_ca_benh = db.query(UIEventModel.case_id).filter(UIEventModel.case_id.isnot(None)).distinct().all()
+    danh_sach_ma_ca_benh = [c[0] for c in danh_sach_ca_benh if c[0]]
 
-    if not case_ids:
+    if not danh_sach_ma_ca_benh:
         return {
             "total_cases": 0,
             "avg_t_total_sec": 0.0,
@@ -66,7 +63,7 @@ def generate_kpi_summary(db: Session) -> dict[str, Any]:
             "case_summaries": [],
         }
 
-    summaries = [calculate_case_kpis(db, cid) for cid in case_ids]
+    summaries = [calculate_case_kpis(db, cid) for cid in danh_sach_ma_ca_benh]
     avg_t = sum(s["t_total_sec"] for s in summaries) / len(summaries)
     avg_actions = sum(s["n_actions"] for s in summaries) / len(summaries)
     avg_fields = sum(s["n_fields_manual"] for s in summaries) / len(summaries)

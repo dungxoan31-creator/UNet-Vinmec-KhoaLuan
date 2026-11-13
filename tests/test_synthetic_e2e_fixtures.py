@@ -18,9 +18,9 @@ def test_generator_outputs_valid_deterministic_synthetic_formats_and_fault_cases
     second = generate_fixtures(tmp_path / "second", seed=42)
 
     for name in ("synthetic_left.png", "synthetic_right.png", "synthetic_left.jpg"):
-        image = cv2.imread(str(first / name), cv2.IMREAD_GRAYSCALE)
-        assert image is not None
-        assert image.shape == (512, 512)
+        anh = cv2.imread(str(first / name), cv2.IMREAD_GRAYSCALE)
+        assert anh is not None
+        assert anh.shape == (512, 512)
     letterbox = cv2.imread(str(first / "synthetic_letterbox_640x480.png"), cv2.IMREAD_GRAYSCALE)
     assert letterbox is not None
     assert letterbox.shape == (480, 640)

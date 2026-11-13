@@ -39,10 +39,11 @@ from backend.db.database import (
 )
 from backend.schemas.schemas import BatchReviewRequest, DoctorReviewRequest
 from backend.services.case_lease_service import require_active_case_lease
-from backend.services.facility_service import check_facility_access
+from backend.services.correction_access import require_case_read_access
 from backend.services.image_service import decode_ultrasound_image, get_image_calibration
 from backend.services.review_validation import validate_review_mask
 from backend.services.source_measurements import measure_source_mask
+from backend.services.user_roles import has_role
 
 _FINAL_REVIEW_STATUSES = {"SIGNED_PRELIM", "APPROVED", "LOCKED"}
 
@@ -271,7 +272,7 @@ def log_active_learning_sample(
     actor_id: str = "UNVERIFIED_REVIEWER",
 ) -> dict[str, Any]:
     """Write a legacy JSONL export; review persistence uses the transactional DB queue."""
-    record = {
+    ban_ghi = {
         "timestamp": datetime.now(UTC).isoformat(),
         "image_id": image_id,
         "prediction_id": prediction_id,
@@ -285,10 +286,10 @@ def log_active_learning_sample(
     with _legacy_queue_file_lock(queue_path):
         queue_path.parent.mkdir(parents=True, exist_ok=True)
         with open(queue_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            f.write(json.dumps(ban_ghi, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
-    return record
+    return ban_ghi
 
 
 def prepare_legacy_active_learning_cleanup(
@@ -334,20 +335,20 @@ def prepare_legacy_active_learning_cleanup(
                     kept_lines.append(line)
                     continue
                 try:
-                    record = json.loads(line.decode("utf-8"))
+                    ban_ghi = json.loads(line.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     malformed_records = True
                     kept_lines.append(line)
                     continue
                 if (
-                    not isinstance(record, dict)
-                    or not isinstance(record.get("image_id"), str)
-                    or not record["image_id"].strip()
+                    not isinstance(ban_ghi, dict)
+                    or not isinstance(ban_ghi.get("image_id"), str)
+                    or not ban_ghi["image_id"].strip()
                 ):
                     malformed_records = True
                     kept_lines.append(line)
                     continue
-                if record["image_id"] in target_image_ids:
+                if ban_ghi["image_id"] in target_image_ids:
                     removed += 1
                 else:
                     kept_lines.append(line)
@@ -518,10 +519,10 @@ def persist_single_review(
 
     study_id = review_req.study_id
     if not study_id:
-        image = db.query(ImageModel).filter(ImageModel.id == review_req.image_id).first()
-        if not image:
+        anh = db.query(ImageModel).filter(ImageModel.id == review_req.image_id).first()
+        if not anh:
             raise HTTPException(status_code=404, detail="Không tìm thấy ảnh y tế tương ứng.")
-        study_id = image.study_id
+        study_id = anh.study_id
 
     batch_request = BatchReviewRequest(
         study_id=study_id,
@@ -560,7 +561,7 @@ def persist_review_batch(
     inference_engine,
     image_preprocessor,
 ) -> dict[str, Any]:
-    if user.role != "DOCTOR":
+    if not has_role(user, "DOCTOR"):
         raise HTTPException(status_code=403, detail="Chỉ bác sĩ (DOCTOR) mới có quyền lưu rà soát.")
 
     current_hash = compute_request_hash(request)
@@ -579,7 +580,7 @@ def persist_review_batch(
     study = db.query(StudyModel).filter(StudyModel.id == request.study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
-    check_facility_access(user, study.facility_id)
+    require_case_read_access(db, user, study)
     if study.status in _FINAL_REVIEW_STATUSES:
         raise HTTPException(status_code=409, detail="Ca đã ký hoặc khóa, không thể thay đổi rà soát.")
 
@@ -607,7 +608,7 @@ def persist_review_batch(
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
         if hitl_sess.study_id != request.study_id:
             raise HTTPException(status_code=422, detail="Phiên HITL không thuộc ca khảo sát.")
-        if hitl_sess.actor_id != user.username and user.role != "ADMIN":
+        if hitl_sess.actor_id != user.username and not has_role(user, "ADMIN"):
             raise HTTPException(status_code=403, detail="Chỉ người tạo phiên HITL mới có quyền liên kết rà soát.")
 
     if hitl_sess and hitl_sess.status in {"COMPLETED", "ABORTED"}:
@@ -619,8 +620,8 @@ def persist_review_batch(
     if not request.reviews:
         raise HTTPException(status_code=422, detail="Danh sách rà soát rỗng.")
 
-    image_ids = [r.image_id for r in request.reviews]
-    if len(image_ids) != len(set(image_ids)):
+    danh_sach_ma_anh = [r.image_id for r in request.reviews]
+    if len(danh_sach_ma_anh) != len(set(danh_sach_ma_anh)):
         raise HTTPException(status_code=422, detail="Trùng lặp ảnh trong yêu cầu rà soát.")
 
     study_images = {img.id: img for img in study.images}
@@ -634,7 +635,7 @@ def persist_review_batch(
         if None in study_lateralities or len(study_lateralities) > 1:
             raise HTTPException(status_code=422, detail="Không thể xác nhận hai bên cho ca có vị trí buồng trứng không xác định.")
 
-    if not allow_partial and set(image_ids) != set(study_images):
+    if not allow_partial and set(danh_sach_ma_anh) != set(study_images):
         raise HTTPException(status_code=422, detail="Cần rà soát từng ảnh của ca trước khi xác nhận toàn bộ khảo sát.")
 
     if study.ovary_side == "BOTH" and not allow_partial:
@@ -653,15 +654,15 @@ def persist_review_batch(
             raise HTTPException(status_code=422, detail="Dự đoán không thuộc ảnh tương ứng.")
 
         verified_mask = engine_inst.rle_to_mask(r.verified_mask_rle)
-        predicted_mask = engine_inst.rle_to_mask(pred.raw_mask_rle)
-        validate_review_mask(r.doctor_action, verified_mask, predicted_mask)
+        mat_na_du_doan = engine_inst.rle_to_mask(pred.raw_mask_rle)
+        validate_review_mask(r.doctor_action, verified_mask, mat_na_du_doan)
 
         img_rec = study_images[r.image_id]
-        source_width = img_rec.width or 512
-        source_height = img_rec.height or 512
+        chieu_rong_nguon = img_rec.width or 512
+        chieu_cao_nguon = img_rec.height or 512
         for caliper in r.manual_calipers:
             if any(
-                x >= source_width or y >= source_height
+                x >= chieu_rong_nguon or y >= chieu_cao_nguon
                 for x, y in caliper.points
             ):
                 raise HTTPException(status_code=422, detail="Caliper points must lie within the source image.")
@@ -673,7 +674,7 @@ def persist_review_batch(
         review_summaries = []
 
         for r, img_rec, pred in validated_items:
-            calibration = get_image_calibration(img_rec)
+            hieu_chuan = get_image_calibration(img_rec)
             decoded = decode_ultrasound_image(img_rec.raw_path) if (img_rec.raw_path and os.path.isfile(img_rec.raw_path)) else None
             if decoded is not None:
                 meas = measure_source_mask(
@@ -681,7 +682,7 @@ def persist_review_batch(
                     r.verified_mask_rle,
                     image_preprocessor,
                     engine_inst,
-                    calibration,
+                    hieu_chuan,
                 )
             else:
                 meas = {"max_diameter_mm": None, "ortho_diameter_mm": None, "total_area_cm2": None}
@@ -696,21 +697,21 @@ def persist_review_batch(
                 "exclusion_reason": meas.get("exclusion_reason"),
                 "measurement_method": meas.get("measurement_method"),
                 "diameter_reference": meas.get("diameter_reference"),
-                "calibration_source": calibration["calibration_source"],
+                "calibration_source": hieu_chuan["calibration_source"],
             }
             manual_measurements = {}
             if r.manual_calipers:
                 for caliper in r.manual_calipers:
                     (x1, y1), (x2, y2) = caliper.points
                     distance_px = math.dist((x1, y1), (x2, y2))
-                    spacing = calibration["pixel_spacing_mm"]
+                    spacing = hieu_chuan["pixel_spacing_mm"]
                     distance_mm = distance_px * spacing if spacing is not None else None
                     manual_measurements[caliper.label] = {
                         "points": [list(caliper.points[0]), list(caliper.points[1])],
                         "diameter_px": round(distance_px, 2),
                         "diameter_mm": round(distance_mm, 2) if distance_mm is not None else None,
                         "calibrated": distance_mm is not None,
-                        "calibration_source": calibration["calibration_source"] if distance_mm is not None else "NONE",
+                        "calibration_source": hieu_chuan["calibration_source"] if distance_mm is not None else "NONE",
                     }
                 feedback["manual_measurements"] = manual_measurements
                 feedback["manual_calipers"] = [item.model_dump() for item in r.manual_calipers]
@@ -725,10 +726,10 @@ def persist_review_batch(
             clinician_overrides = _review_diagnosis_overrides(db, r)
             if clinician_overrides:
                 feedback["clinician_overrides"] = clinician_overrides
-            review_id = str(uuid.uuid4())
+            ma_ban_xem_xet = str(uuid.uuid4())
 
-            review_record = ReviewModel(
-                id=review_id,
+            ban_ghi_ban_xem_xet = ReviewModel(
+                id=ma_ban_xem_xet,
                 image_id=r.image_id,
                 prediction_id=r.prediction_id,
                 doctor_id=user.username,
@@ -746,7 +747,7 @@ def persist_review_batch(
                 is_official_ground_truth=False,
                 created_at=now_utc,
             )
-            db.add(review_record)
+            db.add(ban_ghi_ban_xem_xet)
             # The queue row has a database FK to this review; flush the parent
             # before inserting its child while keeping both in the same transaction.
             db.flush()
@@ -754,7 +755,7 @@ def persist_review_batch(
             if r.doctor_action == "MODIFIED" or has_diag_override:
                 db.add(
                     ActiveLearningQueueModel(
-                        review_id=review_id,
+                        review_id=ma_ban_xem_xet,
                         study_id=study.id,
                         image_id=r.image_id,
                         prediction_id=r.prediction_id,
@@ -775,7 +776,7 @@ def persist_review_batch(
 
             audit = AuditLogModel(
                 entity_name="doctor_reviews",
-                entity_id=review_id,
+                entity_id=ma_ban_xem_xet,
                 action_type=f"DOCTOR_{r.doctor_action}",
                 actor_id=user.username,
                 details={
@@ -793,7 +794,7 @@ def persist_review_batch(
             db.add(audit)
 
             review_summaries.append({
-                "review_id": review_id,
+                "review_id": ma_ban_xem_xet,
                 "image_id": r.image_id,
                 "prediction_id": r.prediction_id,
                 "doctor_action": r.doctor_action,

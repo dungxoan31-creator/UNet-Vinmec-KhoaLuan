@@ -149,7 +149,7 @@ def get_dashboard_statistics(
     is_direct_test = current_user is None or isinstance(current_user, Depends)
     is_global = is_direct_test or (getattr(current_user, "is_global_admin", False) and not getattr(current_user, "facility_id", None))
     if not is_global and not getattr(current_user, "facility_id", None):
-        raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
+        raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
 
     studies_q = db.query(StudyModel)
     images_q = db.query(ImageModel)
@@ -174,8 +174,8 @@ def get_dashboard_statistics(
 
     approved_cases = approved_q.scalar() or 0
     accepted = official.filter(ReviewModel.doctor_action == "ACCEPTED_RAW").count()
-    acceptance = round(100 * accepted / official_count, 1) if official_count else 0.0
-    average_review = official.with_entities(func.avg(ReviewModel.time_spent_seconds)).scalar() or 0.0
+    acceptance = round(100 * accepted / official_count, 1) if official_count else None
+    average_review = official.with_entities(func.avg(ReviewModel.time_spent_seconds)).scalar()
     pending = max(0, total_cases - approved_cases)
 
     return {
@@ -186,10 +186,10 @@ def get_dashboard_statistics(
         "total_images_collected": images_q.count(),
         "ground_truth_confirmed": official_count,
         "pending_confirmation": pending,
-        "empty_masks_normal": 0,
+        "empty_masks_normal": None,
         "doctor_acceptance_rate_pct": acceptance,
         "mean_dice_score": None,
-        "average_review_time_seconds": round(float(average_review), 1),
-        "realtime_active_users": 0,
+        "average_review_time_seconds": round(float(average_review), 1) if average_review is not None else None,
+        "realtime_active_users": None,
         "last_updated": datetime.now(UTC).isoformat(),
     }

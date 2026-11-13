@@ -20,7 +20,7 @@ from backend.schemas.schemas import (
     RegionCDSSAssessmentRequest,
     ResearchExportRequest,
 )
-from backend.services.facility_service import check_facility_access
+from backend.services.correction_access import require_case_read_access
 from backend.services.inference_engine import InferenceEngine
 from backend.services.lesion_reconciliation import review_component_candidates
 from backend.services.region_assignment_service import (
@@ -48,7 +48,7 @@ def _require_study_access(db: Session, study_id: str, user: UserModel) -> StudyM
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
-    check_facility_access(user, study.facility_id)
+    require_case_read_access(db, user, study)
     return study
 
 
@@ -62,8 +62,8 @@ def confirm_review_regions(study_id: str, image_id: str, review_id: str, request
 @router.get("/api/cases/{study_id}/images/{image_id}/region-assignments")
 def latest_review_regions(study_id: str, image_id: str, db: Session = Depends(get_db), current_user: UserModel = Depends(get_current_user)):
     _require_study_access(db, study_id, current_user)
-    image = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    if image is None:
+    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
+    if anh is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh trong ca.")
     batch = (db.query(RegionAssignmentBatchModel).filter_by(study_id=study_id, image_id=image_id)
              .order_by(RegionAssignmentBatchModel.review_revision.desc()).first())
@@ -158,13 +158,13 @@ def get_review_region_candidates(
 ):
     """List candidate regions from one immutable review; indices are not lesion IDs."""
     _require_study_access(db, study_id, current_user)
-    image = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
-    review = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if image else None
-    if review is None:
+    anh = db.query(ImageModel).filter_by(id=image_id, study_id=study_id).first()
+    ban_xem_xet = db.query(ReviewModel).filter_by(id=review_id, image_id=image_id).first() if anh else None
+    if ban_xem_xet is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản rà soát của ảnh trong ca.")
     try:
-        mask = InferenceEngine.rle_to_mask(review.verified_mask_rle)
-        result = review_component_candidates(mask)
+        mat_na = InferenceEngine.rle_to_mask(ban_xem_xet.verified_mask_rle)
+        result = review_component_candidates(mat_na)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail="Không thể phân tích mask của bản rà soát.") from exc
     return {"study_id": study_id, "image_id": image_id, "review_id": review_id, **result}

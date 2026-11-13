@@ -50,16 +50,16 @@ def compute_phash(img: np.ndarray, hash_size: int = 8) -> np.ndarray:
 
 def main():
     print("=== Step 1: Scanning all 3 source folders and all subsets ===")
-    records = []
+    danh_sach_ban_ghi = []
     unmatched_files = []
 
-    for sname, img_dir, mask_dir, mask_suffix, modality in SOURCES:
-        if not img_dir.is_dir() or not mask_dir.is_dir():
+    for sname, img_dir, thu_muc_mat_na, mask_suffix, modality in SOURCES:
+        if not img_dir.is_dir() or not thu_muc_mat_na.is_dir():
             print(f"Skipping {sname}, directories not found.")
             continue
 
         imgs = sorted(os.listdir(img_dir))
-        masks_set = set(os.listdir(mask_dir))
+        masks_set = set(os.listdir(thu_muc_mat_na))
 
         for f in imgs:
             if not f.lower().endswith((".jpg", ".jpeg", ".png", ".bmp")):
@@ -77,43 +77,43 @@ def main():
                 })
                 continue
 
-            mask_path = mask_dir / expected_mask_name
+            duong_dan_mat_na = thu_muc_mat_na / expected_mask_name
 
             # Read image metadata
             img_sha = sha256_file(img_path)
-            mask_sha = sha256_file(mask_path)
+            ma_bam_mat_na = sha256_file(duong_dan_mat_na)
 
             with Image.open(img_path) as im:
                 img_size = im.size  # (width, height)
-            with Image.open(mask_path) as m:
+            with Image.open(duong_dan_mat_na) as m:
                 mask_size = m.size  # (width, height)
 
-            records.append({
+            danh_sach_ban_ghi.append({
                 "source_dataset": sname,
                 "modality": modality,
                 "image_file": f,
                 "mask_file": expected_mask_name,
                 "image_path": str(img_path.relative_to(ROOT)).replace("\\", "/"),
-                "mask_path": str(mask_path.relative_to(ROOT)).replace("\\", "/"),
+                "mask_path": str(duong_dan_mat_na.relative_to(ROOT)).replace("\\", "/"),
                 "image_hash": img_sha,
-                "mask_hash": mask_sha,
+                "mask_hash": ma_bam_mat_na,
                 "image_size": f"{img_size[0]}x{img_size[1]}",
                 "mask_size": f"{mask_size[0]}x{mask_size[1]}",
                 "size_match": (img_size == mask_size),
                 "stem": stem,
             })
 
-    print(f"Total scanned pairs: {len(records)}")
+    print(f"Total scanned pairs: {len(danh_sach_ban_ghi)}")
     print(f"Total unmatched files: {len(unmatched_files)}")
 
     # Check for size mismatches
-    size_mismatches = [r for r in records if not r["size_match"]]
+    size_mismatches = [r for r in danh_sach_ban_ghi if not r["size_match"]]
     print(f"Size mismatches: {len(size_mismatches)}")
 
     # Group by image SHA256 to identify duplicates
     print("\n=== Step 2: Deduplication by Image Content SHA-256 ===")
     hash_groups = defaultdict(list)
-    for r in records:
+    for r in danh_sach_ban_ghi:
         hash_groups[r["image_hash"]].append(r)
 
     print(f"Total unique image hashes: {len(hash_groups)}")
@@ -296,8 +296,8 @@ def main():
         "status": "COMPLETED",
         "clean_dataset_folder": str(TARGET_CLEAN),
         "source_folders_scanned": [str(ROOT / "dataset" / "Vinmec"), str(ROOT / "dataset" / "Vinmec_2D"), str(ROOT / "dataset" / "Vinmec_CEUS")],
-        "total_initial_images": len(records),
-        "total_initial_masks_paired": len(records),
+        "total_initial_images": len(danh_sach_ban_ghi),
+        "total_initial_masks_paired": len(danh_sach_ban_ghi),
         "total_duplicate_images_detected": duplicate_instances_count,
         "total_images_retained_in_clean": total_clean_imgs,
         "total_masks_retained_in_clean": total_clean_masks,

@@ -1,15 +1,17 @@
 """Test suite for Task 7: R5 (P2) - Visit constraints and unhandled exception logging."""
 
 import os
+
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
 import logging
 import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
+from backend.app.security import create_access_token
 from backend.db.database import (
     FacilityModel,
     SessionLocal,
@@ -49,7 +51,7 @@ def r5_setup():
         full_name="Doctor Alpha",
         role="DOCTOR",
         facility_id=fac1.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     # Doctor B in Facility B
@@ -59,7 +61,7 @@ def r5_setup():
         full_name="Doctor Beta",
         role="DOCTOR",
         facility_id=fac2.id,
-        password_hash=hash_password("DocPass123!"),
+        password_hash=None,
         is_active=True,
     )
     test_db.add_all([doc_a, doc_b])

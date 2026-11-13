@@ -29,14 +29,14 @@ def bilateral_case():
     from backend.db import database
     db = next(database.get_db())
     try:
-        patient = database.PatientModel(
+        benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
             anonymized_pid=f"TEST_BATCH_{uuid.uuid4().hex[:6]}",
         )
-        db.add(patient)
+        db.add(benh_nhan)
         study = database.StudyModel(
             id=str(uuid.uuid4()),
-            patient_id=patient.id,
+            patient_id=benh_nhan.id,
             study_code="BATCH_STUDY_1",
             study_date="2026-10-16",
             status="ANALYZED",
@@ -45,7 +45,7 @@ def bilateral_case():
         )
         db.add(study)
 
-        empty_mask = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
+        mat_na_rong = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
         ai_mask = {"shape": [512, 512], "first_val": 0, "counts": [1000, 200, 260944]}
 
         img_l = database.ImageModel(
@@ -92,7 +92,7 @@ def bilateral_case():
             "pred_l_id": pred_l.id,
             "pred_r_id": pred_r.id,
             "ai_mask": ai_mask,
-            "empty_mask": empty_mask,
+            "empty_mask": mat_na_rong,
         }
     finally:
         db.close()
@@ -185,8 +185,8 @@ def test_partial_review_never_marks_case_complete_with_unreviewed_image(
                 "request_id": str(uuid.uuid4()),
                 **lease,
             }
-            response = client.post("/api/review", json=payload, headers=auth_tokens["doctor"])
-            assert response.status_code == 200, response.text
+            phan_hoi = client.post("/api/review", json=payload, headers=auth_tokens["doctor"])
+            assert phan_hoi.status_code == 200, phan_hoi.text
     with Session(database.engine) as db:
         assert db.get(database.StudyModel, bilateral_case["study_id"]).status == "PARTIALLY_REVIEWED"
     if side == "LEFT":
@@ -218,8 +218,8 @@ def test_unilateral_batch_requires_all_images(auth_tokens, bilateral_case, activ
                          "prediction_id": bilateral_case["pred_l_id"],
                          "verified_mask_rle": bilateral_case["ai_mask"]}],
         }
-        response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
-        assert response.status_code == 422
+        phan_hoi = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+        assert phan_hoi.status_code == 422
     with Session(database.engine) as db:
         assert db.get(database.StudyModel, bilateral_case["study_id"]).review_revision == 0
 
@@ -239,8 +239,8 @@ def test_modified_empty_mask_rejected_atomically(auth_tokens, bilateral_case, ac
         ],
     }
     payload.update(active_case_lease(client, bilateral_case["study_id"], auth_tokens["doctor"]))
-    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
-    assert response.status_code == 422
+    phan_hoi = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert phan_hoi.status_code == 422
 
 
 def test_foreign_prediction_422(auth_tokens, bilateral_case, active_case_lease):
@@ -430,9 +430,9 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
     assert resp3.status_code == 200, resp3.text
     assert resp3.json() == data1
 
-    case_response = client.get(f"/api/cases/{bilateral_case['study_id']}", headers=auth_tokens["doctor"])
-    assert case_response.status_code == 200, case_response.text
-    assert case_response.json()["latest_review_request_id"] == req_id
+    phan_hoi_ca_benh = client.get(f"/api/cases/{bilateral_case['study_id']}", headers=auth_tokens["doctor"])
+    assert phan_hoi_ca_benh.status_code == 200, phan_hoi_ca_benh.text
+    assert phan_hoi_ca_benh.json()["latest_review_request_id"] == req_id
 
     # 3. Same request_id but altered payload -> 409 conflict
     altered_payload = dict(payload)
@@ -549,13 +549,13 @@ def test_manual_calipers_are_saved_as_source_image_measurements(
     saved = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
     with Session(database.engine) as db:
-        review = db.query(database.ReviewModel).filter_by(image_id=bilateral_case["img_l_id"]).one()
-        assert review.max_diameter_mm == 10.0
-        assert review.ortho_diameter_mm == 5.0
-        assert review.hitl_feedback["manual_measurements"]["D1"]["diameter_px"] == 100.0
-        assert review.hitl_feedback["manual_measurements"]["D1"]["calibration_source"] == "MANUAL"
-        assert review.hitl_feedback["manual_calipers"][0]["coordinate_space"] == "decoded-source-image"
-        assert review.hitl_feedback["measurement_context"]["status"] == "UNAVAILABLE"
+        ban_xem_xet = db.query(database.ReviewModel).filter_by(image_id=bilateral_case["img_l_id"]).one()
+        assert ban_xem_xet.max_diameter_mm == 10.0
+        assert ban_xem_xet.ortho_diameter_mm == 5.0
+        assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["diameter_px"] == 100.0
+        assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["calibration_source"] == "MANUAL"
+        assert ban_xem_xet.hitl_feedback["manual_calipers"][0]["coordinate_space"] == "decoded-source-image"
+        assert ban_xem_xet.hitl_feedback["measurement_context"]["status"] == "UNAVAILABLE"
 
     out_of_bounds = {
         **payload,
@@ -601,12 +601,12 @@ def test_review_batch_rejects_boolean_manual_caliper_coordinates(
         ],
     }
 
-    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    phan_hoi = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
 
-    assert response.status_code == 422, response.text
+    assert phan_hoi.status_code == 422, phan_hoi.text
     assert any(
         "manual_calipers" in ".".join(str(part) for part in error.get("loc", []))
-        for error in response.json()["detail"]
+        for error in phan_hoi.json()["detail"]
     )
 
 
@@ -619,15 +619,15 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
     from backend.app.main import app
     from backend.db import database
 
-    source_path = tmp_path / "legacy-unverified-spacing.png"
-    source = np.full((480, 640), 96, dtype=np.uint8)
-    assert cv2.imwrite(str(source_path), source)
+    duong_dan_nguon = tmp_path / "legacy-unverified-spacing.png"
+    nguon = np.full((480, 640), 96, dtype=np.uint8)
+    assert cv2.imwrite(str(duong_dan_nguon), nguon)
     db = next(database.get_db())
     try:
-        image = db.get(database.ImageModel, bilateral_case["img_l_id"])
-        image.raw_path = str(source_path)
-        image.pixel_spacing_mm = 0.1
-        image.calibration_source = None
+        anh = db.get(database.ImageModel, bilateral_case["img_l_id"])
+        anh.raw_path = str(duong_dan_nguon)
+        anh.pixel_spacing_mm = 0.1
+        anh.calibration_source = None
         db.commit()
     finally:
         db.close()
@@ -658,14 +658,14 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
     saved = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
     with Session(database.engine) as db:
-        review = db.query(database.ReviewModel).filter_by(
+        ban_xem_xet = db.query(database.ReviewModel).filter_by(
             image_id=bilateral_case["img_l_id"],
         ).one()
-        assert review.max_diameter_mm is None
-        assert review.ortho_diameter_mm is None
-        assert review.total_area_cm2 is None
-        assert review.hitl_feedback["measurement_context"]["calibration_source"] == "UNKNOWN"
-        feedback = dict(review.hitl_feedback)
+        assert ban_xem_xet.max_diameter_mm is None
+        assert ban_xem_xet.ortho_diameter_mm is None
+        assert ban_xem_xet.total_area_cm2 is None
+        assert ban_xem_xet.hitl_feedback["measurement_context"]["calibration_source"] == "UNKNOWN"
+        feedback = dict(ban_xem_xet.hitl_feedback)
         feedback["manual_measurements"] = {
             "D1": {
                 "diameter_px": 100.0,
@@ -674,12 +674,12 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
                 "calibration_source": "UNKNOWN",
             },
         }
-        review.max_diameter_mm = 10.0
-        review.ortho_diameter_mm = 5.0
-        review.total_area_cm2 = 0.5
-        review.hitl_feedback = feedback
-        prediction = db.get(database.PredictionModel, bilateral_case["pred_l_id"])
-        prediction.measurements = {
+        ban_xem_xet.max_diameter_mm = 10.0
+        ban_xem_xet.ortho_diameter_mm = 5.0
+        ban_xem_xet.total_area_cm2 = 0.5
+        ban_xem_xet.hitl_feedback = feedback
+        du_doan = db.get(database.PredictionModel, bilateral_case["pred_l_id"])
+        du_doan.measurements = {
             "calibrated": True,
             "calibration_source": "UNKNOWN",
             "pixel_spacing_mm": 0.1,
@@ -687,7 +687,7 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
             "ortho_diameter_mm": 5.0,
             "total_area_cm2": 0.5,
         }
-        prediction.provenance_json = {
+        du_doan.provenance_json = {
             "calibration_source": "UNKNOWN",
             "pixel_spacing_mm": 0.1,
         }
@@ -867,17 +867,17 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
         ],
     }
 
-    response = client.post(
+    phan_hoi = client.post(
         "/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]
     )
 
-    assert response.status_code == 500
+    assert phan_hoi.status_code == 500
     assert len(calls) == 2
     db = next(database.get_db())
     try:
-        image_ids = [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
+        danh_sach_ma_anh = [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
         assert db.query(database.ReviewModel).filter(
-            database.ReviewModel.image_id.in_(image_ids)
+            database.ReviewModel.image_id.in_(danh_sach_ma_anh)
         ).count() == 0
         assert db.query(database.ActiveLearningQueueModel).filter_by(
             study_id=bilateral_case["study_id"]
@@ -968,11 +968,11 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
             },
         ],
     }
-    response = TestClient(app).post(
+    phan_hoi = TestClient(app).post(
         "/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]
     )
 
-    assert response.status_code == 409
+    assert phan_hoi.status_code == 409
     db = next(database.get_db())
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])

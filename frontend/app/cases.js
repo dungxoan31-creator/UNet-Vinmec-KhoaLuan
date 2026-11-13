@@ -1,4 +1,4 @@
-import { state, role, restoreDraft } from "./state.js";
+import { state, activeContext, contextLabel, restoreDraft } from "./state.js";
 import { request } from "./api.js";
 
 import { decode } from "./coordinates.js";
@@ -25,9 +25,9 @@ function normalizeCase(c) {
     study_id: c.study_id || c.id,
     study_code: c.study_code || c.id,
     images: Array.isArray(c.images)
-      ? c.images.map((image) => ({
-          ...image,
-          image_id: image.image_id || image.id,
+      ? c.images.map((anh) => ({
+          ...anh,
+          image_id: anh.image_id || anh.id,
         }))
       : c.image_id
         ? [{ id: c.image_id, image_id: c.image_id, laterality: null }]
@@ -74,7 +74,7 @@ export async function getCases(params = {}, options = {}) {
       study_code: c.study_code || c.id,
       owner_id: c.owner_id || null,
       images: Array.isArray(c.images)
-        ? c.images.map((image) => ({ ...image, laterality: image.laterality || null }))
+        ? c.images.map((anh) => ({ ...anh, laterality: anh.laterality || null }))
         : [],
     }));
   }
@@ -91,30 +91,30 @@ export async function getCase(id) {
   const correctionDrafts = new Map(
     (c.correction_draft?.images || []).map((row) => [row.image_id, row]),
   );
-  for (const image of c.images) {
-    const correctionDraft = correctionDrafts.get(image.image_id);
-    image.mask = decode(
+  for (const anh of c.images) {
+    const correctionDraft = correctionDrafts.get(anh.image_id);
+    anh.mask = decode(
       correctionDraft?.verified_mask_rle ||
-        image.review?.verified_mask_rle ||
-        image.prediction?.rle_mask || {
+        anh.review?.verified_mask_rle ||
+        anh.prediction?.rle_mask || {
           shape: [512, 512],
           first_val: 0,
           counts: [262144],
         },
     );
-    image.aiMask = decode(
-      image.prediction?.rle_mask || {
+    anh.aiMask = decode(
+      anh.prediction?.rle_mask || {
         shape: [512, 512],
         first_val: 0,
         counts: [262144],
       },
     );
-    image.notes = correctionDraft?.notes ?? image.review?.clinical_notes ?? "";
-    image.morphology = correctionDraft?.morphology ?? image.review?.lesion_type ?? "";
-    image.morphologyDesc = image.review?.morphology_description || image.review?.hitl_feedback?.morphologyDesc || "";
-    image.orads = image.review?.orads || image.review?.orads_score || image.review?.hitl_feedback?.orads || "";
-    image.history = [];
-    image.redo = [];
+    anh.notes = correctionDraft?.notes ?? anh.review?.clinical_notes ?? "";
+    anh.morphology = correctionDraft?.morphology ?? anh.review?.lesion_type ?? "";
+    anh.morphologyDesc = anh.review?.morphology_description || anh.review?.hitl_feedback?.morphologyDesc || "";
+    anh.orads = anh.review?.orads || anh.review?.orads_score || anh.review?.hitl_feedback?.orads || "";
+    anh.history = [];
+    anh.redo = [];
   }
   return c;
 }
@@ -130,41 +130,60 @@ export async function openCase(id) {
   state.side = "L";
   return c;
 }
-export function caseTable(rows, { select = false, action = "viewer" } = {}) {
+export function caseTable(rows, { select = false } = {}) {
   if (!rows.length)
     return empty("Không có ca phù hợp", "Thử thay đổi bộ lọc hoặc tạo ca mới.");
-  return `<div class="table-wrap"><table><thead><tr>${select ? '<th><input id="selectAll" type="checkbox" aria-label="Chọn tất cả ca trên trang"></th>' : ""}<th>Mã ca</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khảo sát</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr>${select ? `<td><input type="checkbox" class="case-select" value="${esc(c.study_id)}" aria-label="Chọn ${esc(c.study_code)}"></td>` : ""}<td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.status)}</td><td>${esc(c.study_date)}</td><td><a class="btn small" href="#${action}/${encodeURIComponent(c.study_id)}">${action === "approval" ? "Đối chiếu rà soát" : "Mở ca"}</a></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr>${select ? '<th><input id="selectAll" type="checkbox" aria-label="Chọn tất cả ca trên trang"></th>' : ""}<th>Mã ca</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khảo sát</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr>${select ? `<td><input type="checkbox" class="case-select" value="${esc(c.study_id)}" aria-label="Chọn ${esc(c.study_code)}"></td>` : ""}<td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.status)}</td><td>${esc(c.study_date)}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`).join("")}</tbody></table></div>`;
 }
 export async function renderCases(root) {
   return (await import("./worklist.js")).renderWorklist(root);
 }
+
+export function adminDashboardMetricsMarkup(summary, health, errors = {}) {
+  const metric = (nhan, value, unit = "") =>
+    `<div class="metric"><span>${nhan}</span><strong>${typeof value === "number" && Number.isFinite(value) ? `${value}${unit}` : "Chưa có số liệu"}</strong></div>`;
+  const statusLabel = health?.status === "healthy"
+    ? "Hoạt động"
+    : health?.status === "degraded"
+      ? "Suy giảm"
+      : "Chưa rõ trạng thái";
+  const summaryMetrics = summary
+    ? `${metric("Tổng ca khám", summary.total_cases)}${metric("Hoàn thành", summary.completed_cases)}${metric("Đồng thuận AI", summary.overall_consensus_rate_pct, "%")}${metric("Điểm IQA trung bình", summary.avg_iqa_score)}${metric("Ảnh đạt ngưỡng IQA", summary.iqa_pass_rate_pct, "%")}`
+    : `<div class="metric dashboard-metric-error" role="alert"><span>Thống kê quản trị</span><strong>Không tải được</strong><small>${esc(errors.summary || "Máy chủ chưa trả số liệu.")}</small><button class="btn small" type="button" data-action="retry-summary">Thử lại</button></div>`;
+  const healthMetric = health
+    ? `<div class="metric"><span>Tình trạng kỹ thuật máy chủ</span><strong>${statusLabel}</strong><small>Trạng thái kỹ thuật không xác nhận mức sẵn sàng lâm sàng.</small></div>`
+    : `<div class="metric dashboard-metric-error" role="alert"><span>Tình trạng kỹ thuật máy chủ</span><strong>Không tải được</strong><small>${esc(errors.health || "Chưa nhận được trạng thái máy chủ.")}</small><button class="btn small" type="button" data-action="retry-health">Thử lại</button></div>`;
+  return `<div class="metrics">${summaryMetrics}${healthMetric}</div>`;
+}
+
 export async function renderDashboard(root) {
-  const r = role();
+  const context = activeContext();
+  const isAdmin = context === "admin",
+    isDoctor = context === "doctor";
   root.innerHTML =
     pageHead(
       "Tổng quan",
-      `${{ BS: "Bác sĩ", TK: "Chuyên gia rà soát", QT: "Quản trị hệ thống" }[r]} · ${state.user.department || "Đơn vị công tác"}`,
-      r === "BS"
-        ? `<a class="btn primary" href="#intake">Tải ảnh mới</a>`
-        : r === "TK"
-          ? `<a class="btn primary" href="#approval">Mở hàng chờ rà soát</a>`
-          : `<a class="btn primary" href="#admin/reports">Báo cáo Quản trị</a>`,
+      `Đang làm việc: ${contextLabel() || "Chưa có ngữ cảnh"} · ${state.user.department || "Đơn vị công tác"}`,
+      `${isDoctor ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : ""}${isAdmin ? '<a class="btn primary" href="#admin/reports">Báo cáo Quản trị</a>' : ""}`,
     ) + `<div id="dashData">${loading()}</div>`;
   try {
-    if (r === "QT") {
-      const [health, summary] = await Promise.all([
-        request("/api/health").catch(() => ({ status: "Đã kết nối" })),
-        request("/api/admin/analytics/summary").catch(() => null),
+    if (isAdmin) {
+      const [healthResult, summaryResult] = await Promise.allSettled([
+        request("/api/health"),
+        request("/api/admin/analytics/summary"),
       ]);
-      const s = summary || {
-        total_cases: 0,
-        completed_cases: 0,
-        overall_consensus_rate_pct: 0,
-        avg_iqa_score: 0,
-        iqa_pass_rate_pct: 0,
+      const health = healthResult.status === "fulfilled" ? healthResult.value : null;
+      const summary = summaryResult.status === "fulfilled" ? summaryResult.value : null;
+      const errors = {
+        health: healthResult.status === "rejected" ? healthResult.reason?.message : "",
+        summary: summaryResult.status === "rejected" ? summaryResult.reason?.message : "",
       };
       $("#dashData").innerHTML =
-        `<div class="metrics"><div class="metric"><span>Tổng ca khám</span><strong>${s.total_cases}</strong><small>${s.completed_cases} hoàn thành</small></div><div class="metric"><span>Đồng thuận AI</span><strong style="color:#0284c7;">${s.overall_consensus_rate_pct}%</strong><small>Chấp thuận nguyên bản</small></div><div class="metric"><span>Chất lượng IQA</span><strong style="color:#10b981;">${s.avg_iqa_score}</strong><small>Đạt chuẩn: ${s.iqa_pass_rate_pct}%</small></div><div class="metric"><span>Máy chủ</span><strong>${esc(health.status || "Hoạt động")}</strong><small><a href="#admin/system">Kiểm tra / sao lưu</a></small></div></div><div class="grid-2"><section class="panel"><div class="panel-head"><h2>Trung tâm Báo cáo Quản trị (MIS BI)</h2></div><div class="panel-body"><p>Xem chi tiết 4 phân hệ báo cáo: Năng suất Bác sĩ, Phân tầng O-RADS, Kiểm chuẩn IQA và Thời gian quy trình.</p><div class="actions" style="margin-top:12px;"><a class="btn primary" href="#admin/reports">Mở Báo cáo Quản trị</a></div></div></section><section class="panel"><div class="panel-head"><h2>Quản trị Vận hành & Phân quyền</h2></div><div class="panel-body"><p>Quản lý tài khoản bác sĩ, cấu hình khoa phòng, danh mục mô hình U-Net và nhật ký Audit Trail.</p><div class="actions" style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;"><a class="btn" href="#admin/users">Người dùng</a><a class="btn" href="#admin/models">Mô hình AI</a><a class="btn" href="#admin/audit">Audit Trail</a></div></div></section></div>`;
+        `${adminDashboardMetricsMarkup(summary, health, errors)}<div class="grid-2"><section class="panel"><div class="panel-head"><h2>Trung tâm Báo cáo Quản trị</h2></div><div class="panel-body"><p>Xem số liệu vận hành tổng hợp về năng suất, phân bố O-RADS, kiểm chuẩn IQA và thời gian quy trình.</p><div class="actions" style="margin-top:12px;"><a class="btn primary" href="#admin/reports">Mở Báo cáo Quản trị</a></div></div></section><section class="panel"><div class="panel-head"><h2>Quản trị Vận hành & Phân quyền</h2></div><div class="panel-body"><p>Quản lý tài khoản, cơ sở, danh mục mô hình và nhật ký hoạt động.</p><div class="actions" style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;"><a class="btn" href="#admin/users">Người dùng</a><a class="btn" href="#admin/models">Mô hình AI</a><a class="btn" href="#admin/audit">Nhật ký hoạt động</a></div></div></section></div>`;
+      ["retry-summary", "retry-health"].forEach((action) => {
+        const retry = $(`[data-action=${action}]`);
+        if (retry) retry.onclick = () => renderDashboard(root);
+      });
       return;
     }
     const localToday = (() => {
@@ -175,14 +194,11 @@ export async function renderDashboard(root) {
         String(d.getDate()).padStart(2, "0"),
       ].join("-");
     })();
-    const queue = r === "TK" ? "reviewer" : "doctor";
     const summary = await request(
       "/api/workspace/dashboard/summary?" +
-        new URLSearchParams({ date: localToday, queue }),
+        new URLSearchParams({ date: localToday, queue: "doctor" }),
     );
     const { counts, items } = summary;
-    const pending = queue === "doctor" ? items : [];
-    const waiting = queue === "reviewer" ? items : [];
     $("#dashData").innerHTML = `<div class="metrics">${[
       [
         "Ca hôm nay",
@@ -190,7 +206,6 @@ export async function renderDashboard(root) {
         "Theo ngày khảo sát",
       ],
       ["Đang rà soát", counts.pending, "Cần tiếp tục xử lý"],
-      ["Chờ đối chiếu", counts.waiting, "Danh sách ca chờ xem xét"],
     ]
       .map(
         (m) =>
@@ -198,7 +213,7 @@ export async function renderDashboard(root) {
       )
       .join(
         "",
-      )}</div><div class="two-col"><section class="panel"><div class="panel-head"><h2>${r === "TK" ? "Hàng chờ rà soát" : "Tiếp tục công việc"}</h2><a href="#cases">Xem tất cả</a></div>${caseTable((r === "TK" ? waiting : pending).slice(0, 5), { action: r === "TK" ? "approval" : "viewer" })}</section><section class="panel"><div class="panel-head"><h2>Quy trình rà soát</h2></div><div class="panel-body"><ol class="timeline"><li><strong>Hai ảnh, hai bên</strong><small>Kiểm tra rõ nhãn Trái / Phải.</small></li><li><strong>Quan sát trước khi xác nhận</strong><small>Đối chiếu đường biên với ảnh gốc.</small></li><li><strong>Kiểm tra hiệu chuẩn</strong><small>Thiếu spacing chỉ hiển thị pixel.</small></li><li><strong>Lưu kết quả đánh giá</strong><small>Lưu vết thao tác và xác nhận của bác sĩ.</small></li></ol></div></section></div>`;
+      )}</div><div class="two-col"><section class="panel"><div class="panel-head"><h2>Tiếp tục công việc</h2><a href="#cases">Xem tất cả</a></div>${caseTable(items.slice(0, 5))}</section><section class="panel"><div class="panel-head"><h2>Quy trình rà soát</h2></div><div class="panel-body"><ol class="timeline"><li><strong>Hai ảnh, hai bên</strong><small>Kiểm tra rõ nhãn Trái / Phải.</small></li><li><strong>Quan sát trước khi xác nhận</strong><small>Đối chiếu đường biên với ảnh gốc.</small></li><li><strong>Kiểm tra hiệu chuẩn</strong><small>Thiếu spacing chỉ hiển thị pixel.</small></li><li><strong>Lưu kết quả đánh giá</strong><small>Lưu vết thao tác và xác nhận của bác sĩ.</small></li></ol></div></section></div>`;
   } catch (e) {
     $("#dashData").innerHTML = errorBox(e.message);
     $("[data-action=retry]").onclick = () => renderDashboard(root);

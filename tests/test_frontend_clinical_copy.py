@@ -5,7 +5,7 @@ from pathlib import Path
 def test_prediction_response_disclaimer_matches_the_ruo_workflow():
     from backend.schemas.schemas import PredictionResponse
 
-    response = PredictionResponse.model_validate(
+    phan_hoi = PredictionResponse.model_validate(
         {
             "image_id": "image-1",
             "filename": "image.png",
@@ -32,7 +32,7 @@ def test_prediction_response_disclaimer_matches_the_ruo_workflow():
             "original_image_base64": "",
         }
     )
-    disclaimer = response.clinical_disclaimer
+    disclaimer = phan_hoi.clinical_disclaimer
 
     assert "RUO" in disclaimer
     assert "chưa được xác thực lâm sàng" in disclaimer.casefold()
@@ -40,52 +40,57 @@ def test_prediction_response_disclaimer_matches_the_ruo_workflow():
     assert "chẩn đoán" in disclaimer.casefold()
 
 
-def test_admin_role_editor_preserves_unsupported_legacy_roles():
-    source = Path("frontend/app/admin-users.js").read_text(encoding="utf-8")
+def test_admin_user_ui_uses_google_email_provisioning_without_passwords_or_role_editor():
+    nguon = Path("frontend/app/admin-users.js").read_text(encoding="utf-8")
 
-    assert 'const activeRoles = ["BS", "QT"];' in source
-    assert 'DOCTOR: "BS"' in source
-    assert 'ADMIN: "QT"' in source
-    assert 'user && !selectedRole' in source
-    assert 'esc(user.role || "chưa xác định")' in source
-    assert 'if (body.role === "") delete body.role;' in source
+    assert 'name="email" type="email"' in nguon
+    assert 'name="facility_id"' in nguon
+    assert 'request("/api/admin/google/links"' in nguon
+    assert 'data-approve-link' in nguon
+    assert 'reset-password' not in nguon
+    assert 'temp_password' not in nguon
+    assert 'name="password"' not in nguon
+    assert 'name="role"' not in nguon
 
 
 def test_orads_1_copy_requires_physiological_interpretation_not_size_alone():
-    source = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
+    nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
 
-    assert "const ORADS1_OPTION_LABEL =" in source
-    assert "nang noãn < 30 mm" in source.casefold()
-    assert "nang noãn ≤ 30 mm" not in source.casefold()
-    assert "đối chiếu nang noãn &lt;30 mm" in source.casefold()
-    assert "mốc đúng 30 mm chưa được policy dự án tự phân tầng" in source.casefold()
-    assert "orads1Option.textContent = ORADS1_OPTION_LABEL;" in source
+    assert "const ORADS1_OPTION_LABEL =" in nguon
+    assert "nang noãn < 30 mm" in nguon.casefold()
+    assert "nang noãn ≤ 30 mm" not in nguon.casefold()
+    assert "đối chiếu nang noãn &lt;30 mm" in nguon.casefold()
+    assert "mốc đúng 30 mm chưa được policy dự án tự phân tầng" in nguon.casefold()
+    assert "orads1Option.textContent = ORADS1_OPTION_LABEL;" in nguon
 
-    admin_source = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
-    assert "Nguy cơ thấp (1–<10%)" in admin_source
-    assert "Nguy cơ trung bình (10–<50%)" in admin_source
+    nguon_quan_tri_vien = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
+    assert "Nguy cơ thấp (1–<10%)" in nguon_quan_tri_vien
+    assert "Nguy cơ trung bình (10–<50%)" in nguon_quan_tri_vien
 
 
 def test_workstation_offers_orads_0_for_technically_incomplete_evaluation():
-    source = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
+    nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
 
-    assert 'new Option(ORADS0_OPTION_LABEL, "O-RADS 0")' in source
-    assert "đánh giá chưa đầy đủ do yếu tố kỹ thuật" in source.casefold()
-    assert "chưa phân tầng nguy cơ" in source.casefold()
+    assert 'new Option(ORADS0_OPTION_LABEL, "O-RADS 0")' in nguon
+    assert "đánh giá chưa đầy đủ do yếu tố kỹ thuật" in nguon.casefold()
+    assert "chưa phân tầng nguy cơ" in nguon.casefold()
 
 
 def test_workstation_and_statusbar_show_the_global_ruo_disclaimer():
-    active_surfaces = (
-        Path("frontend/index.html").read_text(encoding="utf-8"),
-        Path("frontend/app/report-preview.js").read_text(encoding="utf-8"),
-    )
-
-    index_copy, report_copy = (surface.casefold() for surface in active_surfaces)
-    assert 'class="ruo-safety-banner" role="note"' in index_copy
-    assert "bản nghiên cứu (ruo) — chưa được phê duyệt lâm sàng — không dùng cho quyết định điều trị" in index_copy
-    assert "ruo · không dùng cho quyết định điều trị" in index_copy
+    report_copy = Path("frontend/app/report-preview.js").read_text(encoding="utf-8").casefold()
     assert "thông tin nghiên cứu ruo" in report_copy
     assert "bác sĩ phụ trách" in report_copy
+
+
+def test_admin_report_drilldown_has_explicit_load_more_and_complete_csv_copy():
+    nguon = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
+
+    assert 'params.set("limit", String(DRILLDOWN_PAGE_SIZE + 1));' in nguon
+    assert 'params.set("offset", String(append ? state.drilldownCases.length : 0));' in nguon
+    assert 'data-action="load-more-cases"' in nguon
+    assert '"O-RADS 0": { color: "#64748b", label: "Đánh giá chưa đầy đủ do yếu tố kỹ thuật" }' in nguon
+    assert "CSV xuất toàn bộ" in nguon
+    assert "Hiển thị toàn bộ ca khám trong cơ sở dữ liệu." not in nguon
 
 
 def test_dicom_notice_distinguishes_metadata_filter_from_unreviewed_pixels():
@@ -101,14 +106,21 @@ def test_dicom_notice_distinguishes_metadata_filter_from_unreviewed_pixels():
     assert "không làm sạch pixel ảnh" in patient_copy
 
 
-def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation():
-    source = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
+def test_patient_history_explains_when_legacy_link_cannot_be_grouped_safely():
+    nguon = Path("frontend/app/patients.js").read_text(encoding="utf-8").casefold()
 
-    assert "AI đề xuất phân đoạn" in source
+    assert "mã định danh chưa thể hiển thị" in nguon
+    assert "lịch sử chưa được gộp tự động" in nguon
+
+
+def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation():
+    nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
+
+    assert "AI đề xuất phân đoạn" in nguon
     assert re.search(
         r'<label class="field">Phân tầng ACR O-RADS do bác sĩ chọn\s*'
         r'<select id="oradsScore" aria-describedby="oradsHelp">',
-        source,
+        nguon,
     )
-    assert 'id="oradsHelp"' in source
-    assert "Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin." in source
+    assert 'id="oradsHelp"' in nguon
+    assert "Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin." in nguon

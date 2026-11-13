@@ -154,13 +154,13 @@ def test_application_applies_body_limit_and_security_headers():
     from backend.app.main import app
 
     with TestClient(app, raise_server_exceptions=False) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/",
             content=b"",
             headers={"content-length": str(MAX_REQUEST_BODY_BYTES + 1)},
         )
 
-    assert response.status_code == 413
-    assert response.headers.get("content-security-policy")
-    assert response.headers.get("x-content-type-options") == "nosniff"
-    assert response.headers.get("x-frame-options") == "DENY"
+    assert phan_hoi.status_code == 413
+    assert phan_hoi.headers.get("content-security-policy")
+    assert phan_hoi.headers.get("x-content-type-options") == "nosniff"
+    assert phan_hoi.headers.get("x-frame-options") == "DENY"

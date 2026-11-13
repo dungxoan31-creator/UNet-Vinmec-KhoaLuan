@@ -31,26 +31,26 @@ def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, mask_kind="vali
     }
     manifest_path = split_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    image = np.full((24, 32), 90, dtype=np.uint8)
-    mask = np.zeros_like(image)
-    image_path = root / "image.png"
-    mask_path = root / "mask.png"
+    anh = np.full((24, 32), 90, dtype=np.uint8)
+    mat_na = np.zeros_like(anh)
+    duong_dan_anh = root / "image.png"
+    duong_dan_mat_na = root / "mask.png"
     if mask_kind == "valid":
-        assert cv2.imwrite(str(mask_path), mask)
+        assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
     elif mask_kind == "mismatch":
-        assert cv2.imwrite(str(mask_path), np.zeros((24, 31), dtype=np.uint8))
+        assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 31), dtype=np.uint8))
     elif mask_kind == "invalid_values":
-        assert cv2.imwrite(str(mask_path), np.full_like(image, 42))
+        assert cv2.imwrite(str(duong_dan_mat_na), np.full_like(anh, 42))
 
     for index, name in enumerate(("train", "val", "test")):
-        split_image = image_path if name == "test" else root / f"{name}.png"
-        split_mask = mask_path if name == "test" else root / f"{name}_mask.png"
-        split_pixels = image if name == "test" else np.full_like(image, 91 + index)
+        split_image = duong_dan_anh if name == "test" else root / f"{name}.png"
+        split_mask = duong_dan_mat_na if name == "test" else root / f"{name}_mask.png"
+        split_pixels = anh if name == "test" else np.full_like(anh, 91 + index)
         encoded_image = cv2.imencode(".png", split_pixels)[1].tobytes()
         if image_exists or name != "test":
             split_image.write_bytes(encoded_image)
         if name != "test":
-            assert cv2.imwrite(str(split_mask), np.zeros_like(mask))
+            assert cv2.imwrite(str(split_mask), np.zeros_like(mat_na))
         split_hash = hashlib.sha256(encoded_image).hexdigest()
         split_mask_hash = (
             hashlib.sha256(split_mask.read_bytes()).hexdigest()

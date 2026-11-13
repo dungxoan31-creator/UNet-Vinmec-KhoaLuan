@@ -1,15 +1,15 @@
 import uuid
-from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
-from backend.db.database import Base, UserModel, get_db
-from backend.schemas.schemas import AdminCreateUserRequest, AdminCreateUserResponse, AdminResetPasswordRequest
+from backend.app.security import create_access_token
+from backend.db.database import AuditLogModel, Base, FacilityModel, UserModel, UserRoleGrantModel, get_db
+from backend.schemas.schemas import AdminCreateUserRequest, AdminCreateUserResponse
 
 
 @pytest.fixture
@@ -24,30 +24,36 @@ def test_env(tmp_path, monkeypatch):
     )
     Base.metadata.create_all(engine)
 
-    admin_id = str(uuid.uuid4())
-    doctor_id = str(uuid.uuid4())
+    ma_quan_tri_vien = str(uuid.uuid4())
+    ma_bac_si = str(uuid.uuid4())
 
     with Session(engine) as db:
-        admin_user = UserModel(
-            id=admin_id,
+        nguoi_dung_quan_tri = UserModel(
+            id=ma_quan_tri_vien,
             username="admin_r3",
+            email="admin-r3@example.test",
+            email_verified=True,
             full_name="Admin R3",
             role="ADMIN",
-            password_hash=hash_password("AdminPass123!"),
+            is_global_admin=True,
             is_active=True,
             token_version=1,
         )
-        doctor_user = UserModel(
-            id=doctor_id,
+        nguoi_dung_bac_si = UserModel(
+            id=ma_bac_si,
             username="doctor_r3",
             full_name="Doctor R3",
             role="DOCTOR",
-            password_hash=hash_password("DoctorPass123!"),
             is_active=True,
             token_version=1,
-            must_change_password=False,
+            email="doctor-r3@example.test",
+            email_verified=True,
         )
-        db.add_all([admin_user, doctor_user])
+        db.add_all([nguoi_dung_quan_tri, nguoi_dung_bac_si])
+        db.add_all([
+            UserRoleGrantModel(user_id=ma_quan_tri_vien, role="ADMIN"),
+            UserRoleGrantModel(user_id=ma_bac_si, role="DOCTOR"),
+        ])
         db.commit()
 
     def temporary_db():
@@ -59,11 +65,11 @@ def test_env(tmp_path, monkeypatch):
 
     admin_headers = {
         "Authorization": "Bearer "
-        + create_access_token({"sub": "admin_r3", "uid": admin_id, "token_version": 1})
+        + create_access_token({"sub": "admin_r3", "uid": ma_quan_tri_vien, "token_version": 1})
     }
     doctor_headers = {
         "Authorization": "Bearer "
-        + create_access_token({"sub": "doctor_r3", "uid": doctor_id, "token_version": 1})
+        + create_access_token({"sub": "doctor_r3", "uid": ma_bac_si, "token_version": 1})
     }
 
     try:
@@ -72,8 +78,8 @@ def test_env(tmp_path, monkeypatch):
             "engine": engine,
             "admin_headers": admin_headers,
             "doctor_headers": doctor_headers,
-            "admin_id": admin_id,
-            "doctor_id": doctor_id,
+            "admin_id": ma_quan_tri_vien,
+            "doctor_id": ma_bac_si,
         }
     finally:
         app.dependency_overrides.pop(get_db, None)
@@ -82,181 +88,188 @@ def test_env(tmp_path, monkeypatch):
 
 
 def test_schema_contracts():
-    """Verify schema models match R3 specification."""
-    reset_req = AdminResetPasswordRequest(new_password=None)
-    assert reset_req.new_password is None
-
+    """Admin provisioning uses an email identity and exposes no password material."""
+    create_req = AdminCreateUserRequest(
+        email=" New.Doctor@Example.Test ",
+        full_name="New Doctor",
+        facility_id="facility-1",
+    )
+    assert create_req.email == "new.doctor@example.test"
     create_resp = AdminCreateUserResponse(
         status="SUCCESS",
         user_id="test-id",
         username="test_user",
-        must_change_password=True,
-        temp_password="temp-secret-pass",
+        email="doctor@example.test",
+        roles=["DOCTOR"],
     )
     assert create_resp.status == "SUCCESS"
-    assert create_resp.temp_password == "temp-secret-pass"
+    assert create_resp.roles == ["DOCTOR"]
+    with pytest.raises(ValidationError):
+        AdminCreateUserRequest(
+            email="doctor@example.test",
+            full_name="Doctor",
+            facility_id="facility-1",
+            password="legacy-password",
+        )
 
 
-def test_admin_create_doctor_without_password_generates_temp_password_and_requires_change(test_env):
-    """
-    When admin creates a new doctor without supplying a password:
-    - Backend generates a secure temporary password.
-    - Sets must_change_password=True.
-    - User can authenticate with temp_password and is marked must_change_password.
-    """
+def test_admin_provisioning_rejects_password_and_role_fields(test_env):
+    client = test_env["client"]
+    admin_headers = test_env["admin_headers"]
+
+    create = client.post(
+        "/api/admin/users",
+        headers=admin_headers,
+        json={
+            "email": "short-password@example.test",
+            "full_name": "Short Password User",
+            "facility_id": "FAC-DEFAULT-TEST",
+            "password": "legacy-password",
+            "role": "ADMIN",
+        },
+    )
+    assert create.status_code == 422, create.text
+
+
+def test_admin_creates_preprovisioned_doctor_without_password(test_env):
     client = test_env["client"]
     admin_headers = test_env["admin_headers"]
 
     payload = {
-        "username": "dr_new_specialist",
+        "email": "dr.new.specialist@example.test",
         "full_name": "BS. Nguyễn Văn Mới",
-        "role": "DOCTOR",
         "department": "Khoa Phụ sản",
+        "facility_id": "FAC-DEFAULT-TEST",
     }
     resp = client.post("/api/admin/users", headers=admin_headers, json=payload)
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
     assert data["status"] == "SUCCESS"
-    assert data["username"] == "dr_new_specialist"
-    assert data["must_change_password"] is True
-    assert "temp_password" in data
-    assert data["temp_password"] is not None
-    assert len(data["temp_password"]) >= 12
+    assert data["username"].startswith("doctor-")
+    assert data["email"] == payload["email"]
+    assert data["roles"] == ["DOCTOR"]
+    assert not {"password", "temp_password", "must_change_password"}.intersection(data)
+    with Session(test_env["engine"]) as db:
+        bac_si = db.get(UserModel, data["user_id"])
+        assert bac_si.password_hash is None
+        assert bac_si.email_verified is False
 
-    # Verify doctor can login with the temp_password
-    login_resp = client.post(
-        "/api/auth/login",
-        json={"username": "dr_new_specialist", "password": data["temp_password"]},
+
+def test_user_update_api_fails_closed_for_role_and_facility_changes(test_env):
+    env = test_env
+    ma_co_so = "FACILITY-ROLE-UPDATE-TEST"
+    with Session(env["engine"]) as db:
+        co_so = FacilityModel(
+            id=ma_co_so,
+            facility_code=ma_co_so,
+            name="Facility role update test",
+            is_active=True,
+        )
+        quan_tri_vien = db.get(UserModel, env["admin_id"])
+        bac_si = db.get(UserModel, env["doctor_id"])
+        quan_tri_vien.facility_id = ma_co_so
+        quan_tri_vien.is_global_admin = False
+        bac_si.facility_id = ma_co_so
+        db.add(co_so)
+        db.commit()
+
+    phan_hoi_vai_tro = env["client"].patch(
+        f"/api/admin/users/{env['doctor_id']}",
+        headers=env["admin_headers"],
+        json={"role": "ADMIN"},
     )
-    assert login_resp.status_code == 200, login_resp.text
-    login_data = login_resp.json()
-    assert login_data["must_change_password"] is True
-    assert "access_token" in login_data
+    assert phan_hoi_vai_tro.status_code == 501, phan_hoi_vai_tro.text
+
+    scope_response = env["client"].patch(
+        f"/api/admin/users/{env['doctor_id']}",
+        headers=env["admin_headers"],
+        json={"facility_id": "OTHER-FACILITY"},
+    )
+    assert scope_response.status_code == 501, scope_response.text
+
+    with Session(env["engine"]) as db:
+        bac_si = db.get(UserModel, env["doctor_id"])
+        grants = db.query(UserRoleGrantModel).filter_by(user_id=bac_si.id).all()
+        role_updates = db.query(AuditLogModel).filter_by(
+            entity_id=bac_si.id,
+            action_type="ADMIN_USER_UPDATE",
+        ).count()
+        assert bac_si.role == "DOCTOR"
+        assert bac_si.facility_id == ma_co_so
+        assert [grant.role for grant in grants] == ["DOCTOR"]
+        assert role_updates == 0
 
 
-def test_admin_reset_password_with_null_new_password_generates_temp_password_and_revokes_tokens(test_env):
-    """
-    When admin resets password with {"new_password": null}:
-    - Backend generates a new temp_password.
-    - must_change_password is set to True.
-    - token_version is incremented and previous doctor sessions are revoked.
-    - Doctor can login with the new temp_password.
-    """
+def test_admin_user_list_exposes_email_and_google_link_state_without_identity_secret(test_env):
+    env = test_env
+    with Session(env["engine"]) as db:
+        bac_si = db.get(UserModel, env["doctor_id"])
+        bac_si.google_subject = "synthetic-google-subject-r3"
+        bac_si.email_verified = True
+        db.commit()
+
+    phan_hoi = env["client"].get("/api/auth/users", headers=env["admin_headers"])
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    danh_sach_nguoi_dung = {user["id"]: user for user in phan_hoi.json()}
+    bac_si = danh_sach_nguoi_dung[env["doctor_id"]]
+    assert bac_si["email"] == "doctor-r3@example.test"
+    assert bac_si["email_verified"] is True
+    assert bac_si["google_linked"] is True
+    assert "google_subject" not in bac_si
+
+
+def test_non_admin_cannot_create_user_and_password_reset_route_is_removed(test_env):
     client = test_env["client"]
-    admin_headers = test_env["admin_headers"]
     doctor_headers = test_env["doctor_headers"]
-    doctor_id = test_env["doctor_id"]
-    engine = test_env["engine"]
+    ma_bac_si = test_env["doctor_id"]
 
-    # Verify doctor's existing token works
-    check_prev = client.get("/api/auth/current-user", headers=doctor_headers)
-    assert check_prev.status_code == 200
-
-    # Admin resets doctor password with explicit null
-    reset_resp = client.post(
-        f"/api/admin/users/{doctor_id}/reset-password",
-        headers=admin_headers,
-        json={"new_password": None},
-    )
-    assert reset_resp.status_code == 200, reset_resp.text
-    reset_data = reset_resp.json()
-
-    assert reset_data["status"] == "SUCCESS"
-    assert reset_data["must_change_password"] is True
-    assert "temp_password" in reset_data
-    assert reset_data["temp_password"] is not None
-    assert len(reset_data["temp_password"]) >= 12
-
-    # Verify doctor token_version incremented in database
-    with Session(engine) as db:
-        user = db.query(UserModel).filter(UserModel.id == doctor_id).first()
-        assert user is not None
-        assert user.token_version == 2
-        assert user.must_change_password is True
-
-    # Previous doctor session token must now be revoked (401)
-    revoked_check = client.get("/api/auth/current-user", headers=doctor_headers)
-    assert revoked_check.status_code == 401
-
-    # Doctor can authenticate using newly generated temporary password
-    new_login_resp = client.post(
-        "/api/auth/login",
-        json={"username": "doctor_r3", "password": reset_data["temp_password"]},
-    )
-    assert new_login_resp.status_code == 200
-    new_login_data = new_login_resp.json()
-    assert new_login_data["must_change_password"] is True
-
-
-def test_non_admin_cannot_create_user_or_reset_password(test_env):
-    """Non-admin callers must receive 403 Forbidden, unauthenticated callers receive 401."""
-    client = test_env["client"]
-    doctor_headers = test_env["doctor_headers"]
-    doctor_id = test_env["doctor_id"]
-
-    # Doctor role calling admin endpoints
     create_resp = client.post(
         "/api/admin/users",
         headers=doctor_headers,
-        json={"username": "unauthorized_user", "full_name": "Test", "role": "DOCTOR"},
+        json={
+            "email": "unauthorized@example.test",
+            "full_name": "Test",
+            "facility_id": "FAC-DEFAULT-TEST",
+        },
     )
     assert create_resp.status_code == 403
 
-    reset_resp = client.post(
-        f"/api/admin/users/{doctor_id}/reset-password",
-        headers=doctor_headers,
-        json={"new_password": None},
-    )
-    assert reset_resp.status_code == 403
-
-    # Unauthenticated calling admin endpoints
-    unauth_create = client.post(
+    reset_path = f"/api/admin/users/{ma_bac_si}/reset-password"
+    assert client.post(reset_path, headers=doctor_headers, json={}).status_code == 404
+    assert client.post(reset_path, json={}).status_code == 404
+    assert client.post(
         "/api/admin/users",
-        json={"username": "unauth_user", "full_name": "Test", "role": "DOCTOR"},
-    )
-    assert unauth_create.status_code == 401
-
-    unauth_reset = client.post(
-        f"/api/admin/users/{doctor_id}/reset-password",
-        json={"new_password": None},
-    )
-    assert unauth_reset.status_code == 401
+        json={"email": "unauth@example.test", "full_name": "Test", "facility_id": "FAC-DEFAULT-TEST"},
+    ).status_code == 401
 
 
-def test_admin_create_user_username_length_boundary(test_env):
-    """
-    Username length constraints:
-    - > 50 characters must be rejected with 422 Unprocessable Entity.
-    - Exactly 50 characters must be accepted (200 OK).
-    - Empty or whitespace username must be rejected with 422.
-    """
+def test_admin_create_user_email_validation_and_duplicate_protection(test_env):
     client = test_env["client"]
     admin_headers = test_env["admin_headers"]
 
-    # 51 characters -> rejected with 422
-    too_long_username = "u" * 51
-    resp_too_long = client.post(
+    invalid_email = client.post(
         "/api/admin/users",
         headers=admin_headers,
-        json={"username": too_long_username, "full_name": "Too Long User", "role": "DOCTOR"},
+        json={"email": "not-an-email", "full_name": "Invalid", "facility_id": "FAC-DEFAULT-TEST"},
     )
-    assert resp_too_long.status_code == 422
+    assert invalid_email.status_code == 422
 
-    # Exactly 50 characters -> accepted (200)
-    valid_50_char_username = "v" * 50
-    resp_50 = client.post(
+    payload = {
+        "email": "unique.doctor@example.test",
+        "full_name": "Unique Doctor",
+        "facility_id": "FAC-DEFAULT-TEST",
+    }
+    created = client.post(
         "/api/admin/users",
         headers=admin_headers,
-        json={"username": valid_50_char_username, "full_name": "50 Char User", "role": "DOCTOR"},
+        json=payload,
     )
-    assert resp_50.status_code == 200, resp_50.text
-    assert resp_50.json()["username"] == valid_50_char_username
+    assert created.status_code == 200, created.text
 
-    # Empty username -> 422
-    resp_empty = client.post(
+    duplicate = client.post(
         "/api/admin/users",
         headers=admin_headers,
-        json={"username": "   ", "full_name": "Empty User", "role": "DOCTOR"},
+        json={**payload, "email": payload["email"].upper()},
     )
-    assert resp_empty.status_code == 422
+    assert duplicate.status_code == 409

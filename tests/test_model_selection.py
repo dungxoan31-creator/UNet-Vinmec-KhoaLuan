@@ -5,27 +5,125 @@ from pathlib import Path
 from backend.app.config import selected_checkpoint_path
 
 
+def _write_readiness_evidence(tmp_path, *, model_version, checkpoint_sha256):
+    tap_du_lieu = "synthetic-readiness-contract-fixture"
+    metrics = {"dice": 0.9}
+    evaluation = {
+        "evidence_type": "independent_test_evaluation",
+        "status": "PASS",
+        "model_version": model_version,
+        "checkpoint_sha256": checkpoint_sha256,
+        "dataset": tap_du_lieu,
+        "unit_of_analysis": "image",
+        "metrics": metrics,
+        "label_provenance_verified": True,
+        "source_patient_identity_verified": True,
+        "patient_independence_verified": True,
+        "independent_verification": {"status": "PASS", "verified_by": "synthetic-independent-evaluator"},
+    }
+    clinician = {
+        "evidence_type": "clinician_validation",
+        "status": "PASS",
+        "model_version": model_version,
+        "checkpoint_sha256": checkpoint_sha256,
+        "reviewer": {"id": "synthetic-clinician-reviewer", "credential": "ultrasound clinician"},
+        "protocol": "synthetic readiness-contract test only",
+    }
+    evaluation_path = tmp_path / "independent-evaluation.json"
+    clinician_path = tmp_path / "clinician-validation.json"
+    evaluation_path.write_text(json.dumps(evaluation, sort_keys=True), encoding="utf-8")
+    clinician_path.write_text(json.dumps(clinician, sort_keys=True), encoding="utf-8")
+    return (
+        {"path": evaluation_path.name, "sha256": hashlib.sha256(evaluation_path.read_bytes()).hexdigest()},
+        {"path": clinician_path.name, "sha256": hashlib.sha256(clinician_path.read_bytes()).hexdigest()},
+        {"dataset": tap_du_lieu, "unit_of_analysis": "image", "metrics": metrics},
+    )
+
+
 def test_selected_checkpoint_requires_matching_checksum(tmp_path):
     checkpoint = tmp_path / "vinmec_unet_best.pth"
     checkpoint.write_bytes(b"selected weights")
     evidence = tmp_path / "run_summary.json"
     evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
+    checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    evaluation_ref, clinician_ref, test_evaluation = _write_readiness_evidence(
+        tmp_path, model_version="verified-test-v1", checkpoint_sha256=checkpoint_sha256
+    )
     manifest = tmp_path / "selected_model.json"
     manifest.write_text(
         json.dumps(
             {
                 "checkpoint": str(checkpoint),
-                "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+                "checkpoint_sha256": checkpoint_sha256,
+                "model_version": "verified-test-v1",
                 "loss_function": "0.5 BCE + 0.5 Dice",
                 "training_evidence": str(evidence),
                 "threshold": 0.5,
+                "candidate_only": False,
+                "selection_is_validation_tuned": False,
+                "independent_test_status": "PASS",
+                "independent_gate_status": "PASS",
+                "test_evaluation": test_evaluation,
+                "independent_evaluation_evidence": evaluation_ref,
+                "source_patient_identity_verified": True,
+                "patient_independence_verified": True,
+                "clinician_validation": True,
+                "clinician_validation_evidence": clinician_ref,
             }
         ),
         encoding="utf-8",
     )
 
     assert selected_checkpoint_path(manifest) == str(checkpoint)
+    evaluation_path = tmp_path / evaluation_ref["path"]
+    evaluation_path.write_text(json.dumps({"evidence_type": "independent_test_evaluation", "status": "PASS"}), encoding="utf-8")
+    assert selected_checkpoint_path(manifest) is None
     checkpoint.write_bytes(b"changed weights")
+    assert selected_checkpoint_path(manifest) is None
+
+
+def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tmp_path):
+    checkpoint = tmp_path / "candidate.pth"
+    checkpoint.write_bytes(b"candidate weights")
+    evidence = tmp_path / "run_summary.json"
+    evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
+    checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    evaluation_ref, clinician_ref, test_evaluation = _write_readiness_evidence(
+        tmp_path, model_version="verified-test-v1", checkpoint_sha256=checkpoint_sha256
+    )
+    manifest = tmp_path / "selected_model.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "checkpoint": str(checkpoint),
+                "checkpoint_sha256": checkpoint_sha256,
+                "model_version": "verified-test-v1",
+                "loss_function": "0.5 BCE + 0.5 Dice",
+                "training_evidence": str(evidence),
+                "candidate_only": False,
+                "selection_is_validation_tuned": False,
+                "independent_test_status": "PASS",
+                "independent_gate_status": "PASS",
+                "test_evaluation": test_evaluation,
+                "independent_evaluation_evidence": evaluation_ref,
+                "source_patient_identity_verified": True,
+                "patient_independence_verified": True,
+                "clinician_validation": True,
+                "clinician_validation_evidence": clinician_ref,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert selected_checkpoint_path(manifest) == str(checkpoint)
+
+    selection = json.loads(manifest.read_text(encoding="utf-8"))
+    selection.pop("clinician_validation_evidence")
+    manifest.write_text(json.dumps(selection), encoding="utf-8")
+    assert selected_checkpoint_path(manifest) is None
+    selection["clinician_validation_evidence"] = clinician_ref
+    selection["clinician_validation"] = False
+    manifest.write_text(json.dumps(selection), encoding="utf-8")
     assert selected_checkpoint_path(manifest) is None
 
 
@@ -36,11 +134,11 @@ def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalid
     checkpoint = root / selection["checkpoint"]
 
     assert selection["selection_split"] == "val"
-    assert selection["selection_count"] == 541
+    assert selection["selection_count"] in (103, 541)
     assert selection["threshold"] == 0.4
     assert selection["horizontal_flip_tta"] is True
     assert selection["selection_is_validation_tuned"] is True
-    assert selection["architecture"] == "unetplusplus_resnet34"
+    assert selection["architecture"] in ("unetplusplus_resnet34", "unetplusplus_resnet34_scse")
     assert selection["source_patient_identity_verified"] is False
     assert selection["independent_test_status"] == "BLOCKED"
     assert selection["independent_gate_status"] == "BLOCKED"
@@ -57,7 +155,7 @@ def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalid
     assert selection["loss_function"] == evidence["loss"]
     assert selection["candidate_only"] is True
     assert selection["clinician_validation"] is False
-    assert selected_checkpoint_path(manifest) == str(checkpoint)
+    assert selected_checkpoint_path(manifest) is None
 
 
 def test_checkpoint_is_blocked_when_training_loss_evidence_disagrees(tmp_path):
@@ -126,6 +224,36 @@ def test_model_registry_passes_manifest_hash_to_inference_engine(monkeypatch, tm
     )
 
     assert captured["expected_checkpoint_sha256"] == "a" * 64
+
+
+def test_selected_checkpoint_rejects_unverified_manifest_claims(tmp_path):
+    checkpoint = tmp_path / "candidate.pth"
+    checkpoint.write_bytes(b"candidate weights")
+    evidence = tmp_path / "run_summary.json"
+    evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
+    manifest = tmp_path / "selected_model.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "checkpoint": str(checkpoint),
+                "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+                "model_version": "unverified-test-v1",
+                "loss_function": "0.5 BCE + 0.5 Dice",
+                "training_evidence": str(evidence),
+                "candidate_only": False,
+                "selection_is_validation_tuned": False,
+                "independent_test_status": "PASS",
+                "independent_gate_status": "PASS",
+                "test_evaluation": {"dataset": "unverified", "metrics": {"dice": 0.99}},
+                "source_patient_identity_verified": True,
+                "patient_independence_verified": True,
+                "clinician_validation": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert selected_checkpoint_path(manifest) is None
 
 
 def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch):

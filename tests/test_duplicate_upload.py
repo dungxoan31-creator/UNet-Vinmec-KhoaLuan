@@ -55,9 +55,9 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
 
     app.dependency_overrides[get_db] = temporary_db
     key = uuid4()
-    pixels = np.full((128, 180), 90, dtype=np.uint8)
-    pixels[30:90, 50:130] = 150
-    encoded, buffer = cv2.imencode(".png", pixels)
+    diem_anh = np.full((128, 180), 90, dtype=np.uint8)
+    diem_anh[30:90, 50:130] = 150
+    encoded, buffer = cv2.imencode(".png", diem_anh)
     assert encoded
     contents = buffer.tobytes()
     try:
@@ -66,6 +66,7 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
             headers = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
                 "Idempotency-Key": str(key),
             }
             first = client.post(
@@ -102,10 +103,10 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
         assert mismatched.status_code == 409, mismatched.text
         assert different_key_duplicate.status_code == 409, different_key_duplicate.text
         with Session(engine) as db:
-            images = db.query(ImageModel).filter_by(study_id="study").all()
-            assert len(images) == 1
-            assert images[0].upload_idempotency_key_digest
-            assert str(key) not in images[0].upload_idempotency_key_digest
+            danh_sach_anh = db.query(ImageModel).filter_by(study_id="study").all()
+            assert len(danh_sach_anh) == 1
+            assert danh_sach_anh[0].upload_idempotency_key_digest
+            assert str(key) not in danh_sach_anh[0].upload_idempotency_key_digest
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 1
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
@@ -163,9 +164,9 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
 
     app.dependency_overrides[get_db] = temporary_db
     key = str(uuid4())
-    pixels = np.full((128, 180), 90, dtype=np.uint8)
-    pixels[30:90, 50:130] = 150
-    encoded, buffer = cv2.imencode(".png", pixels)
+    diem_anh = np.full((128, 180), 90, dtype=np.uint8)
+    diem_anh[30:90, 50:130] = 150
+    encoded, buffer = cv2.imencode(".png", diem_anh)
     assert encoded
     contents = buffer.tobytes()
     decode_barrier = Barrier(2)
@@ -190,6 +191,7 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
         headers = {
             "X-Case-Lease-Token": lease["lease_token"],
             "X-Case-Page-Instance-Id": lease["page_instance_id"],
+            "X-Case-Expected-Revision": "0",
             "Idempotency-Key": key,
         }
 
@@ -237,9 +239,9 @@ def test_identical_image_rejected_within_study(
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-08", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
-    image = np.full((300, 500), 90, dtype=np.uint8)
-    image[60:240, 100:400] = 140
-    encoded, buffer = cv2.imencode(".png", image)
+    anh = np.full((300, 500), 90, dtype=np.uint8)
+    anh[60:240, 100:400] = 140
+    encoded, buffer = cv2.imencode(".png", anh)
     assert encoded
     contents = buffer.tobytes()
 
@@ -254,6 +256,7 @@ def test_identical_image_rejected_within_study(
             headers = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
             }
             first = client.post("/api/upload", headers=headers, data={"study_id": "study", "laterality": "R"}, files={"file": (upload_filename, contents, "image/png")})
             assert first.status_code == 200, first.text
@@ -272,6 +275,7 @@ def test_identical_image_rejected_within_study(
             if remove_first_file:
                 with Session(engine) as db:
                     Path(db.get(ImageModel, first.json()["image_id"]).raw_path).unlink()
+            headers["X-Case-Expected-Revision"] = "1"
             second = client.post("/api/upload", headers=headers, data={"study_id": "study", "laterality": "L"}, files={"file": ("same.png", contents, "image/png")})
         assert second.status_code == 409
         if remove_first_file:
@@ -333,12 +337,13 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
             headers = {
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
             }
             responses = []
             for index, intensity in enumerate((80, 130), start=1):
-                pixels = np.random.default_rng(index).integers(intensity - 40, intensity + 60, (128, 180), dtype=np.uint8)
-                pixels[30:90, 50:130] = min(intensity + 30, 255)
-                ok, encoded = cv2.imencode(".png", pixels)
+                diem_anh = np.random.default_rng(index).integers(intensity - 40, intensity + 60, (128, 180), dtype=np.uint8)
+                diem_anh[30:90, 50:130] = min(intensity + 30, 255)
+                ok, encoded = cv2.imencode(".png", diem_anh)
                 assert ok
                 responses.append(client.post(
                     "/api/upload",
@@ -346,6 +351,8 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
                     data={"study_id": "study", "laterality": "L"},
                     files={"file": (f"left-view-{index}.png", encoded.tobytes(), "image/png")},
                 ))
+                if responses[-1].status_code == 200:
+                    headers["X-Case-Expected-Revision"] = str(responses[-1].json()["review_revision"])
             wrong_side = client.post(
                 "/api/upload",
                 headers=headers,
@@ -355,9 +362,9 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
         assert [response.status_code for response in responses] == [200, 200]
         assert wrong_side.status_code == 422
         with Session(engine) as db:
-            images = db.query(ImageModel).filter_by(study_id="study").all()
-            assert len(images) == 2
-            assert {image.laterality for image in images} == {"L"}
+            danh_sach_anh = db.query(ImageModel).filter_by(study_id="study").all()
+            assert len(danh_sach_anh) == 2
+            assert {image.laterality for image in danh_sach_anh} == {"L"}
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
@@ -366,8 +373,8 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
 @pytest.mark.parametrize(
     ("sides", "expected_statuses"),
     [
-        (("L", "R"), [200, 200]),
-        (("R", "R"), [200, 200]),
+        (("L", "R"), [200, 409]),
+        (("R", "R"), [200, 409]),
     ],
 )
 def test_laterality_race_commits_expected_bilateral_or_conflict_state(
@@ -398,9 +405,9 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
     original_decode = inference.decode_ultrasound_image
 
     def synchronized_decode(path):
-        image = original_decode(path)
+        anh = original_decode(path)
         decode_barrier.wait(timeout=10)
-        return image
+        return anh
 
     monkeypatch.setattr(inference, "decode_ultrasound_image", synchronized_decode)
 
@@ -417,6 +424,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
     lease_headers = {
         "X-Case-Lease-Token": lease["lease_token"],
         "X-Case-Page-Instance-Id": lease["page_instance_id"],
+        "X-Case-Expected-Revision": "0",
     }
 
     def upload(side, contents):
@@ -435,9 +443,9 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
             (response.status_code, response.text) for response in responses
         ]
         with Session(engine) as db:
-            images = db.query(ImageModel).filter_by(study_id="study").all()
-            assert len(images) == expected_statuses.count(200)
-            assert {image.laterality for image in images} == {
+            danh_sach_anh = db.query(ImageModel).filter_by(study_id="study").all()
+            assert len(danh_sach_anh) == expected_statuses.count(200)
+            assert {image.laterality for image in danh_sach_anh} == {
                 side for side, response in zip(sides, responses) if response.status_code == 200
             }
         assert len(list(tmp_path.glob("*.png"))) == expected_statuses.count(200)
@@ -459,11 +467,12 @@ def test_partial_upload_write_failure_removes_file_and_keeps_database_empty(tmp_
 
     app.dependency_overrides[get_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
-    real_open = open
+    real_named_temporary_file = inference.tempfile.NamedTemporaryFile
 
     class PartialWriter:
         def __init__(self, stream):
             self.stream = stream
+            self.name = stream.name
 
         def __enter__(self):
             return self
@@ -477,14 +486,15 @@ def test_partial_upload_write_failure_removes_file_and_keeps_database_empty(tmp_
             self.stream.flush()
             raise OSError("simulated disk-full after partial upload write")
 
-    def fail_after_partial_write(path, mode="r", *args, **kwargs):
-        if Path(path).resolve().parent == tmp_path.resolve() and mode == "wb":
-            return PartialWriter(real_open(path, mode, *args, **kwargs))
-        return real_open(path, mode, *args, **kwargs)
+    def fail_after_partial_write(*args, **kwargs):
+        stream = real_named_temporary_file(*args, **kwargs)
+        if Path(stream.name).resolve().parent == tmp_path.resolve():
+            return PartialWriter(stream)
+        return stream
 
-    monkeypatch.setattr(inference, "open", fail_after_partial_write, raising=False)
-    image = np.full((300, 500), 90, dtype=np.uint8)
-    encoded, buffer = cv2.imencode(".png", image)
+    monkeypatch.setattr(inference.tempfile, "NamedTemporaryFile", fail_after_partial_write)
+    anh = np.full((300, 500), 90, dtype=np.uint8)
+    encoded, buffer = cv2.imencode(".png", anh)
     assert encoded
 
     try:
@@ -527,12 +537,12 @@ def test_upload_rollback_failure_still_removes_uncommitted_file(tmp_path, monkey
 
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={"file": ("decode-failure.png", buffer.tobytes(), "image/png")},
             )
 
-        assert response.status_code == 400, response.text
+        assert phan_hoi.status_code == 400, phan_hoi.text
         with Session(engine) as db:
             assert db.query(ImageModel).count() == 0
         assert not list(tmp_path.glob("*.png"))
@@ -565,23 +575,23 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
 
     app.dependency_overrides[get_db] = temporary_db
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
-    image = np.full((300, 500), 90, dtype=np.uint8)
-    image[60:240, 100:400] = 140
-    encoded, buffer = cv2.imencode(".png", image)
+    anh = np.full((300, 500), 90, dtype=np.uint8)
+    anh[60:240, 100:400] = 140
+    encoded, buffer = cv2.imencode(".png", anh)
     assert encoded
 
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={"file": ("commit-ack.png", buffer.tobytes(), "image/png")},
             )
 
-        assert response.status_code == 200, response.text
+        assert phan_hoi.status_code == 200, phan_hoi.text
         with Session(engine) as db:
-            record = db.query(ImageModel).one()
-            assert Path(record.raw_path).exists()
-            assert record.file_hash == hashlib.sha256(buffer.tobytes()).hexdigest()
+            ban_ghi = db.query(ImageModel).one()
+            assert Path(ban_ghi.raw_path).exists()
+            assert ban_ghi.file_hash == hashlib.sha256(buffer.tobytes()).hexdigest()
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
         app.dependency_overrides.pop(get_db, None)
@@ -606,7 +616,8 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
     real_remove = inference.os.remove
 
     def fail_upload_remove(path):
-        if Path(path).resolve().parent == tmp_path.resolve():
+        candidate = Path(path)
+        if candidate.resolve().parent == tmp_path.resolve() and candidate.exists():
             raise PermissionError("simulated upload file lock")
         real_remove(path)
 
@@ -619,18 +630,18 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
         return real_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(file_deletion_service.Path, "unlink", fail_upload_unlink)
-    image = np.full((300, 500), 90, dtype=np.uint8)
-    encoded, buffer = cv2.imencode(".png", image)
+    anh = np.full((300, 500), 90, dtype=np.uint8)
+    encoded, buffer = cv2.imencode(".png", anh)
     assert encoded
 
     try:
         with TestClient(app) as client:
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 files={"file": ("locked.png", buffer.tobytes(), "image/png")},
             )
 
-        assert response.status_code == 400
+        assert phan_hoi.status_code == 400
         with Session(engine) as db:
             assert db.query(ImageModel).count() == 0
             pending = db.query(PendingFileDeletionModel).one()
@@ -682,20 +693,20 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
         raise RuntimeError("simulated database unavailable")
 
     monkeypatch.setattr(inference, "enqueue_upload_deletions", fail_outbox)
-    image = np.full((300, 500), 90, dtype=np.uint8)
-    encoded, buffer = cv2.imencode(".png", image)
+    anh = np.full((300, 500), 90, dtype=np.uint8)
+    encoded, buffer = cv2.imencode(".png", anh)
     assert encoded
 
     try:
         with caplog.at_level(logging.CRITICAL, logger="backend.app.routers.inference"):
             with TestClient(app) as client:
-                response = client.post(
+                phan_hoi = client.post(
                     "/api/upload",
                     files={"file": ("double-failure.png", buffer.tobytes(), "image/png")},
                 )
 
-        assert response.status_code == 400
-        record = next(
+        assert phan_hoi.status_code == 400
+        ban_ghi = next(
             (
                 item
                 for item in caplog.records
@@ -703,8 +714,8 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
             ),
             None,
         )
-        assert record is not None
-        assert "double-failure.png" not in record.getMessage()
+        assert ban_ghi is not None
+        assert "double-failure.png" not in ban_ghi.getMessage()
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
         for path in tmp_path.glob("*.png"):
@@ -746,27 +757,28 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
             original_decode = inference.decode_ultrasound_image
 
             def expire_lease_after_decode(path):
-                image = original_decode(path)
+                anh = original_decode(path)
                 future = datetime(2099, 1, 1, tzinfo=UTC).replace(tzinfo=None)
                 monkeypatch.setattr(case_lease_service, "_now", lambda: future)
-                return image
+                return anh
 
             monkeypatch.setattr(inference, "decode_ultrasound_image", expire_lease_after_decode)
             image = np.full((300, 500), 90, dtype=np.uint8)
             image[60:240, 100:400] = 140
             encoded, buffer = cv2.imencode(".png", image)
             assert encoded
-            response = client.post(
+            phan_hoi = client.post(
                 "/api/upload",
                 headers={
                     "X-Case-Lease-Token": lease["lease_token"],
                     "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                    "X-Case-Expected-Revision": "0",
                 },
                 data={"study_id": "study", "laterality": "R"},
                 files={"file": ("lease-expiry.png", buffer.tobytes(), "image/png")},
             )
 
-        assert response.status_code == 423
+        assert phan_hoi.status_code == 423
         with Session(engine) as db:
             assert db.query(ImageModel).filter_by(study_id="study").count() == 0
             assert db.query(AuditLogModel).filter_by(action_type="UPLOAD_IMAGE").count() == 0
@@ -779,23 +791,23 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
 def test_legacy_images_gain_hash_index_without_deleting_duplicates(tmp_path, monkeypatch):
     from backend.db import database
 
-    path = tmp_path / "legacy.db"
+    duong_dan = tmp_path / "legacy.db"
     first = tmp_path / "first.png"
     second = tmp_path / "second.png"
     first.write_bytes(b"same image bytes")
     second.write_bytes(first.read_bytes())
-    with sqlite3.connect(path) as db:
+    with sqlite3.connect(duong_dan) as db:
         db.execute("CREATE TABLE images(id TEXT PRIMARY KEY, study_id TEXT, raw_path TEXT)")
         db.executemany("INSERT INTO images(id, study_id, raw_path) VALUES (?, 'study', ?)",
                        [("first", str(first)), ("second", str(second))])
-    engine = create_engine(f"sqlite:///{path}")
-    monkeypatch.setattr(database, "DB_PATH", str(path))
+    engine = create_engine(f"sqlite:///{duong_dan}")
+    monkeypatch.setattr(database, "DB_PATH", str(duong_dan))
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
     try:
         database.init_db()
         database.init_db()
-        with sqlite3.connect(path) as db:
+        with sqlite3.connect(duong_dan) as db:
             rows = db.execute("SELECT id, file_hash FROM images ORDER BY id").fetchall()
             # A stored (possibly sanitized) legacy file cannot recover the original upload hash.
             assert db.execute("SELECT source_content_sha256 FROM images ORDER BY id").fetchall() == [(None,), (None,)]

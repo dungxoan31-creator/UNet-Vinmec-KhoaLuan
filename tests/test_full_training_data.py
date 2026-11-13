@@ -34,19 +34,19 @@ def test_full_trainer_uses_train_and_validation_only_and_selects_by_validation(t
     split_dir.mkdir()
     counts = {}
     for index, split in enumerate(("train", "val", "test"), start=1):
-        image_path = split_dir / "images" / f"{split}.png"
-        mask_path = split_dir / "masks" / f"{split}.png"
-        image_path.parent.mkdir(parents=True, exist_ok=True)
-        mask_path.parent.mkdir(parents=True, exist_ok=True)
-        assert cv2.imwrite(str(image_path), np.full((24, 32), index, dtype=np.uint8))
-        assert cv2.imwrite(str(mask_path), np.zeros((24, 32), dtype=np.uint8))
+        duong_dan_anh = split_dir / "images" / f"{split}.png"
+        duong_dan_mat_na = split_dir / "masks" / f"{split}.png"
+        duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+        duong_dan_mat_na.parent.mkdir(parents=True, exist_ok=True)
+        assert cv2.imwrite(str(duong_dan_anh), np.full((24, 32), index, dtype=np.uint8))
+        assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 32), dtype=np.uint8))
         row = {
             "case_id": f"case-{split}",
             "patient_id": f"patient-{index}",
-            "image_sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
-            "mask_sha256": hashlib.sha256(mask_path.read_bytes()).hexdigest(),
-            "image_path": str(image_path),
-            "mask_path": str(mask_path),
+            "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
+            "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
+            "image_path": str(duong_dan_anh),
+            "mask_path": str(duong_dan_mat_na),
         }
         with (split_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=row.keys())
@@ -91,8 +91,8 @@ def test_full_trainer_uses_train_and_validation_only_and_selects_by_validation(t
     assert config["identity_status"] == "image_level_verified"
     assert config["patient_level_independence_verified"] is False
     assert config["test_split_image_data_used"] is False
-    history = json.loads((output_dir / "full_unet_training_history.json").read_text(encoding="utf-8"))
-    assert "val_dice" in history[0]
+    lich_su = json.loads((output_dir / "full_unet_training_history.json").read_text(encoding="utf-8"))
+    assert "val_dice" in lich_su[0]
 
     fine_tuned = finetuning.finetune(
         split_dir=split_dir,

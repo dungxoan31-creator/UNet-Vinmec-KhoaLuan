@@ -16,7 +16,7 @@ if (-not (Test-Path -LiteralPath $pidSecretPath) -or -not (Test-Path -LiteralPat
 
 $env:APP_DATA_DIR = $demoData
 $env:APP_DB_PATH = $demoDatabase
-$env:APP_SYNTHETIC_DEMO_MODE = "0"
+$env:APP_SYNTHETIC_DEMO_MODE = "1"
 $env:APP_PATIENT_PID_HMAC_SECRET = (Get-Content -LiteralPath $pidSecretPath -Raw).Trim()
 $env:APP_JWT_SECRET = (Get-Content -LiteralPath $jwtSecretPath -Raw).Trim()
 $env:HOST = "127.0.0.1"

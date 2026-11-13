@@ -7,22 +7,25 @@ const net = require("node:net");
 const { spawn } = require("node:child_process");
 const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || "playwright-core");
 const { ensureSyntheticFixtures } = require("./helpers/synthetic_fixtures.cjs");
+const { signInWithGoogle } = require("./helpers/google_auth_e2e.cjs");
 
 const root = path.resolve(__dirname, "..");
 const caseId = "synthetic-ui-e2e-study";
-const doctorPassword = process.env.APP_DOCTOR_PASSWORD || "doctor-local-test-2026";
 const python = process.env.PYTHON || path.join(
   root,
   process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python",
 );
 const chromePath = process.env.CHROME_PATH ||
-  (process.platform === "win32"
-    ? "C:/Program Files/Google/Chrome/Application/chrome.exe"
-    : undefined);
+  [
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    path.join(process.env.LOCALAPPDATA || "", "ms-playwright/chromium-1248/chrome-win64/chrome.exe"),
+    path.join(process.env.LOCALAPPDATA || "", "ms-playwright/chromium-1243/chrome-win64/chrome.exe"),
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  ].find(candidate => fs.existsSync(candidate));
 const syntheticPng = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().left).toString("base64");
 const syntheticLetterboxPng = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().letterbox).toString("base64");
 const syntheticColorDopplerPng = fs.readFileSync(ensureSyntheticFixtures().colorDoppler);
-const calls = { measurements: [], calibrations: [], adnex: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
+const calls = { measurements: [], calibrations: [], calibrationRevisions: [], adnex: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
 const reviewBatchGate = {
   enabled: false,
   started: null,
@@ -70,17 +73,23 @@ function removeRuntime(runtime) {
 }
 const errors = [];
 const apiTrace = [];
+function clinicalApiCallsSince(startIndex) {
+  return apiTrace.slice(startIndex).filter((entry) =>
+    !/^\w+ \/api\/workspace\/cases\/[^/]+\/lease$/.test(entry));
+}
 const calibratedImages = new Set();
+let serverReviewRevision = 0;
+let reportSnapshotReady = false;
 let rejectNextCalibration = false;
 let expectedCalibrationHttpError = false;
 
 function rectangleMaskRle(x0 = 224, y0 = 224, x1 = 288, y1 = 288) {
-  const mask = new Uint8Array(512 * 512);
-  for (let y = y0; y < y1; y++) mask.fill(1, y * 512 + x0, y * 512 + x1);
+  const matNa = new Uint8Array(512 * 512);
+  for (let y = y0; y < y1; y++) matNa.fill(1, y * 512 + x0, y * 512 + x1);
   const counts = [];
   let value = 0;
   let run = 0;
-  for (const pixel of mask) {
+  for (const pixel of matNa) {
     if (pixel === value) run++;
     else {
       counts.push(run);
@@ -93,22 +102,22 @@ function rectangleMaskRle(x0 = 224, y0 = 224, x1 = 288, y1 = 288) {
 }
 
 function decodeMaskRle(rle) {
-  const mask = new Uint8Array(512 * 512);
+  const matNa = new Uint8Array(512 * 512);
   let offset = 0;
   let value = rle.first_val;
   for (const count of rle.counts) {
-    if (value) mask.fill(1, offset, offset + count);
+    if (value) matNa.fill(1, offset, offset + count);
     offset += count;
     value = 1 - value;
   }
-  return mask;
+  return matNa;
 }
 
-function encodeMaskRle(mask) {
+function encodeMaskRle(matNa) {
   const counts = [];
-  let value = mask[0];
+  let value = matNa[0];
   let run = 0;
-  for (const pixel of mask) {
+  for (const pixel of matNa) {
     if (pixel === value) run++;
     else {
       counts.push(run);
@@ -117,24 +126,23 @@ function encodeMaskRle(mask) {
     }
   }
   counts.push(run);
-  return { shape: [512, 512], counts, first_val: mask[0], encoding: "standard_rle" };
+  return { shape: [512, 512], counts, first_val: matNa[0], encoding: "standard_rle" };
 }
 
 function candidateMaskRle() {
-  const mask = decodeMaskRle(rectangleMaskRle());
-  mask[224 * 512 + 224] = 0;
-  return encodeMaskRle(mask);
+  const matNa = decodeMaskRle(rectangleMaskRle());
+  matNa[224 * 512 + 224] = 0;
+  return encodeMaskRle(matNa);
 }
 
 function syntheticCase() {
   return {
     study_id: caseId,
     study_code: "E2E-SYNTHETIC-01",
-    patient_id: "SYNTHETIC-ONLY",
     study_date: "2026-10-24",
     status: "ANALYZED",
     version: 1,
-    review_revision: 0,
+    review_revision: serverReviewRevision,
     images: ["L", "R"].map((laterality) => ({
       image_id: `synthetic-image-${laterality}`,
       laterality,
@@ -149,7 +157,13 @@ function syntheticCase() {
         provenance: { checkpoint_sha256: "synthetic-fixture-only" },
         uncertainty_map_base64: null,
       },
-      review: null,
+      review: reportSnapshotReady
+        ? {
+          review_id: `synthetic-review-${laterality}`,
+          doctor_id: "synthetic-doctor",
+          verified_mask_rle: rectangleMaskRle(),
+        }
+        : null,
     })),
   };
 }
@@ -185,8 +199,8 @@ async function startIsolatedServer() {
       APP_DB_PATH: path.join(runtime, "workstation-e2e.sqlite3"),
       APP_JWT_SECRET: "synthetic-ui-e2e-jwt-secret-2026-10-24",
       APP_PATIENT_PID_HMAC_SECRET: "synthetic-ui-e2e-pid-hmac-secret-2026-10-24",
-      APP_DOCTOR_PASSWORD: doctorPassword,
-      APP_ADMIN_PASSWORD: "synthetic-ui-e2e-admin-password-2026",
+      APP_ADMIN_EMAIL: "admin@example.test",
+      GOOGLE_CLIENT_ID: "isolated-e2e-google-client",
       HOST: "127.0.0.1",
       PORT: String(port),
     },
@@ -203,8 +217,8 @@ async function startIsolatedServer() {
       if (child.exitCode !== null)
         throw new Error(`Isolated app exited before readiness.\n${serverOutput}`);
       try {
-        const response = await fetch(`${baseUrl}/api/health/live`);
-        if (response.ok) return { child, baseUrl, runtime };
+        const phanHoi = await fetch(`${baseUrl}/api/health/live`);
+        if (phanHoi.ok) return { child, baseUrl, runtime };
       } catch {
         // Wait for the isolated test server to bind its local port.
       }
@@ -238,11 +252,11 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
   }
   const baseline = await page.evaluate(() => {
     const state = window.__e2eState;
-    const image = state.case.images.find((item) => item.laterality === state.side);
+    const anh = state.case.images.find((item) => item.laterality === state.side);
     return {
-      mask: Array.from(image.mask),
-      prediction: JSON.stringify(image.prediction.rle_mask),
-      historyLength: image.history.length,
+      mask: Array.from(anh.mask),
+      prediction: JSON.stringify(anh.prediction.rle_mask),
+      historyLength: anh.history.length,
     };
   });
   const writesBefore = calls.mockedWrites.length;
@@ -292,18 +306,18 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
   assert.equal("patient_id" in requested, false, "candidate request contains no patient identifier");
 
   const previewMask = await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return Array.from(image.mask);
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return Array.from(anh.mask);
   });
   assert.deepEqual(previewMask, baseline.mask, "preview does not mutate the editable mask");
 
   await page.locator("#researchCandidateApply").click();
   const afterApply = await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
     return {
-      mask: Array.from(image.mask),
-      prediction: JSON.stringify(image.prediction.rle_mask),
-      historyLength: image.history.length,
+      mask: Array.from(anh.mask),
+      prediction: JSON.stringify(anh.prediction.rle_mask),
+      historyLength: anh.history.length,
     };
   });
   assert.equal(afterApply.mask[224 * 512 + 224], 0, "explicit apply copies the candidate into the editable mask");
@@ -316,13 +330,13 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
 
   await page.keyboard.press("Control+z");
   assert.deepEqual(await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return Array.from(image.mask);
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return Array.from(anh.mask);
   }), baseline.mask, "undo restores the exact baseline bytes");
   await page.keyboard.press("Control+y");
   assert.deepEqual(await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return Array.from(image.mask);
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return Array.from(anh.mask);
   }), afterApply.mask, "redo restores the exact candidate bytes");
   await page.keyboard.press("Control+z");
 
@@ -335,8 +349,8 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
   await batchStarted;
   await page.waitForFunction(() => window.__e2eState.busy === true);
   const duringSave = await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return { mask: Array.from(image.mask), historyLength: image.history.length };
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return { mask: Array.from(anh.mask), historyLength: anh.history.length };
   });
   assert.equal(await page.locator("#researchCandidateApply").isDisabled(), true,
     "candidate Apply is visibly locked while the clinical review snapshot is being saved");
@@ -344,8 +358,8 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
   );
   assert.deepEqual(await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return { mask: Array.from(image.mask), historyLength: image.history.length };
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return { mask: Array.from(anh.mask), historyLength: anh.history.length };
   }), duringSave, "even a dispatched click cannot change the mask after the save snapshot");
   const blockedDrawPoint = await page.locator("#viewport").evaluate((canvas, target) => {
     const transform = canvas.getContext("2d").getTransform();
@@ -357,8 +371,8 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
   }, { x: 100, y: 100 });
   await page.mouse.click(blockedDrawPoint.x, blockedDrawPoint.y);
   assert.deepEqual(await page.evaluate(() => {
-    const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-    return { mask: Array.from(image.mask), historyLength: image.history.length };
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+    return { mask: Array.from(anh.mask), historyLength: anh.history.length };
   }), duringSave, "a browser pointer click during the pending save cannot mutate the snapshotted mask");
   assert.deepEqual(reviewBatchGate.payload.reviews[0].verified_mask_rle,
     encodeMaskRle(duringSave.mask), "the delayed save retains the exact snapshotted mask bytes");
@@ -421,17 +435,17 @@ async function test_orads_quick_pick_is_empty_by_default_and_updates_existing_dr
   assert.equal(await page.locator("#oradsScore").inputValue(), "O-RADS 3");
   assert.deepEqual(await page.evaluate(() => {
     const state = window.__e2eState;
-    const image = state.case.images.find((item) => item.laterality === state.side);
-    return { value: image.orads, dirty: state.dirty };
+    const anh = state.case.images.find((item) => item.laterality === state.side);
+    return { value: anh.orads, dirty: state.dirty };
   }), { value: "O-RADS 3", dirty: true }, "selection reuses the clinician draft change path");
   await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => {
     const state = window.__e2eState;
     const saved = JSON.parse(localStorage.getItem(`ova.draft.live.${state.user?.id}.${state.case.study_id}`));
-    return saved?.images?.some(image => image.orads === 'O-RADS 3');
+    return saved?.images?.some(anh => anh.orads === 'O-RADS 3');
   }), true, "dropdown preserves the local draft without a server write");
   assert.equal(calls.mockedWrites.length, writesBefore, "draft selection does not persist before review save");
-  assert.deepEqual(apiTrace.slice(requestsBefore), [], "draft selection starts no API request");
+  assert.deepEqual(clinicalApiCallsSince(requestsBefore), [], "draft selection starts no clinical API request");
 }
 
 async function test_orads_quick_pick_respects_readonly_and_does_not_write(page, calls) {
@@ -463,11 +477,11 @@ async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls
   );
   assert.deepEqual(await page.evaluate(() => {
     const state = window.__e2eState;
-    const image = state.case.images.find((item) => item.laterality === state.side);
-    return { note: image.notes, dirty: state.dirty };
+    const anh = state.case.images.find((item) => item.laterality === state.side);
+    return { note: anh.notes, dirty: state.dirty };
   }), { note: "Mô tả:  ", dirty: true }, "the expanded text follows the existing doctor draft path");
   await page.waitForTimeout(250);
-  assert.deepEqual(apiTrace.slice(requestsBefore), [], "note typing and expansion do not call clinical APIs");
+  assert.deepEqual(clinicalApiCallsSince(requestsBefore), [], "note typing and expansion do not call clinical APIs");
   assert.equal(calls.mockedWrites.length, writesBefore, "phrase expansion causes no API write");
   await notes.fill("");
 }
@@ -488,28 +502,28 @@ async function test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_d
     const canvas = document.querySelector("#viewport");
     return Array.from(canvas.getContext("2d").getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data);
   });
-  const activeMask = () => page.evaluate(() => {
+  const matNaDangHoatDong = () => page.evaluate(() => {
     const state = window.__e2eState;
-    const image = state.case.images.find((item) => item.laterality === state.side);
-    return { mask: Array.from(image.mask), dirty: state.dirty };
+    const anh = state.case.images.find((item) => item.laterality === state.side);
+    return { mask: Array.from(anh.mask), dirty: state.dirty };
   });
 
   await page.locator("#viewport").focus();
   await page.keyboard.press("k");
   await page.locator('[data-action="layer-0"]').click();
   await waitForOverlay(false);
-  const baseline = await activeMask();
+  const baseline = await matNaDangHoatDong();
   const writesBefore = calls.mockedWrites.length;
   const rawPixel = await centerPixel();
   await toggle.click();
   await waitForOverlay(true);
   const overlayPixel = await centerPixel();
   assert.notDeepEqual(overlayPixel.slice(0, 3), rawPixel.slice(0, 3), "toggle displays the overlay pixels");
-  assert.deepEqual(await activeMask(), baseline, "view-only toggle preserves mask bytes and dirty state");
+  assert.deepEqual(await matNaDangHoatDong(), baseline, "view-only toggle preserves mask bytes and dirty state");
   await toggle.click();
   await waitForOverlay(false);
   assert.deepEqual(await centerPixel(), rawPixel, "second toggle restores the prior raw layer");
-  assert.deepEqual(await activeMask(), baseline);
+  assert.deepEqual(await matNaDangHoatDong(), baseline);
 
   await page.locator("#viewport").evaluate((element) => {
     element.focus();
@@ -556,27 +570,168 @@ async function test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_d
   await page.keyboard.press("Tab");
   assert.notEqual(await page.evaluate(() => document.activeElement?.dataset?.action), "overlay-visibility",
     "Tab retains native focus navigation");
-  const beforeSideChange = await activeMask();
+  const beforeSideChange = await matNaDangHoatDong();
   const startingSide = await page.evaluate(() => window.__e2eState.side);
   const otherSide = startingSide === "L" ? "R" : "L";
-  const rightMeasurement = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === `/api/images/synthetic-image-${otherSide}/measurements` &&
-    response.request().method() === "POST",
+  const rightMeasurement = page.waitForResponse((phanHoi) =>
+    new URL(phanHoi.url()).pathname === `/api/images/synthetic-image-${otherSide}/measurements` &&
+    phanHoi.request().method() === "POST",
   );
   await page.locator(`[data-action="side-${otherSide}"]`).click();
   await page.waitForFunction((side) => window.__e2eState.side === side, otherSide);
   await rightMeasurement;
-  const alternateBaseline = await activeMask();
+  const alternateBaseline = await matNaDangHoatDong();
   const alternateWritesBefore = calls.mockedWrites.length;
   await toggle.click();
   await waitForOverlay(false);
-  assert.deepEqual(await activeMask(), alternateBaseline, "side change cannot apply a stale or mutate a current mask");
+  assert.deepEqual(await matNaDangHoatDong(), alternateBaseline, "side change cannot apply a stale or mutate a current mask");
   assert.equal(calls.mockedWrites.length, alternateWritesBefore,
     `side-specific overlay toggle issues no API writes: ${calls.mockedWrites.slice(alternateWritesBefore).join(", ")}`);
   await page.locator(`[data-action="side-${startingSide}"]`).click();
   await page.waitForFunction((side) => window.__e2eState.side === side, startingSide);
-  assert.deepEqual(await activeMask(), beforeSideChange, "returning to the prior side restores its unchanged mask");
+  assert.deepEqual(await matNaDangHoatDong(), beforeSideChange, "returning to the prior side restores its unchanged mask");
   await page.keyboard.press("k");
+}
+
+function armReviewBatchGate() {
+  reviewBatchGate.enabled = true;
+  reviewBatchGate.payload = null;
+  reviewBatchGate.started = new Promise((resolve) => { reviewBatchGate.notifyStarted = resolve; });
+  reviewBatchGate.response = new Promise((resolve) => { reviewBatchGate.release = resolve; });
+  return { started: reviewBatchGate.started, release: reviewBatchGate.release };
+}
+
+function completeReviewAck(payload) {
+  return {
+    status: "SUCCESS",
+    study_id: payload.study_id,
+    review_revision: payload.expected_revision + 1,
+    reviews: payload.reviews.map((banXemXet) => ({
+      image_id: banXemXet.image_id,
+      prediction_id: banXemXet.prediction_id,
+      doctor_action: banXemXet.doctor_action,
+      review_id: `synthetic-review-${banXemXet.image_id}`,
+    })),
+  };
+}
+
+async function calibrateAtRevision(page, expectedRevision) {
+  await page.locator("#viewerAdjustments").evaluate((details) => { details.open = true; });
+  const responsePromise = page.waitForResponse((phanHoi) =>
+    phanHoi.request().method() === "POST" &&
+    new URL(phanHoi.url()).pathname.endsWith("/calibrate"),
+  );
+  await page.locator('[data-action="calibrate"]').click();
+  await page.locator('#modal input[name="pixels"]').fill("20");
+  await page.locator('#modal input[name="mm"]').fill("10");
+  await page.locator('#modal button[type="submit"]').click();
+  const phanHoi = await responsePromise;
+  assert.equal(phanHoi.status(), 200, await phanHoi.text());
+  assert.equal(calls.calibrationRevisions.at(-1), String(expectedRevision),
+    "The next lease-protected calibration uses the expected review revision");
+  await page.waitForFunction((revision) =>
+    window.__e2eState.case.review_revision === revision + 1,
+  expectedRevision);
+}
+
+async function test_online_retry_updates_live_viewer_lease(page) {
+  await page.locator('[data-action="side-L"]').click();
+  const offline = await page.evaluate(async () => {
+    const state = window.__e2eState;
+    const { currentViewer } = await import("/static/app/viewer.js");
+    state.dirty = true;
+    state.pendingReview = null;
+    state.pendingReviewTelemetryAck = null;
+    state.currentReviewRequestId = null;
+    state.lastClinicalSnapshot = null;
+    for (const anh of state.case.images) {
+      anh.notes = "";
+      anh.morphologyDesc = "";
+      anh.orads = "";
+    }
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    const viewer = currentViewer();
+    if (!viewer?.retryPendingReview)
+      throw new Error("The rendered viewer does not expose its pending review retry.");
+    const result = await viewer.retryPendingReview();
+    return {
+      status: result.status,
+      reason: result.reason,
+      revision: state.case.review_revision,
+      caseStatus: state.case.status,
+      busy: state.busy,
+      editable: state.editing?.allowed,
+      allSeen: state.case.images.every((anh) => anh.seen),
+      pendingCaseId: state.pendingReview?.caseId,
+      pendingUserId: state.pendingReview?.userId,
+      caseId: state.case.study_id,
+      userId: state.user.id,
+    };
+  });
+  assert.equal(offline.status, "offline", `Offline review should queue, got ${JSON.stringify(offline)}`);
+  assert.equal(offline.pendingCaseId, offline.caseId);
+  assert.equal(offline.pendingUserId, offline.userId);
+  assert.equal(offline.revision, serverReviewRevision);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+  });
+  const failedGate = armReviewBatchGate();
+  const failedRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/reviews/batch",
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await failedRequest;
+  await failedGate.started;
+  assert.equal(reviewBatchGate.payload.expected_revision, offline.revision);
+  failedGate.release({
+    status: 200,
+    body: {
+      status: "FAILURE",
+      study_id: offline.caseId,
+      review_revision: offline.revision,
+      reviews: [],
+    },
+  });
+  await page.waitForFunction(() => window.__e2eState.busy === false);
+  const afterFailure = await page.evaluate(() => ({
+    revision: window.__e2eState.case.review_revision,
+    dirty: window.__e2eState.dirty,
+  }));
+  assert.equal(afterFailure.revision, offline.revision,
+    "A failed online retry must not acknowledge a case revision");
+  assert.equal(afterFailure.dirty, true, "The unsaved review draft remains dirty after failure");
+  reviewBatchGate.enabled = false;
+
+  // This lease-protected write proves the failed retry left the live lease at the same revision.
+  await calibrateAtRevision(page, offline.revision);
+  const revisionAfterFailureProbe = offline.revision + 1;
+
+  await page.evaluate(() => {
+    const state = window.__e2eState;
+    state.pendingReview = { caseId: state.case.study_id, userId: state.user.id };
+    state.dirty = true;
+  });
+  const successGate = armReviewBatchGate();
+  const successRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && new URL(request.url()).pathname === "/api/reviews/batch",
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await successRequest;
+  await successGate.started;
+  const successPayload = reviewBatchGate.payload;
+  assert.equal(successPayload.expected_revision, revisionAfterFailureProbe);
+  successGate.release({ status: 200, body: completeReviewAck(successPayload) });
+  await page.waitForFunction((revision) =>
+    window.__e2eState.busy === false && window.__e2eState.case.review_revision === revision,
+  revisionAfterFailureProbe + 1);
+  assert.equal(serverReviewRevision, revisionAfterFailureProbe + 1,
+    "The synthetic server records the acknowledged review revision");
+  reviewBatchGate.enabled = false;
+
+  // The next live write must use the revision returned by the successful retry.
+  await calibrateAtRevision(page, revisionAfterFailureProbe + 1);
+  console.log("PASS: online review retry preserves the live lease on failure and advances it after success");
 }
 
 async function main() {
@@ -608,16 +763,19 @@ async function main() {
       const url = new URL(request.url());
       const pathName = url.pathname;
       apiTrace.push(`${method} ${pathName}`);
-      const imageId = pathName.match(/^\/api\/images\/(synthetic-image-[LR])\/(.+)$/);
+      const maAnh = pathName.match(/^\/api\/images\/(synthetic-image-[LR])\/(.+)$/);
 
       if (pathName === `/api/cases/${caseId}` && method === "GET")
         return json(route, syntheticCase());
       if (pathName === `/api/workspace/cases/${caseId}/lease` && method === "POST") {
-        calls.mockedWrites.push(`${method} ${pathName}`);
-        return json(route, { granted: true, lease_token: "synthetic-lease-token", expires_at: "2099-01-01T00:00:00Z" });
+        return json(route, {
+          granted: true,
+          lease_token: "synthetic-lease-token",
+          expected_review_revision: serverReviewRevision,
+          expires_at: "2099-01-01T00:00:00Z",
+        });
       }
       if (pathName === `/api/workspace/cases/${caseId}/lease` && method === "DELETE") {
-        calls.mockedWrites.push(`${method} ${pathName}`);
         return route.fulfill({ status: 204, body: "" });
       }
       if (pathName === "/api/hitl/sessions" && method === "POST") {
@@ -636,43 +794,55 @@ async function main() {
       if (pathName === "/api/reviews/batch" && method === "POST" && reviewBatchGate.enabled) {
         reviewBatchGate.payload = request.postDataJSON();
         reviewBatchGate.notifyStarted?.();
-        const response = await reviewBatchGate.response;
-        return json(route, response.body, response.status);
+        const phanHoi = await reviewBatchGate.response;
+        if (phanHoi.body?.status === "SUCCESS" && Number.isInteger(phanHoi.body.review_revision))
+          serverReviewRevision = phanHoi.body.review_revision;
+        return json(route, phanHoi.body, phanHoi.status);
       }
-      if (imageId?.[2] === "viewer-source" && method === "GET")
-        return json(route, { image_id: imageId[1], original_image_base64: imageId[1].endsWith("-L") ? syntheticLetterboxPng : syntheticPng });
-      if (imageId?.[2] === "source.png" && method === "GET")
-        return route.fulfill({ contentType: "image/png", body: imageId[1].endsWith("-L")
+      if (maAnh?.[2] === "viewer-source" && method === "GET")
+        return json(route, { image_id: maAnh[1], original_image_base64: maAnh[1].endsWith("-L") ? syntheticLetterboxPng : syntheticPng });
+      if (maAnh?.[2] === "source.png" && method === "GET")
+        return route.fulfill({ contentType: "image/png", body: maAnh[1].endsWith("-L")
           ? syntheticColorDopplerPng
           : Buffer.from(syntheticPng.split(",")[1], "base64") });
-      if (imageId?.[2] === "measurements" && method === "POST") {
+      if (maAnh?.[2] === "measurements" && method === "POST") {
         const payload = request.postDataJSON();
-        calls.measurements.push({ imageId: imageId[1], hasMask: Array.isArray(payload.rle_mask?.counts) });
+        calls.measurements.push({ imageId: maAnh[1], hasMask: Array.isArray(payload.rle_mask?.counts) });
         calls.mockedWrites.push(`${method} ${pathName}`);
         return json(route, {
           max_diameter_px: 64,
           ortho_diameter_px: 64,
           total_area_px: 4096,
-          max_diameter_mm: calibratedImages.has(imageId[1]) ? 32 : null,
-          ortho_diameter_mm: calibratedImages.has(imageId[1]) ? 32 : null,
-          total_area_cm2: calibratedImages.has(imageId[1]) ? 10.24 : null,
-          pixel_spacing_mm: calibratedImages.has(imageId[1]) ? 0.5 : null,
-          calibration_source: calibratedImages.has(imageId[1]) ? "MANUAL" : null,
-          calibrated: calibratedImages.has(imageId[1]),
+          max_diameter_mm: calibratedImages.has(maAnh[1]) ? 32 : null,
+          ortho_diameter_mm: calibratedImages.has(maAnh[1]) ? 32 : null,
+          total_area_cm2: calibratedImages.has(maAnh[1]) ? 10.24 : null,
+          pixel_spacing_mm: calibratedImages.has(maAnh[1]) ? 0.5 : null,
+          calibration_source: calibratedImages.has(maAnh[1]) ? "MANUAL" : null,
+          calibrated: calibratedImages.has(maAnh[1]),
           coordinate_space: "decoded-source-image",
           lesions: [],
         });
       }
-      if (imageId?.[2] === "calibrate" && method === "POST") {
+      if (maAnh?.[2] === "calibrate" && method === "POST") {
         const requestedSpacing = Number(url.searchParams.get("pixel_spacing_mm"));
         calls.calibrations.push(requestedSpacing);
+        const expectedRevision = request.headers()["x-case-expected-revision"];
+        calls.calibrationRevisions.push(expectedRevision);
         calls.mockedWrites.push(`${method} ${pathName}`);
+        if (Number(expectedRevision) !== serverReviewRevision)
+          return json(route, { detail: "Synthetic stale calibration revision." }, 409);
         if (rejectNextCalibration) {
           rejectNextCalibration = false;
           return json(route, { detail: "Synthetic calibration rejected: invalid stored provenance." }, 409);
         }
-        calibratedImages.add(imageId[1]);
-        return json(route, { status: "CALIBRATED", image_id: imageId[1], pixel_spacing_mm: requestedSpacing });
+        calibratedImages.add(maAnh[1]);
+        serverReviewRevision += 1;
+        return json(route, {
+          status: "CALIBRATED",
+          image_id: maAnh[1],
+          review_revision: serverReviewRevision,
+          pixel_spacing_mm: requestedSpacing,
+        });
       }
       if (pathName === "/api/v1/cdss/evaluate" && method === "POST") {
         calls.adnex.push(request.postDataJSON());
@@ -717,7 +887,7 @@ async function main() {
       }
 
       const allowedServerRequests = new Set([
-        "POST /api/auth/login",
+        "POST /api/auth/google/callback",
         "POST /api/auth/logout",
         "POST /api/cases/search", // Read-only paginated case search.
       ]);
@@ -728,12 +898,8 @@ async function main() {
       return route.continue();
     });
 
-    await page.goto(`${server.baseUrl}/#login`, { waitUntil: "networkidle" });
     assert.equal(await page.locator(".ruo-safety-banner").count(), 0);
-    await page.locator("#authForm [name=username]").fill("doctor");
-    await page.locator("#authForm [name=password]").fill(doctorPassword);
-    await page.locator("#authForm button[type=submit]").click();
-    await page.waitForFunction(() => location.hash === "#dashboard");
+    await signInWithGoogle(page, server.baseUrl, "doctor");
     await page.evaluate((id) => { window.__e2eStudyId = id; }, caseId);
     await page.evaluate(async () => {
       window.__e2eState = (await import("/static/app/state.js")).state;
@@ -758,7 +924,7 @@ async function main() {
         const rect = canvas?.getBoundingClientRect();
         const dpr = window.devicePixelRatio || 1;
         return window.__e2eState?.case?.study_id === window.__e2eStudyId &&
-          window.__e2eState.case.images.find((image) => image.laterality === "L")?.seen === true &&
+          window.__e2eState.case.images.find((anh) => anh.laterality === "L")?.seen === true &&
           selector?.disabled === false && selector.value === 'synthetic-image-L' &&
           canvas?.width === Math.round(rect.width * dpr) &&
           canvas?.height === Math.round(rect.height * dpr);
@@ -768,11 +934,11 @@ async function main() {
         initialViewerState: await page.evaluate(() => ({
           route: window.__e2eState?.route,
           side: window.__e2eState?.side,
-          images: window.__e2eState?.case?.images?.map((image) => ({
-            image_id: image.image_id,
-            seen: image.seen,
-            sourceIsModel: image.sourceIsModel,
-            sourcePrefix: image.source?.slice(0, 32),
+          images: window.__e2eState?.case?.images?.map((anh) => ({
+            image_id: anh.image_id,
+            seen: anh.seen,
+            sourceIsModel: anh.sourceIsModel,
+            sourcePrefix: anh.source?.slice(0, 32),
           })),
           selectedImage: document.querySelector("#viewerImageSelect")?.value,
           summary: document.querySelector("#viewerImageSummary")?.textContent,
@@ -814,7 +980,7 @@ async function main() {
     const initialReviewState = await page.evaluate(() => {
       const { state } = { state: window.__e2eState };
       return {
-        sides: state.case.images.map((image) => ({ laterality: image.laterality, seen: image.seen ?? null })),
+        sides: state.case.images.map((anh) => ({ laterality: anh.laterality, seen: anh.seen ?? null })),
         saveDisabled: document.querySelector('[data-action="save-review"]').disabled,
         signDisabled: document.querySelector('[data-action="sign"]').disabled,
       };
@@ -824,13 +990,13 @@ async function main() {
     assert.equal(await page.locator('[data-action="sign"]').isDisabled(), true,
       "Sign-off remains disabled until both sides are visibly reviewed");
 
-    const rightSideMeasurement = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === "/api/images/synthetic-image-R/measurements" &&
-      response.request().method() === "POST",
+    const rightSideMeasurement = page.waitForResponse((phanHoi) =>
+      new URL(phanHoi.url()).pathname === "/api/images/synthetic-image-R/measurements" &&
+      phanHoi.request().method() === "POST",
     );
     await page.locator('[data-action="side-R"]').click();
     await page.waitForFunction(() =>
-      window.__e2eState?.side === "R" && window.__e2eState.case.images.every((image) => image.seen === true),
+      window.__e2eState?.side === "R" && window.__e2eState.case.images.every((anh) => anh.seen === true),
     );
     await rightSideMeasurement;
     assert.equal(await page.locator('[data-action="save-review"]').isEnabled(), true);
@@ -981,16 +1147,16 @@ async function main() {
 
     const maskCount = () => page.evaluate(async () => {
       const { state } = await import("/static/app/state.js");
-      return state.case.images.find((image) => image.laterality === state.side).mask.reduce((sum, value) => sum + value, 0);
+      return state.case.images.find((anh) => anh.laterality === state.side).mask.reduce((sum, value) => sum + value, 0);
     });
     const setMaskFixture = (pattern) => page.evaluate((name) => {
-      const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-      image.mask.fill(0);
-      if (name === "single") image.mask[200 * 512 + 200] = 1;
+      const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+      anh.mask.fill(0);
+      if (name === "single") anh.mask[200 * 512 + 200] = 1;
       if (name === "ring") {
         for (let y = 100; y < 112; y++)
           for (let x = 100; x < 112; x++)
-            if (x < 103 || x >= 109 || y < 103 || y >= 109) image.mask[y * 512 + x] = 1;
+            if (x < 103 || x >= 109 || y < 103 || y >= 109) anh.mask[y * 512 + x] = 1;
       }
     }, pattern);
 
@@ -1057,7 +1223,7 @@ async function main() {
       return transform.e / (devicePixelRatio || 1);
     });
     await pane.evaluate((element) => { element.style.flex = "0 0 60vw"; });
-    await page.waitForFunction((width) => Math.abs(document.querySelector("#pane").getBoundingClientRect().width - width) > 80,
+    await page.waitForFunction((chieuRong) => Math.abs(document.querySelector("#pane").getBoundingClientRect().width - chieuRong) > 80,
       paneLayout.width, { timeout: 5000 });
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const matrixDuringResize = await page.locator("#viewport").evaluate((canvas) => {
@@ -1079,7 +1245,7 @@ async function main() {
       "secondary pointerup does not end the primary brush gesture");
     await dispatchTouch("touchMove", [{ id: 1, point: primaryTouchEnd }]);
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], primaryTouchIndex), 1,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], primaryTouchIndex), 1,
     "primary touch keeps painting after secondary pointerup");
     await dispatchTouch("touchEnd", [{ id: 1, point: primaryTouchEnd }]);
     await pane.evaluate((element, flex) => { element.style.flex = flex; }, paneLayout.flex);
@@ -1087,8 +1253,8 @@ async function main() {
     await waitForPaint(page);
     const touchPointerTrace = await page.evaluate(() => window.__touchPointerTrace);
     const maskAfterSecondaryTouch = await page.evaluate((index) => {
-      const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-      return image.mask[index];
+      const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+      return anh.mask[index];
     }, primaryTouchIndex);
     const touchDowns = touchPointerTrace.filter((event) => event.type === "pointerdown");
     const secondaryPointerUp = touchPointerTrace.findIndex((event) =>
@@ -1119,7 +1285,7 @@ async function main() {
     assert.equal(await page.locator("body").evaluate((body) => body.classList.contains("drawing")), false,
       "pointer cancellation ends the active drawing gesture");
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], 240 * 512 + 240), 1,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], 240 * 512 + 240), 1,
     "the partial stroke before pointer cancellation remains in the draft");
     console.log("PASS: pointercancel ends the partial touch stroke and clears drawing state");
 
@@ -1148,7 +1314,7 @@ async function main() {
       penTrace.some((event) => event.type === "pointerup"),
     `stylus input produces a complete pen pointer stroke: ${JSON.stringify(penTrace)}`);
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], 280 * 512 + 340), 1,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], 280 * 512 + 340), 1,
     "stylus drag paints the expected model coordinate");
     console.log("PASS: pen pointer drag paints the expected source-mask coordinate");
 
@@ -1202,26 +1368,26 @@ async function main() {
     }, transformedTarget);
     const transformedTargetIndex = transformedTarget.y * 512 + transformedTarget.x;
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 0,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 0,
     "the chosen transformed test coordinate starts outside the lesion mask");
     const transformedBaseline = await maskCount();
     await page.mouse.click(transformedScreenPoint.x, transformedScreenPoint.y);
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 1,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 1,
     `brush edits the model pixel beneath the cursor after zoom/pan; viewScale=${transformedScreenPoint.scale}`);
     await page.locator('[data-tool="erase"]').click();
     await waitForPaint(page);
     await page.mouse.click(transformedScreenPoint.x, transformedScreenPoint.y);
     await waitForPaint(page);
     assert.equal(await page.evaluate((index) => window.__e2eState.case.images
-      .find((image) => image.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 0,
+      .find((anh) => anh.laterality === window.__e2eState.side).mask[index], transformedTargetIndex), 0,
     "eraser removes pixels at the same source coordinate after zoom/pan");
     assert.equal(await maskCount(), transformedBaseline,
       "zoom/pan drawing and erasing do not leave stray mask pixels");
 
     const sourceImageDimensions = await page.evaluate(() => {
-      const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-      return [image.width, image.height];
+      const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+      return [anh.width, anh.height];
     });
     assert.deepEqual(sourceImageDimensions, [640, 480], "the caliper fixture must retain its decoded non-square dimensions");
     const expectedSourcePoints = [[120, 160], [420, 160]];
@@ -1250,8 +1416,8 @@ async function main() {
     await page.mouse.click(sourceCaliperScreenPoints[0].x, sourceCaliperScreenPoints[0].y);
     await page.mouse.click(sourceCaliperScreenPoints[1].x, sourceCaliperScreenPoints[1].y);
     const persistedSourceCaliper = await page.evaluate(() => {
-      const image = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
-      return image.manualCalipers?.find((caliper) => caliper.label === "D1") || null;
+      const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
+      return anh.manualCalipers?.find((caliper) => caliper.label === "D1") || null;
     });
     assert.ok(persistedSourceCaliper, "the D1 caliper must be retained in the active image draft");
     assert.deepEqual(persistedSourceCaliper.points.map((point) => point.map(Math.round)), expectedSourcePoints,
@@ -1273,7 +1439,7 @@ async function main() {
     await page.locator(".tool-more > summary").click();
     await setMaskFixture("ring");
     await page.locator('[data-tool="fill"]').click();
-    assert.equal(await page.evaluate(() => window.__e2eState.case.images.find((image) => image.laterality === "L").mask[105 * 512 + 105]), 1,
+    assert.equal(await page.evaluate(() => window.__e2eState.case.images.find((anh) => anh.laterality === "L").mask[105 * 512 + 105]), 1,
       "Fill closes an enclosed hole without changing the source image");
     await setMaskFixture("single");
     await page.locator(".tool-more > summary").click();
@@ -1343,6 +1509,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector("#calibrationBadge")?.textContent
       .toLocaleLowerCase().includes("nhập tay"));
     assert.deepEqual(calls.calibrations, [0.5], "Manual calibration is sent only from an explicit physician input");
+    assert.deepEqual(calls.calibrationRevisions, ["0"], "Calibration carries the server-issued case revision");
     console.log("PASS: image adjustments, reset and explicit manual calibration");
 
     await page.locator(".tool-more > summary").click();
@@ -1354,9 +1521,9 @@ async function main() {
     rejectNextCalibration = true;
     expectedCalibrationHttpError = true;
     const measurementCountBeforeRejectedCalibration = calls.measurements.length;
-    const rejectedCalibrationResponse = page.waitForResponse((response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/images/synthetic-image-L/calibrate");
+    const rejectedCalibrationResponse = page.waitForResponse((phanHoi) =>
+      phanHoi.request().method() === "POST" &&
+      new URL(phanHoi.url()).pathname === "/api/images/synthetic-image-L/calibrate");
     await page.locator('[data-action="calibrate"]').click();
     await page.locator('#modal input[name="pixels"]').fill("40");
     await page.locator('#modal input[name="mm"]').fill("10");
@@ -1367,15 +1534,16 @@ async function main() {
       .some((toast) => toast.textContent.includes("Synthetic calibration rejected")));
     await page.waitForFunction(() => document.querySelector("#d1")?.textContent.includes("mm"));
     const calibrationAfterRejection = await page.evaluate(() => {
-      const image = window.__e2eState.case.images.find((item) => item.image_id === "synthetic-image-L");
+      const anh = window.__e2eState.case.images.find((item) => item.image_id === "synthetic-image-L");
       return {
-        imageSpacing: image.pixel_spacing_mm,
-        measurementSpacing: image.measurements?.pixel_spacing_mm,
-        serverMaxDiameterMm: image.measurements?.max_diameter_mm,
+        imageSpacing: anh.pixel_spacing_mm,
+        measurementSpacing: anh.measurements?.pixel_spacing_mm,
+        serverMaxDiameterMm: anh.measurements?.max_diameter_mm,
         dmax: document.querySelector("#d1")?.textContent,
       };
     });
     assert.equal(calls.calibrations.at(-1), 0.25);
+    assert.deepEqual(calls.calibrationRevisions, ["0", "1"], "Each calibration uses the most recently acknowledged revision");
     assert.ok(calls.measurements.length > measurementCountBeforeRejectedCalibration,
       "The viewer refreshes the server-confirmed measurement after a rejected calibration.");
     assert.equal(calibrationAfterRejection.imageSpacing, 0.5,
@@ -1389,6 +1557,7 @@ async function main() {
     expectedCalibrationHttpError = false;
     await page.locator('#modal button[value="cancel"]').click();
     console.log("PASS: rejected manual calibration shows an error and retains the last confirmed measurements");
+    await test_online_retry_updates_live_viewer_lease(page);
 
     await page.locator("#viewerAdjustments > summary").click();
     await page.locator(".view-more summary").click();
@@ -1418,8 +1587,8 @@ async function main() {
           route: state.route,
           side: state.side,
           selectedImageId: document.querySelector('#viewerImageSelect')?.value,
-          images: state.case?.images?.map(image => ({ id: image.image_id, side: image.laterality,
-            hasSource: Boolean(image.source), width: image.width, height: image.height })),
+          images: state.case?.images?.map(anh => ({ id: anh.image_id, side: anh.laterality,
+            hasSource: Boolean(anh.source), width: anh.width, height: anh.height })),
           secondPaneHidden: document.querySelector('#secondPane')?.hidden,
           secondPaneLabel: document.querySelector('#secondPane .canvas-label')?.textContent,
           toast: document.querySelector('.toast')?.textContent,
@@ -1451,12 +1620,12 @@ async function main() {
         bitmaps.add(bitmap);
         return bitmap;
       };
-      CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
-        if (bitmaps.has(source) && window.__comparisonBitmapProbe.failNextDraw) {
+      CanvasRenderingContext2D.prototype.drawImage = function (nguon, ...args) {
+        if (bitmaps.has(nguon) && window.__comparisonBitmapProbe.failNextDraw) {
           window.__comparisonBitmapProbe.failNextDraw = false;
           throw new Error("Injected comparison draw failure.");
         }
-        return drawImage.call(this, source, ...args);
+        return drawImage.call(this, nguon, ...args);
       };
       ImageBitmap.prototype.close = function (...args) {
         if (bitmaps.has(this)) window.__comparisonBitmapProbe.closeCount += 1;
@@ -1500,12 +1669,12 @@ async function main() {
       await page.locator('.viewer-panel').evaluate(element => { element.scrollTop = 0; });
       await page.locator('#toasts').evaluate(element => { element.replaceChildren(); });
     }
-    for (const width of [1440, 1366, 1024, 768, 390]) {
-      await page.setViewportSize({ width, height: 900 });
+    for (const chieuRong of [1440, 1366, 1024, 768, 390]) {
+      await page.setViewportSize({ width: chieuRong, height: 900 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true,
-        `No horizontal overflow at ${width}px`);
+        `No horizontal overflow at ${chieuRong}px`);
       assert.equal(await page.locator("#viewport").isVisible(), true);
-      if (width === 390) {
+      if (chieuRong === 390) {
         assert.ok((await page.locator("#viewerImageSelect").boundingBox()).width >= 60,
           "The image selector must retain space for its selected image label");
         assert.equal(await page.locator("#viewerImageSelectCurrent").textContent(), "Ảnh 1");
@@ -1515,14 +1684,14 @@ async function main() {
         for (const action of ["panel-toggle", "quick-print"]) {
           const button = page.locator(`[data-action="${action}"]`);
           const rect = await button.boundingBox();
-          assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width,
+          assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= chieuRong,
             `${action} must remain reachable within the mobile viewport`);
         }
         await page.locator('[data-action="panel-toggle"]').click();
         assert.equal(await page.locator(".viewer-panel").isVisible(), true);
         await page.locator('[data-action="save-review"]').scrollIntoViewIfNeeded();
         const panelSaveRect = await page.locator('[data-action="save-review"]').boundingBox();
-        assert.ok(panelSaveRect && panelSaveRect.x >= 0 && panelSaveRect.x + panelSaveRect.width <= width,
+        assert.ok(panelSaveRect && panelSaveRect.x >= 0 && panelSaveRect.x + panelSaveRect.width <= chieuRong,
           'The single save action is reachable inside the clinical panel');
         if (process.env.E2E_SCREENSHOT_DIR)
           await page.locator('.viewer-panel').evaluate(element => { element.scrollTop = 0; });
@@ -1530,9 +1699,9 @@ async function main() {
           await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'clinical-panel-mobile-open.png') });
         await page.locator('[data-action="panel-toggle"]').click();
       }
-      if (process.env.E2E_SCREENSHOT_DIR && [1440, 1366, 768, 390].includes(width))
-        await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, `workstation-${width}.png`) });
-      if (width === 1440 && process.env.UI_AXE_PROBE === '1') {
+      if (process.env.E2E_SCREENSHOT_DIR && [1440, 1366, 768, 390].includes(chieuRong))
+        await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, `workstation-${chieuRong}.png`) });
+      if (chieuRong === 1440 && process.env.UI_AXE_PROBE === '1') {
         await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
         const result = await page.evaluate(() => window.axe.run(document, { runOnly: ['color-contrast'] }));
         fs.writeFileSync(path.join(process.env.E2E_SCREENSHOT_DIR, 'workstation-axe-color-contrast-2026-10-29.json'), JSON.stringify({ violations: result.violations, incomplete: result.incomplete, passes: result.passes.length }, null, 2));
@@ -1542,6 +1711,7 @@ async function main() {
     await page.setViewportSize({ width: 1440, height: 960 });
     await test_orads_quick_pick_respects_readonly_and_does_not_write(page, calls);
     await page.locator("#viewport").focus();
+    reportSnapshotReady = true;
     await page.keyboard.press("Control+p");
     await page.waitForFunction(() => location.hash.startsWith(`#report/${window.__e2eStudyId}`));
     await page.locator("#reportData .report").waitFor();
@@ -1552,7 +1722,7 @@ async function main() {
 
     await page.locator("#accountMenu").click();
     await page.locator('[data-action="logout"]').click();
-    await page.locator("#authForm").waitFor();
+    await page.locator("#googleSignInMount").waitFor();
     assert.deepEqual(errors, [], errors.join("\n"));
     console.log(JSON.stringify({
       status: "PASS",
@@ -1563,6 +1733,7 @@ async function main() {
       measurementCalls: calls.measurements.length,
       adnexEvaluations: calls.adnex.length,
       calibrationCalls: calls.calibrations.length,
+      calibrationRevisions: calls.calibrationRevisions,
       pageErrors: errors.length,
       runtime: server.runtime,
     }));

@@ -16,25 +16,25 @@ def _write_splits(root, patient_ids, manifest, image_hashes=None):
     for split, ids in patient_ids.items():
         requested_hashes = (image_hashes or {}).get(split, [])
         rows = []
-        for index, patient_id in enumerate(ids):
+        for index, ma_benh_nhan in enumerate(ids):
             requested_hash = requested_hashes[index] if index < len(requested_hashes) else f"{split}-{index}"
             pixel = np.resize(np.frombuffer(hashlib.sha256(requested_hash.encode()).digest(), dtype=np.uint8), (24, 32))
             encoded, image_buffer = cv2.imencode(".png", pixel)
             assert encoded
-            image_bytes = image_buffer.tobytes()
-            image_path = root / "images" / f"{split}-{index}.png"
-            mask_path = root / "masks" / f"{split}-{index}.png"
-            image_path.parent.mkdir(parents=True, exist_ok=True)
-            mask_path.parent.mkdir(parents=True, exist_ok=True)
-            image_path.write_bytes(image_bytes)
-            assert cv2.imwrite(str(mask_path), np.zeros((24, 32), dtype=np.uint8))
+            byte_anh = image_buffer.tobytes()
+            duong_dan_anh = root / "images" / f"{split}-{index}.png"
+            duong_dan_mat_na = root / "masks" / f"{split}-{index}.png"
+            duong_dan_anh.parent.mkdir(parents=True, exist_ok=True)
+            duong_dan_mat_na.parent.mkdir(parents=True, exist_ok=True)
+            duong_dan_anh.write_bytes(byte_anh)
+            assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 32), dtype=np.uint8))
             rows.append({
-                "patient_id": patient_id,
+                "patient_id": ma_benh_nhan,
                 "case_id": f"{split}-{index}",
-                "image_path": str(image_path),
-                "mask_path": str(mask_path),
-                "image_sha256": hashlib.sha256(image_bytes).hexdigest(),
-                "mask_sha256": hashlib.sha256(mask_path.read_bytes()).hexdigest(),
+                "image_path": str(duong_dan_anh),
+                "mask_path": str(duong_dan_mat_na),
+                "image_sha256": hashlib.sha256(byte_anh).hexdigest(),
+                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
             })
         pd.DataFrame(rows).to_csv(root / f"{split}.csv", index=False)
     manifest = dict(manifest)
@@ -127,19 +127,19 @@ def test_baseline_rejects_source_image_mask_shape_mismatch_before_output(tmp_pat
     splits.mkdir()
     rows_by_split = {}
     for index, split in enumerate(("train", "val", "test"), start=1):
-        image_path = splits / f"{split}.png"
-        mask_path = splits / f"{split}-mask.png"
-        image = np.full((24, 32), 40 + index, dtype=np.uint8)
-        mask = np.zeros((12, 16) if split == "train" else image.shape, dtype=np.uint8)
-        assert cv2.imwrite(str(image_path), image)
-        assert cv2.imwrite(str(mask_path), mask)
+        duong_dan_anh = splits / f"{split}.png"
+        duong_dan_mat_na = splits / f"{split}-mask.png"
+        anh = np.full((24, 32), 40 + index, dtype=np.uint8)
+        mat_na = np.zeros((12, 16) if split == "train" else anh.shape, dtype=np.uint8)
+        assert cv2.imwrite(str(duong_dan_anh), anh)
+        assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
         rows_by_split[split] = [{
             "case_id": split,
             "patient_id": f"patient-{split}",
-            "image_path": str(image_path),
-            "mask_path": str(mask_path),
-            "image_sha256": hashlib.sha256(image_path.read_bytes()).hexdigest(),
-                "mask_sha256": hashlib.sha256(mask_path.read_bytes()).hexdigest(),
+            "image_path": str(duong_dan_anh),
+            "mask_path": str(duong_dan_mat_na),
+            "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
+                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
         }]
         pd.DataFrame(rows_by_split[split]).to_csv(splits / f"{split}.csv", index=False)
     (splits / "manifest.json").write_text(
@@ -170,10 +170,10 @@ def test_verified_split_rejects_unreadable_source_mask(tmp_path):
         {"train": ["P-1"], "val": ["P-2"], "test": ["P-3"]},
         {"patient_ids_verified": True},
     )
-    mask_path = Path(pd.read_csv(splits / "train.csv").iloc[0]["mask_path"])
-    mask_path.write_bytes(b"corrupt mask bytes")
+    duong_dan_mat_na = Path(pd.read_csv(splits / "train.csv").iloc[0]["mask_path"])
+    duong_dan_mat_na.write_bytes(b"corrupt mask bytes")
     train_csv = pd.read_csv(splits / "train.csv")
-    train_csv.loc[0, "mask_sha256"] = hashlib.sha256(mask_path.read_bytes()).hexdigest()
+    train_csv.loc[0, "mask_sha256"] = hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest()
     train_csv.to_csv(splits / "train.csv", index=False)
 
     with pytest.raises(ValueError, match="(?i)source mask is unreadable"):
@@ -297,10 +297,10 @@ def test_verified_patient_split_rejects_patient_id_changed_after_split_creation(
         {"train": ["P-1"], "val": ["P-2"], "test": ["P-3"]},
         {"patient_ids_verified": True},
     )
-    train_path = splits / "train.csv"
-    train_rows = pd.read_csv(train_path)
+    duong_dan_huan_luyen = splits / "train.csv"
+    train_rows = pd.read_csv(duong_dan_huan_luyen)
     train_rows.loc[0, "patient_id"] = "FORGED-PATIENT"
-    train_rows.to_csv(train_path, index=False)
+    train_rows.to_csv(duong_dan_huan_luyen, index=False)
 
     with pytest.raises(ValueError, match="(?i)patient_id.*source metadata"):
         validate_training_split_identity(splits)
@@ -318,8 +318,8 @@ def test_verified_patient_split_rejects_changed_source_identity_artifact(tmp_pat
         {"patient_ids_verified": True},
     )
     manifest = json.loads((splits / "manifest.json").read_text(encoding="utf-8"))
-    source_path = Path(manifest[source_field])
-    source_path.write_bytes(source_path.read_bytes() + b" ")
+    duong_dan_nguon = Path(manifest[source_field])
+    duong_dan_nguon.write_bytes(duong_dan_nguon.read_bytes() + b" ")
 
     with pytest.raises(ValueError, match=f"(?i){error_pattern}"):
         validate_training_split_identity(splits)
@@ -463,21 +463,21 @@ def test_verified_split_rejects_image_hash_metadata_mismatch(tmp_path):
         "source_patient_identity_verified": True,
         "split_counts": {"train": 1, "val": 1, "test": 1},
     }
-    for split, image_hash in (
+    for split, ma_bam_anh in (
         ("train", hashlib.sha256(b"train-claim").hexdigest()),
         ("val", hashlib.sha256(b"val-claim").hexdigest()),
         ("test", hashlib.sha256(b"test-claim").hexdigest()),
     ):
-        mask_path = tmp_path / f"{split}-mask.bin"
-        mask_path.write_bytes(b"mask")
+        duong_dan_mat_na = tmp_path / f"{split}-mask.bin"
+        duong_dan_mat_na.write_bytes(b"mask")
         pd.DataFrame(
             [{
                 "case_id": split,
                 "patient_id": f"patient-{split}",
                 "image_path": str(shared_image),
-                "mask_path": str(mask_path),
-                "image_sha256": image_hash,
-                "mask_sha256": hashlib.sha256(mask_path.read_bytes()).hexdigest(),
+                "mask_path": str(duong_dan_mat_na),
+                "image_sha256": ma_bam_anh,
+                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
             }]
         ).to_csv(splits / f"{split}.csv", index=False)
     (splits / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -510,8 +510,8 @@ def test_verified_split_requires_mask_hash_column(tmp_path):
         {"train": ["P-1"], "val": ["P-2"], "test": ["P-3"]},
         {"patient_ids_verified": True},
     )
-    train_path = splits / "train.csv"
-    pd.read_csv(train_path).drop(columns=["mask_sha256"]).to_csv(train_path, index=False)
+    duong_dan_huan_luyen = splits / "train.csv"
+    pd.read_csv(duong_dan_huan_luyen).drop(columns=["mask_sha256"]).to_csv(duong_dan_huan_luyen, index=False)
 
     with pytest.raises(ValueError, match="(?i)mask_sha256 column"):
         validate_training_split_identity(splits)

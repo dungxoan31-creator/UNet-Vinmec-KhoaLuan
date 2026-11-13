@@ -70,22 +70,22 @@ def test_extract_intake_metadata_api(monkeypatch):
 
     monkeypatch.setenv("APP_JWT_SECRET", "production-ready-jwt-secret-key-32-chars-minimum")
     from backend.app.main import app
-    from backend.app.security import create_access_token, hash_password
+    from backend.app.security import create_access_token
     from backend.db.database import SessionLocal, UserModel, init_db
 
     init_db()
     with SessionLocal() as db:
-        user = db.query(UserModel).filter(UserModel.username == "doctor_intake_test").first()
-        if not user:
-            user = UserModel(
+        nguoi_dung = db.query(UserModel).filter(UserModel.username == "doctor_intake_test").first()
+        if not nguoi_dung:
+            nguoi_dung = UserModel(
                 id="user-intake-test",
                 username="doctor_intake_test",
                 full_name="Dr. Test Intake",
-                password_hash=hash_password("doctor123password"),
+                password_hash=None,
                 role="DOCTOR",
                 is_active=True,
             )
-            db.add(user)
+            db.add(nguoi_dung)
             db.commit()
 
     token = create_access_token(

@@ -77,31 +77,31 @@ const IOTA_VERDICT_LABELS = {
   INCONCLUSIVE: "Đặc điểm IOTA chưa phân định",
 };
 
-function selectMarkup(name, label, options, { id = name } = {}) {
+function selectMarkup(name, nhan, options, { id = name } = {}) {
   const choices = options
     .map(([value, text]) => `<option value="${value}">${text}</option>`)
     .join("");
-  return `<label class="field" for="${id}">${label}
+  return `<label class="field" for="${id}">${nhan}
     <select id="${id}" name="${name}" autocomplete="off">
       <option value="">-- Chưa chọn --</option>${choices}
     </select>
   </label>`;
 }
 
-function booleanSelect(name, label) {
-  return selectMarkup(name, label, BOOLEAN_OPTIONS);
+function booleanSelect(name, nhan) {
+  return selectMarkup(name, nhan, BOOLEAN_OPTIONS);
 }
 
-function numberMarkup(name, label, { min = 0, step = 1 } = {}) {
-  return `<label class="field" for="${name}">${label}
+function numberMarkup(name, nhan, { min = 0, step = 1 } = {}) {
+  return `<label class="field" for="${name}">${nhan}
     <input id="${name}" name="${name}" type="number" min="${min}" step="${step}" inputmode="${step === 1 ? "numeric" : "decimal"}" autocomplete="off">
   </label>`;
 }
 
 export function cdssPanelMarkup(disabled = false) {
   const disabledAttribute = disabled ? " disabled" : "";
-  const iotaFields = IOTA_RULES.map(([name, label]) => booleanSelect(name, label)).join("");
-  const contextFields = PATIENT_CONTEXT.map(([name, label]) => booleanSelect(name, label)).join("");
+  const iotaFields = IOTA_RULES.map(([name, nhan]) => booleanSelect(name, nhan)).join("");
+  const contextFields = PATIENT_CONTEXT.map(([name, nhan]) => booleanSelect(name, nhan)).join("");
 
   return `<details id="cdssPanel" class="cdss-panel">
     <summary>Đánh giá hình thái và nguy cơ</summary>
@@ -224,9 +224,9 @@ function sameContext(left, right) {
     left.side === right.side;
 }
 
-function renderResponse(result, response) {
-  const status = typeof response?.status === "string" ? response.status : "UNKNOWN";
-  const stratification = response?.orads_stratification ?? {};
+function renderResponse(result, phanHoi) {
+  const status = typeof phanHoi?.status === "string" ? phanHoi.status : "UNKNOWN";
+  const stratification = phanHoi?.orads_stratification ?? {};
   const lines = [`Trạng thái: ${STATUS_LABELS[status] || status}`];
   if (status === "RULE_MATCHED" && typeof stratification.category === "string" && stratification.category.trim()) {
     lines.push(`Phân loại theo quy tắc (cần bác sĩ xác nhận): ${stratification.category}`);
@@ -236,16 +236,16 @@ function renderResponse(result, response) {
 
   const missing = Array.isArray(stratification.missing_fields)
     ? stratification.missing_fields
-    : Array.isArray(response?.missing_fields) ? response.missing_fields : [];
+    : Array.isArray(phanHoi?.missing_fields) ? phanHoi.missing_fields : [];
   if (missing.length) lines.push(`Còn thiếu: ${missing.map(clinicalFieldLabel).join(", ")}`);
 
-  const iota = response?.iota_evaluation;
+  const iota = phanHoi?.iota_evaluation;
   if (iota && typeof iota.rule_verdict === "string")
     lines.push(`IOTA Simple Rules: ${IOTA_VERDICT_LABELS[iota.rule_verdict] || iota.rule_verdict}`);
   const iotaMissing = Array.isArray(iota?.missing_fields) ? iota.missing_fields : [];
   if (iotaMissing.length) lines.push(`IOTA còn thiếu: ${iotaMissing.map(clinicalFieldLabel).join(", ")}`);
 
-  const citations = Array.isArray(response?.citations) ? response.citations : [];
+  const citations = Array.isArray(phanHoi?.citations) ? phanHoi.citations : [];
   const citationTitles = citations
     .map((citation) => {
       const title = typeof citation?.title === "string" ? citation.title.trim() : "";
@@ -295,7 +295,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
   let pendingSave = null;
   let sourceCaliperEventId = null;
   let sourceCaliperDiameter = null;
-  let regionHistory = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
+  let lichSuVung = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
   let historyLoading = false;
 
   const accessState = () => {
@@ -313,19 +313,19 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     left.assignmentRequestId === right.assignmentRequestId && left.regionId === right.regionId &&
     left.reviewId === right.reviewId && left.maskSha256 === right.maskSha256;
 
-  const regionQuery = (region) => new URLSearchParams({
-    assignment_request_id: region.assignmentRequestId,
-    review_id: region.reviewId,
-    mask_sha256: region.maskSha256,
+  const regionQuery = (vung) => new URLSearchParams({
+    assignment_request_id: vung.assignmentRequestId,
+    review_id: vung.reviewId,
+    mask_sha256: vung.maskSha256,
   }).toString();
 
   const renderRegionHistory = (message = "") => {
     if (!regionHistoryPanel || !regionHistoryContent || !regionHistoryMore) return;
     regionHistoryPanel.hidden = !regionContext;
     const lines = [];
-    if (regionHistory.calipers.length) {
+    if (lichSuVung.calipers.length) {
       lines.push("Caliper:");
-      for (const item of regionHistory.calipers) {
+      for (const item of lichSuVung.calipers) {
         const value = item.diameter_mm != null && Number.isFinite(Number(item.diameter_mm))
           ? `${Number(item.diameter_mm).toFixed(3)} mm`
           : Number.isFinite(Number(item.diameter_px))
@@ -335,10 +335,10 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
         lines.push(`${item.label || "Caliper"} · revision ${item.measurement_revision} · ${value} · ${state} · ${item.created_at || "thời điểm chưa rõ"}`);
       }
     }
-    if (regionHistory.assessments.length) {
+    if (lichSuVung.assessments.length) {
       if (lines.length) lines.push("");
       lines.push("Đánh giá O-RADS:");
-      for (const item of regionHistory.assessments) {
+      for (const item of lichSuVung.assessments) {
         const state = item.current ? "hiện hành" : "lịch sử / stale";
         const status = STATUS_LABELS[item.result?.status] || "Trạng thái chưa được xác định";
         lines.push(`Revision ${item.assessment_revision} · ${status} · ${state} · ${item.created_at || "thời điểm chưa rõ"}`);
@@ -346,14 +346,14 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     }
     regionHistoryContent.textContent = lines.length ? lines.join("\n") : "Chưa có lịch sử phép đo hoặc assessment cho vùng này.";
     if (regionHistoryStatus)
-      regionHistoryStatus.textContent = message || `Đang hiển thị ${regionHistory.calipers.length} caliper và ${regionHistory.assessments.length} đánh giá.`;
-    regionHistoryMore.hidden = !regionHistory.caliperCursor && !regionHistory.assessmentCursor;
+      regionHistoryStatus.textContent = message || `Đang hiển thị ${lichSuVung.calipers.length} caliper và ${lichSuVung.assessments.length} đánh giá.`;
+    regionHistoryMore.hidden = !lichSuVung.caliperCursor && !lichSuVung.assessmentCursor;
     regionHistoryMore.disabled = historyLoading;
     regionHistoryMore.textContent = historyLoading ? "Đang tải lịch sử…" : "Tải thêm lịch sử";
   };
 
   const loadMoreRegionHistory = async () => {
-    if (historyLoading || !regionContext || (!regionHistory.caliperCursor && !regionHistory.assessmentCursor)) return;
+    if (historyLoading || !regionContext || (!lichSuVung.caliperCursor && !lichSuVung.assessmentCursor)) return;
     const selected = { ...regionContext };
     const sequence = regionSequence;
     const controller = regionController;
@@ -369,11 +369,11 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     renderRegionHistory();
     try {
       const [calipers, assessments] = await Promise.all([
-        regionHistory.caliperCursor
-          ? request(`${base}/regions/${encodeURIComponent(selected.regionId)}/calipers?${query(regionHistory.caliperCursor)}`, { signal: controller.signal })
+        lichSuVung.caliperCursor
+          ? request(`${base}/regions/${encodeURIComponent(selected.regionId)}/calipers?${query(lichSuVung.caliperCursor)}`, { signal: controller.signal })
           : Promise.resolve(null),
-        regionHistory.assessmentCursor
-          ? request(`${base}/regions/${encodeURIComponent(selected.regionId)}/cdss-assessments?${query(regionHistory.assessmentCursor)}`, { signal: controller.signal })
+        lichSuVung.assessmentCursor
+          ? request(`${base}/regions/${encodeURIComponent(selected.regionId)}/cdss-assessments?${query(lichSuVung.assessmentCursor)}`, { signal: controller.signal })
           : Promise.resolve(null),
       ]);
       if (sequence !== regionSequence || controller.signal.aborted || !sameRegion(selected, regionContext)) return;
@@ -382,9 +382,9 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
         if (!Array.isArray(page.history) || (page.history_next_cursor != null && typeof page.history_next_cursor !== "string"))
           throw new Error("Phản hồi trang lịch sử vùng không hợp lệ.");
         const idKey = "request_id";
-        const known = new Set(regionHistory[name].map((row) => row[idKey]));
-        regionHistory[name].push(...page.history.filter((row) => !known.has(row[idKey])));
-        regionHistory[name === "calipers" ? "caliperCursor" : "assessmentCursor"] = page.history_next_cursor || null;
+        const known = new Set(lichSuVung[name].map((row) => row[idKey]));
+        lichSuVung[name].push(...page.history.filter((row) => !known.has(row[idKey])));
+        lichSuVung[name === "calipers" ? "caliperCursor" : "assessmentCursor"] = page.history_next_cursor || null;
       }
       renderRegionHistory();
     } catch (error) {
@@ -411,7 +411,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
       if (sequence !== regionSequence || controller.signal.aborted || !sameRegion(selected, regionContext)) return;
       if (!calipers.current || !assessments.current)
         throw new Error("Dữ liệu vùng đã stale; hãy tải lại vùng trước khi tiếp tục.");
-      regionHistory = {
+      lichSuVung = {
         calipers: Array.isArray(calipers.history) ? calipers.history : [],
         assessments: Array.isArray(assessments.history) ? assessments.history : [],
         caliperCursor: calipers.history_next_cursor || null,
@@ -429,15 +429,15 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     if (control && value != null) control.value = typeof value === "boolean" ? String(value) : String(value);
   };
 
-  const fillAssessment = (assessment) => {
+  const fillAssessment = (danhGia) => {
     form.reset();
-    const findings = assessment?.vision_findings || {};
+    const findings = danhGia?.vision_findings || {};
     for (const [name, value] of Object.entries(findings)) {
       if (name === "iota_simple_rules" && value && typeof value === "object") {
         for (const [rule, selected] of Object.entries(value)) fillValue(rule, selected);
       } else fillValue(name, value);
     }
-    for (const [name, value] of Object.entries(assessment?.patient_context || {})) fillValue(name, value);
+    for (const [name, value] of Object.entries(danhGia?.patient_context || {})) fillValue(name, value);
     if (confirmation) confirmation.checked = false;
   };
 
@@ -484,7 +484,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     pendingSave = null;
     sourceCaliperEventId = null;
     sourceCaliperDiameter = null;
-    regionHistory = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
+    lichSuVung = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
     historyLoading = false;
     renderRegionHistory();
     form.reset();
@@ -501,7 +501,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     regionController = null;
     regionContext = next || null;
     regionReady = !requireSavedRegion;
-    regionHistory = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
+    lichSuVung = { calipers: [], assessments: [], caliperCursor: null, assessmentCursor: null };
     historyLoading = false;
     renderRegionHistory();
     assessmentRevision = 0;
@@ -532,7 +532,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
       if (sequence !== regionSequence || controller.signal.aborted || !sameRegion(selected, regionContext)) return;
       if (!calipers.current || !assessments.current)
         throw new Error("Review hoặc snapshot vùng đã cũ; tải lại các vùng đã xác nhận trước khi tiếp tục.");
-      regionHistory = {
+      lichSuVung = {
         calipers: Array.isArray(calipers.history) ? calipers.history : [],
         assessments: Array.isArray(assessments.history) ? assessments.history : [],
         caliperCursor: calipers.history_next_cursor || null,
@@ -542,11 +542,11 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
       const d1 = calipers.measurements?.D1;
       const d2 = calipers.measurements?.D2;
       onCalipers?.(calipers);
-      const measurement = (item) => !item ? "chưa có" : item.diameter_mm == null
+      const phepDo = (item) => !item ? "chưa có" : item.diameter_mm == null
         ? `${Number(item.diameter_px).toFixed(1)} px · chưa có mm hợp lệ`
         : `${Number(item.diameter_mm).toFixed(1)} mm · ${item.calibration_source || "nguồn chưa rõ"}`;
       if (regionStatus) regionStatus.textContent =
-        `Vùng ${selected.regionId.slice(0, 8)} · review ${selected.reviewRevision} · D1 ${measurement(d1)} · D2 ${measurement(d2)}. Chỉ dùng tham khảo.`;
+        `Vùng ${selected.regionId.slice(0, 8)} · review ${selected.reviewRevision} · D1 ${phepDo(d1)} · D2 ${phepDo(d2)}. Chỉ dùng tham khảo.`;
 
       const latest = assessments.latest;
       assessmentRevision = latest?.assessment_revision ?? assessments.latest_revision ?? 0;
@@ -669,7 +669,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
     result.setAttribute("aria-busy", "true");
 
     try {
-      const response = await request(endpoint, {
+      const phanHoi = await request(endpoint, {
         method: "POST",
         body,
         signal: controller.signal,
@@ -677,7 +677,7 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
       if (sequence !== requestSequence || signal?.aborted || !sameContext(context, getContext()) ||
           (requireSavedRegion && !sameRegion(submittedRegion, regionContext))) return;
       if (requireSavedRegion) {
-        if (response.current === false) {
+        if (phanHoi.current === false) {
           pendingSave = null;
           regionReady = false;
           if (confirmation) confirmation.checked = false;
@@ -687,13 +687,13 @@ export function bindCdssPanel(root, { canEvaluate, getContext, signal, requireSa
           );
           return;
         }
-        assessmentRevision = response.assessment_revision || assessmentRevision;
+        assessmentRevision = phanHoi.assessment_revision || assessmentRevision;
         pendingSave = null;
         if (confirmation) confirmation.checked = false;
-        renderResponse(result, response.result);
+        renderResponse(result, phanHoi.result);
         result.textContent = `Đánh giá đã lưu · phiên bản ${assessmentRevision}\n${result.textContent}`;
         refreshRegionHistory(submittedRegion);
-      } else renderResponse(result, response);
+      } else renderResponse(result, phanHoi);
     } catch (error) {
       if (error?.name !== "AbortError" && sequence === requestSequence)
         setStatus(error?.message || "Không đối chiếu/lưu được dữ liệu; hãy thử lại.", "ERROR");

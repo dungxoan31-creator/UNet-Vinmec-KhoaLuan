@@ -87,13 +87,13 @@ def test_calibration_metadata_sources():
 
 def test_follicle_size_filter_uncalibrated_behavior():
     # Create a synthetic circular mask
-    mask = np.zeros((100, 100), dtype=np.uint8)
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
     # Circle radius 10 -> diameter ~20 px
     y, x = np.ogrid[:100, :100]
-    mask[(x - 50) ** 2 + (y - 50) ** 2 <= 100] = 1
+    mat_na[(x - 50) ** 2 + (y - 50) ** 2 <= 100] = 1
 
     # Uncalibrated call: pixel_spacing_mm is None
-    uncalibrated_res = separate_and_count_follicles(mask, pixel_spacing_mm=None)
+    uncalibrated_res = separate_and_count_follicles(mat_na, pixel_spacing_mm=None)
     assert uncalibrated_res["count"] == 1
     # STRICT RULE: mm-based size filter is NOT applied when uncalibrated
     assert uncalibrated_res["count_in_range"] is None
@@ -105,7 +105,7 @@ def test_follicle_size_filter_uncalibrated_behavior():
 
     # Calibrated call: pixel_spacing_mm is 0.25 mm/px
     # 20 px * 0.25 mm/px = ~5.0 mm -> falls into 2.0 - 9.0 mm range
-    calibrated_res = separate_and_count_follicles(mask, pixel_spacing_mm=0.25)
+    calibrated_res = separate_and_count_follicles(mat_na, pixel_spacing_mm=0.25)
     assert calibrated_res["count"] == 1
     assert calibrated_res["count_in_range"] == 1
     assert calibrated_res["diameters_mm"] is not None
@@ -116,11 +116,11 @@ def test_follicle_size_filter_uncalibrated_behavior():
 
 def test_inference_engine_uncalibrated_contract_preservation():
     engine = InferenceEngine()
-    mask = np.zeros((512, 512), dtype=np.uint8)
-    mask[100:200, 100:200] = 1
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
+    mat_na[100:200, 100:200] = 1
 
     # Uncalibrated: spacing is None
-    meas_uncal = engine.extract_calipers_and_measurements(mask, pixel_spacing_mm=None)
+    meas_uncal = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=None)
     assert meas_uncal["calibrated"] is False
     assert meas_uncal["max_diameter_mm"] is None
     assert meas_uncal["ortho_diameter_mm"] is None
@@ -128,7 +128,7 @@ def test_inference_engine_uncalibrated_contract_preservation():
     assert meas_uncal["max_diameter_px"] > 0
 
     # Calibrated: spacing is 0.1
-    meas_cal = engine.extract_calipers_and_measurements(mask, pixel_spacing_mm=0.1)
+    meas_cal = engine.extract_calipers_and_measurements(mat_na, pixel_spacing_mm=0.1)
     assert meas_cal["calibrated"] is True
     assert meas_cal["max_diameter_mm"] is not None
     assert meas_cal["ortho_diameter_mm"] is not None

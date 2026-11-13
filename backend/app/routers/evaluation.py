@@ -17,9 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 
 from backend.app.config import SYNTHETIC_DEMO_MODE
-from backend.app.security import require_evaluation_reviewer
+from backend.app.security import require_admin
 
-router = APIRouter(dependencies=[Depends(require_evaluation_reviewer)])
+router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 def _deny_benchmark_sample_access_in_synthetic_demo():
@@ -380,9 +380,9 @@ def _read_evaluation_sample_rows() -> list[dict[str, Any]] | None:
 
             for row in reader:
                 try:
-                    case_id = (row["case_id"] or "").strip()
-                    image_path = (row["image_path"] or "").strip()
-                    mask_path = (row["mask_path"] or "").strip()
+                    ma_ca_benh = (row["case_id"] or "").strip()
+                    duong_dan_anh = (row["image_path"] or "").strip()
+                    duong_dan_mat_na = (row["mask_path"] or "").strip()
                     metrics = {field: float(row[field]) for field in EVALUATION_SAMPLE_METRIC_FIELDS}
                     counts = {field: int(row[field]) for field in EVALUATION_SAMPLE_COUNT_FIELDS}
                 except (KeyError, TypeError, ValueError, OverflowError) as exc:
@@ -391,9 +391,9 @@ def _read_evaluation_sample_rows() -> list[dict[str, Any]] | None:
                     ) from exc
 
                 if (
-                    not case_id
-                    or not image_path
-                    or not mask_path
+                    not ma_ca_benh
+                    or not duong_dan_anh
+                    or not duong_dan_mat_na
                     or not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in metrics.values())
                     or any(value < 0 for value in counts.values())
                 ):
@@ -401,9 +401,9 @@ def _read_evaluation_sample_rows() -> list[dict[str, Any]] | None:
 
                 rows.append(
                     {
-                        "case_id": case_id,
-                        "image_path": image_path,
-                        "mask_path": mask_path,
+                        "case_id": ma_ca_benh,
+                        "image_path": duong_dan_anh,
+                        "mask_path": duong_dan_mat_na,
                         **metrics,
                         **counts,
                     }
@@ -598,13 +598,13 @@ def download_evaluation_artifact(case_id: str, artifact_type: str):
         if not os.path.isfile(img_full_path) or not os.path.isfile(pred_mask_path):
             raise HTTPException(status_code=404, detail="Required files for overlay not accessible.")
         img = cv2.imread(img_full_path)
-        mask = cv2.imread(pred_mask_path, cv2.IMREAD_GRAYSCALE)
-        if img is None or mask is None:
+        mat_na = cv2.imread(pred_mask_path, cv2.IMREAD_GRAYSCALE)
+        if img is None or mat_na is None:
             raise HTTPException(status_code=422, detail="Failed to decode images for overlay generation.")
-        if mask.shape[:2] != img.shape[:2]:
-            mask = cv2.resize(mask, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_NEAREST)
+        if mat_na.shape[:2] != img.shape[:2]:
+            mat_na = cv2.resize(mat_na, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_NEAREST)
         overlay = img.copy()
-        mask_bool = mask > 0
+        mask_bool = mat_na > 0
         overlay[mask_bool] = (
             overlay[mask_bool].astype(float) * 0.6 + np.array([0, 255, 0], dtype=float) * 0.4
         ).astype(np.uint8)

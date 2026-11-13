@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.db.database import Base, UserModel, get_db
+from backend.db.database import Base, UserModel, UserRoleGrantModel, get_db
 
 
 @pytest.mark.parametrize("token_kind", ["missing_exp", "missing_iat", "expired"])
@@ -20,10 +20,10 @@ def test_access_tokens_require_valid_lifetime_claims(tmp_path, monkeypatch, toke
     engine = create_engine(f"sqlite:///{tmp_path / 'token-claims.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        user = UserModel(id="doctor-id", username="doctor", full_name="Doctor", role="DOCTOR")
+        nguoi_dung = UserModel(id="doctor-id", username="doctor", full_name="Doctor", role="DOCTOR")
         if token_kind == "missing_iat":
-            user.tokens_revoked_at = datetime.now(UTC)
-        db.add(user)
+            nguoi_dung.tokens_revoked_at = datetime.now(UTC)
+        db.add(nguoi_dung)
         db.commit()
 
     def temporary_db():
@@ -51,25 +51,26 @@ def test_access_tokens_require_valid_lifetime_claims(tmp_path, monkeypatch, toke
     app.dependency_overrides[get_db] = temporary_db
     try:
         with TestClient(app) as client:
-            response = client.get("/api/auth/current-user", headers={"Authorization": f"Bearer {token}"})
-            assert response.status_code == 401
+            phan_hoi = client.get("/api/auth/current-user", headers={"Authorization": f"Bearer {token}"})
+            assert phan_hoi.status_code == 401
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
 
 
-def test_admin_requires_password_and_admin_token(tmp_path, monkeypatch):
+def test_admin_and_clinical_api_boundaries_use_google_session_tokens(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-long-random-signing-secret-123456")
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "admin-test-password")
-    monkeypatch.setenv("APP_DOCTOR_PASSWORD", "doctor-test-password")
     from backend.app.main import app
+    from backend.app.security import create_access_token
 
     engine = create_engine(f"sqlite:///{tmp_path / 'auth.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add_all([
-            UserModel(id="admin-id", username="admin", full_name="Admin", role="ADMIN"),
+            UserModel(id="admin-id", username="admin", full_name="Admin", role="ADMIN", is_global_admin=True),
             UserModel(id="doctor-id", username="doctor", full_name="Doctor", role="DOCTOR"),
+            UserRoleGrantModel(user_id="admin-id", role="ADMIN"),
+            UserRoleGrantModel(user_id="doctor-id", role="DOCTOR"),
         ])
         db.commit()
 
@@ -78,28 +79,34 @@ def test_admin_requires_password_and_admin_token(tmp_path, monkeypatch):
             yield db
 
     app.dependency_overrides[get_db] = temporary_db
+    doctor_headers = {
+        "Authorization": "Bearer " + create_access_token(
+            {"sub": "doctor", "uid": "doctor-id", "token_version": 1}
+        )
+    }
+    admin_headers = {
+        "Authorization": "Bearer " + create_access_token(
+            {"sub": "admin", "uid": "admin-id", "token_version": 1}
+        )
+    }
     try:
         with TestClient(app) as client:
             assert client.get("/api/admin/models").status_code == 401
             assert client.post("/api/auth/switch-role", json={"role": "ADMIN"}).status_code in (404, 410)
-            assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
-            doctor = client.post("/api/auth/login", json={"username": "doctor", "password": "doctor-test-password"})
-            assert doctor.status_code == 200
-            doctor_token = doctor.json()["access_token"]
-            doctor_headers = {"Authorization": f"Bearer {doctor_token}"}
+            assert client.post(
+                "/api/auth/login",
+                json={"username": "admin", "password": "local-password-is-disabled"},
+            ).status_code == 404
             assert client.get("/api/admin/models", headers=doctor_headers).status_code == 403
-            for method, path, payload in [
+            for method, duong_dan, payload in [
                 ("GET", "/api/admin/audit-events", None),
                 ("GET", "/api/admin/cases", None),
                 ("POST", "/api/admin/backups/create", None),
                 ("PUT", "/api/admin/settings", {"report_header": "Doctor must not update this"}),
             ]:
-                response = client.request(method, path, headers=doctor_headers, json=payload)
-                assert response.status_code == 403, (method, path, response.status_code, response.text)
-            admin = client.post("/api/auth/login", json={"username": "admin", "password": "admin-test-password"})
-            assert admin.status_code == 200
-            admin_token = admin.json()["access_token"]
-            assert client.get("/api/admin/models", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
+                phan_hoi = client.request(method, duong_dan, headers=doctor_headers, json=payload)
+                assert phan_hoi.status_code == 403, (method, duong_dan, phan_hoi.status_code, phan_hoi.text)
+            assert client.get("/api/admin/models", headers=admin_headers).status_code == 200
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()

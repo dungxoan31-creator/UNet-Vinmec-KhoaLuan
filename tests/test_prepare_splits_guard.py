@@ -11,27 +11,27 @@ from scripts import prepare_splits
 
 def _metadata(root: Path, count_per_class: int = 12) -> pd.DataFrame:
     rows = []
-    image_dir = root / "images"
-    mask_dir = root / "masks"
-    image_dir.mkdir(parents=True)
-    mask_dir.mkdir(parents=True)
+    thu_muc_anh = root / "images"
+    thu_muc_mat_na = root / "masks"
+    thu_muc_anh.mkdir(parents=True)
+    thu_muc_mat_na.mkdir(parents=True)
     index = 0
     for is_empty in (True, False):
         for sample in range(count_per_class):
             index += 1
-            image = np.full((32, 40), index, dtype=np.uint8)
-            mask = np.zeros((32, 40), dtype=np.uint8)
+            anh = np.full((32, 40), index, dtype=np.uint8)
+            mat_na = np.zeros((32, 40), dtype=np.uint8)
             if not is_empty:
-                mask[8:20, 10:24] = 255
-            image_path = image_dir / f"{index}.png"
-            mask_path = mask_dir / f"{index}.png"
-            assert cv2.imwrite(str(image_path), image)
-            assert cv2.imwrite(str(mask_path), mask)
+                mat_na[8:20, 10:24] = 255
+            duong_dan_anh = thu_muc_anh / f"{index}.png"
+            duong_dan_mat_na = thu_muc_mat_na / f"{index}.png"
+            assert cv2.imwrite(str(duong_dan_anh), anh)
+            assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
             rows.append(
                 {
                     "case_id": f"case-{index}",
-                    "image_path": image_path.relative_to(root).as_posix(),
-                    "mask_path": mask_path.relative_to(root).as_posix(),
+                    "image_path": duong_dan_anh.relative_to(root).as_posix(),
+                    "mask_path": duong_dan_mat_na.relative_to(root).as_posix(),
                     "is_empty_mask": is_empty,
                     "patient_id": f"synthetic-{index}",
                     "status": "EMPTY_MASK_CONTROL" if is_empty else "VALID_LESION_MASK",

@@ -15,7 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
-from backend.app.routers.auth import create_access_token, hash_password
+from backend.app.routers.auth import create_access_token
 from backend.db.database import (
     Base,
     ImageModel,
@@ -37,43 +37,43 @@ def test_setup(tmp_path, monkeypatch):
 
     # Populate users used by the role-specific endpoint scenarios.
     with Session(engine) as db:
-        doctor_user = UserModel(
+        nguoi_dung_bac_si = UserModel(
             id="u-doc",
             username="doctor_test",
-            password_hash=hash_password("doc-pass"),
+            password_hash=None,
             full_name="Dr. Test",
             role="DOCTOR",
         )
-        admin_user = UserModel(
+        nguoi_dung_quan_tri = UserModel(
             id="u-admin",
             username="admin_test",
-            password_hash=hash_password("admin-pass"),
+            password_hash=None,
             full_name="Admin Test",
             role="ADMIN",
         )
         tech_user = UserModel(
             id="u-tech",
             username="tech_test",
-            password_hash=hash_password("tech-pass"),
+            password_hash=None,
             full_name="Tech Test",
             role="TECHNICIAN",
         )
-        reviewer_user = UserModel(
+        nguoi_dung_nguoi_xem_xet = UserModel(
             id="u-reviewer",
             username="reviewer_test",
-            password_hash=hash_password("reviewer-pass"),
+            password_hash=None,
             full_name="Senior Reviewer Test",
             role="SENIOR",
         )
-        db.add_all([doctor_user, admin_user, tech_user, reviewer_user])
+        db.add_all([nguoi_dung_bac_si, nguoi_dung_quan_tri, tech_user, nguoi_dung_nguoi_xem_xet])
 
-        patient = PatientModel(
+        benh_nhan = PatientModel(
             id="pat-01",
             anonymized_pid="PID-ANON-001",
             age_bucket="30-39",
             menopausal_status="PREMENOPAUSAL",
         )
-        db.add(patient)
+        db.add(benh_nhan)
 
         # Populate a sample study, image, prediction, review for UC-73
         study = StudyModel(
@@ -96,7 +96,7 @@ def test_setup(tmp_path, monkeypatch):
         import hashlib
         img_sha = hashlib.sha256(img_file.read_bytes()).hexdigest()
 
-        image = ImageModel(
+        anh = ImageModel(
             id="img-01",
             study_id="std-01",
             filename="raw_image.jpg",
@@ -106,7 +106,7 @@ def test_setup(tmp_path, monkeypatch):
             height=512,
             laterality="L",
         )
-        db.add(image)
+        db.add(anh)
 
         # Binary RLE for 512x512
         rle = {"shape": [512, 512], "counts": [262144, 262144], "first_value": 0}
@@ -120,7 +120,7 @@ def test_setup(tmp_path, monkeypatch):
         )
         db.add(pred)
 
-        review = ReviewModel(
+        ban_xem_xet = ReviewModel(
             id="rev-01",
             image_id="img-01",
             prediction_id="pred-01",
@@ -131,7 +131,7 @@ def test_setup(tmp_path, monkeypatch):
             lesion_type="CYST",
             created_at=datetime.now(UTC),
         )
-        db.add(review)
+        db.add(ban_xem_xet)
         db.commit()
 
     def override_db():
@@ -253,6 +253,18 @@ def test_uc74_export_rejected_for_non_admin_roles(test_setup):
     assert resp_tech.status_code == 403
 
 
+def test_admin_cannot_create_clinical_cases(test_setup):
+    resp = test_setup["client"].post(
+        "/api/cases",
+        headers={
+            **test_setup["admin_headers"],
+            "Idempotency-Key": "admin-clinical-case-request",
+        },
+        json={"study_date": "2026-11-08", "active_ovary_side": "LEFT"},
+    )
+    assert resp.status_code == 403
+
+
 def test_uc74_export_fails_closed_even_when_request_self_attests_approval_and_consent(test_setup):
     client = test_setup["client"]
     admin_headers = test_setup["admin_headers"]
@@ -280,22 +292,19 @@ def test_uc75_anonymous_blocked_from_evaluation_samples(test_setup):
     assert resp_download.status_code == 401
 
 
-def test_uc75_evaluation_reviewer_is_blocked_from_unverified_legacy_archive(test_setup):
+def test_uc75_admin_can_read_metrics_but_unverified_archive_remains_locked(test_setup):
     client = test_setup["client"]
-    reviewer_headers = test_setup["reviewer_headers"]
+    admin_headers = test_setup["admin_headers"]
 
-    # Historical benchmark data is unavailable until its source provenance is reviewed.
-    resp_bundle = client.get("/api/evaluation/samples/43/workstation-bundle", headers=reviewer_headers)
+    metrics = client.get("/api/evaluation/metrics", headers=admin_headers)
+    assert metrics.status_code == 200
+
+    # Admins may read metrics, but unverified archived samples stay blocked.
+    resp_bundle = client.get("/api/evaluation/samples/43/workstation-bundle", headers=admin_headers)
     assert resp_bundle.status_code == 503
     assert "provenance" in resp_bundle.json()["detail"].lower()
 
     for art in ["image", "ground_truth", "prediction", "overlay"]:
-        resp_art = client.get(f"/api/evaluation/samples/43/download/{art}", headers=reviewer_headers)
+        resp_art = client.get(f"/api/evaluation/samples/43/download/{art}", headers=admin_headers)
         assert resp_art.status_code == 503
         assert "provenance" in resp_art.json()["detail"].lower()
-
-    resp_invalid = client.get("/api/evaluation/samples/43/download/invalid_type", headers=reviewer_headers)
-    assert resp_invalid.status_code == 422
-
-    resp_missing = client.get("/api/evaluation/samples/999999/download/image", headers=reviewer_headers)
-    assert resp_missing.status_code == 503

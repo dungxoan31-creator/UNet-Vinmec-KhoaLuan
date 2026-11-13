@@ -9,13 +9,13 @@ function nonemptyClinicalValue(value, key) {
   return normalized;
 }
 
-export function clinicianDiagnosisOverrides(image) {
-  const previous = image?.review || {};
+export function clinicianDiagnosisOverrides(anh) {
+  const previous = anh?.review || {};
   const previousFeedback = previous.hitl_feedback || {};
   const currentValues = {
-    lesion_type: image?.morphology,
-    orads: image?.orads,
-    morphology_description: image?.morphologyDesc,
+    lesion_type: anh?.morphology,
+    orads: anh?.orads,
+    morphology_description: anh?.morphologyDesc,
   };
   const previousValues = {
     lesion_type: previous.lesion_type,
@@ -32,33 +32,33 @@ export function clinicianDiagnosisOverrides(image) {
   return overrides;
 }
 
-export function matchesSubmittedReview(image, body) {
-  return image.image_id === body.image_id &&
-    image.prediction?.prediction_id === body.prediction_id &&
-    JSON.stringify(encode(image.mask)) === JSON.stringify(body.verified_mask_rle) &&
-    JSON.stringify(image.manualCalipers || []) === JSON.stringify(body.manual_calipers || []) &&
-    (image.orads || "") === (body.orads || "") &&
-    (image.morphology || "Chưa đánh giá") === (body.lesion_type || "Chưa đánh giá") &&
-    (image.morphologyDesc || "") === (body.morphology_description || "") &&
-    (image.notes || "") === (body.clinical_notes || "");
+export function matchesSubmittedReview(anh, body) {
+  return anh.image_id === body.image_id &&
+    anh.prediction?.prediction_id === body.prediction_id &&
+    JSON.stringify(encode(anh.mask)) === JSON.stringify(body.verified_mask_rle) &&
+    JSON.stringify(anh.manualCalipers || []) === JSON.stringify(body.manual_calipers || []) &&
+    (anh.orads || "") === (body.orads || "") &&
+    (anh.morphology || "Chưa đánh giá") === (body.lesion_type || "Chưa đánh giá") &&
+    (anh.morphologyDesc || "") === (body.morphology_description || "") &&
+    (anh.notes || "") === (body.clinical_notes || "");
 }
 
 export function isCompleteReviewAck(result, studyId, expectedRevision, bodies) {
   return result?.status === "SUCCESS" && result.study_id === studyId &&
     result.review_revision === expectedRevision + 1 && Array.isArray(result.reviews) &&
     result.reviews.length === bodies.length &&
-    new Set(result.reviews.map(review => review.review_id)).size === bodies.length &&
-    new Set(result.reviews.map(review => review.image_id)).size === bodies.length &&
-    bodies.every(body => result.reviews.some(review =>
-      typeof review.review_id === "string" && review.review_id.length > 0 &&
-      review.image_id === body.image_id && review.prediction_id === body.prediction_id &&
-      review.doctor_action === body.doctor_action));
+    new Set(result.reviews.map(banXemXet => banXemXet.review_id)).size === bodies.length &&
+    new Set(result.reviews.map(banXemXet => banXemXet.image_id)).size === bodies.length &&
+    bodies.every(body => result.reviews.some(banXemXet =>
+      typeof banXemXet.review_id === "string" && banXemXet.review_id.length > 0 &&
+      banXemXet.image_id === body.image_id && banXemXet.prediction_id === body.prediction_id &&
+      banXemXet.doctor_action === body.doctor_action));
 }
 
-export function reviewWarnings(image) {
-  const text = `${image?.morphologyDesc || ""}\n${image?.notes || ""}`;
+export function reviewWarnings(anh) {
+  const text = `${anh?.morphologyDesc || ""}\n${anh?.notes || ""}`;
   const notesCategories = [...text.matchAll(/O[\s-]*RADS\s*([0-5])\b/giu)].map(match => match[1]);
-  const selected = image?.orads?.match(/O[\s-]*RADS\s*([0-5])\b/iu)?.[1];
+  const selected = anh?.orads?.match(/O[\s-]*RADS\s*([0-5])\b/iu)?.[1];
   const warnings = [];
   if (notesCategories.some(category => !selected || category !== selected))
     warnings.push("Ghi chú/mô tả có O-RADS khác hoặc chưa có lựa chọn tương ứng. Kiểm tra nhận định và bối cảnh trước khi lưu.");
@@ -67,13 +67,13 @@ export function reviewWarnings(image) {
   return warnings;
 }
 
-export function consistencyKey(image) {
-  return JSON.stringify([image?.image_id, image?.orads || "", image?.morphologyDesc || "", image?.notes || ""]);
+export function consistencyKey(anh) {
+  return JSON.stringify([anh?.image_id, anh?.orads || "", anh?.morphologyDesc || "", anh?.notes || ""]);
 }
 
-export function hasUnresolvedReviewWarning(image) {
-  const warnings = reviewWarnings(image);
+export function hasUnresolvedReviewWarning(anh) {
+  const warnings = reviewWarnings(anh);
   // Placeholders must be resolved, not acknowledged as complete observations.
   return warnings.length > 0 && (warnings.some(text => text.includes("chỗ trống")) ||
-    image.consistencyAcknowledgement !== consistencyKey(image));
+    anh.consistencyAcknowledgement !== consistencyKey(anh));
 }

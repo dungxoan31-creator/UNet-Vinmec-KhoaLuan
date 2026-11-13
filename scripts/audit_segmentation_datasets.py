@@ -57,18 +57,18 @@ def mask_is_binary(mask: np.ndarray) -> bool:
 
 
 def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, allow_equivalent_variants: bool):
-    image_dir, annotation_dir = root / image_rel, root / annotation_rel
-    images: dict[str, list[Path]] = defaultdict(list)
+    thu_muc_anh, annotation_dir = root / image_rel, root / annotation_rel
+    danh_sach_anh: dict[str, list[Path]] = defaultdict(list)
     annotations: dict[str, list[Path]] = defaultdict(list)
     issues: list[dict[str, str]] = []
 
-    for path in image_dir.iterdir():
+    for path in thu_muc_anh.iterdir():
         if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
             sid = sample_id(path)
             if sid is None:
                 issues.append({"dataset": name, "sample_id": "", "files": path.relative_to(root).as_posix(), "reason": "image filename has no numeric sample_id"})
             else:
-                images[sid].append(path)
+                danh_sach_anh[sid].append(path)
     for path in annotation_dir.iterdir():
         if path.is_file() and path.suffix.lower() in ANNOTATION_EXTENSIONS:
             sid = sample_id(path)
@@ -78,16 +78,16 @@ def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, al
                 annotations[sid].append(path)
 
     rows: list[dict[str, str]] = []
-    counters = {"images": sum(map(len, images.values())), "annotations": sum(map(len, annotations.values())), "matched": 0, "missing_annotation": 0, "orphan_annotation": 0, "duplicate_image_id": 0, "duplicate_annotation_id": 0, "corrupt_files": 0, "empty_annotations": 0, "shape_mismatch": 0, "invalid_masks": 0, "uncertain_mappings": 0}
+    counters = {"images": sum(map(len, danh_sach_anh.values())), "annotations": sum(map(len, annotations.values())), "matched": 0, "missing_annotation": 0, "orphan_annotation": 0, "duplicate_image_id": 0, "duplicate_annotation_id": 0, "corrupt_files": 0, "empty_annotations": 0, "shape_mismatch": 0, "invalid_masks": 0, "uncertain_mappings": 0}
 
-    for sid in sorted(images.keys() | annotations.keys(), key=lambda value: (int(value), value)):
-        image_files, annotation_files = images.get(sid, []), annotations.get(sid, [])
-        if len(image_files) > 1:
+    for sid in sorted(danh_sach_anh.keys() | annotations.keys(), key=lambda value: (int(value), value)):
+        danh_sach_tep_anh, annotation_files = danh_sach_anh.get(sid, []), annotations.get(sid, [])
+        if len(danh_sach_tep_anh) > 1:
             counters["duplicate_image_id"] += 1
-            issues.append({"dataset": name, "sample_id": sid, "files": ";".join(p.relative_to(root).as_posix() for p in image_files), "reason": "duplicate image sample_id; no image selected"})
-            rows.append({"sample_id": sid, "image": ";".join(p.relative_to(root).as_posix() for p in image_files), "annotation": ";".join(p.relative_to(root).as_posix() for p in annotation_files), "status": "duplicate_image_id"})
+            issues.append({"dataset": name, "sample_id": sid, "files": ";".join(p.relative_to(root).as_posix() for p in danh_sach_tep_anh), "reason": "duplicate image sample_id; no image selected"})
+            rows.append({"sample_id": sid, "image": ";".join(p.relative_to(root).as_posix() for p in danh_sach_tep_anh), "annotation": ";".join(p.relative_to(root).as_posix() for p in annotation_files), "status": "duplicate_image_id"})
             continue
-        if not image_files:
+        if not danh_sach_tep_anh:
             counters["orphan_annotation"] += len(annotation_files)
             issues.append({"dataset": name, "sample_id": sid, "files": ";".join(p.relative_to(root).as_posix() for p in annotation_files), "reason": "annotation has no image with this sample_id"})
             rows.append({"sample_id": sid, "image": "", "annotation": ";".join(p.relative_to(root).as_posix() for p in annotation_files), "status": "orphan_annotation"})
@@ -97,14 +97,14 @@ def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, al
             issues.append({"dataset": name, "sample_id": sid, "files": ";".join(p.relative_to(root).as_posix() for p in annotation_files), "reason": "duplicate annotation sample_id; candidates validated below"})
         if not annotation_files:
             counters["missing_annotation"] += 1
-            rows.append({"sample_id": sid, "image": image_files[0].relative_to(root).as_posix(), "annotation": "", "status": "missing_annotation"})
+            rows.append({"sample_id": sid, "image": danh_sach_tep_anh[0].relative_to(root).as_posix(), "annotation": "", "status": "missing_annotation"})
             continue
 
-        image_path = image_files[0]
-        image = read_image(image_path, cv2.IMREAD_UNCHANGED)
-        if image is None:
+        duong_dan_anh = danh_sach_tep_anh[0]
+        anh = read_image(duong_dan_anh, cv2.IMREAD_UNCHANGED)
+        if anh is None:
             counters["corrupt_files"] += 1
-            issues.append({"dataset": name, "sample_id": sid, "files": image_path.relative_to(root).as_posix(), "reason": "image cannot be decoded"})
+            issues.append({"dataset": name, "sample_id": sid, "files": duong_dan_anh.relative_to(root).as_posix(), "reason": "image cannot be decoded"})
         decoded: list[tuple[Path, np.ndarray]] = []
         for annotation_path in annotation_files:
             mask = read_image(annotation_path, cv2.IMREAD_UNCHANGED)
@@ -119,9 +119,9 @@ def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, al
             if not np.any(mask):
                 counters["empty_annotations"] += 1
                 issues.append({"dataset": name, "sample_id": sid, "files": annotation_path.relative_to(root).as_posix(), "reason": "annotation is empty"})
-            if image is not None and mask.shape[:2] != image.shape[:2]:
+            if anh is not None and mask.shape[:2] != anh.shape[:2]:
                 counters["shape_mismatch"] += 1
-                issues.append({"dataset": name, "sample_id": sid, "files": f"{image_path.relative_to(root).as_posix()};{annotation_path.relative_to(root).as_posix()}", "reason": f"image shape {image.shape[:2]} differs from annotation shape {mask.shape[:2]}"})
+                issues.append({"dataset": name, "sample_id": sid, "files": f"{duong_dan_anh.relative_to(root).as_posix()};{annotation_path.relative_to(root).as_posix()}", "reason": f"image shape {anh.shape[:2]} differs from annotation shape {mask.shape[:2]}"})
 
         selected: Path | None = None
         if len(annotation_files) == 1 and len(decoded) == 1:
@@ -142,14 +142,14 @@ def audit_dataset(root: Path, name: str, image_rel: str, annotation_rel: str, al
 
         if selected is None:
             status = "uncertain_mapping"
-        elif image is None or len(decoded) != len(annotation_files):
+        elif anh is None or len(decoded) != len(annotation_files):
             status = "file_error"
-        elif any(mask.shape[:2] != image.shape[:2] for _, mask in decoded) or any(not mask_is_binary(mask) or not np.any(mask) for _, mask in decoded):
+        elif any(mask.shape[:2] != anh.shape[:2] for _, mask in decoded) or any(not mask_is_binary(mask) or not np.any(mask) for _, mask in decoded):
             status = "invalid_pair"
         else:
             status = "matched"
             counters["matched"] += 1
-        rows.append({"sample_id": sid, "image": image_path.relative_to(root).as_posix(), "annotation": selected.relative_to(root).as_posix() if selected else ";".join(p.relative_to(root).as_posix() for p in annotation_files), "status": status})
+        rows.append({"sample_id": sid, "image": duong_dan_anh.relative_to(root).as_posix(), "annotation": selected.relative_to(root).as_posix() if selected else ";".join(p.relative_to(root).as_posix() for p in annotation_files), "status": status})
     return rows, issues, counters
 
 

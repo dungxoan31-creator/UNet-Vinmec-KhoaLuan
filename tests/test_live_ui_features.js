@@ -1,7 +1,7 @@
 /**
  * End-to-End Browser verification of newly implemented UI/UX features:
- * 1. Email registration and verification flow
- * 2. Login without embedded development credentials
+ * 1. Google sign-in through the isolated GIS verifier
+ * 2. Cookie-based browser session without embedded credentials
  * 3. Manual AI activation button (#startSegmentationBtn) on #intake
  * 4. Full segmentation, measurements, and viewer loading
  */
@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
+const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
 let base = '';
 
@@ -55,13 +56,13 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
   const gridButton = page.locator('#caseGridView');
   assert.equal(await gridButton.count(), 1, 'the worklist grid view control is present');
   const writesBefore = clinicalWriteCount(requests);
-  const studyImageIds = new Set(reviewedStudy.images.map(image => image.image_id));
+  const studyImageIds = new Set(reviewedStudy.images.map(anh => anh.image_id));
   const thumbnailReadCount = () => requests.filter(({ method, path: pathname }) =>
     method === 'GET' && [...studyImageIds].some(id => pathname === `/api/images/${id}/source.png`),
   ).length;
   await page.waitForFunction(ids => {
-    const images = [...document.querySelectorAll('#caseResults .table-wrap img[data-thumb]')];
-    return images.length === ids.length && images.every(image => image.complete && image.naturalWidth > 0);
+    const danhSachAnh = [...document.querySelectorAll('#caseResults .table-wrap img[data-thumb]')];
+    return danhSachAnh.length === ids.length && danhSachAnh.every(anh => anh.complete && anh.naturalWidth > 0);
   }, [...studyImageIds], { timeout: 15000 });
   const readsBeforeViewSwitch = thumbnailReadCount();
   await gridButton.click();
@@ -69,11 +70,11 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
   const card = page.locator(`#caseResults [data-worklist-card="${studyId}"]`);
   assert.equal(await card.count(), 1, 'grid contains only the case returned by the current exact search');
   const thumbnails = card.locator('img[data-thumb]');
-  assert.deepEqual(await thumbnails.evaluateAll(images => images.map(image => image.dataset.thumb).sort()),
-    reviewedStudy.images.map(image => image.image_id).sort());
+  assert.deepEqual(await thumbnails.evaluateAll(danhSachAnh => danhSachAnh.map(anh => anh.dataset.thumb).sort()),
+    reviewedStudy.images.map(anh => anh.image_id).sort());
   await page.waitForFunction(id => {
-    const images = [...document.querySelectorAll(`#caseResults [data-worklist-card="${id}"] img[data-thumb]`)];
-    return images.length === 2 && images.every(image => image.complete && image.naturalWidth > 0);
+    const danhSachAnh = [...document.querySelectorAll(`#caseResults [data-worklist-card="${id}"] img[data-thumb]`)];
+    return danhSachAnh.length === 2 && danhSachAnh.every(anh => anh.complete && anh.naturalWidth > 0);
   }, studyId, { timeout: 15000 });
   assert.equal(thumbnailReadCount(), readsBeforeViewSwitch,
     'switching from table to grid reuses already loaded thumbnail images');
@@ -107,25 +108,25 @@ async function test_grid_display_never_marks_reviewed_or_bulk_signs(page, studyI
   assert.equal(await card.locator('[data-action="sign"], [data-action="sign-all"]').count(), 0,
     'individual review cards expose no sign or bulk-sign action');
   assert.doesNotMatch(await card.innerText(), /ký hàng loạt|duyệt tất cả/i);
-  const beforeResponse = await page.request.get(base + '/api/cases/' + studyId, {
+  const phanHoiTruoc = await page.request.get(base + '/api/cases/' + studyId, {
     headers: { Authorization: 'Bearer ' + doctorToken },
   });
-  const beforeStudy = await beforeResponse.json();
+  const beforeStudy = await phanHoiTruoc.json();
   assert.equal(beforeStudy.status, before.status);
   assert.equal(beforeStudy.review_revision, before.revision);
   assert.equal(clinicalWriteCount(requests), before.writesBefore,
     'displaying thumbnails does not issue a review, sign or status write');
-  const afterResponse = await page.request.get(base + '/api/cases/' + studyId, {
+  const phanHoiSau = await page.request.get(base + '/api/cases/' + studyId, {
     headers: { Authorization: 'Bearer ' + doctorToken },
   });
-  const afterStudy = await afterResponse.json();
+  const afterStudy = await phanHoiSau.json();
   assert.equal(afterStudy.status, beforeStudy.status, 'thumbnail display does not change review status');
   assert.equal(afterStudy.review_revision, beforeStudy.review_revision, 'thumbnail display does not create a review revision');
 }
 
-async function test_worklist_thumbnail_failure_recovers_after_refresh(page, studyId, imageId, studyCode, doctorToken, requests, errors, httpFailures) {
-  const imagePath = `/api/images/${encodeURIComponent(imageId)}/source.png`;
-  const routePattern = `**${imagePath}`;
+async function test_worklist_thumbnail_failure_recovers_after_refresh(page, studyId, maAnh, studyCode, doctorToken, requests, errors, httpFailures) {
+  const duongDanAnh = `/api/images/${encodeURIComponent(maAnh)}/source.png`;
+  const routePattern = `**${duongDanAnh}`;
   const failureCountBefore = httpFailures.length;
   const consoleErrorCountBefore = errors.length;
   const mutationsBefore = requests.filter(({ method }) =>
@@ -161,23 +162,23 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
   const injectedFailures = httpFailures.slice(failureCountBefore);
   assert.equal(injectedFailures.length, 1, JSON.stringify(injectedFailures));
   assert.equal(injectedFailures[0].status, 503);
-  assert.equal(new URL(injectedFailures[0].url).pathname, imagePath);
+  assert.equal(new URL(injectedFailures[0].url).pathname, duongDanAnh);
   const injectedConsoleErrors = errors.slice(consoleErrorCountBefore);
   assert.equal(injectedConsoleErrors.length, 1, JSON.stringify(injectedConsoleErrors));
   assert.match(injectedConsoleErrors[0], /503.*Service Unavailable/i);
   errors.splice(consoleErrorCountBefore, 1);
 
   const attemptsBeforeRetry = requests.filter(request =>
-    request.method === 'GET' && request.path === imagePath,
+    request.method === 'GET' && request.path === duongDanAnh,
   ).length;
   await page.locator('[data-action="refresh-cases"]').click();
   await page.waitForFunction(id => {
-    const image = [...document.querySelectorAll('#caseResults img[data-thumb]')]
+    const anh = [...document.querySelectorAll('#caseResults img[data-thumb]')]
       .find(candidate => candidate.dataset.thumb === id);
-    return image?.complete && image.naturalWidth > 0;
-  }, imageId, { timeout: 15000 });
+    return anh?.complete && anh.naturalWidth > 0;
+  }, maAnh, { timeout: 15000 });
   const attemptsAfterRetry = requests.filter(request =>
-    request.method === 'GET' && request.path === imagePath,
+    request.method === 'GET' && request.path === duongDanAnh,
   ).length;
   assert.equal(attemptsAfterRetry, attemptsBeforeRetry + 1,
     'refresh retries the failed preview request instead of keeping a cached rejection');
@@ -216,14 +217,14 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
   const draftPanel = page.locator('.research-report-draft');
   if (!(await draftPanel.evaluate(element => element.open)))
     await draftPanel.locator('summary').click();
-  const right = study.images.find(image => image.laterality === 'R');
+  const right = study.images.find(anh => anh.laterality === 'R');
   const writesBefore = clinicalWriteCount(requests);
   const clinicalStateBefore = await page.evaluate(async () => {
     const { state } = await import('/static/app/state.js');
-    return state.case.images.map(image => ({
-      imageId: image.image_id,
-      notes: image.review?.clinical_notes ?? image.notes ?? '',
-      orads: image.review?.orads_score ?? image.orads ?? '',
+    return state.case.images.map(anh => ({
+      imageId: anh.image_id,
+      notes: anh.review?.clinical_notes ?? anh.notes ?? '',
+      orads: anh.review?.orads_score ?? anh.orads ?? '',
     }));
   });
 
@@ -244,10 +245,10 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     const { state } = await import('/static/app/state.js');
     return {
       dirty: state.dirty,
-      clinical: state.case.images.map(image => ({
-        imageId: image.image_id,
-        notes: image.review?.clinical_notes ?? image.notes ?? '',
-        orads: image.review?.orads_score ?? image.orads ?? '',
+      clinical: state.case.images.map(anh => ({
+        imageId: anh.image_id,
+        notes: anh.review?.clinical_notes ?? anh.notes ?? '',
+        orads: anh.review?.orads_score ?? anh.orads ?? '',
       })),
     };
   });
@@ -274,8 +275,6 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
 (async () => {
   const server = await startIsolatedBrowser();
   base = server.base;
-  const doctorPassword = server.password;
-  const adminPassword = server.adminPassword;
   const browser = server.browser;
   console.log('[Test Live UI] Starting isolated browser verification on ' + base + '...');
 
@@ -295,10 +294,10 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       console.log('[Browser console error]', JSON.stringify({ text: message.text(), location: message.location() }));
     }
   });
-  page.on('response', response => {
-    if (response.status() >= 400) {
-      httpFailures.push({ status: response.status(), url: response.url() });
-      console.log('[Browser HTTP failure]', JSON.stringify({ status: response.status(), url: response.url() }));
+  page.on('response', phanHoi => {
+    if (phanHoi.status() >= 400) {
+      httpFailures.push({ status: phanHoi.status(), url: phanHoi.url() });
+      console.log('[Browser HTTP failure]', JSON.stringify({ status: phanHoi.status(), url: phanHoi.url() }));
     }
   });
   page.on('requestfailed', request => {
@@ -307,85 +306,16 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
 
   try {
     // ==========================================
-    // 1. Verify Login Screen does not expose development credentials
+    // 1. Sign in through the isolated Google Identity Services fixture
     // ==========================================
-    await page.goto(base + '/#login');
-    await page.locator('#authForm').waitFor({ timeout: 10000 });
+    await signInWithGoogle(page, base, 'doctor');
     assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'),
       '/static/assets/brand/vinmec-logo.png?v=20261029-vinmec-tab',
       'the browser tab must use the supplied VINMEC logo');
     assert.ok(browserRequests.some(request => request.path === '/static/assets/brand/vinmec-logo.png'),
       'the RUO app must load its local VINMEC tab logo');
-    assert.equal(await page.locator('[data-action^=quick-]').count(), 0, 'Quick-login shortcuts must not exist');
-    assert.doesNotMatch(await page.locator('body').innerText(), /doctor-local-test-2026|admin-local-test-2026/);
-
-    // ==========================================
-    // 2. Test Account Registration
-    // ==========================================
-    const regLink = page.locator('a[href="#register"]');
-    assert.equal(await regLink.count(), 1, 'Register link must exist on login page');
-    await regLink.click();
-    await page.waitForTimeout(400);
-
-    assert.equal(await page.locator('h2').textContent(), 'Đăng ký tài khoản bác sĩ');
-    assert.equal(await page.locator('[name=full_name]').count(), 1);
-    assert.equal(await page.locator('[name=email]').count(), 1);
-    assert.equal(await page.locator('[name=department]').count(), 1);
-
-    await page.route('**/api/auth/register', async (route) => {
-      const request = route.request().postDataJSON();
-      await route.fulfill({
-        status: 202,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          status: 'PENDING_EMAIL_VERIFICATION',
-          email: request.email.toLowerCase(),
-          email_verification_required: true,
-        }),
-      });
-    });
-    await page.route('**/api/auth/verify-email', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'VERIFIED', email_verified: true, activation_pending: true }),
-      });
-    });
-    await page.route('**/api/auth/resend-verification', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ACCEPTED' }) });
-    });
-
-    // Test form mismatch validation
-    const testUsername = 'dr_test_' + Date.now().toString().slice(-5);
-    await page.locator('[name=username]').fill(testUsername);
-    await page.locator('[name=full_name]').fill('BS.CKI Kiểm Thử Giao Diện');
-    await page.locator('[name=email]').fill(`${testUsername}@example.org`);
-    await page.locator('[name=password]').fill('StrongPass123!');
-    await page.locator('[name=confirm]').fill('MismatchPass456!');
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator('#authError').textContent(), 'Hai mật khẩu chưa trùng khớp.');
-
-    // Fix password match and submit valid registration
-    await page.locator('[name=confirm]').fill('StrongPass123!');
-    await page.locator('#authForm button[type=submit]').click();
-
-    await page.locator('h2').filter({ hasText: 'Xác minh email' }).waitFor({ timeout: 10000 });
-    assert.equal(await page.locator('[name=email]').inputValue(), `${testUsername}@example.org`);
-    await page.locator('#resendVerification').click();
-    await page.locator('[name=code]').fill('123456');
-    await page.locator('#authForm button[type=submit]').click();
-    await page.locator('h2').filter({ hasText: 'Đăng nhập hệ thống' }).waitFor({ timeout: 10000 });
-    assert.match(await page.locator('body').innerText(), /tài khoản do đơn vị quản trị cấp/i);
-
-    // ==========================================
-    // 3. Sign in with operator-provisioned test account
-    // ==========================================
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(doctorPassword);
-    await page.locator('#authForm button[type=submit]').click();
     await page.locator('h1').filter({ hasText: 'Tổng quan' }).waitFor({ timeout: 10000 });
-    console.log('[Test Live UI] Email verification UI and provisioned login verified.');
+    console.log('[Test Live UI] Isolated Google sign-in verified.');
 
     // ==========================================
     // 5. Test Intake & Manual AI Activation Button
@@ -397,18 +327,18 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     // Verify initial button state is disabled
     assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
 
-    const files = require('./validation_files.cjs');
-    assert.equal(files.length, 2, 'Validation files must exist');
+    const danhSachTep = require('./validation_files.cjs');
+    assert.equal(danhSachTep.length, 2, 'Validation files must exist');
 
     // Upload Left image
-    await page.locator('[data-file=L]').setInputFiles(files[0]);
+    await page.locator('[data-file=L]').setInputFiles(danhSachTep[0]);
     await page.waitForTimeout(400);
     assert.equal(await page.locator('#stage-R').textContent(), 'Chờ ảnh');
     // Button still disabled because Right image is not yet chosen
     assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
 
     // Upload Right image
-    await page.locator('[data-file=R]').setInputFiles(files[1]);
+    await page.locator('[data-file=R]').setInputFiles(danhSachTep[1]);
     await page.waitForTimeout(400);
     // The confirmed study date is also required: verify when empty it is disabled
     await page.locator('[name=study-date]').fill('');
@@ -420,8 +350,9 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     console.log('[Test Live UI] startSegmentationBtn enabled after date and bilateral images are set.');
 
     // Click the manual activation button
-    const firstInferenceResponsePromise = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.startsWith('/api/predict/'),
+    const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
+      { timeout: 90000 },
     );
     await page.locator('#startSegmentationBtn').click();
     console.log('[Test Live UI] Clicked startSegmentationBtn, waiting for bilateral inference...');
@@ -436,7 +367,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
         return {
           route: state.route,
           busy: state.busy,
-          predictionIds: state.case?.images?.map(image => image.prediction_id ?? null) ?? [],
+          predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
           intakeError: document.querySelector('#intakeError')?.innerText || '',
         };
       });
@@ -454,7 +385,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
         expectedProvenanceConsoleErrors,
         unexpectedBrowserErrors,
         pageErrors: [],
-        scope: 'isolated browser/server/SQLite with generated synthetic images; registration, login, anonymous intake, bilateral upload, and pre-inference controls executed',
+        scope: 'isolated browser/server/SQLite with generated synthetic images; Google sign-in, anonymous intake, bilateral upload, and pre-inference controls executed',
       };
       fs.writeFileSync(path.join(evidenceDir, 'live-ui-provenance-blocked.json'), JSON.stringify(evidence, null, 2));
       await page.screenshot({ path: path.join(evidenceDir, 'live-ui-provenance-blocked.png'), fullPage: true });
@@ -467,7 +398,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     // Viewport canvas should load after inference completes
     await page.locator('#viewport').waitFor({ timeout: 120000 });
     await waitForAppState(page, snapshot => snapshot.case?.images?.some(
-      image => image.laterality === 'L' && image.seen === true),
+      anh => anh.laterality === 'L' && anh.seen === true),
     { timeout: 30000, message: 'left synthetic image viewed' });
 
     const studyId = await page.evaluate(async () => {
@@ -478,13 +409,16 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.ok(studyId, 'Study ID must be created');
     console.log('[Test Live UI] AI inference completed, viewer loaded study ' + studyId);
 
-    const doctorToken = await page.evaluate(() => sessionStorage.getItem('ova.token'));
+    const doctorToken = fixtureBearerToken(server, 'doctor');
+    assert.ok(doctorToken, 'Trusted API test clients retain bearer authentication compatibility.');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('ova.token')), null,
+      'The browser must not persist its access token in JavaScript storage.');
     const initialCaseResponse = await page.request.get(base + '/api/cases/' + studyId, {
       headers: { Authorization: 'Bearer ' + doctorToken },
     });
     assert.equal(initialCaseResponse.status(), 200);
     const initialCase = await initialCaseResponse.json();
-    const leftPrediction = initialCase.images.find(image => image.laterality === 'L')?.prediction;
+    const leftPrediction = initialCase.images.find(anh => anh.laterality === 'L')?.prediction;
     const hasUncertaintyMap = Boolean(leftPrediction?.uncertainty_map_base64);
     if (await page.locator('#researchTab').count() > 0) await page.locator('#researchTab').click();
     await test_cdss_requires_a_saved_region_and_sends_no_defaults(page, browserRequests);
@@ -510,17 +444,17 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     try {
       seenCheck = await page.waitForFunction(() =>
         window.__liveState.side === 'R' && window.__liveState.case?.images?.length === 2 &&
-        window.__liveState.case.images.every(image => image.seen === true), null, { timeout: 10000 });
+        window.__liveState.case.images.every(anh => anh.seen === true), null, { timeout: 10000 });
     } catch (error) {
       const viewerState = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
         return {
           side: state.side,
-          images: state.case.images.map(image => ({
-            laterality: image.laterality,
-            seen: image.seen,
-            maskPixels: image.mask?.reduce((sum, value) => sum + value, 0),
-            workerMeas: image.workerMeas ? { area: image.workerMeas.area, serial: image.workerMeas.serial } : null,
+          images: state.case.images.map(anh => ({
+            laterality: anh.laterality,
+            seen: anh.seen,
+            maskPixels: anh.mask?.reduce((sum, value) => sum + value, 0),
+            workerMeas: anh.workerMeas ? { area: anh.workerMeas.area, serial: anh.workerMeas.serial } : null,
           })),
           editing: state.editing,
           workerLabel: document.querySelector('#sideLabel')?.textContent,
@@ -535,7 +469,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       return {
         disabled: document.querySelector('[data-action="save-review"]').disabled,
         readonly: document.querySelector('[data-action="save-review"]').disabled && !state.editing?.allowed,
-        seen: state.case.images.map(image => ({ side: image.laterality, seen: image.seen })),
+        seen: state.case.images.map(anh => ({ side: anh.laterality, seen: anh.seen })),
         activeSide: state.side,
         role: state.user?.role,
         editing: state.editing,
@@ -582,8 +516,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
         window.__reviewNextCaseDispatched = true;
       }, { once: true });
     });
-    const batchResponseWait = page.waitForResponse(response =>
-      new URL(response.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
+    const batchResponseWait = page.waitForResponse(phanHoi =>
+      new URL(phanHoi.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
     await page.locator('[data-action="save-review"]').click();
     const batchResponse = await batchResponseWait;
     assert.equal(batchResponse.status(), 200, await batchResponse.text());
@@ -608,10 +542,10 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       batchResponse: batchBody,
       status: reviewedStudy.status,
       review_revision: reviewedStudy.review_revision,
-      reviews: reviewedStudy.images.map(image => Boolean(image.review)),
+      reviews: reviewedStudy.images.map(anh => Boolean(anh.review)),
     }));
     assert.equal(reviewedStudy.images.length, 2);
-    assert.ok(reviewedStudy.images.every(image => image.review?.doctor_id === 'doctor'));
+    assert.ok(reviewedStudy.images.every(anh => anh.review?.doctor_id === 'doctor'));
     console.log('[Test Live UI] Bilateral research review persisted with doctor attribution.');
 
     await page.evaluate(() => { location.hash = '#cases'; });
@@ -669,30 +603,23 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     console.log('[Test Live UI] Report preview and browser print path remain research-only.');
 
     // Cleanup created study
-    const authR = await page.request.post(base + '/api/auth/login', {
-      data: { username: 'admin', password: adminPassword },
-    });
-    const auth = await authR.json();
+    const adminToken = fixtureBearerToken(server, 'admin');
     const deletion = await page.request.delete(base + '/api/cases/' + studyId, {
-      headers: { Authorization: 'Bearer ' + auth.access_token },
+      headers: { Authorization: 'Bearer ' + adminToken },
     });
     assert.equal(deletion.status(), 200, 'Isolated E2E case cleanup must succeed');
     createdStudyId = null;
 
     assert.deepEqual(errors, [], JSON.stringify(httpFailures));
     assert.deepEqual(httpFailures, []);
-    console.log('ALL TESTS PASSED: Email verification UI, provisioned login, manual AI trigger, bilateral segmentation & review!');
+    console.log('ALL TESTS PASSED: Google sign-in, manual AI trigger, bilateral segmentation & review!');
   } finally {
     let cleanupError = null;
     if (createdStudyId) {
       try {
-        const authR = await page.request.post(base + '/api/auth/login', {
-          data: { username: 'admin', password: adminPassword },
-        });
-        if (!authR.ok()) throw new Error(`Unable to authenticate cleanup for synthetic case ${createdStudyId}.`);
-        const auth = await authR.json();
+        const adminToken = fixtureBearerToken(server, 'admin');
         const deletion = await page.request.delete(base + '/api/cases/' + createdStudyId, {
-          headers: { Authorization: 'Bearer ' + auth.access_token },
+          headers: { Authorization: 'Bearer ' + adminToken },
         });
         if (deletion.status() !== 200 && deletion.status() !== 404)
           throw new Error(`Unable to clean synthetic case ${createdStudyId}: HTTP ${deletion.status()}.`);

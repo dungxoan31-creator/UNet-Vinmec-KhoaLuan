@@ -13,9 +13,9 @@ from ai_training.train_boosted_unetplusplus import build_boosted_model, compute_
 
 
 def test_build_boosted_model_scse():
-    model = build_boosted_model(encoder_name="resnet34", attention_type="scse", pretrained_weights=None)
+    mo_hinh = build_boosted_model(encoder_name="resnet34", attention_type="scse", pretrained_weights=None)
     x = torch.randn(1, 1, 128, 128)
-    out = model(x)
+    out = mo_hinh(x)
     assert out.shape == (1, 1, 128, 128)
 
 

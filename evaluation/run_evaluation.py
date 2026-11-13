@@ -104,7 +104,7 @@ def evaluate_run(
         raise ValueError("independent_test requires a frozen protocol lock")
 
     protocol = load_protocol(protocol_path)
-    cases = load_cases(root, manifest_path)
+    danh_sach_ca_benh = load_cases(root, manifest_path)
     protocol_sha = _compute_sha256(protocol_path)
     manifest_sha = _compute_sha256(manifest_path)
     if run_kind not in protocol.get("run_kinds", []):
@@ -171,7 +171,7 @@ def evaluate_run(
     # Save protocol and input audit snapshot
     (output / "protocol.json").write_text(json.dumps(protocol, indent=2), encoding="utf-8")
 
-    audit = audit_inputs(root, cases, protocol, run_kind)
+    audit = audit_inputs(root, danh_sach_ca_benh, protocol, run_kind)
     (output / "input_audit.json").write_text(json.dumps(audit, indent=2), encoding="utf-8")
 
     # Failures file
@@ -246,17 +246,17 @@ def evaluate_run(
     per_image_rows: list[dict[str, Any]] = []
 
     try:
-        log(f"Evaluating {len(cases)} cases...")
-        for idx, case in enumerate(cases):
-            sid = case["sample_id"]
-            img_resolved = resolve_dataset_path(root, case["image_path"])
-            mask_resolved = resolve_dataset_path(root, case["mask_path"])
+        log(f"Evaluating {len(danh_sach_ca_benh)} cases...")
+        for idx, ca_benh in enumerate(danh_sach_ca_benh):
+            sid = ca_benh["sample_id"]
+            img_resolved = resolve_dataset_path(root, ca_benh["image_path"])
+            mask_resolved = resolve_dataset_path(root, ca_benh["mask_path"])
 
             img_bytes = img_resolved.read_bytes()
-            mask_bytes = mask_resolved.read_bytes()
+            byte_mat_na = mask_resolved.read_bytes()
 
             raw_img = cv2.imdecode(np.frombuffer(img_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
-            raw_gt = cv2.imdecode(np.frombuffer(mask_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+            raw_gt = cv2.imdecode(np.frombuffer(byte_mat_na, np.uint8), cv2.IMREAD_GRAYSCALE)
             gt_norm = normalize_reference(raw_gt)
 
             tensor_512, padded_gray, transform, _ = preprocessor.preprocess_for_inference(raw_img)
@@ -276,10 +276,10 @@ def evaluate_run(
             scores = score_masks(native_pred, gt_norm)
             row_dict = {
                 "sample_id": sid,
-                "source_case_id": case.get("source_case_id", ""),
-                "patient_id": case.get("patient_id", ""),
-                "split": case.get("split", ""),
-                "modality": case.get("modality", ""),
+                "source_case_id": ca_benh.get("source_case_id", ""),
+                "patient_id": ca_benh.get("patient_id", ""),
+                "split": ca_benh.get("split", ""),
+                "modality": ca_benh.get("modality", ""),
                 "dice": scores["dice"],
                 "iou": scores["iou"],
                 "recall": scores["recall"],
@@ -300,8 +300,8 @@ def evaluate_run(
             }
             per_image_rows.append(row_dict)
 
-            if (idx + 1) % 50 == 0 or (idx + 1) == len(cases):
-                log(f"Processed {idx + 1}/{len(cases)} samples")
+            if (idx + 1) % 50 == 0 or (idx + 1) == len(danh_sach_ca_benh):
+                log(f"Processed {idx + 1}/{len(danh_sach_ca_benh)} samples")
 
         # Readback verification
         log("Verifying readback of predictions...")

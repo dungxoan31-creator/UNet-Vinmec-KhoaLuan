@@ -18,8 +18,8 @@ def synthetic_ultrasound():
     img = np.random.normal(30, 8, (300, 400)).astype(np.float32)
     y, x = np.ogrid[:300, :400]
     # Ellipse center (150, 200), radii 60 and 80
-    lesion_mask = ((y - 150) ** 2) / (60**2) + ((x - 200) ** 2) / (80**2) <= 1.0
-    img[lesion_mask] = np.random.normal(120, 25, img[lesion_mask].shape)
+    mat_na_ton_thuong = ((y - 150) ** 2) / (60**2) + ((x - 200) ** 2) / (80**2) <= 1.0
+    img[mat_na_ton_thuong] = np.random.normal(120, 25, img[mat_na_ton_thuong].shape)
     return np.clip(img, 0, 255).astype(np.uint8)
 
 

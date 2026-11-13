@@ -5,7 +5,7 @@ export function organizeAssessment(root) {
   const groups = [
     ['lesionFeatures', 'Đánh giá tổn thương', ['#iotaMorphology', '.clinical-morphology-chips', '#oradsScore', '#oradsHelp', '#adnexMount']],
     ['doctorConclusion', 'Ghi chú lâm sàng', ['#morphology', '#notes', '#localDictation']],
-    ['aiAnalysis', 'Phân tích hình ảnh AI', ['#imageClassification', '#segmentationState', '#segmentationDependencyWarning', '#reviewContentWarning', '.clinical-actions']],
+    ['aiAnalysis', 'Phân tích hình ảnh AI', ['#folliclePanel', '#pcomAssessmentPanel', '#imageClassification', '#segmentationState', '#segmentationDependencyWarning', '#reviewContentWarning', '.clinical-actions']],
   ];
   for (const heading of panel.querySelectorAll(':scope > h3')) heading.remove();
   for (const [id, title, selectors] of groups) {
@@ -17,8 +17,8 @@ export function organizeAssessment(root) {
       const element = panel.querySelector(selector);
       if (!element) continue;
       if (selector === '.clinical-morphology-chips') {
-        const label = document.createElement('span'); label.className = 'assessment-field-label'; label.textContent = 'Đặc điểm tổn thương';
-        group.append(label);
+        const nhan = document.createElement('span'); nhan.className = 'assessment-field-label'; nhan.textContent = 'Đặc điểm tổn thương';
+        group.append(nhan);
         element.setAttribute('role', 'group'); element.setAttribute('aria-label', 'Đặc điểm tổn thương');
       }
       group.append(element.closest('label.field') || (selector === '#imageClassification' ? element.closest('details') : element));

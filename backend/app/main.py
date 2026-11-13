@@ -5,13 +5,33 @@ Author: Nguyen Huu Dung (MIS 65A - NEU)
 
 import logging
 import os
+import sys
 import uuid
 from datetime import UTC, datetime
+
+# Preload Windows PyTorch native DLL dependencies if running on Windows
+if sys.platform == "win32":
+    import ctypes
+
+    _py_exec = sys.executable or ""
+    _torch_lib = os.path.normpath(
+        os.path.join(os.path.dirname(_py_exec), "..", "Lib", "site-packages", "torch", "lib")
+    )
+    if os.path.isdir(_torch_lib):
+        try:
+            os.add_dll_directory(_torch_lib)
+            for _dll_name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "c10.dll"):
+                _dll_path = os.path.join(_torch_lib, _dll_name)
+                if os.path.isfile(_dll_path):
+                    ctypes.CDLL(_dll_path)
+        except Exception:
+            pass
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from backend.app.config import (
@@ -28,6 +48,7 @@ from backend.app.middleware import RequestBodyLimitMiddleware
 from backend.app.routers import (
     admin_router,
     auth_router,
+    capabilities_router,
     cases_router,
     evaluation_router,
     health_router,
@@ -39,13 +60,14 @@ from backend.app.routers import (
 from backend.app.routers.corrections import router as corrections_router
 from backend.app.routers.patient_directory import router as patient_directory_router
 from backend.app.routers.visits import router as visits_router
-from backend.app.security import get_current_user
+from backend.app.security import get_current_user, require_clinical
 from backend.core.image_utils import cv2_imread_unicode, cv2_imwrite_unicode
 from backend.core.synthetic_demo import is_loopback_client
 from backend.db.database import (
     AuditLogModel,
     NotificationModel,
     SessionLocal,
+    StudyModel,
     UserModel,
     get_db,
     init_db,
@@ -53,6 +75,7 @@ from backend.db.database import (
 from backend.schemas.schemas import NotificationReadRequest, UserFeedbackRequest
 from backend.services.file_deletion_service import retry_pending_file_deletions
 from backend.services.model_service import InferenceBusyError
+from backend.services.correction_access import require_clinical_facility_scope
 
 # Initialize Database Schema
 init_db()
@@ -75,10 +98,11 @@ app.add_middleware(RequestBodyLimitMiddleware)
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' https://accounts.google.com/gsi/client; "
+        "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; "
         "img-src 'self' data: blob:; "
-        "connect-src 'self'; "
+        "connect-src 'self' https://accounts.google.com/gsi/; "
+        "frame-src https://accounts.google.com/gsi/; "
         "font-src 'self' data:; "
         "object-src 'none'; "
         "frame-ancestors 'none'; "
@@ -90,8 +114,14 @@ SECURITY_HEADERS = {
 }
 
 
-def apply_security_headers(response):
+def apply_security_headers(response, *, no_store=False):
     response.headers.update(SECURITY_HEADERS)
+    if no_store:
+        response.headers.update({
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        })
     return response
 
 # Enable CORS Middleware
@@ -100,7 +130,7 @@ app.add_middleware(
     allow_origins=[origin.strip() for origin in os.getenv("APP_CORS_ORIGINS", "").split(",") if origin.strip()],
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Auth-Mode", "X-CSRF-Token"],
 )
 
 
@@ -111,10 +141,11 @@ async def add_security_headers(request: Request, call_next):
         remote_host = request.client.host if request.client else ""
         if not is_loopback_client(remote_host):
             return apply_security_headers(
-                JSONResponse(status_code=403, content={"detail": "Synthetic demo accepts loopback clients only."})
+                JSONResponse(status_code=403, content={"detail": "Synthetic demo accepts loopback clients only."}),
+                no_store=request.url.path.startswith("/api/"),
             )
-    response = await call_next(request)
-    return apply_security_headers(response)
+    phan_hoi = await call_next(request)
+    return apply_security_headers(phan_hoi, no_store=request.url.path.startswith("/api/"))
 
 
 @app.exception_handler(InferenceBusyError)
@@ -131,14 +162,15 @@ async def unhandled_error_security_headers(request: Request, exc: Exception):
     """Add security headers to 500 responses created outside user middleware."""
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     logger.exception("Unhandled server exception [request_id=%s]: %s", request_id, exc)
-    response = JSONResponse(
+    phan_hoi = JSONResponse(
         status_code=500,
         content={"detail": "Lỗi hệ thống nội bộ.", "request_id": request_id},
     )
-    return apply_security_headers(response)
+    return apply_security_headers(phan_hoi, no_store=request.url.path.startswith("/api/"))
 
 # Register API Routers
 clinical_access = [Depends(get_current_user)]
+app.include_router(capabilities_router)
 app.include_router(v1_router, dependencies=clinical_access)
 app.include_router(visits_router)
 app.include_router(health_router)
@@ -205,13 +237,28 @@ def serve_slides_ui():
 
 @app.get("/api/notifications")
 def get_notifications(
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
     """Return clinical workstation notifications for the current user."""
+    ma_co_so = require_clinical_facility_scope(user)
+    accessible_study_ids = (
+        db.query(StudyModel.id)
+        .filter(
+            StudyModel.facility_id == ma_co_so,
+            or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
+        )
+    )
     notifications = (
         db.query(NotificationModel)
-        .filter(NotificationModel.recipient_id == user.id)
+        .filter(
+            NotificationModel.recipient_id == user.id,
+            NotificationModel.facility_id == ma_co_so,
+            or_(
+                NotificationModel.study_id.is_(None),
+                NotificationModel.study_id.in_(accessible_study_ids),
+            ),
+        )
         .order_by(NotificationModel.created_at.desc())
         .limit(100)
         .all()
@@ -238,10 +285,11 @@ def get_notifications(
 @app.post("/api/notifications/read")
 def read_notifications(
     payload: NotificationReadRequest = Body(default_factory=NotificationReadRequest),
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(require_clinical),
     db: Session = Depends(get_db),
 ):
     """Acknowledge notification read receipts persistently for the caller's notifications."""
+    ma_co_so = require_clinical_facility_scope(user)
     if not payload.ids:
         return {"status": "NOOP", "updated": 0}
 
@@ -249,11 +297,23 @@ def read_notifications(
         raise HTTPException(status_code=501, detail="Notification persistence is not implemented")
 
     now_utc = datetime.now(UTC)
+    accessible_study_ids = (
+        db.query(StudyModel.id)
+        .filter(
+            StudyModel.facility_id == ma_co_so,
+            or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
+        )
+    )
     rows_updated = (
         db.query(NotificationModel)
         .filter(
             NotificationModel.id.in_(payload.ids),
             NotificationModel.recipient_id == user.id,
+            NotificationModel.facility_id == ma_co_so,
+            or_(
+                NotificationModel.study_id.is_(None),
+                NotificationModel.study_id.in_(accessible_study_ids),
+            ),
             NotificationModel.is_read.is_(False),
         )
         .update(

@@ -32,32 +32,32 @@ def evaluate():
         raise ValueError("Validation contains duplicate image SHA-256 hashes")
     classifier = ResearchImageClassifier()
     results = {"legacy_bgr_interpreted_as_rgb": [], "training_parity_bgr": []}
-    labels = []
+    danh_sach_nhan = []
     started = time.perf_counter()
     for index, row in enumerate(val):
-        pixels = cv2.imdecode(np.fromfile(row["image_path"], dtype=np.uint8), cv2.IMREAD_COLOR)
-        labels.append(row["label"])
-        for key, image in (("legacy_bgr_interpreted_as_rgb", cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB)),
-                           ("training_parity_bgr", pixels)):
-            result = classifier.predict(image)
+        diem_anh = cv2.imdecode(np.fromfile(row["image_path"], dtype=np.uint8), cv2.IMREAD_COLOR)
+        danh_sach_nhan.append(row["label"])
+        for key, anh in (("legacy_bgr_interpreted_as_rgb", cv2.cvtColor(diem_anh, cv2.COLOR_BGR2RGB)),
+                           ("training_parity_bgr", diem_anh)):
+            result = classifier.predict(anh)
             if result["status"] not in {"PREDICTED", "ABSTAIN"}:
                 raise RuntimeError(f"Classifier unavailable: {result}")
             scores = result["probabilities"]
-            predicted = max(scores, key=scores.get)
-            results[key].append((MMOTU_8_CLASSES.index(predicted), result["status"] == "PREDICTED"))
+            du_doan = max(scores, key=scores.get)
+            results[key].append((MMOTU_8_CLASSES.index(du_doan), result["status"] == "PREDICTED"))
         if (index + 1) % 100 == 0:
             print(f"Evaluated {index + 1}/{len(val)} image-level validation samples", flush=True)
     metrics = {}
     for key, rows in results.items():
-        predictions = [row[0] for row in rows]
+        danh_sach_du_doan = [row[0] for row in rows]
         accepted = [index for index, row in enumerate(rows) if row[1]]
         metrics[key] = {
-            "top1_accuracy_all_images": accuracy_score(labels, predictions),
-            "macro_f1_all_images": f1_score(labels, predictions, labels=list(range(8)), average="macro", zero_division=0),
-            "confusion_matrix": confusion_matrix(labels, predictions, labels=list(range(8))).tolist(),
+            "top1_accuracy_all_images": accuracy_score(danh_sach_nhan, danh_sach_du_doan),
+            "macro_f1_all_images": f1_score(danh_sach_nhan, danh_sach_du_doan, labels=list(range(8)), average="macro", zero_division=0),
+            "confusion_matrix": confusion_matrix(danh_sach_nhan, danh_sach_du_doan, labels=list(range(8))).tolist(),
             "accepted_count": len(accepted), "abstained_count": len(rows) - len(accepted),
             "coverage": len(accepted) / len(rows),
-            "accuracy_on_accepted_images": accuracy_score([labels[i] for i in accepted], [predictions[i] for i in accepted]) if accepted else None,
+            "accuracy_on_accepted_images": accuracy_score([danh_sach_nhan[i] for i in accepted], [danh_sach_du_doan[i] for i in accepted]) if accepted else None,
         }
     output = {
         "evidence_kind": "LOCAL_IMAGE_LEVEL_VALIDATION_PREPROCESSING_COMPARISON",

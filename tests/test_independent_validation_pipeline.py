@@ -11,23 +11,22 @@ import torch
 
 from backend.models.unet import StandardUNet
 
-
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run_independent_validation.py"
 
 
 def _write_split(split_dir, split, image_paths):
-    path = split_dir / f"{split}.csv"
-    with path.open("w", newline="", encoding="utf-8") as stream:
+    duong_dan = split_dir / f"{split}.csv"
+    with duong_dan.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=["case_id", "image_path", "mask_path"])
         writer.writeheader()
-        for index, image_path in enumerate(image_paths):
+        for index, duong_dan_anh in enumerate(image_paths):
             writer.writerow({
                 "case_id": f"synthetic_{split}_{index}",
-                "image_path": str(image_path),
+                "image_path": str(duong_dan_anh),
                 "mask_path": "",
             })
-    return path
+    return duong_dan
 
 
 def _write_candidate(root, split_dir):
@@ -113,11 +112,11 @@ def test_runner_blocks_duplicate_images_and_keeps_candidate_registry_unchanged(t
 
     assert result.returncode == 2, result.stdout + result.stderr
     assert output.is_file(), result.stderr
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert report["status"] == "BLOCKED_DUPLICATE_IMAGE"
-    assert report["split_audit"]["cross_split_duplicate_counts"]["train_test"] == 1
-    assert report["patient_level_independence_verified"] is False
-    assert report["evidence_classification"] == "technical_benchmark_unverified_patient_id"
+    bao_cao = json.loads(output.read_text(encoding="utf-8"))
+    assert bao_cao["status"] == "BLOCKED_DUPLICATE_IMAGE"
+    assert bao_cao["split_audit"]["cross_split_duplicate_counts"]["train_test"] == 1
+    assert bao_cao["patient_level_independence_verified"] is False
+    assert bao_cao["evidence_classification"] == "technical_benchmark_unverified_patient_id"
     assert selected_path.read_bytes() == original_selection
 
 
@@ -133,30 +132,30 @@ def test_runner_records_invalid_split_manifest_as_blocked(tmp_path):
 
     assert result.returncode == 2
     assert output.is_file()
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert report["status"] == "BLOCKED_SPLIT_PROVENANCE"
-    assert report["benchmark_performed"] is False
+    bao_cao = json.loads(output.read_text(encoding="utf-8"))
+    assert bao_cao["status"] == "BLOCKED_SPLIT_PROVENANCE"
+    assert bao_cao["benchmark_performed"] is False
 
 
 def test_runner_evaluates_synthetic_candidate_as_technical_only_and_refuses_overwrite(tmp_path):
     root = tmp_path
     split_dir = root / "splits"
     split_dir.mkdir()
-    images = []
+    danh_sach_anh = []
     for split, value in (("train", 40), ("val", 80), ("test", 120)):
-        image = np.full((32, 40), value, dtype=np.uint8)
-        mask = np.zeros((32, 40), dtype=np.uint8)
-        mask[8:20, 10:28] = 255
-        image_path, mask_path = root / f"{split}.png", root / f"{split}-mask.png"
-        assert cv2.imwrite(str(image_path), image)
-        assert cv2.imwrite(str(mask_path), mask)
-        images.append((split, image_path, mask_path))
-    for split, image_path, _mask_path in images:
-        _write_split(split_dir, split, [image_path])
+        anh = np.full((32, 40), value, dtype=np.uint8)
+        mat_na = np.zeros((32, 40), dtype=np.uint8)
+        mat_na[8:20, 10:28] = 255
+        duong_dan_anh, duong_dan_mat_na = root / f"{split}.png", root / f"{split}-mask.png"
+        assert cv2.imwrite(str(duong_dan_anh), anh)
+        assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
+        danh_sach_anh.append((split, duong_dan_anh, duong_dan_mat_na))
+    for split, duong_dan_anh, _mask_path in danh_sach_anh:
+        _write_split(split_dir, split, [duong_dan_anh])
     test_csv = split_dir / "test.csv"
     with test_csv.open(newline="", encoding="utf-8") as stream:
         test_rows = list(csv.DictReader(stream))
-    test_rows[0]["mask_path"] = str(images[-1][2])
+    test_rows[0]["mask_path"] = str(danh_sach_anh[-1][2])
     with test_csv.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=["case_id", "image_path", "mask_path"])
         writer.writeheader()
@@ -168,25 +167,25 @@ def test_runner_evaluates_synthetic_candidate_as_technical_only_and_refuses_over
     result = _run(root, split_dir, selected_path, output)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert report["status"] == "TECHNICAL_BENCHMARK_ONLY"
-    assert report["benchmark_performed"] is True
-    assert report["patient_level_independence_verified"] is False
-    assert report["source_patient_identity_verified"] is False
-    assert report["test_split_not_used_claimed_by_training_config"] is True
-    assert report["test_split_exposure_independently_verified"] is False
-    assert report["evidence_classification"] == "technical_benchmark_unverified_patient_id"
-    assert set(report["segmentation_metrics"]) == {"dice", "iou", "recall", "precision", "specificity"}
-    calibration = report["pixel_probability_calibration"]
-    assert calibration["scope"] == "segmentation pixel probabilities; not disease probability"
-    assert sum(bucket["count"] for bucket in calibration["bins"]) == 512 * 512
-    assert 0 <= calibration["brier_score"] <= 1
-    assert report["model"]["candidate_only"] is True
-    assert "patient_id" not in report
+    bao_cao = json.loads(output.read_text(encoding="utf-8"))
+    assert bao_cao["status"] == "TECHNICAL_BENCHMARK_ONLY"
+    assert bao_cao["benchmark_performed"] is True
+    assert bao_cao["patient_level_independence_verified"] is False
+    assert bao_cao["source_patient_identity_verified"] is False
+    assert bao_cao["test_split_not_used_claimed_by_training_config"] is True
+    assert bao_cao["test_split_exposure_independently_verified"] is False
+    assert bao_cao["evidence_classification"] == "technical_benchmark_unverified_patient_id"
+    assert set(bao_cao["segmentation_metrics"]) == {"dice", "iou", "recall", "precision", "specificity"}
+    hieu_chuan = bao_cao["pixel_probability_calibration"]
+    assert hieu_chuan["scope"] == "segmentation pixel probabilities; not disease probability"
+    assert sum(bucket["count"] for bucket in hieu_chuan["bins"]) == 512 * 512
+    assert 0 <= hieu_chuan["brier_score"] <= 1
+    assert bao_cao["model"]["candidate_only"] is True
+    assert "patient_id" not in bao_cao
     assert selected_path.read_bytes() == original_selection
 
-    report_bytes = output.read_bytes()
+    byte_bao_cao = output.read_bytes()
     rerun = _run(root, split_dir, selected_path, output)
     assert rerun.returncode == 2
     assert "Refusing to overwrite" in rerun.stderr
-    assert output.read_bytes() == report_bytes
+    assert output.read_bytes() == byte_bao_cao

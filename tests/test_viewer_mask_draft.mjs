@@ -12,6 +12,7 @@ const {
   clearDraft,
   draftKey,
   maskDraftKey,
+  keepServerVersion,
   restoreDraft,
   restoreMaskDrafts,
   saveDraft,
@@ -20,13 +21,13 @@ const {
 } = await import('../frontend/app/state.js?mask-draft-test');
 
 test('per-image RLE drafts restore only against the matching study revision and clear after acknowledgement', () => {
-  const mask = new Uint8Array(512 * 512);
-  mask[17] = 1;
-  mask[8193] = 1;
+  const matNa = new Uint8Array(512 * 512);
+  matNa[17] = 1;
+  matNa[8193] = 1;
   const study = {
     study_id: 'study-mask-draft',
     version: 4,
-    images: [{ image_id: 'image-left', laterality: 'L', review: null, mask }],
+    images: [{ image_id: 'image-left', laterality: 'L', review: null, mask: matNa }],
   };
   state.user = { id: 'doctor-mask-draft' };
   state.case = study;
@@ -48,17 +49,65 @@ test('per-image RLE drafts restore only against the matching study revision and 
   assert.equal(reopened.images[0].mask[8193], 1);
   assert.equal(state.dirty, true);
 
-  const staleRevision = { ...reopened, version: 5, images: [{ ...reopened.images[0], mask: new Uint8Array(512 * 512) }] };
-  assert.deepEqual(restoreMaskDrafts(staleRevision), []);
-  assert.equal(staleRevision.images[0].mask.some(Boolean), false);
-
   saveDraft();
   const fullDraft = JSON.parse(values.get(draftKey(study.study_id)));
   assert.equal(Object.hasOwn(fullDraft.images[0], 'mask'), false,
     'the per-side RLE entry is the sole new mask snapshot');
+
+  const staleRevision = { ...reopened, version: 5, images: [{ ...reopened.images[0], mask: new Uint8Array(512 * 512) }] };
+  assert.deepEqual(restoreMaskDrafts(staleRevision), []);
+  assert.equal(staleRevision.images[0].mask.some(Boolean), false);
+
   clearDraft();
   assert.equal(values.has(draftKey(study.study_id)), false);
   assert.equal(values.has(key), false);
+});
+
+test('stale mask-only drafts are archived and block overwrite until explicit server resolution, including reload', async () => {
+  values.clear();
+  state.user = { id: 'doctor-mask-recovery' };
+  state.draftConflict = null;
+  const study = {
+    study_id: 'mask-only-conflict', version: 4,
+    images: [{ image_id: 'left-image', laterality: 'L', review: null,
+      mask: new Uint8Array(512 * 512), manual_review: false }],
+  };
+  study.images[0].mask[17] = 1;
+  state.case = study;
+  assert.equal(saveMaskDraft(study, study.images[0]), true);
+  const key = maskDraftKey(study.study_id, 'left-image');
+  const original = values.get(key);
+  assert.equal(values.has(draftKey(study.study_id)), false, 'only the v2 mask exists');
+  const server = { ...study, version: 5,
+    images: [{ ...study.images[0], mask: new Uint8Array(512 * 512) }] };
+  state.case = server;
+  assert.equal(restoreDraft(server), false);
+  assert.deepEqual(restoreMaskDrafts(server), []);
+  assert.equal(state.draftConflict?.caseId, server.study_id,
+    'a stale mask-only draft must create the same blocking conflict as a stale review draft');
+  assert.deepEqual(state.draftConflict.draft.mask_drafts[0].draft, JSON.parse(original));
+  const archive = [...values.entries()].find(([k, v]) => k.includes('.conflict.') && v.includes('mask_drafts'));
+  assert.ok(archive, 'the stale mask is preserved before the server copy can be edited');
+  server.images[0].mask[900] = 1;
+  assert.equal(saveMaskDraft(server, server.images[0]), false);
+  assert.equal(values.get(key), original);
+
+  const reloaded = await import('../frontend/app/state.js?mask-conflict-reload');
+  reloaded.state.user = state.user;
+  reloaded.state.case = server;
+  assert.equal(reloaded.restoreDraft(server), false);
+  assert.deepEqual(reloaded.restoreMaskDrafts(server), []);
+  assert.equal(reloaded.saveMaskDraft(server, server.images[0]), false,
+    'a fresh module must also block replacement until resolution');
+  reloaded.keepServerVersion();
+  assert.equal(reloaded.state.draftConflict, null);
+  assert.equal(reloaded.saveMaskDraft(server, server.images[0]), true);
+  assert.equal(values.get(archive[0]), archive[1], 'the original archive is immutable after editing the server copy');
+  assert.notEqual(values.get(key), original);
+  assert.equal(server.images[0].manual_review, false);
+  assert.equal(server.version, 5);
+  reloaded.clearDraft();
+  assert.equal(values.get(archive[0]), archive[1], 'a later save acknowledgement must retain the recovery archive');
 });
 
 test('multiple stills from one side retain separate masks and clinician calipers', () => {
@@ -87,8 +136,8 @@ test('multiple stills from one side retain separate masks and clinician calipers
 
   const reopened = {
     ...study,
-    images: study.images.map(image => ({
-      ...image,
+    images: study.images.map(anh => ({
+      ...anh,
       mask: new Uint8Array(512 * 512),
       manualCalipers: [],
     })),
@@ -104,6 +153,62 @@ test('multiple stills from one side retain separate masks and clinician calipers
   invalid.images[0].manual_calipers = [{ label: 'D1', points: [[20, 30], [640, 30]] }];
   values.set(draftKey(study.study_id), JSON.stringify(invalid));
   assert.equal(restoreDraft(reopened), false, 'out-of-bounds local calipers cannot be restored');
+});
+
+test('a stale per-image review prevents partial mask restoration and preserves every mask on resolution', () => {
+  values.clear();
+  state.user = { id: 'doctor-mixed-recovery' };
+  state.draftConflict = null;
+  const study = { study_id: 'mixed-mask-conflict', version: 4, images: [
+    { image_id: 'left-a', laterality: 'L', review: null, mask: new Uint8Array(512 * 512) },
+    { image_id: 'left-b', laterality: 'L', review: null, mask: new Uint8Array(512 * 512) },
+  ] };
+  state.case = study;
+  study.images.forEach((anh, index) => {
+    anh.mask[index] = 1;
+    assert.equal(saveMaskDraft(study, anh), true);
+  });
+  const server = { ...study, images: study.images.map((anh, index) => ({
+    ...anh, review: index === 1 ? { review_id: 'new-review' } : null,
+    mask: new Uint8Array(512 * 512),
+  })) };
+  state.case = server;
+  assert.deepEqual(restoreMaskDrafts(server), []);
+  assert.ok(server.images.every(anh => !anh.mask.some(Boolean)),
+    'the matching first image must not replace the server mask before a later conflict is discovered');
+  assert.equal(state.draftConflict.draft.mask_drafts.length, 2);
+  const archive = [...values.entries()].find(([key]) => key.includes('.conflict.'));
+  keepServerVersion();
+  assert.equal(state.draftConflict, null);
+  assert.equal(values.get(archive[0]), archive[1]);
+  assert.equal(values.has(maskDraftKey(study.study_id, 'left-a')), false);
+  assert.equal(values.has(maskDraftKey(study.study_id, 'left-b')), false);
+});
+
+test('storage failure keeps a stale mask blocked and preserves the original working copy', () => {
+  values.clear();
+  state.user = { id: 'doctor-storage-recovery' };
+  state.draftConflict = null;
+  const study = { study_id: 'storage-mask-conflict', version: 4, images: [
+    { image_id: 'left-a', laterality: 'L', review: null, mask: new Uint8Array(512 * 512) },
+  ] };
+  state.case = study;
+  assert.equal(saveMaskDraft(study, study.images[0]), true);
+  const key = maskDraftKey(study.study_id, 'left-a');
+  const original = values.get(key);
+  study.version = 5;
+  const setItem = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('synthetic quota exceeded'); };
+  try {
+    assert.deepEqual(restoreMaskDrafts(study), []);
+    assert.equal(state.draftConflict.caseId, study.study_id);
+    keepServerVersion();
+    assert.equal(state.draftConflict.caseId, study.study_id, 'failed archive cannot resolve the conflict');
+    assert.equal(saveMaskDraft(study, study.images[0]), false);
+    assert.equal(values.get(key), original);
+  } finally {
+    localStorage.setItem = setItem;
+  }
 });
 
 test('a mask draft from another clinician is never restored into the shared case', () => {

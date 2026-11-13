@@ -32,7 +32,7 @@ test("late heartbeat cannot restore local lease after release or overlap", async
   try {
     const { state } = await import("../frontend/app/state.js");
     state.user = { id: "synthetic-doctor" };
-    state.token = "synthetic-token";
+    state.sessionVersion += 1;
     state.capabilities.case_leases = true;
     const { acquireLease } = await import("../frontend/app/leases.js");
     const lease = await acquireLease("synthetic-case", () => {});
@@ -74,7 +74,7 @@ test("heartbeat failure reports lease loss and stops edit-session renewal", asyn
   try {
     const { state } = await import("../frontend/app/state.js");
     state.user = { id: "synthetic-doctor" };
-    state.token = "synthetic-token";
+    state.sessionVersion += 1;
     state.capabilities.case_leases = true;
     const { acquireLease } = await import("../frontend/app/leases.js");
     const lostMessages = [];
@@ -85,6 +85,44 @@ test("heartbeat failure reports lease loss and stops edit-session renewal", asyn
     assert.equal(posts, 2);
     assert.equal(lostMessages.length, 1);
     assert.match(lostMessages[0], /Mất quyền giữ phiên chỉnh sửa/);
+    lease.release();
+  } finally {
+    globalThis.setInterval = originalInterval;
+    globalThis.clearInterval = originalClear;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("case lease exposes its server revision and accepts a write acknowledgement", async () => {
+  globalThis.localStorage = new Storage();
+  globalThis.sessionStorage = new Storage();
+  globalThis.window = new EventTarget();
+  Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true });
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  const originalInterval = globalThis.setInterval;
+  const originalClear = globalThis.clearInterval;
+  const originalFetch = globalThis.fetch;
+  globalThis.setInterval = () => 1;
+  globalThis.clearInterval = () => {};
+  globalThis.fetch = async (_url, options) => options.method === "DELETE"
+    ? new Response(null, { status: 204 })
+    : Response.json({
+      granted: true,
+      lease_token: "revision-aware-lease-token",
+      expected_review_revision: 9,
+    });
+  try {
+    const { state } = await import("../frontend/app/state.js");
+    state.user = { id: "synthetic-doctor" };
+    state.sessionVersion += 1;
+    state.capabilities.case_leases = true;
+    const { acquireLease } = await import("../frontend/app/leases.js");
+    const lease = await acquireLease("revision-aware-case", () => {});
+
+    assert.equal(lease.expectedRevision(), 9);
+    assert.equal(lease.acknowledgeRevision(10), true);
+    assert.equal(lease.expectedRevision(), 10);
+    assert.equal(lease.acknowledgeRevision(-1), false);
     lease.release();
   } finally {
     globalThis.setInterval = originalInterval;

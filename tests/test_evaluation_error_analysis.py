@@ -8,26 +8,26 @@ from evaluation.error_analysis import build_error_analysis
 
 def test_error_analysis_resolves_repo_root_and_writes_case_panel(tmp_path):
     run_dir = tmp_path / "evaluation" / "milestone_3_final" / "validation_run"
-    prediction_dir = run_dir / "predictions"
-    image_path = tmp_path / "dataset" / "images" / "sample.png"
-    mask_path = tmp_path / "dataset" / "masks" / "sample.png"
+    thu_muc_du_doan = run_dir / "predictions"
+    duong_dan_anh = tmp_path / "dataset" / "images" / "sample.png"
+    duong_dan_mat_na = tmp_path / "dataset" / "masks" / "sample.png"
     manifest_path = tmp_path / "evaluation" / "manifests" / "validation_v1.csv"
     legacy_manifest_path = tmp_path / "evaluation" / "manifests" / "legacy_test_v1.csv"
     sample_id = "sample-1"
 
-    prediction_dir.mkdir(parents=True)
-    image_path.parent.mkdir(parents=True)
-    mask_path.parent.mkdir(parents=True)
+    thu_muc_du_doan.mkdir(parents=True)
+    duong_dan_anh.parent.mkdir(parents=True)
+    duong_dan_mat_na.parent.mkdir(parents=True)
     manifest_path.parent.mkdir(parents=True)
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    image = np.full((24, 32), 96, dtype=np.uint8)
-    mask = np.zeros_like(image)
-    mask[6:18, 8:20] = 255
-    prediction = (mask > 0).astype(np.uint8) * 255
-    assert cv2.imwrite(str(image_path), image)
-    assert cv2.imwrite(str(mask_path), mask)
-    assert cv2.imwrite(str(prediction_dir / f"{sample_id}.png"), prediction)
+    anh = np.full((24, 32), 96, dtype=np.uint8)
+    mat_na = np.zeros_like(anh)
+    mat_na[6:18, 8:20] = 255
+    du_doan = (mat_na > 0).astype(np.uint8) * 255
+    assert cv2.imwrite(str(duong_dan_anh), anh)
+    assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
+    assert cv2.imwrite(str(thu_muc_du_doan / f"{sample_id}.png"), du_doan)
 
     with manifest_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=["sample_id", "image_path", "mask_path"])

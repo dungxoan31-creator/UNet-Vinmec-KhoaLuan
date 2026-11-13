@@ -6,9 +6,9 @@ test('binary error map closes the bitmap that loaded before its pair failed', as
   const originalFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   const originalCreate = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
   let closeCount = 0;
-  globalThis.fetch = async source => ({ blob: async () => source });
-  globalThis.createImageBitmap = async source => {
-    if (source === 'prediction-mask') throw new Error('Injected prediction-mask decode failure.');
+  globalThis.fetch = async nguon => ({ blob: async () => nguon });
+  globalThis.createImageBitmap = async nguon => {
+    if (nguon === 'prediction-mask') throw new Error('Injected prediction-mask decode failure.');
     return { width: 512, height: 512, close() { closeCount += 1; } };
   };
 

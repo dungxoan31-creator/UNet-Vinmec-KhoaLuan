@@ -7,9 +7,9 @@ import scripts.validate_vinmec_datasets as validator
 
 
 def test_split_audit_resolves_relocated_image_paths(tmp_path):
-    image = tmp_path / "dataset/2d/images/frame.JPG"
-    image.parent.mkdir(parents=True)
-    image.write_bytes(b"image-bytes")
+    anh = tmp_path / "dataset/2d/images/frame.JPG"
+    anh.parent.mkdir(parents=True)
+    anh.write_bytes(b"image-bytes")
     split_csv = tmp_path / "train.csv"
     with split_csv.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=("image_path",))
@@ -25,9 +25,9 @@ def test_split_audit_resolves_relocated_image_paths(tmp_path):
 
 
 def test_split_audit_includes_the_active_unified_manifest(tmp_path):
-    image = tmp_path / "dataset/2d/images/active.JPG"
-    image.parent.mkdir(parents=True)
-    image.write_bytes(b"active-split-image")
+    anh = tmp_path / "dataset/2d/images/active.JPG"
+    anh.parent.mkdir(parents=True)
+    anh.write_bytes(b"active-split-image")
     split_dir = tmp_path / "ai_training/splits/unified_vinmec_clean_2026-10-06"
     split_dir.mkdir(parents=True)
     with (split_dir / "train.csv").open("w", newline="", encoding="utf-8") as stream:
@@ -56,16 +56,16 @@ def test_active_split_summary_checks_files_and_actual_image_bytes(tmp_path):
         }),
         encoding="utf-8",
     )
-    image_dir = tmp_path / "dataset/2d/images"
-    mask_dir = tmp_path / "dataset/2d/masks"
-    image_dir.mkdir(parents=True)
-    mask_dir.mkdir(parents=True)
-    shared_image = image_dir / "shared.JPG"
-    test_image = image_dir / "test.JPG"
+    thu_muc_anh = tmp_path / "dataset/2d/images"
+    thu_muc_mat_na = tmp_path / "dataset/2d/masks"
+    thu_muc_anh.mkdir(parents=True)
+    thu_muc_mat_na.mkdir(parents=True)
+    shared_image = thu_muc_anh / "shared.JPG"
+    test_image = thu_muc_anh / "test.JPG"
     shared_image.write_bytes(b"same-image")
     test_image.write_bytes(b"test-image")
     for name in ("shared.PNG", "test.PNG"):
-        (mask_dir / name).write_bytes(b"mask")
+        (thu_muc_mat_na / name).write_bytes(b"mask")
     rows = {
         "train": [("shared.JPG", "shared.PNG", "a" * 64)],
         "val": [("shared.JPG", "shared.PNG", "b" * 64)],
@@ -75,12 +75,12 @@ def test_active_split_summary_checks_files_and_actual_image_bytes(tmp_path):
         with (split_dir / f"{split}.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=("case_id", "patient_id", "image_path", "mask_path", "image_sha256"))
             writer.writeheader()
-            for index, (image, mask, digest) in enumerate(samples):
+            for index, (anh, mat_na, digest) in enumerate(samples):
                 writer.writerow({
                     "case_id": f"{split}-{index}",
                     "patient_id": "SIM-shared" if split in {"train", "val"} else "SIM-test",
-                    "image_path": f"dataset/Vinmec/Vinmec_2d/images/{image}",
-                    "mask_path": f"dataset/Vinmec/Vinmec_2d/annotations/{mask}",
+                    "image_path": f"dataset/Vinmec/Vinmec_2d/images/{anh}",
+                    "mask_path": f"dataset/Vinmec/Vinmec_2d/annotations/{mat_na}",
                     "image_sha256": digest,
                 })
 

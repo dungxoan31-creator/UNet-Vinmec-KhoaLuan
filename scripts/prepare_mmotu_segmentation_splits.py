@@ -34,9 +34,9 @@ def sha256_file(path: Path) -> str:
 
 
 def _file_index(directory: Path, suffix: str) -> dict[str, Path]:
-    files = [path for path in directory.iterdir() if path.is_file() and path.suffix.lower() == suffix]
+    danh_sach_tep = [path for path in directory.iterdir() if path.is_file() and path.suffix.lower() == suffix]
     index: dict[str, Path] = {}
-    for path in files:
+    for path in danh_sach_tep:
         key = path.name.casefold()
         if key in index:
             raise ValueError(f"Case-insensitive duplicate filename in {directory}: {path.name}")
@@ -47,21 +47,21 @@ def _file_index(directory: Path, suffix: str) -> dict[str, Path]:
 def _mask_for_image(image: Path, masks: dict[str, Path]) -> Path:
     binary = masks.get(f"{image.stem}_binary.png".casefold())
     canonical = masks.get(f"{image.stem}.png".casefold())
-    mask = binary or canonical
-    if mask is None:
+    mat_na = binary or canonical
+    if mat_na is None:
         raise FileNotFoundError(f"No mask found for {image.name}")
 
-    mask_pixels = cv2_imread_unicode(str(mask), cv2.IMREAD_GRAYSCALE)
-    if mask_pixels is None:
-        raise ValueError(f"Unable to decode mask: {mask}")
-    values = set(np.unique(mask_pixels).tolist())
+    diem_anh_mat_na = cv2_imread_unicode(str(mat_na), cv2.IMREAD_GRAYSCALE)
+    if diem_anh_mat_na is None:
+        raise ValueError(f"Unable to decode mask: {mat_na}")
+    values = set(np.unique(diem_anh_mat_na).tolist())
     if values.issubset({0, 1}):
         pass
     elif values.issubset({0, 255}):
         pass
     else:
         raise ValueError(
-            f"Mask is not binary ({sorted(values)[:12]}): {mask}. "
+            f"Mask is not binary ({sorted(values)[:12]}): {mat_na}. "
             "Use a verified *_binary.PNG mask; do not silently collapse labels."
         )
 
@@ -69,11 +69,11 @@ def _mask_for_image(image: Path, masks: dict[str, Path]) -> Path:
         canonical_pixels = cv2_imread_unicode(str(canonical), cv2.IMREAD_GRAYSCALE)
         if canonical_pixels is None:
             raise ValueError(f"Unable to decode canonical mask: {canonical}")
-        if canonical_pixels.shape != mask_pixels.shape or not np.array_equal(
-            canonical_pixels > 0, mask_pixels > 0
+        if canonical_pixels.shape != diem_anh_mat_na.shape or not np.array_equal(
+            canonical_pixels > 0, diem_anh_mat_na > 0
         ):
             raise ValueError(f"Binary and canonical masks disagree for {image.name}")
-    return mask
+    return mat_na
 
 
 def build_splits(
@@ -88,17 +88,17 @@ def build_splits(
     train_labels = train_labels.resolve()
     val_labels = val_labels.resolve()
     output_dir = output_dir.resolve()
-    images = _file_index(images_dir, ".jpg")
-    if not images:
+    danh_sach_anh = _file_index(images_dir, ".jpg")
+    if not danh_sach_anh:
         raise ValueError(f"No JPG images found in {images_dir}")
-    masks = _file_index(masks_dir, ".png")
+    danh_sach_mat_na = _file_index(masks_dir, ".png")
     train = load_global_category_labels(train_labels)
     val = load_global_category_labels(val_labels)
     if set(train) & set(val):
         raise ValueError("Official MMOTU train and validation label files overlap")
-    if (set(train) | set(val)) != set(images):
-        missing = sorted((set(train) | set(val)) - set(images))
-        unassigned = sorted(set(images) - (set(train) | set(val)))
+    if (set(train) | set(val)) != set(danh_sach_anh):
+        missing = sorted((set(train) | set(val)) - set(danh_sach_anh))
+        unassigned = sorted(set(danh_sach_anh) - (set(train) | set(val)))
         raise ValueError(
             f"Official label/image inventory mismatch: missing_images={missing[:5]}, "
             f"unassigned_images={unassigned[:5]}"
@@ -108,32 +108,32 @@ def build_splits(
     hashes_by_split: dict[str, set[str]] = {"train": set(), "val": set()}
     for split, label_map in (("train", train), ("val", val)):
         for image_key in sorted(label_map):
-            image = images[image_key]
-            mask = _mask_for_image(image, masks)
-            image_pixels = cv2_imread_unicode(str(image), cv2.IMREAD_GRAYSCALE)
-            mask_pixels = cv2_imread_unicode(str(mask), cv2.IMREAD_GRAYSCALE)
-            if image_pixels is None or mask_pixels is None:
-                raise ValueError(f"Unreadable image/mask pair: {image.name}")
-            if image_pixels.ndim != 2 or mask_pixels.ndim != 2 or image_pixels.shape != mask_pixels.shape:
+            anh = danh_sach_anh[image_key]
+            mat_na = _mask_for_image(anh, danh_sach_mat_na)
+            image_pixels = cv2_imread_unicode(str(anh), cv2.IMREAD_GRAYSCALE)
+            diem_anh_mat_na = cv2_imread_unicode(str(mat_na), cv2.IMREAD_GRAYSCALE)
+            if image_pixels is None or diem_anh_mat_na is None:
+                raise ValueError(f"Unreadable image/mask pair: {anh.name}")
+            if image_pixels.ndim != 2 or diem_anh_mat_na.ndim != 2 or image_pixels.shape != diem_anh_mat_na.shape:
                 raise ValueError(
-                    f"Image/mask geometry mismatch for {image.name}: "
-                    f"image={image_pixels.shape}, mask={mask_pixels.shape}"
+                    f"Image/mask geometry mismatch for {anh.name}: "
+                    f"image={image_pixels.shape}, mask={diem_anh_mat_na.shape}"
                 )
-            image_hash = sha256_file(image)
-            if image_hash in hashes_by_split[split]:
-                raise ValueError(f"Duplicate image content inside {split}: {image.name}")
-            hashes_by_split[split].add(image_hash)
-            label = label_map[image_key]
+            ma_bam_anh = sha256_file(anh)
+            if ma_bam_anh in hashes_by_split[split]:
+                raise ValueError(f"Duplicate image content inside {split}: {anh.name}")
+            hashes_by_split[split].add(ma_bam_anh)
+            nhan = label_map[image_key]
             split_records[split].append(
                 {
-                    "case_id": f"mmotu_2d_{image.stem}",
-                    "image_path": image.relative_to(ROOT).as_posix(),
-                    "mask_path": mask.relative_to(ROOT).as_posix(),
-                    "image_sha256": image_hash,
-                    "mask_sha256": sha256_file(mask),
+                    "case_id": f"mmotu_2d_{anh.stem}",
+                    "image_path": anh.relative_to(ROOT).as_posix(),
+                    "mask_path": mat_na.relative_to(ROOT).as_posix(),
+                    "image_sha256": ma_bam_anh,
+                    "mask_sha256": sha256_file(mat_na),
                     "dataset": "MMOTU OTU_2d",
-                    "global_category_id": label["global_category_id"],
-                    "global_category": label["global_category"],
+                    "global_category_id": nhan["global_category_id"],
+                    "global_category": nhan["global_category"],
                 }
             )
 

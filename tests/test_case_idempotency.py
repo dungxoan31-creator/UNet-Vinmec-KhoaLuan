@@ -70,21 +70,21 @@ def test_same_client_key_is_scoped_to_the_authenticated_doctor(doctor_access):
 
 def test_invalid_idempotency_key_is_rejected(doctor_access):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/cases",
             json={"patient_id": "900000118", "study_date": "2026-10-29"},
             headers={"Idempotency-Key": "not-a-uuid"},
         )
-    assert response.status_code == 422, response.text
+    assert phan_hoi.status_code == 422, phan_hoi.text
 
 
 def test_case_creation_requires_idempotency_key(doctor_access):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/cases",
             json={"patient_id": "900000119", "study_date": "2026-10-29"},
         )
-    assert response.status_code == 422, response.text
+    assert phan_hoi.status_code == 422, phan_hoi.text
 
 
 def test_idempotency_header_is_allowed_by_cors_preflight():

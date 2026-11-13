@@ -1,3 +1,5 @@
+import { cookieSessionHeaders } from "./api.js";
+
 let defaultRequest = null;
 const OUTBOX_STORAGE_KEY = "ova.hitl.outbox.v1";
 
@@ -182,20 +184,20 @@ export function createTracker({
     try {
       const raw = storage.getItem(OUTBOX_STORAGE_KEY);
       if (!raw) return;
-      const records = JSON.parse(raw);
-      if (!Array.isArray(records)) throw new TypeError("HITL outbox must be an array");
+      const danhSachBanGhi = JSON.parse(raw);
+      if (!Array.isArray(danhSachBanGhi)) throw new TypeError("HITL outbox must be an array");
       let sanitized = false;
-      for (const record of records) {
+      for (const banGhi of danhSachBanGhi) {
         if (
-          record &&
-          typeof record.sessionId === "string" &&
-          typeof record.studyId === "string" &&
-          (record.ownerId == null || typeof record.ownerId === "string") &&
-          Array.isArray(record.events) &&
-          record.events.length > 0 &&
-          record.events.every(isStoredEvent)
+          banGhi &&
+          typeof banGhi.sessionId === "string" &&
+          typeof banGhi.studyId === "string" &&
+          (banGhi.ownerId == null || typeof banGhi.ownerId === "string") &&
+          Array.isArray(banGhi.events) &&
+          banGhi.events.length > 0 &&
+          banGhi.events.every(isStoredEvent)
         ) {
-          const events = record.events.map((event) => {
+          const events = banGhi.events.map((event) => {
             const payload = sanitizeEventPayload(event.event_type, event.payload);
             if (JSON.stringify(payload) !== JSON.stringify(event.payload)) sanitized = true;
             const safeEvent = { ...event };
@@ -203,7 +205,7 @@ export function createTracker({
             else safeEvent.payload = payload;
             return safeEvent;
           });
-          outbox.set(record.sessionId, { ...record, events });
+          outbox.set(banGhi.sessionId, { ...banGhi, events });
         }
       }
       if (sanitized) writeOutbox();
@@ -300,13 +302,13 @@ export function createTracker({
     return res;
   }
 
-  function startTask(imageId, predictionId = null) {
+  function startTask(maAnh, maDuDoan = null) {
     const taskId = generateUUID();
     const taskStartTime = now();
     const task = {
       taskId,
-      imageId,
-      predictionId,
+      imageId: maAnh,
+      predictionId: maDuDoan,
       taskStartTime,
       seq: 0,
       events: [],
@@ -326,16 +328,16 @@ export function createTracker({
       saveFailed: false,
       completed: false,
     };
-    tasks.set(imageId, task);
+    tasks.set(maAnh, task);
     return taskId;
   }
 
-  function getTask(imageId) {
-    return tasks.get(imageId);
+  function getTask(maAnh) {
+    return tasks.get(maAnh);
   }
 
-  function track(imageId, eventType, payload = {}) {
-    const task = tasks.get(imageId);
+  function track(maAnh, eventType, payload = {}) {
+    const task = tasks.get(maAnh);
     if (!task) return null;
 
     task.seq += 1;
@@ -362,7 +364,7 @@ export function createTracker({
     const event = {
       event_id: generateUUID(),
       task_id: task.taskId,
-      image_id: imageId,
+      image_id: maAnh,
       prediction_id: task.predictionId,
       seq: task.seq,
       event_type: eventType,
@@ -378,23 +380,23 @@ export function createTracker({
     return event;
   }
 
-  function startStroke(imageId) {
-    const task = tasks.get(imageId);
+  function startStroke(maAnh) {
+    const task = tasks.get(maAnh);
     if (!task) return;
     if (task.firstEditTime == null) {
       task.firstEditTime = now();
-      track(imageId, "CORRECTION_START");
+      track(maAnh, "CORRECTION_START");
     }
     task.activeStrokeStart = now();
   }
 
-  function commitEdit(imageId, {
+  function commitEdit(maAnh, {
     tool = "brush",
     changed_pixels = 0,
     candidate_parameters = null,
     candidate_provenance = null,
   } = {}) {
-    const task = tasks.get(imageId);
+    const task = tasks.get(maAnh);
     if (!task) return;
     const currentTime = now();
     if (task.activeStrokeStart != null) {
@@ -402,7 +404,7 @@ export function createTracker({
       task.activeStrokeStart = null;
     }
     task.editCount += 1;
-    track(imageId, "EDIT_COMMITTED", {
+    track(maAnh, "EDIT_COMMITTED", {
       tool,
       changed_pixels,
       candidate_parameters,
@@ -410,41 +412,41 @@ export function createTracker({
     });
   }
 
-  function recordPause(imageId) {
-    const task = tasks.get(imageId);
+  function recordPause(maAnh) {
+    const task = tasks.get(maAnh);
     if (!task) return;
     task.pauseStartTime = now();
-    track(imageId, "PAUSE");
+    track(maAnh, "PAUSE");
   }
 
-  function recordResume(imageId) {
-    const task = tasks.get(imageId);
+  function recordResume(maAnh) {
+    const task = tasks.get(maAnh);
     if (!task) return;
     if (task.pauseStartTime != null) {
       task.pausedMs += Math.max(0, now() - task.pauseStartTime);
       task.pauseStartTime = null;
     }
-    track(imageId, "RESUME");
+    track(maAnh, "RESUME");
   }
 
-  function recordSaveFailure(imageId, payload = {}) {
-    const task = tasks.get(imageId);
+  function recordSaveFailure(maAnh, payload = {}) {
+    const task = tasks.get(maAnh);
     if (task) {
       task.saveFailed = true;
     }
-    track(imageId, "SAVE_FAILED", payload);
+    track(maAnh, "SAVE_FAILED", payload);
   }
 
-  function confirmAck(imageId, batchRequestId, options = {}) {
+  function confirmAck(maAnh, batchRequestId, options = {}) {
     if (options.targetSessionId && options.targetSessionId !== sessionId) {
       return null;
     }
-    const task = tasks.get(imageId);
+    const task = tasks.get(maAnh);
     if (!task) return null;
 
     task.confirmAckTime = now();
     task.completed = true;
-    return track(imageId, "CONFIRM_ACK", { batch_request_id: batchRequestId });
+    return track(maAnh, "CONFIRM_ACK", { batch_request_id: batchRequestId });
   }
 
   function getWatermarks() {
@@ -458,8 +460,8 @@ export function createTracker({
     return list;
   }
 
-  function getTaskMetrics(imageId) {
-    const task = tasks.get(imageId);
+  function getTaskMetrics(maAnh) {
+    const task = tasks.get(maAnh);
     if (!task) return null;
 
     const roundtrip = task.roundtripMs;
@@ -491,8 +493,8 @@ export function createTracker({
     };
   }
 
-  function getTaskEvents(imageId) {
-    const task = tasks.get(imageId);
+  function getTaskEvents(maAnh) {
+    const task = tasks.get(maAnh);
     return task ? [...task.events] : [];
   }
 
@@ -563,23 +565,23 @@ export function createTracker({
       await flush();
     }
 
-    for (const record of [...outbox.values()]) {
-      if (record.studyId !== targetStudyId) continue;
-      if (record.ownerId !== ownerId) {
+    for (const banGhi of [...outbox.values()]) {
+      if (banGhi.studyId !== targetStudyId) continue;
+      if (banGhi.ownerId !== ownerId) {
         skippedSessionCount += 1;
         continue;
       }
 
-      while (record.events.length > 0) {
-        const batch = record.events.slice(0, 100);
-        await activeRequest(`/api/hitl/sessions/${encodeURIComponent(record.sessionId)}/events`, {
+      while (banGhi.events.length > 0) {
+        const batch = banGhi.events.slice(0, 100);
+        await activeRequest(`/api/hitl/sessions/${encodeURIComponent(banGhi.sessionId)}/events`, {
           method: "POST",
           body: { events: batch },
           headers,
         });
-        record.events.splice(0, batch.length);
+        banGhi.events.splice(0, batch.length);
         replayedEventCount += batch.length;
-        if (record.events.length === 0) outbox.delete(record.sessionId);
+        if (banGhi.events.length === 0) outbox.delete(banGhi.sessionId);
         writeOutbox();
       }
     }
@@ -589,8 +591,8 @@ export function createTracker({
 
   async function abortSession(reason = "user_navigated_away") {
     if (!sessionId) return;
-    for (const imageId of tasks.keys()) {
-      track(imageId, "SESSION_ABORTED", { reason });
+    for (const maAnh of tasks.keys()) {
+      track(maAnh, "SESSION_ABORTED", { reason });
     }
     await flush();
   }
@@ -625,9 +627,9 @@ export const tracker = createTracker();
 let uiQueue = [];
 let uiFlushTimer = null;
 
-export function trackUIEvent(caseId, event, payload = {}) {
+export function trackUIEvent(maCaBenh, event, payload = {}) {
   uiQueue.push({
-    case_id: caseId || null,
+    case_id: maCaBenh || null,
     event,
     t_ms: Date.now(),
     payload: payload || {},
@@ -678,16 +680,13 @@ if (typeof window !== "undefined") {
     const batch = uiQueue.splice(0, uiQueue.length);
     try {
       const payload = JSON.stringify({ events: batch });
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon("/api/hitl/events", new Blob([payload], { type: "application/json" }));
-      } else {
-        fetch("/api/hitl/events", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: payload,
-          keepalive: true,
-        }).catch(() => {});
-      }
+      fetch("/api/hitl/events", {
+        method: "POST",
+        headers: { ...cookieSessionHeaders("POST"), "Content-Type": "application/json" },
+        body: payload,
+        credentials: "same-origin",
+        keepalive: true,
+      }).catch(() => {});
     } catch {}
   });
 }

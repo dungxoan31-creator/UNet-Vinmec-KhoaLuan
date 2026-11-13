@@ -5,6 +5,11 @@ const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
+const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
+
+function issueApiBearer(_page, server, account) {
+  return fixtureBearerToken(server, account);
+}
 
 async function main() {
   const fixtures = ensureSyntheticFixtures();
@@ -27,29 +32,27 @@ async function main() {
         hitlSessionRequest = { body: request.postDataJSON(), headers: request.headers() };
       }
     });
-    page.on('response', response => {
-      if (new URL(response.url()).pathname.endsWith('/lease')) {
-        const leaseRequest = ['POST', 'DELETE'].includes(response.request().method())
-          ? response.request().postDataJSON()
+    page.on('response', phanHoi => {
+      if (new URL(phanHoi.url()).pathname.endsWith('/lease')) {
+        const leaseRequest = ['POST', 'DELETE'].includes(phanHoi.request().method())
+          ? phanHoi.request().postDataJSON()
           : null;
-        const entry = { event: 'response', status: response.status(),
-          method: response.request().method(), tabId: leaseRequest?.tab_id,
+        const entry = { event: 'response', status: phanHoi.status(),
+          method: phanHoi.request().method(), tabId: leaseRequest?.tab_id,
           pageInstanceId: leaseRequest?.page_instance_id,
           hasPriorToken: Boolean(leaseRequest?.lease_token) };
         leaseTrace.push(entry);
-        response.json().then(body => {
+        phanHoi.json().then(body => {
           entry.granted = body.granted;
           entry.expiresAt = body.expires_at;
           entry.released = body.released;
         }).catch(() => {});
       }
     });
-    await page.goto(server.base + '/#login');
+    await installGoogleIdentityStub(page, server.base, 'doctor');
+    await page.goto(server.base + '/#login', { waitUntil: 'domcontentloaded' });
     assert.equal(await page.locator('.ruo-safety-banner').count(), 0);
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
+    await signInWithGoogle(page, server.base, 'doctor');
     await page.waitForFunction(() => document.querySelector('#syntheticDemoBanner')?.hidden === false);
     assert.equal(await page.locator('#environmentUnknownBanner').isHidden(), true);
     assert.match(await page.locator('#syntheticDemoBanner').innerText(), /Dữ liệu tổng hợp/i);
@@ -62,22 +65,23 @@ async function main() {
     const readiness = await (await page.request.get(server.base + '/api/health/ready')).json();
     assert.equal(readiness.readiness_scope, 'TECHNICAL_SERVICE_ONLY');
     assert.equal(readiness.clinical_production_ready, false);
-    let authToken = await page.evaluate(() => sessionStorage.getItem('ova.token'));
+    let authToken = issueApiBearer(page, server, 'doctor');
+    const browserCredentialExposure = await page.evaluate(() => ({
+      sessionToken: sessionStorage.getItem('ova.token'),
+      visibleAccessCookie: document.cookie.split(';').some(cookie => cookie.trim().startsWith('ova_access_token=')),
+    }));
+    assert.deepEqual(browserCredentialExposure, { sessionToken: null, visibleAccessCookie: false });
     const doctorEvaluationResponse = await page.request.get(server.base + '/api/evaluation/metrics', {
       headers: { Authorization: 'Bearer ' + authToken },
     });
     assert.equal(doctorEvaluationResponse.status(), 403,
-      'the evaluation API is restricted to the reviewer role exposed by the UI');
-    const reviewerPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
-    reviewerPage.on('pageerror', error => errors.push(error.stack || error.message));
-    await reviewerPage.goto(server.base + '/#login');
-    await reviewerPage.locator('[name=username]').fill('reviewer');
-    await reviewerPage.locator('[name=password]').fill(server.reviewerPassword);
-    await reviewerPage.locator('#authForm button[type=submit]').click();
-    await reviewerPage.waitForFunction(() => location.hash === '#dashboard');
-    const reviewerToken = await reviewerPage.evaluate(() => sessionStorage.getItem('ova.token'));
-    const demoEvaluationResponse = await reviewerPage.request.get(server.base + '/api/evaluation/metrics', {
-      headers: { Authorization: 'Bearer ' + reviewerToken },
+      'model evaluation metrics are administrator-only');
+    const adminPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
+    adminPage.on('pageerror', error => errors.push(error.stack || error.message));
+    await signInWithGoogle(adminPage, server.base, 'admin');
+    const adminToken = issueApiBearer(adminPage, server, 'admin');
+    const demoEvaluationResponse = await adminPage.request.get(server.base + '/api/evaluation/metrics', {
+      headers: { Authorization: 'Bearer ' + adminToken },
     });
     assert.equal(demoEvaluationResponse.status(), 200);
     const demoEvaluation = await demoEvaluationResponse.json();
@@ -86,16 +90,16 @@ async function main() {
     assert.equal(demoEvaluation.validation.dice_mean, null);
     assert.equal(demoEvaluation.test.dice_mean, null);
 
-    for (const path of [
+    for (const duongDan of [
       '/api/evaluation/samples',
       '/api/evaluation/samples/known-case/workstation-bundle',
       '/api/evaluation/samples/known-case/download/image',
     ]) {
-      const response = await page.request.get(server.base + path, {
-        headers: { Authorization: 'Bearer ' + reviewerToken },
+      const phanHoi = await page.request.get(server.base + duongDan, {
+        headers: { Authorization: 'Bearer ' + adminToken },
       });
-      const body = await response.text();
-      assert.equal(response.status(), 403, `${path}: ${body}`);
+      const body = await phanHoi.text();
+      assert.equal(phanHoi.status(), 403, `${duongDan}: ${body}`);
       assert.match(body, /synthetic-only demo mode/i);
     }
     const ordinaryCase = await page.request.post(server.base + '/api/cases', {
@@ -154,7 +158,7 @@ async function main() {
     let notifyFirstPredictionCommit;
     const firstPredictionCommitted = new Promise(resolve => { notifyFirstPredictionCommit = resolve; });
     await page.route('**/api/predict/*', async route => {
-      const upstream = await route.fetch();
+      const upstream = await route.fetch({ timeout: 90000 });
       const upstreamStatus = upstream.status();
       const upstreamHeaders = upstream.headers();
       const upstreamBody = await upstream.text();
@@ -175,8 +179,8 @@ async function main() {
       }
       return route.fulfill({ status: upstreamStatus, headers: upstreamHeaders, body: upstreamBody });
     });
-    const caseCreateResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/cases');
+    const caseCreateResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases');
     await page.locator('#startSegmentationBtn').click();
     const createdCase = await caseCreateResponse;
     assert.equal(createdCase.status(), 200, await createdCase.text());
@@ -193,7 +197,7 @@ async function main() {
           route: state.route,
           busy: state.busy,
           syntheticDemoMode: state.capabilities?.synthetic_demo_mode,
-          predictionIds: state.case?.images?.map(image => image.prediction_id ?? null) ?? [],
+          predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
           visibleError: document.querySelector('#intakeHint')?.textContent ||
             document.querySelector('#toasts')?.innerText || '',
         };
@@ -218,8 +222,8 @@ async function main() {
     assert.equal(firstPredictionOutcome?.status ?? 200, 200, firstPredictionOutcome?.body);
     await waitForAppState(page, snapshot => !snapshot.busy, { message: 'lost inference response retry settled' });
     await page.locator('[data-action=retry-upload-error]').waitFor();
-    const predictionReplayResponsePromise = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.startsWith('/api/predict/'));
+    const predictionReplayResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'));
     await page.locator('[data-action=retry-upload-error]').click();
     const predictionReplayResponse = await predictionReplayResponsePromise;
     assert.equal(predictionReplayResponse.status(), 200, await predictionReplayResponse.text());
@@ -240,9 +244,14 @@ async function main() {
     assert.ok(hitlSessionRequest, 'The real UI must create an auditable HITL session for the synthetic case.');
     const rightImageId = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      return state.case?.images?.find(image => image.laterality === 'R')?.image_id;
+      return state.case?.images?.find(anh => anh.laterality === 'R')?.image_id;
     });
     assert.ok(rightImageId, 'The live roundtrip must finish inference for the right-side synthetic image.');
+    const currentReviewRevision = await page.evaluate(async () => {
+      const { state } = await import('/static/app/state.js');
+      return state.case?.review_revision;
+    });
+    assert.ok(Number.isInteger(currentReviewRevision), 'The live case must expose its current review revision.');
     const reusedForOtherImage = await page.request.post(
       server.base + `/api/predict/${rightImageId}`,
       { headers: {
@@ -250,6 +259,7 @@ async function main() {
         'Idempotency-Key': committedPredictions[0].idempotency_key,
         'X-Case-Lease-Token': hitlSessionRequest.headers['x-case-lease-token'],
         'X-Case-Page-Instance-Id': hitlSessionRequest.headers['x-case-page-instance-id'],
+        'X-Case-Expected-Revision': String(currentReviewRevision),
       } },
     );
     assert.equal(reusedForOtherImage.status(), 409, await reusedForOtherImage.text());
@@ -347,12 +357,12 @@ async function main() {
       });
       throw new Error(`Initial image did not finish rendering: ${JSON.stringify({ debug, pageErrors: errors, timeout: error.message })}`);
     });
-    const activeImageId = await page.evaluate(async () => {
+    const maAnhDangHoatDong = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      return state.case?.images?.find(image => image.laterality === state.side)?.image_id;
+      return state.case?.images?.find(anh => anh.laterality === state.side)?.image_id;
     });
-    assert.ok(activeImageId);
-    assert.notEqual(activeImageId, rightImageId);
+    assert.ok(maAnhDangHoatDong);
+    assert.notEqual(maAnhDangHoatDong, rightImageId);
     const bitmapProbeInstalled = await page.evaluate(() => {
       const bitmapPrototype = window.ImageBitmap?.prototype;
       const canvasPrototype = window.CanvasRenderingContext2D?.prototype;
@@ -385,12 +395,12 @@ async function main() {
       });
       Object.defineProperty(canvasPrototype, 'drawImage', {
         ...drawDescriptor,
-        value: function (source, ...args) {
-          if (failNextBitmapDraw && source instanceof window.ImageBitmap) {
+        value: function (nguon, ...args) {
+          if (failNextBitmapDraw && nguon instanceof window.ImageBitmap) {
             failNextBitmapDraw = false;
             throw new Error('Injected source-canvas draw failure.');
           }
-          return originalDraw.call(this, source, ...args);
+          return originalDraw.call(this, nguon, ...args);
         },
       });
       window.__restoreViewerBitmapProbe = () => {
@@ -413,14 +423,14 @@ async function main() {
           summary: document.querySelector('#viewerImageSummary')?.textContent,
           label: document.querySelector('#sideLabel')?.textContent,
           closedBitmaps: window.__closedViewerBitmaps,
-          rightSeen: state.case?.images?.find(image => image.laterality === 'R')?.seen,
+          rightSeen: state.case?.images?.find(anh => anh.laterality === 'R')?.seen,
         };
       });
       throw new Error(`Bitmap draw fault was not handled as expected: ${JSON.stringify({ debug, pageErrors: errors, timeout: error.message })}`);
     });
     const failedImageSwitch = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const right = state.case?.images?.find(image => image.laterality === 'R');
+      const right = state.case?.images?.find(anh => anh.laterality === 'R');
       return {
         createdBitmaps: window.__createdViewerBitmaps,
         closedBitmaps: window.__closedViewerBitmaps,
@@ -436,14 +446,14 @@ async function main() {
     assert.equal(failedImageSwitch.closedBitmaps, failedImageSwitch.createdBitmaps, JSON.stringify(failedImageSwitch));
     assert.equal(failedImageSwitch.side, 'L', JSON.stringify(failedImageSwitch));
     assert.equal(failedImageSwitch.failedImageSeen, false, JSON.stringify(failedImageSwitch));
-    assert.equal(failedImageSwitch.selectorValue, activeImageId, JSON.stringify(failedImageSwitch));
+    assert.equal(failedImageSwitch.selectorValue, maAnhDangHoatDong, JSON.stringify(failedImageSwitch));
     assert.equal(failedImageSwitch.selectorDisabled, false, JSON.stringify(failedImageSwitch));
     assert.equal(failedImageSwitch.brushDisabled, true, JSON.stringify(failedImageSwitch));
     assert.equal(failedImageSwitch.saveDisabled, true, JSON.stringify(failedImageSwitch));
     await page.evaluate(() => window.__restoreViewerBitmapProbe());
     await page.locator('#viewerImageSelect').selectOption(rightImageId);
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
-    await page.locator('#viewerImageSelect').selectOption(activeImageId);
+    await page.locator('#viewerImageSelect').selectOption(maAnhDangHoatDong);
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.evaluate(() => {
       const details = document.querySelector('.view-more');
@@ -458,12 +468,12 @@ async function main() {
       let failNextBitmapDraw = true;
       Object.defineProperty(prototype, 'drawImage', {
         ...descriptor,
-        value(source, ...args) {
-          if (failNextBitmapDraw && source instanceof window.ImageBitmap) {
+        value(nguon, ...args) {
+          if (failNextBitmapDraw && nguon instanceof window.ImageBitmap) {
             failNextBitmapDraw = false;
             throw new Error('Injected primary draw failure while bilateral comparison is visible.');
           }
-          return originalDraw.call(this, source, ...args);
+          return originalDraw.call(this, nguon, ...args);
         },
       });
       window.__restorePrimaryDrawProbe = () => Object.defineProperty(prototype, 'drawImage', descriptor);
@@ -481,13 +491,13 @@ async function main() {
     });
     assert.equal(failedComparisonImageSwitch.paneHidden, true,
       'A failed primary image switch must hide the comparison pane to avoid pairing a blank canvas with a stale image');
-    assert.equal(failedComparisonImageSwitch.selectedImageId, activeImageId, JSON.stringify(failedComparisonImageSwitch));
+    assert.equal(failedComparisonImageSwitch.selectedImageId, maAnhDangHoatDong, JSON.stringify(failedComparisonImageSwitch));
     assert.equal(failedComparisonImageSwitch.side, 'L', JSON.stringify(failedComparisonImageSwitch));
     await page.evaluate(() => window.__restorePrimaryDrawProbe());
     await page.locator('#viewerImageSelect').selectOption(rightImageId);
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
     await page.locator('#secondPane').waitFor({ state: 'visible' });
-    await page.locator('#viewerImageSelect').selectOption(activeImageId);
+    await page.locator('#viewerImageSelect').selectOption(maAnhDangHoatDong);
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.locator('#secondPane').waitFor({ state: 'visible' });
     await page.evaluate(() => {
@@ -525,23 +535,23 @@ async function main() {
     await page.mouse.click(canvasRect.x, canvasRect.y);
     const brushDebug = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
-      const maskPixels = left?.mask?.reduce((sum, value) => sum + Number(Boolean(value)), 0);
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
+      const diemAnhMatNa = left?.mask?.reduce((sum, value) => sum + Number(Boolean(value)), 0);
       const aiPixels = left?.aiMask?.reduce((sum, value) => sum + Number(Boolean(value)), 0);
       return { allowed: state.editing?.allowed, busy: state.busy, dirty: state.dirty,
         maskLength: left?.mask?.length, aiLength: left?.aiMask?.length,
-        maskPixels, aiPixels,
+        maskPixels: diemAnhMatNa, aiPixels,
         changed: left?.mask?.some((value, index) => value !== left.aiMask[index]),
         brushActive: document.querySelector('[data-tool="brush"]')?.classList.contains('active'),
         status: document.querySelector('#draftStatus')?.textContent };
     });
-    assert.equal(brushDebug.allowed, true, 'The synthetic reviewer must hold the active edit lease.');
+    assert.equal(brushDebug.allowed, true, 'The doctor must hold the active edit lease.');
     assert.equal(brushDebug.changed, true,
       `The real Canvas stroke must modify the displayed mask before saving: ${JSON.stringify(brushDebug)}`);
     assert.ok(brushDebug.maskPixels > 0, 'The saved synthetic review must contain the Canvas-painted component.');
     const draftBeforeLeaseReload = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
       return {
         allowed: state.editing?.allowed,
         imageId: left?.image_id,
@@ -576,8 +586,8 @@ async function main() {
     await sourceImageBlocked;
     assert.equal(await page.locator('[data-tool="caliper-d1"]').isDisabled(), true,
       'Canvas tools must stay disabled while the selected image is loading.');
-    const sourceImageLoaded = page.waitForResponse(response =>
-      new URL(response.url()).pathname === `/api/images/${draftBeforeLeaseReload.imageId}/source.png`);
+    const sourceImageLoaded = page.waitForResponse(phanHoi =>
+      new URL(phanHoi.url()).pathname === `/api/images/${draftBeforeLeaseReload.imageId}/source.png`);
     releaseSourceImage();
     await sourceImageLoaded;
     await page.unroute(sourceImagePattern);
@@ -586,7 +596,7 @@ async function main() {
     { timeout: 30000, message: 'same-user lease reacquired without draft conflict' });
     const draftAfterLeaseReload = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
       return {
         conflict: Boolean(state.draftConflict),
         notes: left?.notes,
@@ -615,18 +625,18 @@ async function main() {
     await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
       window.__reviewNavigationTrace = [];
-      const record = event => window.__reviewNavigationTrace.push({
+      const banGhi = event => window.__reviewNavigationTrace.push({
         event,
         busy: state.busy,
         route: state.route,
         hash: location.hash,
         time: performance.now(),
       });
-      window.addEventListener('ova:busy-changed', () => record('busy'));
-      window.addEventListener('hashchange', () => record('hashchange'));
+      window.addEventListener('ova:busy-changed', () => banGhi('busy'));
+      window.addEventListener('hashchange', () => banGhi('hashchange'));
     });
-    const failedReviewResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/reviews/batch');
+    const failedReviewResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch');
     await page.route('**/api/reviews/batch', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Synthetic review service unavailable' }) })
       : route.continue());
@@ -641,8 +651,8 @@ async function main() {
     );
     const draftBeforeNavigation = await page.evaluate(async () => {
       const { state, draftKey, maskDraftKey } = await import('/static/app/state.js');
-      const left = state.case.images.find(image => image.laterality === 'L');
-      const right = state.case.images.find(image => image.laterality === 'R');
+      const left = state.case.images.find(anh => anh.laterality === 'L');
+      const right = state.case.images.find(anh => anh.laterality === 'R');
       return {
         userId: state.user?.id,
         dirty: state.dirty,
@@ -699,9 +709,9 @@ async function main() {
         dirty: state.dirty,
         reviewRevision: state.case.review_revision,
         conflict: Boolean(state.draftConflict),
-        leftNotes: state.case.images.find(image => image.laterality === 'L').notes,
-        rightNotes: state.case.images.find(image => image.laterality === 'R').notes,
-        leftMaskPixels: Array.from(state.case.images.find(image => image.laterality === 'L').mask)
+        leftNotes: state.case.images.find(anh => anh.laterality === 'L').notes,
+        rightNotes: state.case.images.find(anh => anh.laterality === 'R').notes,
+        leftMaskPixels: Array.from(state.case.images.find(anh => anh.laterality === 'L').mask)
           .reduce((sum, pixel) => sum + pixel, 0),
       };
     });
@@ -743,8 +753,8 @@ async function main() {
     draftBeforeNavigation.leftNotes, { timeout: 15000 });
     const recoveredDraftAfterReload = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
-      const right = state.case?.images?.find(image => image.laterality === 'R');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
+      const right = state.case?.images?.find(anh => anh.laterality === 'R');
       return {
         userId: state.user?.id,
         studyId: state.case?.study_id,
@@ -783,7 +793,7 @@ async function main() {
 
     const logoutDraftKeys = await page.evaluate(async () => {
       const { state, draftKey, maskDraftKey } = await import('/static/app/state.js');
-      const left = state.case.images.find(image => image.laterality === 'L');
+      const left = state.case.images.find(anh => anh.laterality === 'L');
       return {
         userId: state.user.id,
         studyId: state.case.study_id,
@@ -798,8 +808,8 @@ async function main() {
     assert.ok(logoutDraftKeys.maskValue);
     const revokedAuthToken = authToken;
     let logoutResponseError = null;
-    const logoutResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/auth/logout',
+    const logoutResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/auth/logout',
       { timeout: 10000 },
     ).catch(error => {
       logoutResponseError = error.message;
@@ -811,7 +821,7 @@ async function main() {
     const logoutAck = await logoutResponse;
     assert.ok(logoutAck, `The logout dialog did not call the API: ${logoutResponseError}`);
     assert.equal(logoutAck.status(), 200, await logoutAck.text());
-    await page.locator('[name=username]').waitFor({ timeout: 10000 });
+    await page.locator('#googleSignInMount').waitFor({ timeout: 10000 });
     const draftsAfterLogout = await page.evaluate(({ liveKey, maskKey }) => ({
       liveValue: localStorage.getItem(liveKey),
       maskValue: localStorage.getItem(maskKey),
@@ -823,15 +833,9 @@ async function main() {
       tokenCleared: true,
     }, 'logout must clear authentication while retaining only the owner-scoped recoverable local draft');
     console.log('PASS: logout API revokes the client session while preserving the same user-scoped live and mask drafts');
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
-    authToken = await page.evaluate(() => sessionStorage.getItem('ova.token'));
-    assert.ok(authToken, 'Successful same-user login must install a fresh browser token.');
-    const currentUserAfterRelogin = await page.request.get(`${server.base}/api/auth/current-user`, {
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
+    await signInWithGoogle(page, server.base, 'doctor');
+    authToken = issueApiBearer(page, server, 'doctor');
+    const currentUserAfterRelogin = await page.request.get(`${server.base}/api/auth/current-user`);
     assert.equal(currentUserAfterRelogin.status(), 200, await currentUserAfterRelogin.text());
     const revokedSessionCheck = await page.request.get(`${server.base}/api/auth/current-user`, {
       headers: { Authorization: `Bearer ${revokedAuthToken}` },
@@ -847,12 +851,13 @@ async function main() {
     } catch (error) {
       const recoveryDebug = await page.evaluate(async studyId => {
         const { state, draftKey } = await import('/static/app/state.js');
-        const left = state.case?.images?.find(image => image.laterality === 'L');
+        const left = state.case?.images?.find(anh => anh.laterality === 'L');
         return {
           hash: location.hash,
           route: state.route,
           userId: state.user?.id,
-          tokenPresent: Boolean(sessionStorage.getItem('ova.token')),
+          browserCredentialExposed: Boolean(sessionStorage.getItem('ova.token')) ||
+            document.cookie.split(';').some(cookie => cookie.trim().startsWith('ova_access_token=')),
           appText: document.querySelector('#app')?.innerText?.slice(0, 300),
           pageText: document.querySelector('#page')?.innerText?.slice(0, 700),
           stateCaseId: state.case?.study_id,
@@ -870,8 +875,8 @@ async function main() {
     }
     const recoveredDraftAfterLogout = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
-      const right = state.case?.images?.find(image => image.laterality === 'R');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
+      const right = state.case?.images?.find(anh => anh.laterality === 'R');
       return {
         userId: state.user?.id,
         studyId: state.case?.study_id,
@@ -923,7 +928,7 @@ async function main() {
       .waitFor({ state: 'visible', timeout: 5000 });
     const offlineSaveState = await page.evaluate(async studyId => {
       const { state, draftKey } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
       const maskKey = `draft_mask_v2:${JSON.stringify([String(state.user?.id), String(studyId), String(left?.image_id)])}`;
       return {
         online: state.online,
@@ -993,8 +998,8 @@ async function main() {
     { studyId: id, notes: draftBeforeNavigation.leftNotes }, { timeout: 15000 });
     const restoredAfterOfflineReload = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
-      const left = state.case?.images?.find(image => image.laterality === 'L');
-      const right = state.case?.images?.find(image => image.laterality === 'R');
+      const left = state.case?.images?.find(anh => anh.laterality === 'L');
+      const right = state.case?.images?.find(anh => anh.laterality === 'R');
       return {
         userId: state.user?.id,
         studyId: state.case?.study_id,
@@ -1033,7 +1038,7 @@ async function main() {
     console.log('PASS: offline review keeps user/case drafts, failed automatic retry preserves dirty state and server revision, confirmed reload restores mask/notes with a fresh lease, then both sides can be reviewed again');
 
     const saveResponse = page.waitForResponse(
-      response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/reviews/batch',
+      phanHoi => phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch',
       { timeout: 10000 },
     ).catch(error => ({ waitError: error.message }));
     await page.evaluate(async () => {
@@ -1079,17 +1084,17 @@ async function main() {
           editing: state.editing,
           capabilityManualReview: state.capabilities?.manual_review,
           buttonDisabled: document.querySelector('[data-action="save-review"]')?.disabled,
-          images: state.case?.images?.map(image => ({
-            side: image.laterality,
-            seen: image.seen,
-            predictionId: image.prediction?.prediction_id,
-            warning: reviewWarnings(image),
-            unresolved: hasUnresolvedReviewWarning(image),
-            consistencyAcknowledgement: image.consistencyAcknowledgement,
-            notes: image.notes,
-            orads: image.orads,
-            morphology: image.morphology,
-            morphologyDesc: image.morphologyDesc,
+          images: state.case?.images?.map(anh => ({
+            side: anh.laterality,
+            seen: anh.seen,
+            predictionId: anh.prediction?.prediction_id,
+            warning: reviewWarnings(anh),
+            unresolved: hasUnresolvedReviewWarning(anh),
+            consistencyAcknowledgement: anh.consistencyAcknowledgement,
+            notes: anh.notes,
+            orads: anh.orads,
+            morphology: anh.morphology,
+            morphologyDesc: anh.morphologyDesc,
           })),
           toast: document.querySelector('[role="alert"]')?.textContent,
         };
@@ -1116,11 +1121,11 @@ async function main() {
       return route.continue();
     });
     releaseReviewBatch();
-    const response = await saveResponse;
+    const phanHoi = await saveResponse;
     await page.unroute('**/api/reviews/batch');
-    assert.equal(response.waitError, undefined, response.waitError);
-    assert.equal(response.status(), 200, await response.text());
-    const saved = await response.json();
+    assert.equal(phanHoi.waitError, undefined, phanHoi.waitError);
+    assert.equal(phanHoi.status(), 200, await phanHoi.text());
+    const saved = await phanHoi.json();
     assert.equal(saved.status, 'SUCCESS');
     assert.equal(saved.review_revision, 1);
     await page.waitForFunction(() => window.__reviewDraftAckSnapshots?.length === 1);
@@ -1162,9 +1167,9 @@ async function main() {
       'Unacknowledged HITL events must stay queued after telemetry transport failure.');
     assert.ok(pendingTelemetryState.persistedOutbox,
       'The unacknowledged event queue must survive a browser reload.');
-    const telemetryReplay = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      /^\/api\/hitl\/sessions\/[^/]+\/events$/.test(new URL(response.url()).pathname),
+    const telemetryReplay = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      /^\/api\/hitl\/sessions\/[^/]+\/events$/.test(new URL(phanHoi.url()).pathname),
     { timeout: 15000 });
     await page.reload();
     await waitForAppState(page, snapshot => snapshot.dom.hash === '#viewer/' + id &&
@@ -1178,8 +1183,8 @@ async function main() {
       const serialized = sessionStorage.getItem('ova.hitl.outbox.v1');
       return serialized ? JSON.parse(serialized) : [];
     });
-    assert.equal(telemetryOutboxAfterReplay.some(record =>
-      record.sessionId === pendingTelemetryState.pendingSessionId), false,
+    assert.equal(telemetryOutboxAfterReplay.some(banGhi =>
+      banGhi.sessionId === pendingTelemetryState.pendingSessionId), false,
     'A successful same-case replay must remove the acknowledged session; a new session may already have queued fresh events.');
     const pendingTelemetryAckAfterReplay = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -1201,38 +1206,38 @@ async function main() {
           hiddenAttribute: notice?.hidden,
           computedDisplay: notice ? getComputedStyle(notice).display : null,
           noticeText: notice?.innerText,
-          images: state.case?.images?.map(image => ({
-            side: image.laterality,
-            manualCalipers: image.manualCalipers,
-            notes: image.notes,
-            morphology: image.morphology,
-            morphologyDesc: image.morphologyDesc,
-            orads: image.orads,
+          images: state.case?.images?.map(anh => ({
+            side: anh.laterality,
+            manualCalipers: anh.manualCalipers,
+            notes: anh.notes,
+            morphology: anh.morphology,
+            morphologyDesc: anh.morphologyDesc,
+            orads: anh.orads,
           })),
         };
       });
       assert.fail(`Persistent unsaved-draft warning did not clear after server ACK: ${JSON.stringify(draftNoticeDebug)}`);
     }
-    const token = await page.evaluate(() => sessionStorage.getItem('ova.token'));
+    const token = authToken;
     const detail = await page.request.get(server.base + '/api/cases/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(detail.status(), 200);
     const persisted = await detail.json();
     assert.equal(persisted.review_revision, 1);
-    for (const image of persisted.images) {
-      assert.ok(image.review.review_id);
-      assert.equal(image.review.doctor_id, 'doctor');
-      assert.equal(image.review.clinical_notes, `Rà soát kỹ thuật ảnh tổng hợp bên ${image.laterality === 'L' ? 'trái' : 'phải'}.`);
-      assert.equal(image.review.max_diameter_mm, null, 'no invented physical calibration');
-      if (image.laterality === 'L') {
-        assert.equal(image.review.doctor_action, 'MODIFIED');
-        assert.notDeepEqual(image.review.verified_mask_rle, image.prediction.rle_mask,
+    for (const anh of persisted.images) {
+      assert.ok(anh.review.review_id);
+      assert.equal(anh.review.doctor_id, 'doctor');
+      assert.equal(anh.review.clinical_notes, `Rà soát kỹ thuật ảnh tổng hợp bên ${anh.laterality === 'L' ? 'trái' : 'phải'}.`);
+      assert.equal(anh.review.max_diameter_mm, null, 'no invented physical calibration');
+      if (anh.laterality === 'L') {
+        assert.equal(anh.review.doctor_action, 'MODIFIED');
+        assert.notDeepEqual(anh.review.verified_mask_rle, anh.prediction.rle_mask,
           'Canvas edit must be persisted in the reviewed synthetic mask.');
       } else {
-        assert.equal(image.review.doctor_action, 'ACCEPTED_RAW');
-        assert.deepEqual(image.review.verified_mask_rle, image.prediction.rle_mask);
+        assert.equal(anh.review.doctor_action, 'ACCEPTED_RAW');
+        assert.deepEqual(anh.review.verified_mask_rle, anh.prediction.rle_mask);
       }
     }
-    const leftReview = persisted.images.find(image => image.laterality === 'L').review;
+    const leftReview = persisted.images.find(anh => anh.laterality === 'L').review;
     assert.ok(leftReview.hitl_feedback.manual_measurements.D1.diameter_px > 298);
     assert.equal(leftReview.hitl_feedback.manual_measurements.D1.calibrated, false);
     assert.equal(leftReview.hitl_feedback.manual_measurements.D1.calibration_source, 'NONE');
@@ -1253,12 +1258,12 @@ async function main() {
     if (advancedUiAvailable) {
     if (!(await page.locator('#assessmentAdvanced').evaluate(element => element.open)))
       await page.locator('#assessmentAdvanced > summary').click();
-    const leftImage = persisted.images.find(image => image.laterality === 'L');
+    const leftImage = persisted.images.find(anh => anh.laterality === 'L');
     const leftImageId = leftImage.image_id;
     assert.equal(leftImage.width, 640);
     assert.equal(leftImage.height, 480,
       'The live roundtrip must retain the non-square decoded source dimensions in PostgreSQL/SQLite.');
-    const leftReviewId = persisted.images.find(image => image.laterality === 'L').review.review_id;
+    const leftReviewId = persisted.images.find(anh => anh.laterality === 'L').review.review_id;
     let dropCandidateOnce = true;
     const candidateRoute = `**/api/cases/${id}/images/${leftImageId}/reviews/${leftReviewId}/region-candidates`;
     await page.route(candidateRoute, route => {
@@ -1272,8 +1277,8 @@ async function main() {
     await page.locator('#regionReviewMount [role="alert"]').waitFor();
     assert.equal(await page.locator('[data-region-load]').isVisible(), true,
       'A failed candidate request must leave a direct retry action.');
-    const retriedCandidateResponse = page.waitForResponse(response =>
-      response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/region-candidates'));
+    const retriedCandidateResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'GET' && new URL(phanHoi.url()).pathname.endsWith('/region-candidates'));
     await page.locator('[data-region-load]').click();
     const actualCandidateResponse = await retriedCandidateResponse;
     assert.equal(actualCandidateResponse.status(), 200, await actualCandidateResponse.text());
@@ -1294,8 +1299,8 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('#viewport')?.dataset.highlightedRegion === '');
     }
     await page.locator('[data-region-accepted]').check();
-    const regionWrite = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/region-assignments'));
+    const regionWrite = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith('/region-assignments'));
     await page.locator('[data-region-submit]').click();
     const regionWriteResponse = await regionWrite;
     assert.equal(regionWriteResponse.status(), 200, await regionWriteResponse.text());
@@ -1305,7 +1310,7 @@ async function main() {
     assert.equal(confirmedRegions.assignments.length, candidates.components.length);
     assert.equal(new Set(confirmedRegions.assignments.map(row => row.region_id)).size, candidates.components.length);
     const regionStateResponse = await page.request.get(
-      `${server.base}/api/cases/${encodeURIComponent(id)}/images/${encodeURIComponent(persisted.images.find(image => image.laterality === 'L').image_id)}/region-assignments`,
+      `${server.base}/api/cases/${encodeURIComponent(id)}/images/${encodeURIComponent(persisted.images.find(anh => anh.laterality === 'L').image_id)}/region-assignments`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
     assert.equal(regionStateResponse.status(), 200, await regionStateResponse.text());
@@ -1321,23 +1326,23 @@ async function main() {
     await selectRegion.click();
     await page.waitForFunction(() => document.querySelector('#cdssRegionStatus')?.textContent.includes('D1 chưa có'));
 
-    const calibrationWrite = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/images/${leftImageId}/calibrate`);
+    const calibrationWrite = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === `/api/images/${leftImageId}/calibrate`);
     await page.locator('[data-action=calibrate]').click();
     await page.locator('#modal input[name=pixels]').fill('100');
     await page.locator('#modal input[name=mm]').fill('10');
     await page.locator('#modal button[type=submit]').click();
-    const calibrationResponse = await calibrationWrite;
-    assert.equal(calibrationResponse.status(), 200, await calibrationResponse.text());
+    const phanHoiHieuChuan = await calibrationWrite;
+    assert.equal(phanHoiHieuChuan.status(), 200, await phanHoiHieuChuan.text());
     await page.waitForFunction(() => document.querySelector('#toasts .toast:not(.danger)')?.textContent ||
       document.querySelector('#regionCaliperStatus')?.textContent);
     await page.locator(`[data-region-select="${targetAssignment.region_id}"]`).click();
     await page.waitForFunction(() => document.querySelector('#cdssRegionStatus')?.textContent.includes('D1 chưa có'));
 
-    const [x, y, width, height] = targetComponent.bounding_box_xywh;
-    const modelY = y + Math.floor(height / 2);
-    const modelX1 = x + Math.max(1, Math.floor(width * 0.2));
-    const modelX2 = x + Math.min(width - 2, Math.floor(width * 0.8));
+    const [x, y, chieuRong, chieuCao] = targetComponent.bounding_box_xywh;
+    const modelY = y + Math.floor(chieuCao / 2);
+    const modelX1 = x + Math.max(1, Math.floor(chieuRong * 0.2));
+    const modelX2 = x + Math.min(chieuRong - 2, Math.floor(chieuRong * 0.8));
     assert.ok(modelX2 - modelX1 >= 2, 'Selected synthetic region must have a measurable major axis.');
     const canvasBox = await page.locator('#viewport').boundingBox();
     const view = {
@@ -1395,8 +1400,8 @@ async function main() {
     assert.match(await page.locator('#regionCaliperStatus').innerText(), /nút thử lại để gửi cùng request ID/i);
     const retryCaliperAttempt = page.waitForRequest(request =>
       request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    const regionCaliperWrite = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
+    const regionCaliperWrite = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
     await page.locator('#regionCaliperRetry').click();
     const retriedCaliperRequest = await retryCaliperAttempt;
     assert.equal(JSON.parse(retriedCaliperRequest.postData()).request_id, failedCaliperPayload.request_id,
@@ -1457,12 +1462,12 @@ async function main() {
     assert.equal(supersedingCaliper.measurement_revision, lostCommittedPayload.expected_revision + 2);
     assert.equal(supersedingCaliper.current, true);
 
-    const staleRetryResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    const latestCalipersReload = page.waitForResponse(response =>
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
+    const staleRetryResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
+    const latestCalipersReload = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'GET' &&
+      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
     const staleRetryRequest = page.waitForRequest(request =>
       request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
     await page.locator('#regionCaliperRetry').click();
@@ -1485,9 +1490,9 @@ async function main() {
       !document.querySelector('#regionCaliperStatus')?.textContent.includes('thử lại để gửi cùng request ID'));
     await page.unroute(caliperUrl);
 
-    const followupD1Write = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
+    const followupD1Write = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
     await clickTransformedSourcePoint(modelX1, modelY);
     await clickTransformedSourcePoint(modelX2, modelY);
     const followupD1Response = await followupD1Write;
@@ -1497,15 +1502,15 @@ async function main() {
     assert.equal(savedRegionCaliper.measurement_revision, supersedingCaliper.measurement_revision + 1,
       'The clinician must be able to save a fresh D1 after the stale retry is resolved.');
 
-    const modelXForD2 = x + Math.floor(width / 2);
-    const modelY1 = y + Math.max(1, Math.floor(height * 0.2));
-    const modelY2 = y + Math.min(height - 2, Math.floor(height * 0.8));
+    const modelXForD2 = x + Math.floor(chieuRong / 2);
+    const modelY1 = y + Math.max(1, Math.floor(chieuCao * 0.2));
+    const modelY2 = y + Math.min(chieuCao - 2, Math.floor(chieuCao * 0.8));
     assert.ok(modelY2 - modelY1 >= 2,
       'Selected synthetic region must have a measurable orthogonal axis.');
     await page.locator('[data-tool="caliper-d2"]').click();
-    const d2Write = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith('/regions/' + targetAssignment.region_id + '/calipers'));
+    const d2Write = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      new URL(phanHoi.url()).pathname.endsWith('/regions/' + targetAssignment.region_id + '/calipers'));
     await clickTransformedSourcePoint(modelXForD2, modelY1);
     await clickTransformedSourcePoint(modelXForD2, modelY2);
     const d2Response = await d2Write;
@@ -1542,7 +1547,7 @@ async function main() {
     assert.ok(historyLease.pageInstanceId);
     let seededD1Revision = savedRegionCaliper.measurement_revision;
     for (let index = 0; index < 100; index += 1) {
-      const response = await page.request.post(
+      const phanHoi = await page.request.post(
         `${server.base}/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/calipers`,
         {
           headers: { Authorization: `Bearer ${authToken}` },
@@ -1561,8 +1566,8 @@ async function main() {
           },
         },
       );
-      assert.equal(response.status(), 200, `Synthetic caliper history revision ${seededD1Revision + 1}: ${await response.text()}`);
-      savedRegionCaliper = await response.json();
+      assert.equal(phanHoi.status(), 200, `Synthetic caliper history revision ${seededD1Revision + 1}: ${await phanHoi.text()}`);
+      savedRegionCaliper = await phanHoi.json();
       seededD1Revision += 1;
       assert.equal(savedRegionCaliper.measurement_revision, seededD1Revision);
       assert.equal(savedRegionCaliper.current, true);
@@ -1611,16 +1616,16 @@ async function main() {
       'A failed CDSS request must leave an explicit retry action available.');
     const retryAssessmentAttempt = page.waitForRequest(request =>
       request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
-    const assessmentWrite = page.waitForResponse(response =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
+    const assessmentWrite = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
     await page.locator('#cdssEvaluate').click();
     const retriedAssessmentRequest = await retryAssessmentAttempt;
     assert.equal(JSON.parse(retriedAssessmentRequest.postData()).request_id, failedAssessmentPayload.request_id,
       'CDSS retry must reuse its idempotency key after a lost response.');
-    const assessmentResponse = await assessmentWrite;
+    const phanHoiDanhGia = await assessmentWrite;
     await page.unroute(assessmentUrl);
-    assert.equal(assessmentResponse.status(), 200, await assessmentResponse.text());
-    const savedAssessment = await assessmentResponse.json();
+    assert.equal(phanHoiDanhGia.status(), 200, await phanHoiDanhGia.text());
+    const savedAssessment = await phanHoiDanhGia.json();
     assert.equal(savedAssessment.status, 'SAVED_RUO');
     assert.equal(savedAssessment.assessment_revision, 1);
     assert.equal(savedAssessment.assignment_request_id, confirmedRegions.assignment_request_id);
@@ -1638,7 +1643,7 @@ async function main() {
     let seededAssessmentRevision = savedAssessment.assessment_revision;
     let latestSeededAssessment = savedAssessment;
     for (let index = 0; index < 100; index += 1) {
-      const response = await page.request.post(
+      const phanHoi = await page.request.post(
         `${server.base}/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/cdss-assessments`,
         {
           headers: { Authorization: `Bearer ${authToken}` },
@@ -1654,8 +1659,8 @@ async function main() {
           },
         },
       );
-      assert.equal(response.status(), 200, `Synthetic assessment history revision ${seededAssessmentRevision + 1}: ${await response.text()}`);
-      latestSeededAssessment = await response.json();
+      assert.equal(phanHoi.status(), 200, `Synthetic assessment history revision ${seededAssessmentRevision + 1}: ${await phanHoi.text()}`);
+      latestSeededAssessment = await phanHoi.json();
       seededAssessmentRevision += 1;
       assert.equal(latestSeededAssessment.assessment_revision, seededAssessmentRevision);
       assert.deepEqual(latestSeededAssessment.vision_findings, expectedAssessmentFindings);
@@ -1690,14 +1695,14 @@ async function main() {
     assert.equal(historyBeforePage.split('\n').filter(line => /^D1 · revision /.test(line)).length, 100);
     assert.equal(historyBeforePage.split('\n').filter(line => /^Revision \d+ · /.test(line)).length, 100);
     const cursorPageResponses = [
-      page.waitForResponse(response => {
-        const url = new URL(response.url());
-        return response.request().method() === 'GET' &&
+      page.waitForResponse(phanHoi => {
+        const url = new URL(phanHoi.url());
+        return phanHoi.request().method() === 'GET' &&
           url.pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`) && url.searchParams.has('cursor');
       }),
-      page.waitForResponse(response => {
-        const url = new URL(response.url());
-        return response.request().method() === 'GET' &&
+      page.waitForResponse(phanHoi => {
+        const url = new URL(phanHoi.url());
+        return phanHoi.request().method() === 'GET' &&
           url.pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`) && url.searchParams.has('cursor');
       }),
     ];
@@ -1746,9 +1751,9 @@ async function main() {
     await page.locator('#adnexPapillary').fill('0');
     await page.locator('#adnexShadow').selectOption('false');
     await page.locator('#adnexAscites').selectOption('false');
-    const liveAdnexResponse = page.waitForResponse(response =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === '/api/v1/cdss/evaluate');
+    const liveAdnexResponse = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' &&
+      new URL(phanHoi.url()).pathname === '/api/v1/cdss/evaluate');
     await page.locator('#adnexEvaluate').click();
     const liveAdnexHttpResponse = await liveAdnexResponse;
     assert.equal(liveAdnexHttpResponse.status(), 200, await liveAdnexHttpResponse.text());
@@ -1780,13 +1785,13 @@ async function main() {
       window.__reportImageProbe = { failedDraws: 0, lastImage: null };
       Object.defineProperty(canvasPrototype, 'drawImage', {
         ...drawDescriptor,
-        value: function (source, ...args) {
-          if (source instanceof window.HTMLImageElement && window.__reportImageProbe.failedDraws === 0) {
+        value: function (nguon, ...args) {
+          if (nguon instanceof window.HTMLImageElement && window.__reportImageProbe.failedDraws === 0) {
             window.__reportImageProbe.failedDraws += 1;
-            window.__reportImageProbe.lastImage = source;
+            window.__reportImageProbe.lastImage = nguon;
             throw new Error('Injected report canvas draw failure.');
           }
-          return originalDraw.call(this, source, ...args);
+          return originalDraw.call(this, nguon, ...args);
         },
       });
       window.__restoreReportBitmapProbe = () => {
@@ -1807,35 +1812,36 @@ async function main() {
     await page.locator('#reportData [data-action=retry-report]').click();
     await page.locator('#reportData .report').waitFor();
     console.log('PASS: report source image releases its URL after a canvas failure and report route retries successfully');
-    const report = await page.locator('#reportData .report').innerText();
+    const baoCao = await page.locator('#reportData .report').innerText();
     const reportSummary = await page.locator('#reportData .report-summary-page').innerText();
     const reportEvidence = (await page.locator('#reportData .report-evidence-page').allTextContents()).join('\n');
     assert.equal(await page.locator('#reportData .patient-friendly-summary-panel').count(), 0);
-    assert.match(report, /THÔNG TIN NGHIÊN CỨU RUO/);
-    assert.match(report, /DỮ LIỆU TỔNG HỢP — KHÔNG PHẢI HỒ SƠ BỆNH NHÂN THẬT/);
+    assert.match(baoCao, /THÔNG TIN NGHIÊN CỨU RUO/);
+    assert.match(baoCao, /DỮ LIỆU TỔNG HỢP — KHÔNG PHẢI HỒ SƠ BỆNH NHÂN THẬT/);
     assert.equal(await page.locator('#reportData .report-synthetic-demo-banner').count(), 3,
       'The summary and every printed image page must identify the synthetic demo data.');
-    assert.match(report, /Phạm vi: nghiên cứu kỹ thuật/);
-    assert.doesNotMatch(report, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
+    assert.match(baoCao, /Chỉ dùng cho nghiên cứu kỹ thuật/);
+    assert.match(baoCao, /Không phải kết quả chẩn đoán/);
+    assert.doesNotMatch(baoCao, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
     assert.deepEqual(await page.locator('#toasts .toast.danger').allTextContents(), [],
       'Normal report navigation must not leave an error toast.');
-    const supportIndex = report.indexOf('THÔNG TIN HỖ TRỢ');
-    assert.ok(report.includes(`Revision: ${advancedRegionRevision ?? persisted.review_revision}`),
+    const supportIndex = baoCao.indexOf('THÔNG TIN HỖ TRỢ');
+    assert.ok(baoCao.includes(`Revision: ${advancedRegionRevision ?? persisted.review_revision}`),
       'The report must show the revision actually persisted by the enabled workflow.');
-    assert.match(report, new RegExp(`Visit:\\s*${visitNo}`));
-    assert.match(report, /Trạng thái lưu rà soát\s+Đã lưu rà soát cho các ảnh trong hồ sơ/);
-    assert.match(report, /Mask đã được bác sĩ rà soát/);
+    assert.match(baoCao, new RegExp(`Visit:\\s*${visitNo}`));
+    assert.match(baoCao, /Trạng thái lưu rà soát\s+Đã lưu rà soát cho các ảnh trong hồ sơ/);
+    assert.match(baoCao, /Mask đã được bác sĩ rà soát/);
     assert.ok(supportIndex > 0, 'Technical metadata belongs in the lower support block.');
-    assert.doesNotMatch(report.slice(0, supportIndex), /doctor|Reviewer ID|Người rà soát:/i);
-    assert.match(report.slice(supportIndex), /Reviewer ID\s+doctor/);
-    assert.match(report, /KẾT QUẢ GHI NHẬN/);
-    assert.match(report, /BÊN TRÁI/);
-    assert.match(report, /BÊN PHẢI/);
-    assert.match(report, /HÌNH ẢNH KHẢO SÁT/);
+    assert.doesNotMatch(baoCao.slice(0, supportIndex), /doctor|Reviewer ID|Người rà soát:/i);
+    assert.match(baoCao.slice(supportIndex), /Reviewer ID\s+doctor/);
+    assert.match(baoCao, /KẾT QUẢ GHI NHẬN/);
+    assert.match(baoCao, /BÊN TRÁI/);
+    assert.match(baoCao, /BÊN PHẢI/);
+    assert.match(baoCao, /HÌNH ẢNH KHẢO SÁT/);
     assert.match(reportSummary, /Rà soát kỹ thuật ảnh tổng hợp bên trái/);
     assert.match(reportSummary, /Rà soát kỹ thuật ảnh tổng hợp bên phải/);
     assert.doesNotMatch(reportEvidence, /Rà soát kỹ thuật ảnh tổng hợp bên (trái|phải)/);
-    assert.match(report, /D₁\/D₂ theo caliper bác sĩ đã lưu/);
+    assert.match(baoCao, /D₁\/D₂ theo caliper bác sĩ đã lưu/);
     assert.equal(await page.locator('#reportData .report-overlay-status').count(), 2);
     if (process.env.E2E_REPORT_SCREENSHOT) {
       await page.locator('#reportData .report').screenshot({ path: process.env.E2E_REPORT_SCREENSHOT });

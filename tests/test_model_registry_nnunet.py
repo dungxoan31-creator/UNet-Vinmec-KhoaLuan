@@ -71,11 +71,11 @@ def test_nnunet_load_weights_and_predict_real_checkpoint():
     assert "processing_time_ms" in result
     assert result["model_name"] == "nnunet_2d"
 
-    mask = result["mask"]
-    assert isinstance(mask, np.ndarray)
-    assert mask.shape == (512, 512)
-    assert mask.dtype == np.uint8
-    assert set(np.unique(mask)).issubset({0, 1})
+    mat_na = result["mask"]
+    assert isinstance(mat_na, np.ndarray)
+    assert mat_na.shape == (512, 512)
+    assert mat_na.dtype == np.uint8
+    assert set(np.unique(mat_na)).issubset({0, 1})
     assert isinstance(result["confidence"], float)
     assert 0.0 <= result["confidence"] <= 1.0
     assert result["processing_time_ms"] >= 0

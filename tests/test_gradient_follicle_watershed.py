@@ -15,7 +15,7 @@ def _create_synthetic_two_follicles_with_septum() -> tuple[np.ndarray, np.ndarra
     Returns (img_gray, binary_mask).
     """
     img = np.full((100, 100), 100, dtype=np.uint8)
-    mask = np.zeros((100, 100), dtype=np.uint8)
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
 
     # Left follicle (center (50, 30), radius 16)
     yy, xx = np.ogrid[:100, :100]
@@ -30,20 +30,20 @@ def _create_synthetic_two_follicles_with_septum() -> tuple[np.ndarray, np.ndarra
     img[right_follicle] = 25
 
     # Combined mask (e.g. segmentation model segmented both together across the thin 4px bridge)
-    mask[left_follicle | right_follicle] = 1
+    mat_na[left_follicle | right_follicle] = 1
     # Bridge between them (x from 45 to 55, y from 47 to 53)
-    mask[47:54, 45:56] = 1
+    mat_na[47:54, 45:56] = 1
 
     # In the image, the septum between them is bright hyperechoic tissue
     img[45:56, 48:52] = 210
 
-    return img, mask
+    return img, mat_na
 
 
 def test_baseline_separate_and_count_follicles_unchanged():
     """Baseline function signature and return schema must remain identical."""
-    img_gray, mask = _create_synthetic_two_follicles_with_septum()
-    res = separate_and_count_follicles(mask, pixel_spacing_mm=None)
+    img_gray, mat_na = _create_synthetic_two_follicles_with_septum()
+    res = separate_and_count_follicles(mat_na, pixel_spacing_mm=None)
     assert "count" in res
     assert "diameters_px" in res
     assert "items" in res
@@ -54,8 +54,8 @@ def test_baseline_separate_and_count_follicles_unchanged():
 
 def test_gradient_watershed_with_gray_image():
     """Gradient-guided watershed separates touching compartments using intensity ridge."""
-    img_gray, mask = _create_synthetic_two_follicles_with_septum()
-    res = separate_and_count_follicles_gradient(mask, img_gray=img_gray, pixel_spacing_mm=0.1)
+    img_gray, mat_na = _create_synthetic_two_follicles_with_septum()
+    res = separate_and_count_follicles_gradient(mat_na, img_gray=img_gray, pixel_spacing_mm=0.1)
 
     assert res["gradient_guided"] is True
     assert res["method"] == "gradient_watershed"
@@ -70,8 +70,8 @@ def test_gradient_watershed_with_gray_image():
 
 def test_gradient_watershed_fallback_when_gray_missing():
     """When img_gray is None, fallback gracefully to baseline method without error."""
-    _, mask = _create_synthetic_two_follicles_with_septum()
-    res = separate_and_count_follicles_gradient(mask, img_gray=None, pixel_spacing_mm=None)
+    _, mat_na = _create_synthetic_two_follicles_with_septum()
+    res = separate_and_count_follicles_gradient(mat_na, img_gray=None, pixel_spacing_mm=None)
 
     assert res["gradient_guided"] is False
     assert res["method"] == "baseline_distance_transform"
@@ -83,9 +83,9 @@ def test_gradient_watershed_fallback_when_gray_missing():
 def test_gradient_watershed_empty_mask():
     """Empty mask returns zero counts cleanly."""
     img_gray = np.zeros((100, 100), dtype=np.uint8)
-    mask = np.zeros((100, 100), dtype=np.uint8)
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
 
-    res = separate_and_count_follicles_gradient(mask, img_gray=img_gray, pixel_spacing_mm=0.1)
+    res = separate_and_count_follicles_gradient(mat_na, img_gray=img_gray, pixel_spacing_mm=0.1)
     assert res["count"] == 0
     assert res["count_in_range"] == 0
     assert res["diameters_px"] == []
@@ -94,8 +94,8 @@ def test_gradient_watershed_empty_mask():
 
 def test_gradient_watershed_uncalibrated_suppression():
     """When pixel_spacing_mm is None, millimeter metrics and PCOS range counts are None."""
-    img_gray, mask = _create_synthetic_two_follicles_with_septum()
-    res = separate_and_count_follicles_gradient(mask, img_gray=img_gray, pixel_spacing_mm=None)
+    img_gray, mat_na = _create_synthetic_two_follicles_with_septum()
+    res = separate_and_count_follicles_gradient(mat_na, img_gray=img_gray, pixel_spacing_mm=None)
 
     assert res["count"] >= 1
     assert res["count_in_range"] is None

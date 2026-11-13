@@ -1,8 +1,10 @@
-export function getReportShortcutHash(event, studyId) {
+export function getReportShortcutHash(event, studyId, reviewRevision) {
   if (
     !event ||
     typeof studyId !== "string" ||
     !studyId ||
+    !Number.isSafeInteger(reviewRevision) ||
+    reviewRevision < 0 ||
     String(event.key).toLowerCase() !== "p" ||
     !(event.ctrlKey || event.metaKey) ||
     event.shiftKey ||
@@ -18,7 +20,7 @@ export function getReportShortcutHash(event, studyId) {
   )
     return null;
 
-  return `#report/${encodeURIComponent(studyId)}?print=1`;
+  return `#report/${encodeURIComponent(studyId)}?print=1&revision=${reviewRevision}`;
 }
 
 export function isOverlayToggleShortcut(event) {

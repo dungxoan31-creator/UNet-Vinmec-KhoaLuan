@@ -69,8 +69,8 @@ def load_synthetic_demo_configuration(project_root: str | Path, data_dir: str | 
         if fixture.suffix.lower() not in _ALLOWED_SUFFIXES:
             continue
         digest = hashlib.sha256()
-        with fixture.open("rb") as source:
-            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        with fixture.open("rb") as nguon:
+            for chunk in iter(lambda: nguon.read(1024 * 1024), b""):
                 digest.update(chunk)
         fixture_hash = digest.hexdigest()
         if fixture_hash in _TRUSTED_SYNTHETIC_FIXTURE_SHA256:

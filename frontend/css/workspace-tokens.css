@@ -38,8 +38,8 @@
   --radius-xl: 16px;
   --topbar-height: 72px;
   --sidebar-width: 240px;
-  --statusbar-height: 36px;
-  --notice-stack-height: 36px;
+  --statusbar-height: 0px;
+  --notice-stack-height: 0px;
   --sheet-inset: 0px;
   --content-gutter: 24px;
   --viewer-surface: #12161a;

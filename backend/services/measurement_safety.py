@@ -37,19 +37,19 @@ def prediction_measurements_match_calibration(measurements, calibration, provena
     if not isinstance(measurements, dict) or not isinstance(calibration, dict):
         return False
     provenance = provenance if isinstance(provenance, dict) else {}
-    source = calibration.get("calibration_source")
+    nguon = calibration.get("calibration_source")
     expected_spacing = calibration.get("pixel_spacing_mm")
     recorded_spacing = provenance.get("pixel_spacing_mm")
     if (
         calibration.get("calibrated") is not True
-        or source not in TRUSTED_CALIBRATION_SOURCES
+        or nguon not in TRUSTED_CALIBRATION_SOURCES
         or measurements.get("calibrated") is not True
-        or measurements.get("calibration_source") != source
+        or measurements.get("calibration_source") != nguon
         or not is_finite_physical_value(expected_spacing)
         or not is_finite_physical_value(recorded_spacing)
     ):
         return False
-    if provenance.get("calibration_source") not in (None, source):
+    if provenance.get("calibration_source") not in (None, nguon):
         return False
     try:
         if not math.isclose(

@@ -31,10 +31,10 @@ def main():
     importers = defaultdict(set)
     routes, errors, signals = [], [], []
     resources = []
-    for path, source in sources.items():
+    for path, nguon in sources.items():
         if path.endswith(".py"):
             try:
-                tree = ast.parse(source)
+                tree = ast.parse(nguon)
                 current = path[:-3].replace("/", ".").split(".")
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
@@ -61,12 +61,12 @@ def main():
             except SyntaxError as exc:
                 errors.append({"path": path, "line": exc.lineno, "error": exc.msg})
         if path.endswith((".js", ".mjs", ".cjs", ".html", ".css")):
-            for match in re.finditer(r'''(?:from\s*|import\s*|src=|href=|url\(|new URL\(|new Worker\()\s*["']([^"']+)["']''', source):
+            for match in re.finditer(r'''(?:from\s*|import\s*|src=|href=|url\(|new URL\(|new Worker\()\s*["']([^"']+)["']''', nguon):
                 ref = match[1].split("?")[0]
                 target = ((ROOT / path).parent / ref).resolve() if ref.startswith(".") else ROOT / "frontend" / ref.removeprefix("/static/")
                 if target.is_relative_to(ROOT) and target.relative_to(ROOT).as_posix() in sources:
                     edges[path].add(target.relative_to(ROOT).as_posix())
-        for number, line in enumerate(source.splitlines(), 1):
+        for number, line in enumerate(nguon.splitlines(), 1):
             if re.search(r"\bTODO\b|\bFIXME\b|NotImplementedError|status_code=501", line):
                 signals.append({"file": path, "line": number, "review": "stub/guard signal; requires manual interpretation"})
 
@@ -84,14 +84,14 @@ def main():
     for origin, destinations in edges.items():
         for destination in destinations:
             inbound[destination].append(origin)
-    for path, source in sources.items():
-        role = "runtime_config" if path in ROOT_CONFIG else path.split("/")[0]
+    for path, nguon in sources.items():
+        vai_tro = "runtime_config" if path in ROOT_CONFIG else path.split("/")[0]
         # Category 6 deliberately leaves runtime claims unassigned. The manually
         # verified subsystem matrix is authoritative for categories 1–5.
         resources.append({
-            "path": path, "lines": len(source.splitlines()),
+            "path": path, "lines": len(nguon.splitlines()),
             "sha256": hashlib.sha256((ROOT / path).read_bytes()).hexdigest(),
-            "source_role": role, "static_product_reachable": path in production,
+            "source_role": vai_tro, "static_product_reachable": path in production,
             "imported_by": sorted(inbound[path]), "imports": sorted(edges[path]),
             "classification": "6: potential value; manual subsystem classification in report",
             "runtime_verified": False,

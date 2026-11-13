@@ -1,4 +1,4 @@
-import { state, role } from "./state.js";
+import { state, hasRole } from "./state.js";
 import { request, protectedImage } from "./api.js";
 import { getCasesPage } from "./cases.js";
 import { patientRecordLabel } from "./patient-labels.js";
@@ -18,7 +18,7 @@ import {
 import { statusLabels } from "./i18n.js";
 
 export async function renderWorklist(root) {
-  const r = role(),
+  const isDoctor = hasRole("DOCTOR"),
     identity = state.user.id,
     responsiveView = window.matchMedia("(max-width: 620px)");
   const active = () => root.isConnected && identity === state.user?.id;
@@ -38,13 +38,13 @@ export async function renderWorklist(root) {
     pageHead(
       "Danh sách ca",
       "Theo dõi danh sách ca khảo sát và tiếp tục rà soát đã lưu.",
-      r === "BS" ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : "",
+      isDoctor ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : "",
     ) +
     `<p class="muted">Danh sách ca khảo sát trong phạm vi tài khoản.</p>
         <div class="filters"><input id="caseSearch" type="search" placeholder="Mã ca, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Mọi trạng thái</option>${Object.entries(
           statusLabels,
         )
-          .map(([key, label]) => `<option value="${key}">${label}</option>`)
+          .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
             "",
           )}</select><input id="caseDate" type="date" aria-label="Ngày khảo sát">${button("Lưu bộ lọc", "save-filter")}${button("Làm mới", "refresh-cases")}</div>
@@ -62,21 +62,21 @@ export async function renderWorklist(root) {
     const alt = `Ảnh ${side === "L" ? "trái" : "phải"} của ${c.study_code || c.study_id}`;
     return `<span class="case-thumb"><span>${side === "L" ? "T" : "P"}</span>${i ? `<span class="case-thumb-placeholder" data-thumb="${esc(i.image_id)}" data-thumb-alt="${esc(alt)}" aria-hidden="true"></span>` : '<span aria-label="Chưa có ảnh">—</span>'}</span>`;
   };
-  const loadThumbnail = (imageId) => {
-    let pending = thumbnailUrls.get(imageId);
+  const loadThumbnail = (maAnh) => {
+    let pending = thumbnailUrls.get(maAnh);
     if (!pending) {
       pending = protectedImage(
-        "/api/images/" + encodeURIComponent(imageId) + "/source.png",
+        "/api/images/" + encodeURIComponent(maAnh) + "/source.png",
       )
         .then((url) => {
           urls.push(url);
           return url;
         })
         .catch((error) => {
-          thumbnailUrls.delete(imageId);
+          thumbnailUrls.delete(maAnh);
           throw error;
         });
-      thumbnailUrls.set(imageId, pending);
+      thumbnailUrls.set(maAnh, pending);
     }
     return pending;
   };
@@ -88,20 +88,19 @@ export async function renderWorklist(root) {
       ["study_date", "Ngày khảo sát"],
     ]
       .map(
-        ([key, label]) =>
-          `<th>${key === "images" ? label : `<button class="sort-button" data-sort="${key}">${label}${sort === key ? (direction === "asc" ? " ↑" : " ↓") : ""}</button>`}</th>`,
+        ([key, nhan]) =>
+          `<th>${key === "images" ? nhan : `<button class="sort-button" data-sort="${key}">${nhan}${sort === key ? (direction === "asc" ? " ↑" : " ↓") : ""}</button>`}</th>`,
       )
       .join("")}<th></th></tr></thead><tbody>${rows
       .map(
         (c) =>
-          `<tr><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small><small>Visit No ${esc(c.visit_no || "Chưa cấp")}</small></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.status)}</td><td>${esc(c.study_date || "—")}</td><td><a class="btn small" href="#${r === "TK" && c.status === "SIGNED_PRELIM" ? "approval" : "viewer"}/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`,
+          `<tr><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small><small>Visit No ${esc(c.visit_no || "Chưa cấp")}</small></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.status)}</td><td>${esc(c.study_date || "—")}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`,
       )
       .join("")}</tbody></table></div>`;
   const renderGrid = () =>
     `<div class="worklist-grid" role="list">${rows
       .map((c) => {
-        const openRoute =
-          r === "TK" && c.status === "SIGNED_PRELIM" ? "approval" : "viewer";
+        const openRoute = "viewer";
         return `<article class="worklist-grid-card" data-worklist-card="${esc(c.study_id)}" role="listitem"><div class="worklist-grid-card-head">${badge(c.status)}</div><a class="worklist-grid-open" href="#${openRoute}/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.study_code || c.study_id)}"><div class="case-thumbs worklist-grid-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div><strong>${esc(c.study_code || c.study_id)}</strong><small>${esc(patientRecordLabel(c))}</small><small>Visit No ${esc(c.visit_no || "Chưa cấp")}</small></a><dl class="worklist-grid-meta"><div><dt>Ngày khảo sát</dt><dd>${esc(c.study_date || "—")}</dd></div></dl></article>`;
       })
       .join("")}</div>`;
@@ -149,12 +148,12 @@ export async function renderWorklist(root) {
         try {
           const url = await loadThumbnail(placeholder.dataset.thumb);
           if (active() && placeholder.isConnected) {
-            const image = document.createElement("img");
-            image.dataset.thumb = placeholder.dataset.thumb;
-            image.alt = placeholder.dataset.thumbAlt;
-            image.loading = "lazy";
-            image.src = url;
-            placeholder.replaceWith(image);
+            const anh = document.createElement("img");
+            anh.dataset.thumb = placeholder.dataset.thumb;
+            anh.alt = placeholder.dataset.thumbAlt;
+            anh.loading = "lazy";
+            anh.src = url;
+            placeholder.replaceWith(anh);
           }
         } catch {
           if (placeholder.isConnected) {

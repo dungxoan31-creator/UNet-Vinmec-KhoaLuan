@@ -44,17 +44,17 @@ def _case_database(tmp_path, image_paths, monkeypatch):
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, autoflush=False)
     with sessions() as db:
-        patient = PatientModel(id="patient-1", anonymized_pid="PID-1")
-        study = StudyModel(id="study-1", patient=patient, study_date="2026-10-18")
+        benh_nhan = PatientModel(id="patient-1", anonymized_pid="PID-1")
+        study = StudyModel(id="study-1", patient=benh_nhan, study_date="2026-10-18")
         db.add(study)
         db.flush()
-        for index, path in enumerate(image_paths):
+        for index, duong_dan in enumerate(image_paths):
             db.add(
                 ImageModel(
                     id=f"image-{index}",
                     study_id=study.id,
-                    filename=Path(path).name,
-                    raw_path=str(path),
+                    filename=Path(duong_dan).name,
+                    raw_path=str(duong_dan),
                 )
             )
         db.commit()
@@ -72,9 +72,9 @@ def _delete_case(study_id, db):
 def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "image.png"
-    image.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "image.png"
+    anh.write_bytes(b"image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -103,7 +103,7 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
                 .count()
                 == 0
             )
-        assert image.exists()
+        assert anh.exists()
         assert runtime_queue.read_text(encoding="utf-8") == sample
         assert legacy_queue.read_text(encoding="utf-8") == sample
     finally:
@@ -113,9 +113,9 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
 def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "image.png"
-    image.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "image.png"
+    anh.write_bytes(b"image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     try:
         with sessions() as db:
             def fail_commit():
@@ -133,7 +133,7 @@ def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path
             assert db.get(StudyModel, study_id) is not None
             assert db.query(ImageModel).filter_by(study_id=study_id).count() == 1
             assert db.query(AuditLogModel).filter_by(action_type="CLINICAL_CASE_DELETE").count() == 0
-        assert image.exists()
+        assert anh.exists()
     finally:
         engine.dispose()
 
@@ -141,9 +141,9 @@ def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path
 def test_delete_commit_acknowledgement_failure_reconciles_persisted_delete(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "image.png"
-    image.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "image.png"
+    anh.write_bytes(b"image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -172,7 +172,7 @@ def test_delete_commit_acknowledgement_failure_reconciles_persisted_delete(tmp_p
         assert result["active_learning_cleanup"] == "COMPLETE"
         assert result["file_cleanup"] == "COMPLETE"
         assert result["active_learning_cleanup"] == "COMPLETE"
-        assert not image.exists()
+        assert not anh.exists()
         assert runtime_queue.read_text(encoding="utf-8") == ""
         assert legacy_queue.read_text(encoding="utf-8") == ""
         assert not list(tmp_path.glob("*active-learning.jsonl.*.bak"))
@@ -207,15 +207,15 @@ def test_delete_never_removes_file_outside_upload_directory(tmp_path, monkeypatc
 def test_delete_removes_owned_upload_after_database_commit(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "image.png"
-    image.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "image.png"
+    anh.write_bytes(b"image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     try:
         with sessions() as db:
             result = _delete_case(study_id, db)
         assert result["status"] == "SUCCESS"
         assert result["file_cleanup"] == "COMPLETE"
-        assert not image.exists()
+        assert not anh.exists()
         with sessions() as db:
             pending_model = getattr(importlib.import_module("backend.db.database"), "PendingFileDeletionModel")
             assert db.query(pending_model).count() == 0
@@ -226,9 +226,9 @@ def test_delete_removes_owned_upload_after_database_commit(tmp_path, monkeypatch
 def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "reviewed.png"
-    image.write_bytes(b"reviewed image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "reviewed.png"
+    anh.write_bytes(b"reviewed image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -251,18 +251,18 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
     )
     try:
         with sessions() as db:
-            review = ReviewModel(
+            ban_xem_xet = ReviewModel(
                 id="review-0",
                 image_id="image-0",
                 prediction_id=None,
                 doctor_action="MODIFIED",
                 verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [262144]},
             )
-            db.add(review)
+            db.add(ban_xem_xet)
             db.flush()
             db.add(
                 ActiveLearningQueueModel(
-                    review_id=review.id,
+                    review_id=ban_xem_xet.id,
                     study_id=study_id,
                     image_id="image-0",
                     prediction_id=None,
@@ -286,7 +286,7 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
         assert runtime_queue.read_text(encoding="utf-8").splitlines() == [
             '{"image_id":"runtime-another-case-image","actor_id":"doctor"}'
         ]
-        assert not image.exists()
+        assert not anh.exists()
     finally:
         engine.dispose()
 
@@ -294,9 +294,9 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
 def test_delete_rolls_back_if_active_learning_export_cleanup_fails(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "reviewed.png"
-    image.write_bytes(b"reviewed image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "reviewed.png"
+    anh.write_bytes(b"reviewed image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     from backend.services import review_service
 
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
@@ -329,7 +329,7 @@ def test_delete_rolls_back_if_active_learning_export_cleanup_fails(tmp_path, mon
             assert db.get(StudyModel, study_id) is not None
             assert db.query(ImageModel).filter_by(study_id=study_id).count() == 1
             assert db.query(AuditLogModel).filter_by(action_type="CLINICAL_CASE_DELETE").count() == 0
-        assert image.exists()
+        assert anh.exists()
         assert runtime_queue.read_text(encoding="utf-8") == sample
         assert legacy_queue.read_text(encoding="utf-8") == sample
     finally:
@@ -339,13 +339,13 @@ def test_delete_rolls_back_if_active_learning_export_cleanup_fails(tmp_path, mon
 def test_delete_records_retry_when_owned_upload_cannot_be_removed(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "locked-image.png"
-    image.write_bytes(b"image")
-    engine, sessions, study_id = _case_database(tmp_path, [image], monkeypatch)
+    anh = upload_dir / "locked-image.png"
+    anh.write_bytes(b"image")
+    engine, sessions, study_id = _case_database(tmp_path, [anh], monkeypatch)
     real_unlink = Path.unlink
 
     def deny_image_unlink(path, *args, **kwargs):
-        if path == image.resolve():
+        if path == anh.resolve():
             raise PermissionError("file is locked")
         return real_unlink(path, *args, **kwargs)
 
@@ -356,19 +356,19 @@ def test_delete_records_retry_when_owned_upload_cannot_be_removed(tmp_path, monk
 
         assert result["status"] == "SUCCESS"
         assert result["file_cleanup"] == "PENDING"
-        assert image.exists()
+        assert anh.exists()
         with sessions() as db:
             assert db.get(StudyModel, study_id) is None
             pending_model = getattr(importlib.import_module("backend.db.database"), "PendingFileDeletionModel")
             pending = db.query(pending_model).one()
-            assert pending.relative_path == image.relative_to(upload_dir).as_posix()
+            assert pending.relative_path == anh.relative_to(upload_dir).as_posix()
 
         monkeypatch.setattr(Path, "unlink", real_unlink)
         deletion_service = importlib.import_module("backend.services.file_deletion_service")
         with sessions() as db:
             deletion_service.retry_pending_file_deletions(db, upload_dir)
 
-        assert not image.exists()
+        assert not anh.exists()
         with sessions() as db:
             assert db.query(pending_model).count() == 0
     finally:
@@ -401,8 +401,8 @@ def test_retry_is_idempotent_when_outbox_commit_fails_after_unlink(tmp_path):
     deletion_service = importlib.import_module("backend.services.file_deletion_service")
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
-    image = upload_dir / "retry-image.png"
-    image.write_bytes(b"image")
+    anh = upload_dir / "retry-image.png"
+    anh.write_bytes(b"image")
     engine = create_engine(f"sqlite:///{tmp_path / 'retry-commit.sqlite3'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, autoflush=False)
@@ -410,7 +410,7 @@ def test_retry_is_idempotent_when_outbox_commit_fails_after_unlink(tmp_path):
         with sessions() as db:
             db.add(
                 database.PendingFileDeletionModel(
-                    id="retry-image", relative_path=image.name
+                    id="retry-image", relative_path=anh.name
                 )
             )
             db.commit()
@@ -423,13 +423,13 @@ def test_retry_is_idempotent_when_outbox_commit_fails_after_unlink(tmp_path):
 
             db.commit = fail_commit
             assert deletion_service.retry_pending_file_deletions(db, upload_dir) is True
-            assert not image.exists()
+            assert not anh.exists()
             db.commit = real_commit
 
         with sessions() as db:
             assert deletion_service.retry_pending_file_deletions(db, upload_dir) is False
             assert db.query(database.PendingFileDeletionModel).count() == 0
-        assert not image.exists()
+        assert not anh.exists()
     finally:
         engine.dispose()
 
@@ -477,38 +477,38 @@ def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path
 
 def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
-    image_path = upload_dir / "image.png"
-    engine, sessions, study_id = _case_database(tmp_path, [image_path], monkeypatch)
-    image_path.write_bytes(b"test image")
+    duong_dan_anh = upload_dir / "image.png"
+    engine, sessions, study_id = _case_database(tmp_path, [duong_dan_anh], monkeypatch)
+    duong_dan_anh.write_bytes(b"test image")
     try:
         with sessions() as db:
-            prediction = PredictionModel(
+            du_doan = PredictionModel(
                 id="prediction-1",
                 image_id="image-0",
                 raw_mask_rle={"size": [1, 1], "counts": [1]},
                 measurements={},
             )
-            db.add(prediction)
+            db.add(du_doan)
             db.flush()
-            review = ReviewModel(
+            ban_xem_xet = ReviewModel(
                 id="review-1",
                 image_id="image-0",
-                prediction_id=prediction.id,
+                prediction_id=du_doan.id,
                 verified_mask_rle={"size": [1, 1], "counts": [1]},
             )
-            db.add(review)
+            db.add(ban_xem_xet)
             db.commit()
-            prediction_id = prediction.id
-            review_id = review.id
+            ma_du_doan = du_doan.id
+            ma_ban_xem_xet = ban_xem_xet.id
 
             result = _delete_case(study_id, db)
 
             assert result["status"] == "SUCCESS"
             assert db.get(StudyModel, study_id) is None
             assert db.get(ImageModel, "image-0") is None
-            assert db.get(PredictionModel, prediction_id) is None
-            assert db.get(ReviewModel, review_id) is None
-        assert not image_path.exists()
+            assert db.get(PredictionModel, ma_du_doan) is None
+            assert db.get(ReviewModel, ma_ban_xem_xet) is None
+        assert not duong_dan_anh.exists()
     finally:
         engine.dispose()
 

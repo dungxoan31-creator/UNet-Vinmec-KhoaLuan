@@ -6,9 +6,9 @@ export function createIntakeSession(currentIdentity) {
   const active = () => !disposed && currentIdentity() === identity;
   return {
     active,
-    select(side, file) {
+    select(side, tep) {
       slots.get(side)?.controller.abort();
-      const selection = { file, controller: new AbortController() };
+      const selection = { file: tep, controller: new AbortController() };
       slots.set(side, selection);
       return {
         signal: selection.controller.signal,
@@ -27,22 +27,22 @@ export function createIntakeSession(currentIdentity) {
   };
 }
 
-export function planBilateralDrop(files, suggest) {
-  const hints = files.map(file => suggest(file.name));
+export function planBilateralDrop(danhSachTep, suggest) {
+  const hints = danhSachTep.map(tep => suggest(tep.name));
   const distinct = hints.length === 2 && hints.includes("L") && hints.includes("R");
-  return files.map((file, index) => ({
-    file,
+  return danhSachTep.map((tep, index) => ({
+    file: tep,
     side: distinct ? hints[index] : index === 0 ? "L" : "R",
     needsConfirmation: !distinct,
   }));
 }
 
-export function intakeSidesReady(files, confirmed, unavailableStatus) {
+export function intakeSidesReady(danhSachTep, confirmed, unavailableStatus) {
   const sides = ["L", "R"];
-  const imageSides = sides.filter((side) => Boolean(files?.[side]));
+  const imageSides = sides.filter((side) => Boolean(danhSachTep?.[side]));
   if (imageSides.length === 0) return false;
   return sides.every((side) => {
-    if (files?.[side]) return Boolean(confirmed?.[side]) && !unavailableStatus?.[side];
+    if (danhSachTep?.[side]) return Boolean(confirmed?.[side]) && !unavailableStatus?.[side];
     return ["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(unavailableStatus?.[side]);
   });
 }

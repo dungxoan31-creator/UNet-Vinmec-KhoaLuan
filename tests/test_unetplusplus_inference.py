@@ -22,8 +22,8 @@ def test_unetplusplus_manifest_selects_architecture_and_grayscale_normalization(
     )
 
     assert engine.architecture_name == "U-Net++ (ResNet34 ImageNet)"
-    pixels = torch.tensor([[[[0.449, 0.675]]]])
-    torch.testing.assert_close(engine.prepare_model_input(pixels), torch.tensor([[[[0.0, 1.0]]]]))
+    diem_anh = torch.tensor([[[[0.449, 0.675]]]])
+    torch.testing.assert_close(engine.prepare_model_input(diem_anh), torch.tensor([[[[0.0, 1.0]]]]))
 
 
 def test_horizontal_flip_tta_unflips_and_averages_probabilities(monkeypatch):
@@ -40,15 +40,15 @@ def test_horizontal_flip_tta_unflips_and_averages_probabilities(monkeypatch):
 
     import segmentation_models_pytorch as smp
 
-    model = SequentialLogitModel()
-    monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: model)
+    mo_hinh = SequentialLogitModel()
+    monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: mo_hinh)
     engine = InferenceEngine(device="cpu", architecture="unetplusplus_resnet34", horizontal_flip_tta=True)
     engine.is_model_ready = True
 
     probabilities = engine.forward_probabilities(torch.zeros((1, 1, 1, 2)))
 
     expected = (torch.tensor([0.018, 0.982]) + torch.tensor([0.881, 0.119])) / 2
-    assert model.calls == 2
+    assert mo_hinh.calls == 2
     torch.testing.assert_close(torch.from_numpy(probabilities).flatten(), expected, atol=0.001, rtol=0)
 
 
@@ -65,10 +65,10 @@ def test_horizontal_flip_tta_defaults_off(monkeypatch):
 
     import segmentation_models_pytorch as smp
 
-    model = CaptureModel()
-    monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: model)
+    mo_hinh = CaptureModel()
+    monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: mo_hinh)
     engine = InferenceEngine(device="cpu", architecture="unetplusplus_resnet34")
     engine.is_model_ready = True
     engine.forward_probabilities(torch.zeros((1, 1, 1, 2)))
 
-    assert model.calls == 1
+    assert mo_hinh.calls == 1

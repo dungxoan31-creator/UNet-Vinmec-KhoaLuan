@@ -244,8 +244,8 @@ class TinyUSFM_UnetPlusPlus(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         features = self.encoder(x)
         decoder_output = self.decoder(features)
-        masks = self.segmentation_head(decoder_output)
-        return masks
+        danh_sach_mat_na = self.segmentation_head(decoder_output)
+        return danh_sach_mat_na
 
 
 # ============================================================================
@@ -444,8 +444,8 @@ def main():
     # Benchmark on CPU
     print("\n--> Measuring CPU Latency (ms):")
     cpu_results = {}
-    for name, model, tensor in benchmarks:
-        res = measure_inference_latency(model, tensor, cpu_device, warmup=3, iterations=10)
+    for name, mo_hinh, tensor in benchmarks:
+        res = measure_inference_latency(mo_hinh, tensor, cpu_device, warmup=3, iterations=10)
         cpu_results[name] = res
         print(f"  {name:<42} : {res['mean_ms']:.2f} ± {res['std_ms']:.2f} ms ({res['fps']:.1f} FPS)")
 
@@ -453,8 +453,8 @@ def main():
     cuda_results = {}
     if has_cuda:
         print("\n--> Measuring CUDA Latency (ms) on RTX 3050 Laptop GPU:")
-        for name, model, tensor in benchmarks:
-            res = measure_inference_latency(model, tensor, cuda_device, warmup=10, iterations=50)
+        for name, mo_hinh, tensor in benchmarks:
+            res = measure_inference_latency(mo_hinh, tensor, cuda_device, warmup=10, iterations=50)
             cuda_results[name] = res
             print(f"  {name:<42} : {res['mean_ms']:.2f} ± {res['std_ms']:.2f} ms ({res['fps']:.1f} FPS)")
 

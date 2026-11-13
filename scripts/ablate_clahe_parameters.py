@@ -19,10 +19,10 @@ from backend.services.morphology_extractor import separate_and_count_follicles_g
 
 def run_clahe_ablation():
     case_filenames = ["293.JPG", "34.JPG"]
-    images_dir = REPO_ROOT / "dataset" / "2d" / "images"
-    masks_dir = REPO_ROOT / "dataset" / "2d" / "masks"
-    reports_dir = REPO_ROOT / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
+    thu_muc_anh = REPO_ROOT / "dataset" / "2d" / "images"
+    thu_muc_mat_na = REPO_ROOT / "dataset" / "2d" / "masks"
+    thu_muc_bao_cao = REPO_ROOT / "reports"
+    thu_muc_bao_cao.mkdir(parents=True, exist_ok=True)
 
     clip_limits = [None, 1.0, 2.0, 4.0, 8.0]
     results = {}
@@ -32,19 +32,19 @@ def run_clahe_ablation():
     print("=" * 70)
 
     for fname in case_filenames:
-        img_path = images_dir / fname
+        img_path = thu_muc_anh / fname
         stem = Path(fname).stem
-        mask_path = masks_dir / f"{stem}_binary.PNG"
-        if not mask_path.exists():
-            mask_path = masks_dir / f"{stem}.PNG"
+        duong_dan_mat_na = thu_muc_mat_na / f"{stem}_binary.PNG"
+        if not duong_dan_mat_na.exists():
+            duong_dan_mat_na = thu_muc_mat_na / f"{stem}.PNG"
 
-        if not img_path.exists() or not mask_path.exists():
+        if not img_path.exists() or not duong_dan_mat_na.exists():
             continue
 
         img_bgr = cv2.imread(str(img_path))
         img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-        mask_raw = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        mask_bin = (mask_raw > 0).astype(np.uint8)
+        mat_na_tho = cv2.imread(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
+        mask_bin = (mat_na_tho > 0).astype(np.uint8)
 
         case_results = []
         for clip in clip_limits:
@@ -52,7 +52,7 @@ def run_clahe_ablation():
                 res = separate_and_count_follicles_gradient(
                     mask_bin, img_gray=img_gray, enable_clahe=False, pixel_spacing_mm=0.1
                 )
-                label = "No CLAHE (raw gray)"
+                nhan = "No CLAHE (raw gray)"
             else:
                 res = separate_and_count_follicles_gradient(
                     mask_bin,
@@ -61,19 +61,19 @@ def run_clahe_ablation():
                     clahe_clip_limit=clip,
                     pixel_spacing_mm=0.1,
                 )
-                label = f"CLAHE clip={clip}"
+                nhan = f"CLAHE clip={clip}"
 
             case_results.append({
                 "clip_limit": clip,
-                "label": label,
+                "label": nhan,
                 "follicle_count": res["count"],
                 "count_2_9mm": res["count_in_range"],
             })
-            print(f"[{fname}] {label:<22} -> Count: {res['count']:<3} | 2-9mm: {res['count_in_range']}")
+            print(f"[{fname}] {nhan:<22} -> Count: {res['count']:<3} | 2-9mm: {res['count_in_range']}")
 
         results[fname] = case_results
 
-    out_path = reports_dir / "clahe_ablation_report.json"
+    out_path = thu_muc_bao_cao / "clahe_ablation_report.json"
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(
             {

@@ -70,14 +70,14 @@ def compute_metrics(
     targets: torch.Tensor,
     threshold: float = 0.5,
 ) -> dict[str, torch.Tensor]:
-    predictions = torch.sigmoid(logits) >= threshold
+    danh_sach_du_doan = torch.sigmoid(logits) >= threshold
     truth = targets >= 0.5
-    predictions = predictions.flatten(1)
+    danh_sach_du_doan = danh_sach_du_doan.flatten(1)
     truth = truth.flatten(1)
-    tp = (predictions & truth).sum(1).float()
-    fp = (predictions & ~truth).sum(1).float()
-    fn = (~predictions & truth).sum(1).float()
-    tn = (~predictions & ~truth).sum(1).float()
+    tp = (danh_sach_du_doan & truth).sum(1).float()
+    fp = (danh_sach_du_doan & ~truth).sum(1).float()
+    fn = (~danh_sach_du_doan & truth).sum(1).float()
+    tn = (~danh_sach_du_doan & ~truth).sum(1).float()
     dice_denominator = 2 * tp + fp + fn
     union = tp + fp + fn
     return {
@@ -116,20 +116,20 @@ def evaluate_loader(
     metrics = {k: [] for k in ("dice", "iou", "recall", "precision", "specificity")}
     with torch.no_grad():
         for batch in loader:
-            images = normalize_grayscale(batch["image"].to(device, non_blocking=True))
-            masks = batch["mask"].to(device, non_blocking=True)
+            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
             with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
-                logits = model(images)
+                logits = model(danh_sach_anh)
                 if tta_horizontal_flip:
-                    flipped_logits = model(torch.flip(images, dims=(3,)))
+                    flipped_logits = model(torch.flip(danh_sach_anh, dims=(3,)))
                     logits = (logits + torch.flip(flipped_logits, dims=(3,))) * 0.5
-                loss = criterion(logits, masks)
+                loss = criterion(logits, danh_sach_mat_na)
 
-            batch_size = images.shape[0]
+            batch_size = danh_sach_anh.shape[0]
             total_loss += loss.detach().item() * batch_size
 
-            batch_res = compute_metrics(logits, masks, threshold=threshold)
+            batch_res = compute_metrics(logits, danh_sach_mat_na, threshold=threshold)
             for k, v in batch_res.items():
                 metrics[k].extend(v.float().cpu().tolist())
 
@@ -175,19 +175,17 @@ def run_training(
         "validation_csv_sha256": sha256_file(split_dir / "val.csv"),
         "test_csv_sha256": sha256_file(split_dir / "test.csv"),
     }
-    train_dataset = OvarianUltrasoundDataset(
+    tap_du_lieu_huan_luyen = OvarianUltrasoundDataset(
         str(split_dir / "train.csv"),
         is_train=True,
         seed=seed,
-        rotation_limit=15,
-        elastic_probability=0.0,  # Fast vectorized affine transforms
     )
-    val_dataset = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
-    validate_splits(train_dataset, val_dataset, manifest)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(split_dir / "val.csv"), is_train=False)
+    validate_splits(tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest)
 
     generator = torch.Generator().manual_seed(seed)
     train_loader = DataLoader(
-        train_dataset,
+        tap_du_lieu_huan_luyen,
         batch_size=batch_size,
         shuffle=True,
         num_workers=0,
@@ -195,7 +193,7 @@ def run_training(
         generator=generator,
     )
     val_loader = DataLoader(
-        val_dataset,
+        tap_du_lieu_kiem_dinh,
         batch_size=batch_size,
         shuffle=False,
         num_workers=0,
@@ -204,7 +202,7 @@ def run_training(
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     pretrained_weights = "imagenet" if init_checkpoint is None else None
-    model = build_boosted_model(
+    mo_hinh = build_boosted_model(
         encoder_name=encoder_name,
         attention_type=attention_type,
         pretrained_weights=pretrained_weights,
@@ -213,20 +211,20 @@ def run_training(
     if init_checkpoint is not None and init_checkpoint.is_file():
         print(f"Loading pre-trained checkpoint: {init_checkpoint}", flush=True)
         state_dict = torch.load(init_checkpoint, map_location=device, weights_only=True)
-        model_dict = model.state_dict()
+        model_dict = mo_hinh.state_dict()
         filtered_dict = {k: v for k, v in state_dict.items() if k in model_dict and v.shape == model_dict[k].shape}
         print(f"Loaded {len(filtered_dict)}/{len(model_dict)} tensor layers from pre-trained checkpoint.", flush=True)
         model_dict.update(filtered_dict)
-        model.load_state_dict(model_dict)
+        mo_hinh.load_state_dict(model_dict)
 
     criterion = AdvancedHybridLoss(tversky_weight=0.5, dice_weight=0.3, bce_weight=0.2).to(device)
 
     # Differential Learning Rates
     optimizer = torch.optim.AdamW(
         [
-            {"params": model.encoder.parameters(), "lr": encoder_lr},
-            {"params": model.decoder.parameters(), "lr": decoder_lr},
-            {"params": model.segmentation_head.parameters(), "lr": decoder_lr},
+            {"params": mo_hinh.encoder.parameters(), "lr": encoder_lr},
+            {"params": mo_hinh.decoder.parameters(), "lr": decoder_lr},
+            {"params": mo_hinh.segmentation_head.parameters(), "lr": decoder_lr},
         ],
         weight_decay=1e-4,
     )
@@ -239,7 +237,7 @@ def run_training(
     best_dice = -1.0
     best_epoch = 0
     no_improvement = 0
-    history = []
+    lich_su = []
     started_time = time.perf_counter()
 
     print(
@@ -251,18 +249,18 @@ def run_training(
 
     for epoch in range(1, epochs + 1):
         epoch_start = time.perf_counter()
-        model.train()
+        mo_hinh.train()
         train_loss = 0.0
         train_dices = []
         optimizer.zero_grad(set_to_none=True)
 
         for step, batch in enumerate(train_loader):
-            images = normalize_grayscale(batch["image"].to(device, non_blocking=True))
-            masks = batch["mask"].to(device, non_blocking=True)
+            danh_sach_anh = normalize_grayscale(batch["image"].to(device, non_blocking=True))
+            danh_sach_mat_na = batch["mask"].to(device, non_blocking=True)
 
             with torch.amp.autocast(device_type=device.type, enabled=device.type == "cuda"):
-                logits = model(images)
-                loss = criterion(logits, masks)
+                logits = mo_hinh(danh_sach_anh)
+                loss = criterion(logits, danh_sach_mat_na)
                 loss_scaled = loss / gradient_accumulation_steps
 
             scaler.scale(loss_scaled).backward()
@@ -272,20 +270,20 @@ def run_training(
                 scaler.update()
                 optimizer.zero_grad(set_to_none=True)
 
-            train_loss += loss.detach().item() * images.shape[0]
+            train_loss += loss.detach().item() * danh_sach_anh.shape[0]
             with torch.no_grad():
-                res = compute_metrics(logits.detach(), masks, threshold=0.5)
+                res = compute_metrics(logits.detach(), danh_sach_mat_na, threshold=0.5)
                 train_dices.extend(res["dice"].float().cpu().tolist())
 
         scheduler.step()
         train_stats = {
-            "loss": train_loss / len(train_dataset),
+            "loss": train_loss / len(tap_du_lieu_huan_luyen),
             "dice": statistics.mean(train_dices),
         }
 
         # Fast Validation with AMP FP16
         val_stats = evaluate_loader(
-            model=model,
+            model=mo_hinh,
             loader=val_loader,
             criterion=criterion,
             device=device,
@@ -298,14 +296,14 @@ def run_training(
             best_dice = val_stats["dice"]
             best_epoch = epoch
             no_improvement = 0
-            torch.save(model.state_dict(), best_checkpoint_path)
+            torch.save(mo_hinh.state_dict(), best_checkpoint_path)
         else:
             no_improvement += 1
 
-        torch.save(model.state_dict(), last_checkpoint_path)
+        torch.save(mo_hinh.state_dict(), last_checkpoint_path)
         epoch_duration = round(time.perf_counter() - epoch_start, 2)
 
-        record = {
+        ban_ghi = {
             "epoch": epoch,
             "train": train_stats,
             "validation": val_stats,
@@ -313,8 +311,8 @@ def run_training(
             "is_best": improved,
             "epoch_seconds": epoch_duration,
         }
-        history.append(record)
-        (output_dir / "training_history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        lich_su.append(ban_ghi)
+        (output_dir / "training_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
 
         print(
             f"Epoch {epoch:02d}/{epochs} | Train Loss: {train_stats['loss']:.4f}, Dice: {train_stats['dice']:.4f} | "
@@ -329,10 +327,10 @@ def run_training(
 
     # Final multi-threshold evaluation of the best model with Horizontal-Flip TTA
     print(f"\n--- Loading best model from epoch {best_epoch} for TTA threshold calibration ---", flush=True)
-    model.load_state_dict(torch.load(best_checkpoint_path, map_location=device, weights_only=True))
+    mo_hinh.load_state_dict(torch.load(best_checkpoint_path, map_location=device, weights_only=True))
     threshold_results = {}
     for th in [0.30, 0.35, 0.40, 0.45, 0.50]:
-        th_stats = evaluate_loader(model, val_loader, criterion, device, tta_horizontal_flip=True, threshold=th)
+        th_stats = evaluate_loader(mo_hinh, val_loader, criterion, device, tta_horizontal_flip=True, threshold=th)
         threshold_results[f"threshold_{th:.2f}"] = th_stats
         print(
             f"TTA Threshold {th:.2f} -> Dice: {th_stats['dice']:.4f}, IoU: {th_stats['iou']:.4f}, "
@@ -349,11 +347,11 @@ def run_training(
         "split_provenance": split_provenance,
         "loss": "AdvancedHybridLoss(0.5 FocalTversky + 0.3 SoftDice + 0.2 BCE)",
         "epochs_requested": epochs,
-        "epochs_completed": len(history),
+        "epochs_completed": len(lich_su),
         "best_epoch": best_epoch,
         "best_checkpoint": str(best_checkpoint_path),
         "best_checkpoint_sha256": sha256_file(best_checkpoint_path),
-        "best_validation": history[best_epoch - 1]["validation"] if best_epoch > 0 else None,
+        "best_validation": lich_su[best_epoch - 1]["validation"] if best_epoch > 0 else None,
         "tta_threshold_calibration": threshold_results,
         "total_duration_seconds": round(time.perf_counter() - started_time, 2),
         "patient_level_independence_verified": False,

@@ -21,37 +21,37 @@ test('save ACK must confirm the exact study, revision, image set and prediction/
   }
 });
 test('content changed while a save was pending is never considered clean', () => {
-  const mask = new Uint8Array(512 * 512); mask[50] = 1;
-  const image = { image_id: 'L', prediction: { prediction_id: 'p-L' }, mask,
+  const matNa = new Uint8Array(512 * 512); matNa[50] = 1;
+  const anh = { image_id: 'L', prediction: { prediction_id: 'p-L' }, mask: matNa,
     notes: 'original', orads: '', morphology: '', morphologyDesc: '' };
-  const submitted = { ...body('L'), verified_mask_rle: encode(mask), clinical_notes: 'original', lesion_type: 'Chưa đánh giá' };
-  assert.equal(matchesSubmittedReview(image, submitted), true);
-  image.mask[50] = 0;
-  assert.equal(matchesSubmittedReview(image, submitted), false, 'mask changes matter as much as text');
-  image.mask[50] = 1; image.notes = 'new note';
-  assert.equal(matchesSubmittedReview(image, submitted), false);
+  const submitted = { ...body('L'), verified_mask_rle: encode(matNa), clinical_notes: 'original', lesion_type: 'Chưa đánh giá' };
+  assert.equal(matchesSubmittedReview(anh, submitted), true);
+  anh.mask[50] = 0;
+  assert.equal(matchesSubmittedReview(anh, submitted), false, 'mask changes matter as much as text');
+  anh.mask[50] = 1; anh.notes = 'new note';
+  assert.equal(matchesSubmittedReview(anh, submitted), false);
 });
 test('clinical disagreement requires an acknowledgement tied to exact side/content', () => {
-  const image = { image_id: 'L', notes: 'Nhận định O-RADS 4', orads: 'O-RADS 2' };
-  assert.equal(reviewWarnings(image).length, 1);
-  assert.equal(hasUnresolvedReviewWarning(image), true);
-  image.consistencyAcknowledgement = consistencyKey(image);
-  assert.equal(hasUnresolvedReviewWarning(image), false);
-  image.notes = 'Nhận định O-RADS 5';
-  assert.equal(hasUnresolvedReviewWarning(image), true);
-  image.notes = 'Mô tả [bác sĩ ghi nhận kích thước]'; image.consistencyAcknowledgement = consistencyKey(image);
-  assert.equal(hasUnresolvedReviewWarning(image), true, 'a placeholder cannot be acknowledged as complete');
+  const anh = { image_id: 'L', notes: 'Nhận định O-RADS 4', orads: 'O-RADS 2' };
+  assert.equal(reviewWarnings(anh).length, 1);
+  assert.equal(hasUnresolvedReviewWarning(anh), true);
+  anh.consistencyAcknowledgement = consistencyKey(anh);
+  assert.equal(hasUnresolvedReviewWarning(anh), false);
+  anh.notes = 'Nhận định O-RADS 5';
+  assert.equal(hasUnresolvedReviewWarning(anh), true);
+  anh.notes = 'Mô tả [bác sĩ ghi nhận kích thước]'; anh.consistencyAcknowledgement = consistencyKey(anh);
+  assert.equal(hasUnresolvedReviewWarning(anh), true, 'a placeholder cannot be acknowledged as complete');
   assert.deepEqual(reviewWarnings({ notes: 'Mô tả chưa đủ để phân tầng', orads: '' }), []);
 });
 test('new or changed clinician diagnosis fields are sent as active-learning overrides', () => {
-  const image = { morphology: 'Nang đơn giản', orads: 'O-RADS 2', morphologyDesc: 'Thành trơn' };
-  assert.deepEqual(clinicianDiagnosisOverrides(image), {
+  const anh = { morphology: 'Nang đơn giản', orads: 'O-RADS 2', morphologyDesc: 'Thành trơn' };
+  assert.deepEqual(clinicianDiagnosisOverrides(anh), {
     lesion_type: 'Nang đơn giản', orads: 'O-RADS 2', morphology_description: 'Thành trơn',
   });
-  image.review = {
+  anh.review = {
     lesion_type: 'Nang đơn giản', orads: 'O-RADS 2', morphology_description: 'Thành trơn',
   };
-  assert.deepEqual(clinicianDiagnosisOverrides(image), {});
-  image.orads = '';
-  assert.deepEqual(clinicianDiagnosisOverrides(image), { orads: null });
+  assert.deepEqual(clinicianDiagnosisOverrides(anh), {});
+  anh.orads = '';
+  assert.deepEqual(clinicianDiagnosisOverrides(anh), { orads: null });
 });

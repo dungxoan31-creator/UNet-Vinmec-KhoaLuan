@@ -4,13 +4,14 @@ Assertions test the DESIRED secure, clinical, and robust behavior.
 """
 
 import uuid
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.app.security import create_access_token, hash_password
-from backend.db.database import SessionLocal, FacilityModel, UserModel, AuditLogModel
+from backend.app.security import create_access_token
+from backend.db.database import AuditLogModel, FacilityModel, SessionLocal, UserModel
 from tests.helpers.fixture_factory import create_test_facility, create_test_user
 
 
@@ -24,7 +25,7 @@ def test_cross_facility_admin_cannot_reset_other_facility_password(monkeypatch):
 
         admin_a = create_test_user(db, facility_id=fac_a.id, role="ADMIN", username=f"admin_{suffix}")
         doc_b = create_test_user(db, facility_id=fac_b.id, role="DOCTOR", username=f"doc_{suffix}")
-        doc_b.password_hash = hash_password("OriginalPassword123!")
+        doc_b.password_hash = None
         db.commit()
 
         token = create_access_token({"sub": admin_a.username, "role": "ADMIN", "facility_id": fac_a.id})
@@ -49,15 +50,15 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-f10-{suffix}", f"Facility F10 {suffix}")
-        admin = create_test_user(db, facility_id=fac.id, role="ADMIN", username=f"admin_f10_{suffix}")
+        quan_tri_vien = create_test_user(db, facility_id=fac.id, role="ADMIN", username=f"admin_f10_{suffix}")
         db.commit()
 
-        token = create_access_token({"sub": admin.username, "role": "ADMIN", "facility_id": fac.id})
+        token = create_access_token({"sub": quan_tri_vien.username, "role": "ADMIN", "facility_id": fac.id})
 
         with TestClient(app) as client:
             # 1. Attempt self-deactivation
             resp_deact = client.patch(
-                f"/api/admin/users/{admin.id}",
+                f"/api/admin/users/{quan_tri_vien.id}",
                 headers={"Authorization": f"Bearer {token}"},
                 json={"is_active": False},
             )
@@ -65,7 +66,7 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
 
             # 2. Attempt self-demotion
             resp_demote = client.patch(
-                f"/api/admin/users/{admin.id}",
+                f"/api/admin/users/{quan_tri_vien.id}",
                 headers={"Authorization": f"Bearer {token}"},
                 json={"role": "DOCTOR"},
             )
@@ -73,19 +74,19 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
 
             # 3. Attempt self-deletion
             resp_del = client.delete(
-                f"/api/admin/users/{admin.id}",
+                f"/api/admin/users/{quan_tri_vien.id}",
                 headers={"Authorization": f"Bearer {token}"},
             )
             assert resp_del.status_code == 400, f"Self-deletion must return 400, got: {resp_del.status_code}"
 
-        db.refresh(admin)
-        assert admin.is_active is True, "Admin MUST remain active"
-        assert admin.role == "ADMIN", "Admin role MUST remain ADMIN"
+        db.refresh(quan_tri_vien)
+        assert quan_tri_vien.is_active is True, "Admin MUST remain active"
+        assert quan_tri_vien.role == "ADMIN", "Admin role MUST remain ADMIN"
 
 
 def test_dashboard_stats_scoped_by_facility(monkeypatch):
     """F11 Remediation: /api/stats must return metrics strictly scoped to user's facility."""
-    from tests.helpers.fixture_factory import create_test_patient, create_test_study, create_test_image
+    from tests.helpers.fixture_factory import create_test_image, create_test_patient, create_test_study
     monkeypatch.setenv("APP_JWT_SECRET", "synthetic-audit-key-20261101-at-least-32-characters")
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
@@ -98,14 +99,14 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         # Seed 2 studies in Facility A
         pat_a = create_test_patient(db)
         std_a1 = create_test_study(db, facility_id=fac_a.id, patient_id=pat_a.id)
-        img_a1 = create_test_image(db, study_id=std_a1.id)
+        create_test_image(db, study_id=std_a1.id)
         std_a2 = create_test_study(db, facility_id=fac_a.id, patient_id=pat_a.id)
-        img_a2 = create_test_image(db, study_id=std_a2.id)
+        create_test_image(db, study_id=std_a2.id)
 
         # Seed 1 study in Facility B
         pat_b = create_test_patient(db)
         std_b1 = create_test_study(db, facility_id=fac_b.id, patient_id=pat_b.id)
-        img_b1 = create_test_image(db, study_id=std_b1.id)
+        create_test_image(db, study_id=std_b1.id)
         db.commit()
 
         token_a = create_access_token({"sub": user_a.username, "role": "DOCTOR", "facility_id": fac_a.id})
@@ -279,11 +280,17 @@ def test_speckle_srad_filter_robustness():
     assert tensor.shape == (1, 1, 512, 512)
 
 
-def test_correction_supports_single_image_case(monkeypatch):
-    """F08 Remediation: Correction workflow supports 1 to 20 images, not locked to exactly 2 images."""
-    from tests.helpers.fixture_factory import create_test_facility, create_test_user, create_test_study, create_test_image
+def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeypatch):
+    """A pending legacy correction cannot grant a reviewer access to a clinical case."""
+    from datetime import UTC, datetime
+
     from backend.db.database import CorrectionRequestModel
-    from datetime import datetime, UTC
+    from tests.helpers.fixture_factory import (
+        create_test_facility,
+        create_test_image,
+        create_test_study,
+        create_test_user,
+    )
 
     monkeypatch.setenv("APP_JWT_SECRET", "synthetic-audit-key-20261101-at-least-32-characters")
     suffix = uuid.uuid4().hex[:8]
@@ -303,7 +310,6 @@ def test_correction_supports_single_image_case(monkeypatch):
             review_revision=0,
             reason="Hiệu chỉnh ca 1 ảnh",
             doctor_id=doc.id,
-            technician_id=tech.id,
             status="PENDING",
             created_at=datetime.now(UTC),
         )
@@ -313,17 +319,15 @@ def test_correction_supports_single_image_case(monkeypatch):
         token_tech = create_access_token({"sub": tech.username, "role": "SENIOR", "facility_id": fac.id})
 
         with TestClient(app) as client:
-            # 1. Acquire lease
+            # Legacy reviewers cannot acquire a case lease, even for a pending correction.
             lease_resp = client.post(
                 f"/api/workspace/cases/{study.id}/lease",
                 headers={"Authorization": f"Bearer {token_tech}"},
                 json={"tab_id": f"tab-instance-{suffix}-long", "page_instance_id": f"page-instance-{suffix}-long"},
             )
-            assert lease_resp.status_code == 200, lease_resp.text
-            lease_data = lease_resp.json()
-            assert lease_data["granted"] is True
+            assert lease_resp.status_code == 403, lease_resp.text
 
-            # 2. Save draft correction for 1 image (was bug F08: failed with 422 if != 2)
+            # The retired technician workflow also rejects direct draft submission.
             rle = {"shape": [512, 512], "first_val": 0, "counts": [262144]}
             draft_resp = client.put(
                 f"/api/workspace/cases/{study.id}/corrections",
@@ -331,7 +335,7 @@ def test_correction_supports_single_image_case(monkeypatch):
                 json={
                     "correction_id": corr.id,
                     "base_revision": 0,
-                    "lease_token": lease_data["lease_token"],
+                    "lease_token": "x" * 40,
                     "page_instance_id": f"page-instance-{suffix}-long",
                     "draft_payload": {
                         "images": [
@@ -340,17 +344,21 @@ def test_correction_supports_single_image_case(monkeypatch):
                     },
                 },
             )
-            assert draft_resp.status_code == 200, draft_resp.text
-            data = draft_resp.json()
-            assert data["status"] == "SUBMITTED"
+            assert draft_resp.status_code == 403, draft_resp.text
+
+        db.refresh(corr)
+        assert corr.status == "PENDING"
+        assert corr.review_revision == 0
 
 
 def test_audit_log_immutability_triggers():
     """F06 Remediation: Audit log entries are strictly append-only; UPDATE and DELETE are blocked by triggers."""
-    from backend.db.database import init_db, AuditLogModel
-    from sqlalchemy.exc import DatabaseError, OperationalError
+    from datetime import UTC, datetime
+
     from sqlalchemy import text
-    from datetime import datetime, UTC
+    from sqlalchemy.exc import DatabaseError, OperationalError
+
+    from backend.db.database import init_db
 
     init_db()
 
@@ -388,8 +396,9 @@ def test_audit_log_immutability_triggers():
 
 def test_facility_status_created_index_exists():
     """F12 Remediation: Verify multi-tenant composite index ix_studies_facility_status_created exists."""
-    from backend.db.database import init_db
     from sqlalchemy import text
+
+    from backend.db.database import init_db
 
     init_db()
     with SessionLocal() as db:
@@ -402,8 +411,9 @@ def test_facility_status_created_index_exists():
 
 def test_audit_leakage_hashes_file_bytes(tmp_path):
     """F07 Remediation: Split leakage audit hashes binary file contents via hashlib.file_digest, not path strings."""
-    from scripts.audit_patient_independence_leakage import audit_splits
     import csv
+
+    from scripts.audit_patient_independence_leakage import audit_splits
 
     # Create dummy image content
     img_data = b"SYNTHETIC_IMAGE_BYTES_20261101_REPEAT_CHECK"
@@ -428,16 +438,16 @@ def test_audit_leakage_hashes_file_bytes(tmp_path):
         writer.writeheader()
         writer.writerow({"file_path": str(file_b)})
 
-    report = audit_splits(str(splits_dir))
-    assert report["status"] == "LEAKAGE_DETECTED", (
+    bao_cao = audit_splits(str(splits_dir))
+    assert bao_cao["status"] == "LEAKAGE_DETECTED", (
         "Expected LEAKAGE_DETECTED because file contents are identical, even though file paths differ."
     )
-    assert report["total_leakages"] == 1
+    assert bao_cao["total_leakages"] == 1
 
 
 def test_run_demo_workspace_enforces_synthetic_demo_mode():
     """F09 Remediation: scripts/run_demo_workspace.ps1 strictly sets APP_SYNTHETIC_DEMO_MODE to 1."""
-    with open("scripts/run_demo_workspace.ps1", "r", encoding="utf-8") as f:
+    with open("scripts/run_demo_workspace.ps1", encoding="utf-8") as f:
         content = f.read()
     assert '$env:APP_SYNTHETIC_DEMO_MODE = "1"' in content
     assert '$env:APP_SYNTHETIC_DEMO_MODE = "0"' not in content
@@ -445,8 +455,9 @@ def test_run_demo_workspace_enforces_synthetic_demo_mode():
 
 def test_audit_leakage_fails_closed_when_images_missing(tmp_path):
     """F07 Remediation: When image files are missing on disk, audit_splits fails closed."""
-    from scripts.audit_patient_independence_leakage import audit_splits
     import csv
+
+    from scripts.audit_patient_independence_leakage import audit_splits
 
     splits_dir = tmp_path / "splits_missing"
     splits_dir.mkdir()
@@ -463,21 +474,23 @@ def test_audit_leakage_fails_closed_when_images_missing(tmp_path):
         writer.writeheader()
         writer.writerow({"file_path": str(tmp_path / "non_existent_img_2.png")})
 
-    report = audit_splits(str(splits_dir))
-    assert report["status"] == "FAIL", f"Expected FAIL when files missing, got: {report['status']}"
-    assert report["missing_files_count"] == 2
-    assert "fail-closed" in report["conclusion"].lower()
+    bao_cao = audit_splits(str(splits_dir))
+    assert bao_cao["status"] == "FAIL", f"Expected FAIL when files missing, got: {bao_cao['status']}"
+    assert bao_cao["missing_files_count"] == 2
+    assert "fail-closed" in bao_cao["conclusion"].lower()
 
 
 def test_viewer_source_denoise_method_validation_and_422():
     """Point 4 Remediation: viewer-source strictly validates denoise_method and returns 422 for locked caliper."""
-    from fastapi.testclient import TestClient
-    from backend.app.main import app
-    from backend.app.security import create_access_token, hash_password
-    from backend.db.database import SessionLocal, FacilityModel, UserModel, StudyModel, ImageModel
-    import numpy as np
-    import cv2
     import tempfile
+
+    import cv2
+    import numpy as np
+    from fastapi.testclient import TestClient
+
+    from backend.app.main import app
+    from backend.app.security import create_access_token
+    from backend.db.database import ImageModel, SessionLocal, StudyModel
 
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
@@ -492,22 +505,22 @@ def test_viewer_source_denoise_method_validation_and_422():
             role="DOCTOR",
             facility_id=fac.id,
             is_active=True,
-            password_hash=hash_password("Pass123!"),
+            password_hash=None,
         )
         db.add(doc)
         db.commit()
 
         # Temporary raw ultrasound image
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            raw_path = tf.name
+            duong_dan_tho = tf.name
             dummy_img = np.full((128, 128), 50, dtype=np.uint8)
-            cv2.imwrite(raw_path, dummy_img)
+            cv2.imwrite(duong_dan_tho, dummy_img)
 
         study = StudyModel(id=f"std-vs-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-01")
         db.add(study)
         db.commit()
 
-        img = ImageModel(id=f"img-vs-{suffix}", study_id=study.id, raw_path=raw_path, filename="test.png")
+        img = ImageModel(id=f"img-vs-{suffix}", study_id=study.id, raw_path=duong_dan_tho, filename="test.png")
         db.add(img)
         db.commit()
 

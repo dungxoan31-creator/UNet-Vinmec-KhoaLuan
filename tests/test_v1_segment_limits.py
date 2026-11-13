@@ -75,12 +75,12 @@ def test_v1_segment_rejects_upload_and_sample_id_as_ambiguous(monkeypatch):
 
 def test_v1_segment_http_rejects_upload_and_image_id_as_ambiguous(doctor_access):
     with TestClient(app) as client:
-        response = client.post(
+        phan_hoi = client.post(
             "/api/v1/segment?image_id=sample_untrusted",
             files={"file": ("image.png", b"unused", "image/png")},
         )
 
-    assert response.status_code == 422
+    assert phan_hoi.status_code == 422
 
 
 @pytest.mark.parametrize("image_id", [None, "", " ", "\t"])

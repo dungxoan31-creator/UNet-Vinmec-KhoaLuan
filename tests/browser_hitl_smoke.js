@@ -1,18 +1,16 @@
 /* Browser smoke for the current modular workstation; never creates a case. */
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
-
-const baseUrl = process.env.E2E_BASE_URL || 'http://127.0.0.1:8027';
-const chromePath = process.env.CHROME_PATH ||
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
 async function main() {
-    assert.ok(process.env.APP_DOCTOR_PASSWORD, 'Set APP_DOCTOR_PASSWORD for the browser smoke test');
     const fixtures = ensureSyntheticFixtures();
     const leftImage = fixtures.left;
     const rightImage = fixtures.right;
-    const browser = await chromium.launch({ headless: true, executablePath: chromePath });
+    const server = await startIsolatedBrowser({ syntheticFixtureDir: fixtures.directory });
+    const baseUrl = server.base;
+    const browser = server.browser;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const pageErrors = [];
     const consoleErrors = [];
@@ -26,7 +24,7 @@ async function main() {
         const method = request.method();
         const pathname = new URL(request.url()).pathname;
         const allowedPosts = new Set([
-            '/api/auth/login',
+            '/api/auth/google/callback',
             '/api/auth/logout',
             '/api/cases/search', // Read-only search uses POST for its filter payload.
             '/api/intake/extract-metadata', // Read-only metadata inspection uses POST for multipart file payload.
@@ -40,19 +38,13 @@ async function main() {
     });
 
     try {
-        await page.goto(`${baseUrl}/#login`, { waitUntil: 'networkidle' });
-        await page.locator('#authForm').waitFor();
-
         const healthResponse = await page.request.get(`${baseUrl}/api/health`);
         assert.equal(healthResponse.status(), 200);
         const health = await healthResponse.json();
         assert.equal(health.clinical_status, 'RESEARCH_USE_ONLY');
         assert.equal(health.capabilities.manual_review, false);
 
-        await page.locator('#authForm [name=username]').fill('doctor');
-        await page.locator('#authForm [name=password]').fill(process.env.APP_DOCTOR_PASSWORD);
-        await page.locator('#authForm button[type=submit]').click();
-        await page.waitForFunction(() => location.hash === '#dashboard');
+        await signInWithGoogle(page, baseUrl, 'doctor');
         await page.locator('#accountMenu').waitFor({ state: 'visible' });
         await page.locator('#page h1').getByText('Tổng quan').waitFor();
 
@@ -88,7 +80,7 @@ async function main() {
 
         await page.locator('#accountMenu').click();
         await page.locator('[data-action="logout"]').click();
-        await page.locator('#authForm').waitFor();
+        await page.locator('#googleSignInMount').waitFor();
         assert.equal(await page.evaluate(() => sessionStorage.getItem('ova.token')), null,
             'Logout clears the browser session token');
         assert.deepEqual(pageErrors, [], pageErrors.join('\n'));
@@ -106,7 +98,7 @@ async function main() {
             consoleErrors: consoleErrors.length,
         }));
     } finally {
-        await browser.close();
+        await server.close();
     }
 }
 

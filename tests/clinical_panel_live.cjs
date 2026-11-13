@@ -3,17 +3,15 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
+const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 (async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage({viewport:{width:1440,height:1000}});
     const errors = []; page.on('pageerror', error => errors.push(error.message));
-    await page.goto(server.base+'/#login');
-    await page.locator('[name=username]').fill('doctor');
-    await page.locator('[name=password]').fill(server.password);
-    await page.locator('#authForm button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#dashboard');
-    const token = await page.evaluate(async () => (await import('/static/app/state.js')).state.token);
+    await signInWithGoogle(page, server.base, 'doctor');
+    const token = fixtureBearerToken(server, 'doctor');
+    assert.ok(token, 'The non-browser API bearer contract remains available to trusted test clients.');
     const headers = {Authorization:'Bearer '+token, 'Idempotency-Key':crypto.randomUUID()};
     const created = await page.request.post(server.base+'/api/cases',{headers,data:{patient_id:'123456789',study_date:'2026-11-02',active_ovary_side:'LEFT',contralateral_status:'NOT_VISUALIZED'}});
     assert.equal(created.status(),200,await created.text());
@@ -25,7 +23,11 @@ const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
     const uploaded = await page.request.post(server.base+'/api/upload',{headers:writeHeaders,multipart:{study_id:id,laterality:'L',file:{name:'synthetic.png',mimeType:'image/png',buffer:fs.readFileSync(ensureSyntheticFixtures().left)}}});
     assert.equal(uploaded.status(),200,await uploaded.text());
     const imageId = (await uploaded.json()).image_id;
-    const prediction=await page.request.post(server.base+'/api/predict/'+imageId,{headers:writeHeaders});
+    const predictionHeaders = {
+      ...writeHeaders,
+      'X-Case-Expected-Revision': String(lease.expected_review_revision),
+    };
+    const prediction=await page.request.post(server.base+'/api/predict/'+imageId,{headers:predictionHeaders});
     assert.equal(prediction.status(),200,await prediction.text());
     await page.request.delete(server.base+`/api/workspace/cases/${id}/lease`,{headers,data:{lease_token:lease.lease_token,page_instance_id}});
     await page.goto(server.base+'/#viewer/'+id);

@@ -42,49 +42,49 @@ def db():
 
 @pytest.fixture
 def doctor_headers(db):
-    user = db.query(UserModel).filter(UserModel.username == "doctor").first()
-    if not user:
-        user = UserModel(
+    nguoi_dung = db.query(UserModel).filter(UserModel.username == "doctor").first()
+    if not nguoi_dung:
+        nguoi_dung = UserModel(
             id=str(uuid.uuid4()),
             username="doctor",
             role="DOCTOR",
             full_name="BS.CKI Nguyễn Văn A",
             is_active=True,
         )
-        db.add(user)
+        db.add(nguoi_dung)
         db.commit()
-    token = create_access_token(data={"sub": user.username})
+    token = create_access_token(data={"sub": nguoi_dung.username})
     return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture
 def nurse_headers(db):
-    user = db.query(UserModel).filter(UserModel.username == "nurse_neg_test").first()
-    if not user:
-        user = UserModel(
+    nguoi_dung = db.query(UserModel).filter(UserModel.username == "nurse_neg_test").first()
+    if not nguoi_dung:
+        nguoi_dung = UserModel(
             id=str(uuid.uuid4()),
             username="nurse_neg_test",
             role="NURSE",
             full_name="Nurse Negative Test",
             is_active=True,
         )
-        db.add(user)
+        db.add(nguoi_dung)
         db.commit()
-    token = create_access_token(data={"sub": user.username})
+    token = create_access_token(data={"sub": nguoi_dung.username})
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_upload_rejects_empty_file(client, doctor_headers):
     # 0-byte file
-    files = {"file": ("empty.png", b"", "image/png")}
-    resp = client.post("/api/upload", files=files, headers=doctor_headers)
+    danh_sach_tep = {"file": ("empty.png", b"", "image/png")}
+    resp = client.post("/api/upload", files=danh_sach_tep, headers=doctor_headers)
     assert resp.status_code == 400
     assert "quá nhỏ" in resp.json().get("detail", "") or "rỗng" in resp.json().get("detail", "")
 
 
 def test_upload_rejects_disallowed_extension(client, doctor_headers):
-    files = {"file": ("script.exe", b"MZ\x90\x00" + b"\x00" * 70, "application/octet-stream")}
-    resp = client.post("/api/upload", files=files, headers=doctor_headers)
+    danh_sach_tep = {"file": ("script.exe", b"MZ\x90\x00" + b"\x00" * 70, "application/octet-stream")}
+    resp = client.post("/api/upload", files=danh_sach_tep, headers=doctor_headers)
     assert resp.status_code == 400
     assert "Định dạng file không hợp lệ" in resp.json().get("detail", "")
 
@@ -92,8 +92,8 @@ def test_upload_rejects_disallowed_extension(client, doctor_headers):
 def test_upload_rejects_oversized_file(client, doctor_headers):
     # > 20 MiB payload
     oversized = b"P" * (20 * 1024 * 1024 + 1)
-    files = {"file": ("huge.png", oversized, "image/png")}
-    resp = client.post("/api/upload", files=files, headers=doctor_headers)
+    danh_sach_tep = {"file": ("huge.png", oversized, "image/png")}
+    resp = client.post("/api/upload", files=danh_sach_tep, headers=doctor_headers)
     assert resp.status_code == 413
     assert "quá lớn" in resp.json().get("detail", "")
 
@@ -104,9 +104,9 @@ def test_upload_rejects_oversized_decoded_raster_before_decode(
     from backend.app.routers import inference
     from backend.db.database import ImageModel
 
-    source = io.BytesIO()
-    Image.new("L", (1, 1), color=128).save(source, format="PNG")
-    contents = bytearray(source.getvalue())
+    nguon = io.BytesIO()
+    Image.new("L", (1, 1), color=128).save(nguon, format="PNG")
+    contents = bytearray(nguon.getvalue())
     struct.pack_into(">II", contents, 16, 10_000, 10_000)
     struct.pack_into(">I", contents, 29, zlib.crc32(contents[12:29]) & 0xFFFFFFFF)
     decode_calls = []
@@ -118,18 +118,18 @@ def test_upload_rejects_oversized_decoded_raster_before_decode(
 
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(inference, "decode_ultrasound_image", track_decode)
-    before_images = db.query(ImageModel).count()
+    danh_sach_anh_truoc = db.query(ImageModel).count()
 
-    response = client.post(
+    phan_hoi = client.post(
         "/api/upload",
         files={"file": ("oversized-dimensions.png", bytes(contents), "image/png")},
         headers=doctor_headers,
     )
 
-    assert response.status_code == 413, response.text
-    assert "25 triệu pixels" in response.json()["detail"]
+    assert phan_hoi.status_code == 413, phan_hoi.text
+    assert "25 triệu pixels" in phan_hoi.json()["detail"]
     assert decode_calls == [], "Header dimensions must be checked before raster decode."
-    assert db.query(ImageModel).count() == before_images
+    assert db.query(ImageModel).count() == danh_sach_anh_truoc
     assert list(tmp_path.iterdir()) == []
 
 
@@ -153,8 +153,8 @@ def test_upload_accepts_supported_png_and_jpeg(
     )
     Base.metadata.create_all(engine)
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path / "uploads"))
-    image_dir = tmp_path / "uploads"
-    image_dir.mkdir()
+    thu_muc_anh = tmp_path / "uploads"
+    thu_muc_anh.mkdir()
 
     def temporary_db():
         with Session(engine) as session:
@@ -162,16 +162,16 @@ def test_upload_accepts_supported_png_and_jpeg(
 
     app.dependency_overrides[get_db] = temporary_db
     try:
-        source = io.BytesIO()
-        Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(source, format=image_format)
+        nguon = io.BytesIO()
+        Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(nguon, format=image_format)
         with TestClient(app) as test_client:
-            response = test_client.post(
+            phan_hoi = test_client.post(
                 "/api/upload",
-                files={"file": (f"valid.{extension}", source.getvalue(), media_type)},
+                files={"file": (f"valid.{extension}", nguon.getvalue(), media_type)},
             )
 
-        assert response.status_code == 200, response.text
-        payload = response.json()
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        payload = phan_hoi.json()
         assert payload["dimensions"] == [256, 256]
         with Session(engine) as session:
             stored = session.get(ImageModel, payload["image_id"])
@@ -188,9 +188,9 @@ def test_intake_metadata_rejects_oversized_decoded_raster_before_decode(
 ):
     from backend.app.routers import inference
 
-    source = io.BytesIO()
-    Image.new("L", (1, 1), color=128).save(source, format="PNG")
-    contents = bytearray(source.getvalue())
+    nguon = io.BytesIO()
+    Image.new("L", (1, 1), color=128).save(nguon, format="PNG")
+    contents = bytearray(nguon.getvalue())
     struct.pack_into(">II", contents, 16, 6_000, 5_000)
     struct.pack_into(">I", contents, 29, zlib.crc32(contents[12:29]) & 0xFFFFFFFF)
     decode_calls = []
@@ -200,14 +200,14 @@ def test_intake_metadata_rejects_oversized_decoded_raster_before_decode(
         return None
 
     monkeypatch.setattr(inference, "decode_ultrasound_image", track_decode)
-    response = client.post(
+    phan_hoi = client.post(
         "/api/intake/extract-metadata",
         files={"file": ("oversized-intake.png", bytes(contents), "image/png")},
         headers=doctor_headers,
     )
 
-    assert response.status_code == 413, response.text
-    assert "25 triệu pixels" in response.json()["detail"]
+    assert phan_hoi.status_code == 413, phan_hoi.text
+    assert "25 triệu pixels" in phan_hoi.json()["detail"]
     assert decode_calls == [], "Intake metadata must not decode or propose metadata for oversized rasters."
 
 
@@ -239,17 +239,17 @@ def test_upload_stores_uuid_filename_inside_upload_root(
             yield session
 
     app.dependency_overrides[get_db] = temporary_db
-    source = io.BytesIO()
-    Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(source, format="PNG")
+    nguon = io.BytesIO()
+    Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(nguon, format="PNG")
     try:
         with TestClient(app) as test_client:
-            response = test_client.post(
+            phan_hoi = test_client.post(
                 "/api/upload",
-                files={"file": (untrusted_filename, source.getvalue(), "image/png")},
+                files={"file": (untrusted_filename, nguon.getvalue(), "image/png")},
             )
 
-        assert response.status_code == 200, response.text
-        payload = response.json()
+        assert phan_hoi.status_code == 200, phan_hoi.text
+        payload = phan_hoi.json()
         with Session(engine) as session:
             stored = session.get(ImageModel, payload["image_id"])
             assert stored is not None
@@ -267,8 +267,8 @@ def test_upload_stores_uuid_filename_inside_upload_root(
 def test_upload_rejects_corrupted_image_bytes(client, doctor_headers):
     # Valid PNG signature followed by garbage bytes
     corrupt_bytes = b"\x89PNG\r\n\x1a\n" + b"\xff" * 200
-    files = {"file": ("corrupt.png", corrupt_bytes, "image/png")}
-    resp = client.post("/api/upload", files=files, headers=doctor_headers)
+    danh_sach_tep = {"file": ("corrupt.png", corrupt_bytes, "image/png")}
+    resp = client.post("/api/upload", files=danh_sach_tep, headers=doctor_headers)
     assert resp.status_code == 400
     assert "Không thể đọc nội dung file ảnh y tế" in resp.json().get("detail", "")
 
@@ -276,17 +276,17 @@ def test_upload_rejects_corrupted_image_bytes(client, doctor_headers):
 def test_upload_rejects_unauthenticated(client):
     buf = io.BytesIO()
     Image.new("L", (100, 100), color=128).save(buf, format="PNG")
-    files = {"file": ("test.png", buf.getvalue(), "image/png")}
-    resp = client.post("/api/upload", files=files)
+    danh_sach_tep = {"file": ("test.png", buf.getvalue(), "image/png")}
+    resp = client.post("/api/upload", files=danh_sach_tep)
     assert resp.status_code == 401
 
 
 def test_upload_rejects_invalid_laterality(client, doctor_headers):
     buf = io.BytesIO()
     Image.new("L", (100, 100), color=128).save(buf, format="PNG")
-    files = {"file": ("test.png", buf.getvalue(), "image/png")}
+    danh_sach_tep = {"file": ("test.png", buf.getvalue(), "image/png")}
     data = {"laterality": "INVALID_SIDE"}
-    resp = client.post("/api/upload", files=files, data=data, headers=doctor_headers)
+    resp = client.post("/api/upload", files=danh_sach_tep, data=data, headers=doctor_headers)
     assert resp.status_code == 422
 
 

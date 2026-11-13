@@ -4,23 +4,33 @@ from backend.services.report_generator import MedicalReportGenerator
 
 
 def test_untrusted_report_text_cannot_create_pdf_link_annotations():
-    report = MedicalReportGenerator().generate_pdf_report(
+    bao_cao = MedicalReportGenerator().generate_pdf_report(
         {
             "patientId": "PID-TEST",
             "patientName": '<link href="https://attacker.invalid">Patient</link>',
         }
     )
 
-    assert report.startswith(b"%PDF-")
-    assert b"/Annots" not in report
+    assert bao_cao.startswith(b"%PDF-")
+    assert b"/Annots" not in bao_cao
+
+
+def test_patientless_ruo_report_does_not_require_or_invent_patient_id():
+    generator = MedicalReportGenerator()
+    payload = {"studyId": "study-source-001", "study_date": "2026-11-09"}
+
+    normalized = generator._normalize_report_data(payload)
+    pdf = generator.generate_pdf_report(payload)
+
+    assert normalized["patientId"] == "Không cung cấp"
+    assert normalized["patientName"] == "Chưa ghi nhận"
+    assert pdf.startswith(b"%PDF-")
 
 
 def test_malformed_measurements_fail_closed_instead_of_aborting_report():
-    report = MedicalReportGenerator().generate_pdf_report(
-        {"patientId": "PID-TEST", "measurements": ["invalid"]}
-    )
+    bao_cao = MedicalReportGenerator().generate_pdf_report({"patientId": "PID-TEST", "measurements": ["invalid"]})
 
-    assert report.startswith(b"%PDF-")
+    assert bao_cao.startswith(b"%PDF-")
 
 
 def test_invalid_measurement_numbers_are_omitted_without_aborting_report():
@@ -191,7 +201,6 @@ def test_generated_pdf_labels_draft_and_omits_unverified_signature(monkeypatch):
 
 
 def test_linux_unicode_font_is_available_for_pdf_generation(monkeypatch):
-    from pathlib import Path
 
     import backend.services.report_generator as report_generator
 

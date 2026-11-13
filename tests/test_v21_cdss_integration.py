@@ -34,8 +34,8 @@ def complete_clinician_findings():
 
 def test_estimated_mask_features_are_not_automatically_sent_to_cdss():
     img_gray = np.full((512, 512), 40, dtype=np.uint8)
-    mask = np.zeros((512, 512), dtype=np.uint8)
-    mask[200:300, 200:300] = 1
+    mat_na = np.zeros((512, 512), dtype=np.uint8)
+    mat_na[200:300, 200:300] = 1
     img_gray[200:300, 200:300] = 5
 
     findings = synthesize_multibranch_findings(
@@ -46,7 +46,7 @@ def test_estimated_mask_features_are_not_automatically_sent_to_cdss():
         follicle_measurements=None,
         lesion_probs=PROBABILITIES,
         img_gray=img_gray,
-        binary_mask=mask,
+        binary_mask=mat_na,
     )
 
     assert findings["study_id"] == "STUDY-TEST-001"
@@ -65,10 +65,10 @@ def test_explicit_clinician_findings_use_nested_orads_category_mapping():
         clinician_findings=complete_clinician_findings(),
     )
 
-    diagnosis = findings["ai_diagnosis"]
-    assert diagnosis["cdss_raw"]["status"] == "RULE_MATCHED"
-    assert diagnosis["cdss_raw"]["orads_stratification"]["category"] == "O-RADS 2"
-    assert diagnosis["orads_suggested"]["category"] == "O-RADS 2"
+    chan_doan = findings["ai_diagnosis"]
+    assert chan_doan["cdss_raw"]["status"] == "RULE_MATCHED"
+    assert chan_doan["cdss_raw"]["orads_stratification"]["category"] == "O-RADS 2"
+    assert chan_doan["orads_suggested"]["category"] == "O-RADS 2"
 
 
 def test_missing_clinician_descriptors_are_not_marked_complete():
@@ -83,11 +83,11 @@ def test_missing_clinician_descriptors_are_not_marked_complete():
         },
     )
 
-    diagnosis = findings["ai_diagnosis"]
-    assert diagnosis["cdss_raw"]["status"] == "INSUFFICIENT_DATA"
-    assert diagnosis["cdss_raw"]["orads_stratification"]["missing_fields"]
-    assert diagnosis["orads_suggested"]["complete"] is False
-    assert diagnosis["orads_suggested"]["category"] is None
+    chan_doan = findings["ai_diagnosis"]
+    assert chan_doan["cdss_raw"]["status"] == "INSUFFICIENT_DATA"
+    assert chan_doan["cdss_raw"]["orads_stratification"]["missing_fields"]
+    assert chan_doan["orads_suggested"]["complete"] is False
+    assert chan_doan["orads_suggested"]["category"] is None
 
 
 def test_synthesize_abstains_on_invalid_probability_vector():

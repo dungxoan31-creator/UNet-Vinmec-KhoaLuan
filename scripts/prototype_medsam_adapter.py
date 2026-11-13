@@ -173,15 +173,15 @@ def test_interactive_medsam():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}")
 
-    model = InteractiveMedSAMModel(embed_dim=256).to(device)
-    model.eval()
+    mo_hinh = InteractiveMedSAMModel(embed_dim=256).to(device)
+    mo_hinh.eval()
 
     img = torch.randn(1, 1, 512, 512, device=device)
 
     # 1. Test Bounding Box Prompt: [x_min, y_min, x_max, y_max]
     box = torch.tensor([[100.0, 120.0, 380.0, 420.0]], device=device)
     with torch.no_grad():
-        mask_box = model(img, boxes=box)
+        mask_box = mo_hinh(img, boxes=box)
     assert mask_box.shape == (1, 1, 512, 512), f"Shape mismatch: {mask_box.shape}"
     print(f"  [PASS] Box Prompt Inference: {box.tolist()} -> Mask Shape {mask_box.shape}")
 
@@ -189,17 +189,17 @@ def test_interactive_medsam():
     pts = torch.tensor([[[250.0, 270.0], [50.0, 50.0]]], device=device)
     lbls = torch.tensor([[1, 0]], device=device)
     with torch.no_grad():
-        mask_pts = model(img, points=pts, labels=lbls)
+        mask_pts = mo_hinh(img, points=pts, labels=lbls)
     assert mask_pts.shape == (1, 1, 512, 512)
     print(f"  [PASS] Click Prompt Inference: {pts.shape[1]} clicks -> Mask Shape {mask_pts.shape}")
 
     # 3. Test Combined Prompt: Box + Correction Click
     with torch.no_grad():
-        mask_comb = model(img, points=pts, labels=lbls, boxes=box)
+        mask_comb = mo_hinh(img, points=pts, labels=lbls, boxes=box)
     assert mask_comb.shape == (1, 1, 512, 512)
     print(f"  [PASS] Combined Box + Points Prompt Inference -> Mask Shape {mask_comb.shape}")
 
-    total_params = sum(p.numel() for p in model.parameters())
+    total_params = sum(p.numel() for p in mo_hinh.parameters())
     print(f"  Total Interactive Model params: {total_params:,} (efficient for real-time edge workstation)")
     print("Interactive MedSAM Adapter verified successfully!")
 
