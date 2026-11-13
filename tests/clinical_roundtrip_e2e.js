@@ -202,7 +202,8 @@ async function main() {
             document.querySelector('#toasts')?.innerText || '',
         };
       });
-      const evidenceDir = path.resolve(__dirname, '../artifacts/qa-clinical-fixed');
+      const evidenceDir = path.resolve(process.env.CLINICAL_ROUNDTRIP_EVIDENCE_DIR ||
+        path.join(__dirname, '../artifacts/qa-clinical-fixed'));
       fs.mkdirSync(evidenceDir, { recursive: true });
       const evidence = {
         status: 'BLOCKED',

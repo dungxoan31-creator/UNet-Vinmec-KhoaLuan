@@ -109,6 +109,10 @@ async function main() {
     const adminAnalyticsPromise = adminPage.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'GET' && new URL(phanHoi.url()).pathname === '/api/admin/analytics/summary');
     await login(adminPage, server, null, { username: 'admin' });
+    const adminContext = adminPage.locator('#activeContext');
+    assert.equal(await adminContext.inputValue(), 'doctor', 'Dual-role admin must default to doctor context.');
+    await adminContext.selectOption('admin');
+    await adminPage.evaluate(() => { location.hash = '#admin'; });
     const adminAnalytics = await adminAnalyticsPromise;
     assert.equal(adminAnalytics.status(), 200, await adminAnalytics.text());
     const adminToken = apiBearerToken(adminPage, server, 'admin');
@@ -116,9 +120,10 @@ async function main() {
       server.base + '/api/workspace/dashboard/summary?date=2026-10-29&queue=doctor',
       { headers: { Authorization: `Bearer ${adminToken}` } },
     );
-    assert.equal(adminClinicalDashboard.status(), 200, await adminClinicalDashboard.text(),
-      'The configured global administrator also has the DOCTOR role.');
-    checks.push('P0 configured global administrator receives the combined admin and clinical permissions');
+    assert.equal(adminClinicalDashboard.status(), 403, await adminClinicalDashboard.text(),
+      'A global administrator without an assigned facility must not enter a facility-scoped clinical dashboard.');
+    assert.deepEqual(await adminClinicalDashboard.json(), { detail: 'Tài khoản chưa được gán cơ sở y tế.' });
+    checks.push('P0 global administrator keeps admin access while unassigned clinical scope fails closed');
     const evaluationRequests = [];
     adminPage.on('request', request => {
       const pathname = new URL(request.url()).pathname;
@@ -618,26 +623,30 @@ async function main() {
       headers: { Authorization: `Bearer ${adminToken}` },
       data: { limit: 50, offset: 0 },
     });
-    assert.equal(adminCaseSearch.status(), 200, await adminCaseSearch.text());
+    assert.equal(adminCaseSearch.status(), 403, await adminCaseSearch.text(),
+      'The clinical work queue requires an assigned facility even for a global administrator.');
+    assert.deepEqual(await adminCaseSearch.json(), { detail: 'Tài khoản chưa được gán cơ sở y tế.' });
     const adminForeignDetail = await adminPage.request.get(
       server.base + `/api/cases/${foreignSignedCases[0].study_id}`,
       { headers: { Authorization: `Bearer ${adminToken}` } },
     );
-    assert.equal(adminForeignDetail.status(), 200, await adminForeignDetail.text(),
-      'The single configured administrator is globally scoped across facilities.');
+    assert.equal(adminForeignDetail.status(), 404, await adminForeignDetail.text(),
+      'Clinical case access does not inherit the global administrator scope.');
+    assert.deepEqual(await adminForeignDetail.json(), { detail: 'Không tìm thấy ca khám.' });
     const doctorForeignDetail = await page.request.get(
       server.base + `/api/cases/${foreignSignedCases[0].study_id}`,
       { headers: { Authorization: `Bearer ${doctorToken}` } },
     );
-    assert.equal(doctorForeignDetail.status(), 403, await doctorForeignDetail.text(),
-      'A provisioned doctor remains limited to the assigned facility.');
+    assert.equal(doctorForeignDetail.status(), 404, await doctorForeignDetail.text(),
+      'A provisioned doctor remains limited to the assigned facility without confirming foreign case existence.');
+    assert.deepEqual(await doctorForeignDetail.json(), { detail: 'Không tìm thấy ca khám.' });
     await page.evaluate(() => {
       location.hash = '#approval';
     });
     await page.locator('.error-code').waitFor();
     assert.equal(await page.locator('.error-code').innerText(), '404',
       'The disconnected legacy reviewer route must not be exposed to a doctor.');
-    checks.push('Dual-role global admin can read across facilities; scoped doctor is denied foreign cases; legacy approval route returns 404');
+    checks.push('P0 global admin and facility-scoped doctor cannot retrieve foreign clinical cases; legacy approval route returns 404');
 
     const quotaPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
     quotaPage.on('pageerror', error => errors.push(error.message));

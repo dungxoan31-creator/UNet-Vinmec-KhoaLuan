@@ -375,7 +375,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
         /Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/i.test(message));
       const unexpectedBrowserErrors = errors.filter(message =>
         !/Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/i.test(message));
-      const evidenceDir = path.resolve(__dirname, '../artifacts/qa-clinical-fixed');
+      const evidenceDir = path.resolve(process.env.LIVE_UI_EVIDENCE_DIR ||
+        path.join(__dirname, '../artifacts/qa-clinical-fixed'));
       fs.mkdirSync(evidenceDir, { recursive: true });
       const evidence = {
         status: 'BLOCKED',

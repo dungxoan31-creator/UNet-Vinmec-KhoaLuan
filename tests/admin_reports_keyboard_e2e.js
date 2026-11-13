@@ -68,6 +68,7 @@ const summary = {
     await page.locator('#modal').waitFor({ state: 'visible' });
     assert.match(await page.locator('#modal').innerText(), /bản nháp cục bộ/);
     await page.locator('#modal button[value="cancel"]').last().click();
+    await page.locator('#modal').waitFor({ state: 'hidden' });
     assert.equal(await contextSelect.inputValue(), 'doctor');
 
     await page.evaluate(async () => {
