@@ -5,7 +5,7 @@ Pydantic API Schemas for Validation and Data Transfer in Ovarian Ultrasound AI S
 import json
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -297,12 +297,13 @@ class PredictionResponse(BaseModel):
 PhanHoiSuyLuan = PredictionResponse
 
 
-
 class HITLFeedback(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     usability_rating: StrictInt | None = Field(default=None, ge=1, le=5)
-    issues: list[Literal["FALSE_NEGATIVE", "FALSE_POSITIVE", "BOUNDARY_MISMATCH", "NO_ERROR"]] = Field(default_factory=list, max_length=4)
+    issues: list[Literal["FALSE_NEGATIVE", "FALSE_POSITIVE", "BOUNDARY_MISMATCH", "NO_ERROR"]] = Field(
+        default_factory=list, max_length=4
+    )
 
     @model_validator(mode="after")
     def validate_issues(self):
@@ -335,9 +336,7 @@ class ManualCaliper(BaseModel):
                 try:
                     numeric_value = float(value)
                 except (OverflowError, TypeError, ValueError) as exc:
-                    raise ValueError(
-                        "Caliper requires two finite, non-negative source-image points."
-                    ) from exc
+                    raise ValueError("Caliper requires two finite, non-negative source-image points.") from exc
                 if not math.isfinite(numeric_value):
                     raise ValueError("Caliper requires two finite, non-negative source-image points.")
                 normalized_point.append(numeric_value)
@@ -353,7 +352,7 @@ class DoctorReviewRequest(BaseModel):
 
     image_id: str
     study_id: str | None = None
-    prediction_id: str
+    prediction_id: str | None = None
     doctor_id: str = "UNVERIFIED_REVIEWER"
     doctor_action: Literal["ACCEPTED_RAW", "MODIFIED", "REJECTED_ALL"] = "ACCEPTED_RAW"
     verified_mask_rle: dict[str, Any]
@@ -388,6 +387,7 @@ class DoctorReviewRequest(BaseModel):
         if sum(counts) != 512 * 512:
             raise ValueError("RLE counts do not cover the full mask")
         return value
+
     lesion_type: str = Field(default="UNSPECIFIED", max_length=100)
     clinical_notes: str = ""
     orads: GIA_TRI_BAN_XEM_XET_ORADS | None = None
@@ -411,6 +411,9 @@ class DoctorReviewRequest(BaseModel):
     expected_revision: int | None = None
     request_id: MaYeuCauBanXemXet | None = None
     clinician_overrides: dict[str, Any] | None = None
+    review_status: Literal["DRAFT", "COMPLETED"] = "COMPLETED"
+    disposition: Literal["INCLUDED", "EXCLUDED"] = "INCLUDED"
+    exclusion_reason: str | None = Field(default=None, max_length=1000)
 
     @field_validator("orads", "orads_score", mode="before")
     @classmethod
@@ -432,9 +435,13 @@ class DoctorReviewRequest(BaseModel):
 class ReviewSummaryItem(BaseModel):
     review_id: str
     image_id: str
-    prediction_id: str
+    prediction_id: str | None = None
     doctor_action: str
     reviewed_at: str | None = None
+    result_source: Literal["AI_ASSISTED", "MANUAL"] = "AI_ASSISTED"
+    review_status: Literal["DRAFT", "COMPLETED"] = "COMPLETED"
+    disposition: Literal["INCLUDED", "EXCLUDED"] = "INCLUDED"
+    exclusion_reason: str | None = None
 
 
 class BatchReviewRequest(BaseModel):
@@ -444,6 +451,7 @@ class BatchReviewRequest(BaseModel):
     expected_revision: int
     request_id: MaYeuCauBanXemXet
     reviews: list[DoctorReviewRequest]
+    review_status: Literal["DRAFT", "COMPLETED"] = "COMPLETED"
     hitl_session_id: str | None = None
     telemetry_tasks: list[dict[str, Any]] | None = None
     lease_token: str | None = Field(
@@ -473,8 +481,12 @@ class ResearchExportRequest(BaseModel):
 
     review_ids: list[str]
     expected_revision: int
-    ethics_approval_code: str = Field(..., min_length=1, description="Mã phê duyệt Hội đồng Đạo đức y sinh (IRB Approval Code) bắt buộc")
-    patient_consent_confirmed: bool = Field(False, description="Xác nhận đồng thuận của bệnh nhân (bắt buộc phải là True)")
+    ethics_approval_code: str = Field(
+        ..., min_length=1, description="Mã phê duyệt Hội đồng Đạo đức y sinh (IRB Approval Code) bắt buộc"
+    )
+    patient_consent_confirmed: bool = Field(
+        False, description="Xác nhận đồng thuận của bệnh nhân (bắt buộc phải là True)"
+    )
 
 
 class HITLSessionRequest(BaseModel):
@@ -527,7 +539,6 @@ class HITLEventItem(BaseModel):
         if not math.isfinite(value) or value < 0:
             raise ValueError("Thời lượng phải là số hữu hạn không âm")
         return value
-
 
     @field_validator("payload")
     @classmethod
@@ -583,8 +594,6 @@ class HITLSessionResponse(BaseModel):
     review_batch_id: str | None = None
 
 
-
-
 class MaskMeasurementsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -604,7 +613,6 @@ class DoctorReviewResponse(BaseModel):
     is_ground_truth: bool
     reviewed_at: str | None = None
     reviewer_id: str | None = None
-
 
 
 class DashboardStatsResponse(BaseModel):
@@ -633,7 +641,6 @@ class TokenResponse(BaseModel):
     user: "UserProfile"
 
 
-
 class UserProfile(BaseModel):
     id: str
     username: str
@@ -650,7 +657,6 @@ class UserProfile(BaseModel):
     hospital: str
     avatar: str
     is_active: bool
-
 
 
 class SwitchRoleRequest(BaseModel):
@@ -728,17 +734,20 @@ class CaseSearchRequest(BaseModel):
     search: StrictStr | None = Field(default=None, max_length=256)
     patient_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     status: StrictStr | None = Field(default=None, max_length=30)
-    statuses: list[
-        Literal[
-            "PENDING",
-            "ANALYZED",
-            "PARTIALLY_REVIEWED",
-            "REVIEWED",
-            "SIGNED_PRELIM",
-            "APPROVED",
-            "LOCKED",
+    statuses: (
+        list[
+            Literal[
+                "PENDING",
+                "ANALYZED",
+                "PARTIALLY_REVIEWED",
+                "REVIEWED",
+                "SIGNED_PRELIM",
+                "APPROVED",
+                "LOCKED",
+            ]
         ]
-    ] | None = Field(default=None, max_length=10)
+        | None
+    ) = Field(default=None, max_length=10)
     date: StrictStr | None = Field(default=None, max_length=20)
     limit: StrictInt = Field(default=100, ge=1, le=100)
     offset: StrictInt = Field(default=0, ge=0)
@@ -751,7 +760,9 @@ class CreateCaseRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    patient_id: StrictStr | None = Field(default=None, min_length=9, max_length=64, pattern=r"^([0-9]{9}|DEMO-SYNTHETIC-[A-Za-z0-9-]+)$")
+    patient_id: StrictStr | None = Field(
+        default=None, min_length=9, max_length=64, pattern=r"^([0-9]{9}|DEMO-SYNTHETIC-[A-Za-z0-9-]+)$"
+    )
     patient_directory_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
     study_code: str | None = Field(default=None, max_length=64)
     study_date: StrictStr
@@ -787,7 +798,9 @@ class CreateCaseRequest(BaseModel):
     def validate_study_date(cls, v: str) -> str:
         trimmed = v.strip()
         if not trimmed:
-            raise ValueError("Ngày khảo sát không được để trống. Vui lòng cung cấp định dạng YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM.")
+            raise ValueError(
+                "Ngày khảo sát không được để trống. Vui lòng cung cấp định dạng YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM."
+            )
         try:
             if "T" in trimmed:
                 parsed = datetime.fromisoformat(trimmed.replace("Z", "+00:00"))
@@ -807,8 +820,23 @@ class PatientDirectoryCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     display_name: StrictStr = Field(min_length=1, max_length=120)
+    responsible_doctor_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
     birth_year: StrictInt | None = Field(default=None, ge=1900, le=2100)
     patient_code: StrictStr | None = Field(default=None, max_length=32)
+    birth_date: date | None = None
+    nationality: StrictStr | None = Field(default=None, max_length=60)
+    phone: StrictStr | None = Field(default=None, pattern=r"^\+?[0-9]{9,12}$")
+    gender: Literal["female", "male", "other", "unknown"] = "female"
+    national_id: StrictStr | None = Field(default=None, pattern=r"^[0-9]{12}$", exclude=True)
+
+    @model_validator(mode="after")
+    def validate_birth_date(self):
+        if self.birth_date is not None:
+            if self.birth_date < date(1900, 1, 1) or self.birth_date > date.today():
+                raise ValueError("Ngày sinh không hợp lệ.")
+            if self.birth_year is not None and self.birth_year != self.birth_date.year:
+                raise ValueError("Ngày sinh và năm sinh không khớp.")
+        return self
 
     @field_validator("birth_year")
     @classmethod
@@ -823,6 +851,14 @@ class PatientDirectoryUpdateRequest(PatientDirectoryCreateRequest):
 
 
 class PatientDirectoryItem(BaseModel):
+    birth_date: date | None = None
+    nationality: str | None = None
+    phone: str | None = None
+    gender: str = "female"
+    has_national_id: bool = False
+    received_by: str | None = None
+    visit_no: str | None = None
+    received_at: datetime | None = None
     id: str
     patient_code: str | None = None
     display_name: str
@@ -862,11 +898,21 @@ class CaseItem(BaseModel):
     ovary_side: str = "UNKNOWN"
     contralateral_status: str = "UNKNOWN"
     images: list[CaseImageSummary] = Field(default_factory=list)
-    image_id: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
-    image_filename: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
-    lesion_type: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
-    max_diameter_mm: float | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
-    doctor_action: str | None = Field(default=None, deprecated=True, description="Legacy single-image field. Use `images` list.")
+    image_id: str | None = Field(
+        default=None, deprecated=True, description="Legacy single-image field. Use `images` list."
+    )
+    image_filename: str | None = Field(
+        default=None, deprecated=True, description="Legacy single-image field. Use `images` list."
+    )
+    lesion_type: str | None = Field(
+        default=None, deprecated=True, description="Legacy single-image field. Use `images` list."
+    )
+    max_diameter_mm: float | None = Field(
+        default=None, deprecated=True, description="Legacy single-image field. Use `images` list."
+    )
+    doctor_action: str | None = Field(
+        default=None, deprecated=True, description="Legacy single-image field. Use `images` list."
+    )
     created_at: str
 
 
@@ -956,6 +1002,8 @@ class CaseDetailResponse(BaseModel):
     patient_linked: bool = False
     patient_directory_id: str | None = None
     patient_name: str | None = None
+    patient_birth_date: str | None = None
+    patient_gender: str | None = None
     report_header: str | None = None
     patient_age: str | None = None
     study_date: str | None = None
@@ -1020,11 +1068,19 @@ class RegionCaliperWriteRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    request_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    request_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
     expected_revision: StrictInt = Field(ge=0)
-    assignment_request_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
-    review_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
-    region_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    assignment_request_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
+    review_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
+    region_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
     mask_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     label: Literal["D1", "D2"]
     points: list[list[StrictInt | StrictFloat]] = Field(min_length=2, max_length=2)
@@ -1047,9 +1103,7 @@ class RegionCaliperWriteRequest(BaseModel):
                 try:
                     numeric_value = float(value)
                 except (OverflowError, TypeError, ValueError) as exc:
-                    raise ValueError(
-                        "Caliper requires two finite non-negative source-image points."
-                    ) from exc
+                    raise ValueError("Caliper requires two finite non-negative source-image points.") from exc
                 if not math.isfinite(numeric_value):
                     raise ValueError("Caliper requires two finite non-negative source-image points.")
                 normalized_point.append(numeric_value)
@@ -1065,11 +1119,19 @@ class RegionCDSSAssessmentRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    request_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    request_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
     expected_assessment_revision: StrictInt = Field(ge=0)
-    assignment_request_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
-    review_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
-    region_id: StrictStr = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    assignment_request_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
+    review_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
+    region_id: StrictStr = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
     mask_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     confirmed: StrictBool
     vision_findings: dict[str, Any] = Field(default_factory=dict, max_length=64)
@@ -1105,7 +1167,10 @@ class RegionCDSSAssessmentRequest(BaseModel):
         try:
             serialized = json.dumps(
                 {"vision_findings": self.vision_findings, "patient_context": self.patient_context},
-                sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
             ).encode("utf-8")
         except (TypeError, ValueError, RecursionError) as exc:
             raise ValueError("Assessment descriptors must be finite bounded JSON.") from exc
@@ -1113,7 +1178,9 @@ class RegionCDSSAssessmentRequest(BaseModel):
             raise ValueError("Assessment descriptors must not exceed 16384 UTF-8 bytes.")
 
         allowed_patient_context = {
-            "is_premenopausal", "is_persistent_adnexal_mass", "surgery_indicated",
+            "is_premenopausal",
+            "is_persistent_adnexal_mass",
+            "surgery_indicated",
         }
         if set(self.patient_context) - allowed_patient_context:
             raise ValueError("Unsupported patient-context fields are not persisted.")
@@ -1180,14 +1247,10 @@ class SegmentationCandidateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_kernel_sizes(self):
-        if self.closing_kernel_size != 0 and (
-            self.closing_kernel_size < 3 or self.closing_kernel_size % 2 == 0
-        ):
+        if self.closing_kernel_size != 0 and (self.closing_kernel_size < 3 or self.closing_kernel_size % 2 == 0):
             raise ValueError("closing_kernel_size must be 0 or an odd value from 3 to 31")
         if self.smoothing_kernel_size is not None and (
-            self.smoothing_kernel_size < 3
-            or self.smoothing_kernel_size > 31
-            or self.smoothing_kernel_size % 2 == 0
+            self.smoothing_kernel_size < 3 or self.smoothing_kernel_size > 31 or self.smoothing_kernel_size % 2 == 0
         ):
             raise ValueError("smoothing_kernel_size must be null or an odd value from 3 to 31")
         return self
@@ -1226,7 +1289,9 @@ class FeatureEstimate(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     value: Any = None
-    source: Literal["ai_estimated", "clinician_entered", "clinician_confirmed", "unavailable", "not_applicable", "not_evaluated"] = "unavailable"
+    source: Literal[
+        "ai_estimated", "clinician_entered", "clinician_confirmed", "unavailable", "not_applicable", "not_evaluated"
+    ] = "unavailable"
     confidence: float | None = None
 
 
