@@ -378,10 +378,21 @@ def test_iota_simple_rules_use_explicit_clinician_feature_descriptors():
     ("finding_overrides", "iota_feature"),
     [
         ({"acoustic_shadowing": False}, "b3_acoustic_shadows"),
-        ({"color_score": 4}, "b5_no_detectable_blood_flow"),
+        ({"color_score": 3}, "b5_no_detectable_blood_flow"),
         ({"has_ascites": False}, "m2_ascites"),
         ({"papillary_projections_count": 0}, "m3_four_or_more_papillary_projections"),
-        ({"color_score": 1}, "m5_very_strong_color_doppler"),
+        ({"color_score": 3}, "m5_very_strong_color_doppler"),
+        # Definitional implications of the remaining IOTA features.
+        ({"has_solid_component": True}, "b1_unilocular_cyst"),
+        ({"locules_count": 3}, "b1_unilocular_cyst"),
+        ({"has_solid_component": False}, "b2_solid_component_lt_7mm"),
+        ({"locules_count": 1}, "b4_smooth_multilocular_lt_100mm"),
+        ({"locules_count": 3, "max_diameter_mm": 120.0}, "b4_smooth_multilocular_lt_100mm"),
+        ({"has_solid_component": False}, "m1_irregular_solid_tumor"),
+        ({"locules_count": 3, "has_solid_component": True, "max_diameter_mm": 80.0},
+         "m4_irregular_multilocular_solid_ge_100mm"),
+        ({"locules_count": 1, "has_solid_component": True, "max_diameter_mm": 120.0},
+         "m4_irregular_multilocular_solid_ge_100mm"),
     ],
 )
 def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, iota_feature):
@@ -398,7 +409,8 @@ def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, io
         "fluid_echogenicity": "anechoic",
         "acoustic_shadowing": False,
         "wall_irregular": False,
-        "color_score": 1,
+        # Colour score 2 agrees with b5=False and m5=False, so only the case's own feature can conflict.
+        "color_score": 2,
         "has_ascites": False,
         "has_peritoneal_nodules": False,
         **finding_overrides,
@@ -410,7 +422,47 @@ def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, io
     assert result["status"] == "UNSUPPORTED_PATTERN"
     assert result["orads_stratification"]["category"] is None
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    conflicts = result["iota_evaluation"]["invalid_feature_inputs"]
+    assert conflicts and all(iota_feature in conflict for conflict in conflicts)
     assert result["iota_evaluation"]["invalid_feature_inputs"]
+
+
+@pytest.mark.parametrize(
+    ("finding_overrides", "iota_feature", "verdict"),
+    [
+        ({}, "b1_unilocular_cyst", "BENIGN"),
+        ({"has_solid_component": True}, "b2_solid_component_lt_7mm", "BENIGN"),
+        ({"locules_count": 4, "max_diameter_mm": 99.0}, "b4_smooth_multilocular_lt_100mm", "BENIGN"),
+        ({"has_solid_component": True}, "m1_irregular_solid_tumor", "MALIGNANT"),
+        ({"locules_count": 4, "has_solid_component": True, "max_diameter_mm": 100.0},
+         "m4_irregular_multilocular_solid_ge_100mm", "MALIGNANT"),
+    ],
+)
+def test_consistent_iota_flags_and_morphology_are_not_flagged(finding_overrides, iota_feature, verdict):
+    descriptors = {feature: False for feature in IOTA_B_FEATURES + IOTA_M_FEATURES}
+    descriptors[iota_feature] = True
+    findings = {
+        "assessment_source": "clinician",
+        "modality": "ultrasound_2d",
+        "ultrasound_exam_complete": True,
+        "max_diameter_mm": 45.0,
+        "locules_count": 1,
+        "has_solid_component": False,
+        "papillary_projections_count": 0,
+        "fluid_echogenicity": "anechoic",
+        "acoustic_shadowing": False,
+        "wall_irregular": False,
+        "color_score": 2,
+        "has_ascites": False,
+        "has_peritoneal_nodules": False,
+        **finding_overrides,
+        "iota_simple_rules": descriptors,
+    }
+
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings, _ngu_canh_iota_du_dieu_kien())
+
+    assert result["iota_evaluation"]["invalid_feature_inputs"] == []
+    assert result["iota_evaluation"]["rule_verdict"] == verdict
 
 
 def test_iota_simple_rules_require_persistent_surgical_candidate_context():

@@ -153,7 +153,7 @@ async def inference_busy_response(_request: Request, _exc: InferenceBusyError):
     return JSONResponse(
         status_code=503,
         content={"detail": "Hàng đợi suy luận đang đầy hoặc quá thời gian chờ. Vui lòng thử lại."},
-        headers={"Retry-After": "2"},
+        headers={"Retry-After": "2", "X-Model-Unavailability-Reason": "INFERENCE_BUSY"},
     )
 
 

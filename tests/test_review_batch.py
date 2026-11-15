@@ -395,6 +395,9 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
         assert queue.study_id == bilateral_case["study_id"]
         assert queue.image_id == bilateral_case["img_l_id"]
         assert queue.sample["clinician_overrides"] == {"lesion_type": "simple_cyst"}
+        # Training provenance: which model produced the proposal and how much the clinician changed it.
+        assert queue.sample["model_version"] == "AttentionUNet-v1.2"
+        assert queue.sample["mask_agreement"] == {"dice": 1.0, "changed_pixels": 0}
         left_review = db.query(database.ReviewModel).filter_by(
             image_id=bilateral_case["img_l_id"]
         ).one()
@@ -556,6 +559,13 @@ def test_manual_calipers_are_saved_as_source_image_measurements(
         assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["calibration_source"] == "MANUAL"
         assert ban_xem_xet.hitl_feedback["manual_calipers"][0]["coordinate_space"] == "decoded-source-image"
         assert ban_xem_xet.hitl_feedback["measurement_context"]["status"] == "UNAVAILABLE"
+        # The audit trail must record the value actually persisted (manual D1), not the automatic one.
+        audit = db.query(database.AuditLogModel).filter_by(
+            entity_name="doctor_reviews", entity_id=ban_xem_xet.id
+        ).one()
+        assert audit.details["dmax_mm"] == 10.0
+        assert audit.details["previous_revision"] == 0
+        assert audit.details["new_revision"] == 1
 
     out_of_bounds = {
         **payload,
@@ -983,3 +993,15 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
         ).count() == 0
     finally:
         db.close()
+
+def test_mask_agreement_reports_dice_and_changed_pixels():
+    import numpy as np
+
+    from backend.services.review_service import _do_dong_thuan_mat_na
+
+    ai = np.zeros((10, 10), np.uint8)
+    ai[0:4, 0:5] = 1  # 20 px
+    clinician = np.zeros((10, 10), np.uint8)
+    clinician[0:4, 0:3] = 1  # 12 px, all inside the AI proposal
+    assert _do_dong_thuan_mat_na(ai, clinician) == {"dice": 0.75, "changed_pixels": 8}
+    assert _do_dong_thuan_mat_na(np.zeros((4, 4)), np.zeros((4, 4))) == {"dice": 1.0, "changed_pixels": 0}

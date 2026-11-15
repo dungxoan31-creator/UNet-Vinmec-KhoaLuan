@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 from backend.app.main import app
 from backend.core.case_idempotency import case_create_idempotency_digest
 from backend.core.patient_identity import ma_bam_ma_benh_nhan
-from backend.db.database import Base, PatientModel, StudyModel, lay_db
+from backend.db.database import Base, PatientModel, StudyModel, UserModel, lay_db
+
+
+def _seed_acting_doctor(engine):
+    # New cases are assigned to their creator, so the isolated DB needs the acting user row.
+    with Session(engine) as db:
+        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.commit()
 
 
 def test_simultaneous_case_creation_for_same_pid_creates_both_studies(
@@ -20,6 +27,7 @@ def test_simultaneous_case_creation_for_same_pid_creates_both_studies(
         connect_args={"check_same_thread": False, "timeout": 30},
     )
     Base.metadata.create_all(engine)
+    _seed_acting_doctor(engine)
 
     def temporary_db():
         with Session(engine) as db:
@@ -74,6 +82,7 @@ def test_simultaneous_case_creation_with_same_idempotency_key_replays_one_study(
         connect_args={"check_same_thread": False, "timeout": 30},
     )
     Base.metadata.create_all(engine)
+    _seed_acting_doctor(engine)
 
     def temporary_db():
         with Session(engine) as db:

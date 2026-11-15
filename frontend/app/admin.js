@@ -124,7 +124,7 @@ export async function renderAdmin(root, section = "reports") {
       renderSettingsForm(await settingsFor(selectedFacilityId));
     } else {
       const data = await request("/api/health");
-      target.innerHTML = `<div class="grid-2"><section class="panel"><div class="panel-head"><h2>Sức khỏe dịch vụ</h2></div><div class="panel-body"><p>${esc(data.status || "Đã phản hồi")}</p>${button("Kiểm tra lại", "refresh-health")}</div></section><section class="panel"><div class="panel-head"><h2>Sao lưu dữ liệu</h2></div><div class="panel-body"><p>Quản trị chỉ tạo bản sao lưu metadata trong giao diện này.</p>${button("Tạo bản sao lưu", "backup")}</div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử sao lưu</h2></div><div id="backupList" class="panel-body"></div></section>`;
+      target.innerHTML = `<div class="grid-2"><section class="panel"><div class="panel-head"><h2>Sức khỏe dịch vụ</h2></div><div class="panel-body"><p>${esc(data.status || "Đã phản hồi")}</p><p>AI phân đoạn: ${data.model_ready === true ? "sẵn sàng" : `chưa sẵn sàng (${esc(data.model_unavailability_reason || "không xác nhận")})`}</p>${button("Kiểm tra lại", "refresh-health")}</div></section><section class="panel"><div class="panel-head"><h2>Sao lưu dữ liệu</h2></div><div class="panel-body"><p>Quản trị chỉ tạo bản sao lưu metadata trong giao diện này.</p>${button("Tạo bản sao lưu", "backup")}</div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử sao lưu</h2></div><div id="backupList" class="panel-body"></div></section>`;
       $("[data-action=refresh-health]").onclick = reload;
       const showBackups = async () => {
         try {

@@ -1,6 +1,7 @@
 """A single 2D image cannot provide a third diameter or lesion volume."""
 
 import numpy as np
+import pytest
 
 from backend.services.inference_engine import InferenceEngine
 
@@ -71,3 +72,51 @@ def test_mixed_size_source_measurement_retains_warning():
         {"pixel_spacing_mm": 0.2, "calibrated": True, "calibration_source": "MANUAL"})
     assert result["exclusion_reason"] == "some_components_below_min_area"
     assert "dưới ngưỡng" in result["warning"]
+
+
+
+@pytest.mark.parametrize(
+    "source_hw, model_rect, expected_mm",
+    [
+        # Wide 512x1024 source: scale 0.5, pad_y 128. Model rect 100x50 px -> source 200x100 px.
+        ((512, 1024), (150, 128 + 75, 250, 128 + 125), (20.0, 10.0)),
+        # Tall 1024x512 source: scale 0.5, pad_x 128. Model rect 50x100 px -> source 100x200 px.
+        ((1024, 512), (128 + 75, 150, 128 + 125, 250), (20.0, 10.0)),
+        # Square 256x256 source: scale 2, no pad. Model rect 200x100 px -> source 100x50 px.
+        ((256, 256), (100, 200, 300, 300), (10.0, 5.0)),
+    ],
+)
+def test_source_measurement_maps_known_rectangle_to_physical_size(source_hw, model_rect, expected_mm):
+    from backend.services.preprocessor import UltrasoundPreprocessor
+    from backend.services.source_measurements import measure_source_mask
+
+    x0, y0, x1, y1 = model_rect
+    model_mask = np.zeros((512, 512), dtype=np.uint8)
+    model_mask[y0:y1, x0:x1] = 1
+    engine = InferenceEngine.__new__(InferenceEngine)
+    decoded = np.zeros(source_hw, dtype=np.uint8)
+    result = measure_source_mask(decoded, engine.mask_to_rle(model_mask), UltrasoundPreprocessor(), engine,
+        {"pixel_spacing_mm": 0.1, "calibrated": True, "calibration_source": "MANUAL"})
+
+    assert result["coordinate_space"] == "decoded-source-image"
+    assert result["source_dimensions"] == [source_hw[1], source_hw[0]]
+    # 0.1 mm/px: one source pixel of contour discretisation is 0.1 mm per side.
+    assert result["max_diameter_mm"] == pytest.approx(expected_mm[0], abs=0.3)
+    assert result["ortho_diameter_mm"] == pytest.approx(expected_mm[1], abs=0.3)
+    # Viewer calipers are in 512 model space and must land on the drawn rectangle.
+    for key in ("viewer_caliper_dmax_points", "viewer_caliper_dorth_points"):
+        for x, y in result["lesions"][0][key]:
+            assert x0 - 2 <= x <= x1 + 2 and y0 - 2 <= y <= y1 + 2
+
+
+def test_source_measurement_without_calibration_reports_no_millimetres():
+    from backend.services.preprocessor import UltrasoundPreprocessor
+    from backend.services.source_measurements import measure_source_mask
+
+    model_mask = np.zeros((512, 512), dtype=np.uint8)
+    model_mask[200:300, 150:250] = 1
+    engine = InferenceEngine.__new__(InferenceEngine)
+    result = measure_source_mask(np.zeros((512, 1024), dtype=np.uint8), engine.mask_to_rle(model_mask),
+        UltrasoundPreprocessor(), engine, {"pixel_spacing_mm": None, "calibrated": False, "calibration_source": "NONE"})
+    assert result["max_diameter_mm"] is None and result["total_area_cm2"] is None
+    assert result["max_diameter_px"] > 0

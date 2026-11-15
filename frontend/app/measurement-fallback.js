@@ -30,10 +30,26 @@ export function applyCalibrationAck(anh, phanHoi) {
       !Number.isFinite(phanHoi.pixel_spacing_mm) || phanHoi.pixel_spacing_mm <= 0) {
     throw new Error("Máy chủ chưa xác nhận hiệu chuẩn hợp lệ cho ảnh này.");
   }
+  const dicomChosen = phanHoi.calibration_source === "DICOM";
   anh.pixel_spacing_mm = phanHoi.pixel_spacing_mm;
+  anh.calibration_source = dicomChosen ? "DICOM" : "MANUAL";
+  const conflict = phanHoi.calibration_conflict ?? null;
+  if (conflict) anh.dicom_pixel_spacing_mm = conflict.dicom_pixel_spacing_mm;
+  anh.calibration_conflict = dicomChosen ? null : conflict;
   if (anh.measurements) {
     anh.measurements.calibrated = true;
-    anh.measurements.calibration_source = "MANUAL";
+    anh.measurements.calibration_source = anh.calibration_source;
     anh.measurements.pixel_spacing_mm = phanHoi.pixel_spacing_mm;
   }
+}
+
+// Mirrors NGUONG_LECH_HIEU_CHUAN_PCT in backend/services/source_measurements.py.
+export const CALIBRATION_CONFLICT_PCT = 5;
+
+/** Both scales when a manual mm/pixel value differs from the image's DICOM scale by more than 5%, else null. */
+export function calibrationConflict(anh, manualSpacing) {
+  const dicom = Number(anh?.dicom_pixel_spacing_mm ?? (anh?.calibration_source === "DICOM" ? anh?.pixel_spacing_mm : NaN));
+  if (!(dicom > 0) || !(manualSpacing > 0)) return null;
+  const pct = Math.round((Math.abs(manualSpacing - dicom) / dicom) * 1000) / 10;
+  return pct > CALIBRATION_CONFLICT_PCT ? { dicom, manual: manualSpacing, pct } : null;
 }

@@ -503,6 +503,15 @@ def _claim_hitl_session_for_review(db: Session, sess: HITLSessionModel, ma_batch
     db.refresh(sess, attribute_names=["status", "review_batch_id"])
 
 
+def _do_dong_thuan_mat_na(mat_na_du_doan, mat_na_xac_minh) -> dict[str, Any]:
+    """Dice and changed-pixel count between the AI proposal and the clinician-verified mask."""
+    du_doan = mat_na_du_doan > 0
+    xac_minh = mat_na_xac_minh > 0
+    tong = int(du_doan.sum()) + int(xac_minh.sum())
+    dice = 1.0 if tong == 0 else 2.0 * int((du_doan & xac_minh).sum()) / tong
+    return {"dice": round(dice, 4), "changed_pixels": int((du_doan != xac_minh).sum())}
+
+
 def persist_single_review(
     db: Session,
     review_req: DoctorReviewRequest,
@@ -656,6 +665,9 @@ def persist_review_batch(
         verified_mask = engine_inst.rle_to_mask(r.verified_mask_rle)
         mat_na_du_doan = engine_inst.rle_to_mask(pred.raw_mask_rle)
         validate_review_mask(r.doctor_action, verified_mask, mat_na_du_doan)
+        mask_agreement = (
+            _do_dong_thuan_mat_na(mat_na_du_doan, verified_mask) if verified_mask.shape == mat_na_du_doan.shape else None
+        )
 
         img_rec = study_images[r.image_id]
         chieu_rong_nguon = img_rec.width or 512
@@ -666,14 +678,14 @@ def persist_review_batch(
                 for x, y in caliper.points
             ):
                 raise HTTPException(status_code=422, detail="Caliper points must lie within the source image.")
-        validated_items.append((r, img_rec, pred))
+        validated_items.append((r, img_rec, pred, mask_agreement))
 
     # 7. Atomic Execution
     try:
         now_utc = datetime.now(UTC)
         review_summaries = []
 
-        for r, img_rec, pred in validated_items:
+        for r, img_rec, pred, mask_agreement in validated_items:
             hieu_chuan = lay_hieu_chuan_anh(img_rec)
             decoded = decode_ultrasound_image(img_rec.raw_path) if (img_rec.raw_path and os.path.isfile(img_rec.raw_path)) else None
             if decoded is not None:
@@ -769,6 +781,8 @@ def persist_review_batch(
                             "clinician_overrides": clinician_overrides,
                             "verified_mask_rle": r.verified_mask_rle,
                             "actor_id": user.username,
+                            "model_version": pred.model_version if pred is not None else None,
+                            "mask_agreement": mask_agreement,
                         },
                         created_at=now_utc,
                     )
@@ -783,9 +797,12 @@ def persist_review_batch(
                     "image_id": r.image_id,
                     "time_spent_s": r.time_spent_seconds,
                     "lesion_type": r.lesion_type,
-                    "dmax_mm": meas["max_diameter_mm"],
+                    # Log the persisted value; a manual D1 caliper overrides the automatic diameter.
+                    "dmax_mm": ban_ghi_ban_xem_xet.max_diameter_mm,
                     "hitl_feedback": feedback if feedback else None,
                     "study_id": study.id,
+                    "previous_revision": request.expected_revision,
+                    "new_revision": request.expected_revision + 1,
                     "prediction_id": r.prediction_id,
                     "batch_request_id": req_id_str,
                 },

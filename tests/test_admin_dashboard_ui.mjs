@@ -40,3 +40,15 @@ test('admin dashboard marks incomplete fields instead of filling them with zero'
   assert.match(markup, /<strong>0<\/strong>/);
   assert.match(markup, /<strong>Suy giảm<\/strong>/);
 });
+
+test('a healthy HTTP status never implies the AI model is ready', () => {
+  const notReady = adminDashboardMetricsMarkup(null, {
+    status: 'healthy', model_ready: false, model_unavailability_reason: 'CHECKPOINT_UNAVAILABLE',
+  });
+  assert.match(notReady, /AI phân đoạn<\/span><strong>Chưa sẵn sàng<\/strong>/);
+  assert.match(notReady, /CHECKPOINT_UNAVAILABLE/);
+  const unknown = adminDashboardMetricsMarkup(null, { status: 'healthy' });
+  assert.match(unknown, /AI phân đoạn<\/span><strong>Chưa sẵn sàng<\/strong>/);
+  const ready = adminDashboardMetricsMarkup(null, { status: 'healthy', model_ready: true });
+  assert.match(ready, /AI phân đoạn<\/span><strong>Sẵn sàng<\/strong>/);
+});

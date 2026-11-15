@@ -3,6 +3,8 @@ import { getCase } from "./cases.js";
 import { protectedImage, request } from "./api.js";
 
 import { letterbox } from "./coordinates.js";
+import { unavailableMeasurements } from "./measurement-fallback.js";
+import { fitPrintRootToOnePage } from "./print-fit.js";
 import { $, esc, pageHead, button, loading, errorBox, toast } from "./ui.js";
 import { buildResearchDraft } from "./research-report-draft.js";
 import { isVerifiedResearchEnvironment, updateEnvironmentNotices } from "./environment-notices.js";
@@ -249,7 +251,10 @@ export function reportMaskSource(anh) {
 const formatReportNumber = (value) =>
   Number.isFinite(value) ? value.toFixed(2) : "Chưa ghi nhận";
 
-const hasTrustedCalibrationSource = (nguon) => ["MANUAL", "DICOM"].includes(nguon);
+// Must match the calibrated sources the server returns (source_measurements.du_lieu_mo_ta_hieu_chuan);
+// the viewer's calibrate call is stored as "manual_caliper".
+const TRUSTED_CALIBRATION_SOURCES = ["MANUAL", "manual_caliper", "DICOM"];
+const hasTrustedCalibrationSource = (nguon) => TRUSTED_CALIBRATION_SOURCES.includes(nguon);
 
 export function savedReviewMeasurements(anh) {
   const banXemXet = anh?.review || {};
@@ -302,7 +307,7 @@ function reportMeasurementValues(anh) {
   if (trustedManualCalipers) {
     for (const nhan of manualLabels) sources.add(manual[nhan].calibration_source);
   }
-  const nguonHieuChuan = sources.size === 1 && ["DICOM", "MANUAL"].includes([...sources][0])
+  const nguonHieuChuan = sources.size === 1 && hasTrustedCalibrationSource([...sources][0])
     ? [...sources][0] : "UNKNOWN";
   const manualValue = (nhan) => {
     if (!hasManualCalipers) return undefined;
@@ -358,7 +363,7 @@ export function formatReportMeasurements(anh) {
       : `Nguồn số đo: ${values.source}.`,
     values.calibrated ? null : "Đơn vị hiển thị: pixel · quy đổi sang đơn vị thực cần thông số hiệu chuẩn.",
     values.calibrated
-      ? `Nguồn hiệu chuẩn: ${values.calibrationSource === "DICOM" ? "DICOM" : values.calibrationSource === "MANUAL" ? "nhập tay" : "chờ xác nhận"}.`
+      ? `Nguồn hiệu chuẩn: ${values.calibrationSource === "DICOM" ? "DICOM" : ["MANUAL", "manual_caliper"].includes(values.calibrationSource) ? "nhập tay" : "chờ xác nhận"}.`
       : null,
     values.warning,
   ]
@@ -1056,10 +1061,17 @@ export async function renderReport(root, id) {
         if (i.review && (i.review.max_diameter_mm != null || i.review.ortho_diameter_mm != null || i.review.total_area_cm2 != null)) {
           i.measurements = savedReviewMeasurements(i);
         } else {
-          const liveM = await request(
-            "/api/images/" + i.image_id + "/measurements",
-            { method: "POST", body: { rle_mask: i.review?.verified_mask_rle || i.prediction?.rle_mask || { shape: [512, 512], first_val: 0, counts: [262144] } } },
-          );
+          let liveM;
+          try {
+            liveM = await request(
+              "/api/images/" + i.image_id + "/measurements",
+              { method: "POST", body: { rle_mask: i.review?.verified_mask_rle || i.prediction?.rle_mask || { shape: [512, 512], first_val: 0, counts: [262144] } } },
+            );
+          } catch (measurementError) {
+            // Measurements are optional; their failure must not hide the clinician's saved report text.
+            if (measurementError?.name === "AbortError") throw measurementError;
+            liveM = unavailableMeasurements(i.prediction?.measurements, i.pixel_spacing_mm);
+          }
           if (!active()) return;
           // Review without stored physical units stays uncalibrated; do not retrofit
           // a subsequently changed image calibration into the saved review.
@@ -1137,6 +1149,7 @@ export async function renderReport(root, id) {
           [...print.querySelectorAll("img")].map((i) => i.decode().catch(() => {})),
         );
         if (!active()) { print.remove(); return; }
+        fitPrintRootToOnePage(print);
         window.print();
       } catch (e) {
         if (active()) toast(e.message, true);

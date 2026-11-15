@@ -575,6 +575,15 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
         assert db.query(AuditLogModel).filter_by(action_type="RUN_PREDICTION").count() == 1
 
     calibration_headers = {**current_headers, "X-Case-Expected-Revision": "2"}
+    # Only clinician-entered sources may be asserted by the client; automatic or DICOM provenance cannot.
+    for claimed_source in ("auto_scalebar", "DICOM", "ruler_detection"):
+        claimed = client.post(
+            f"/api/images/{ma_anh}/calibrate?pixel_spacing_mm=0.4&calibration_source={claimed_source}",
+            headers=calibration_headers,
+        )
+        assert claimed.status_code == 422, claimed.text
+    with test_session() as db:
+        assert db.get(StudyModel, "lease-study").review_revision == 2
     calibrated = client.post(
         f"/api/images/{ma_anh}/calibrate?pixel_spacing_mm=0.4&calibration_source=MANUAL",
         headers=calibration_headers,

@@ -534,165 +534,189 @@
     display: block !important;
   }
 
-  #printRoot .report {
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    overflow: visible;
-  }
-
-  #printRoot .report-page {
-    width: 100%;
-    min-height: 273mm;
-    margin: 0;
-    padding: 4mm 0;
-    border: 0;
-    background: #fff;
-  }
-
-  #printRoot .report-page + .report-page {
-    break-before: page;
-    page-break-before: always;
-  }
-
-  #printRoot .report-header,
-  #printRoot .report-patient-line,
-  #printRoot .report-case-block,
-  #printRoot .report-result-side,
-  #printRoot .report-evidence-side,
-  #printRoot .report-image-pair figure,
-  #printRoot .report-support,
-  #printRoot .report-ruo-banner,
-  #printRoot .report-synthetic-demo-banner,
-  #printRoot .report-note-block,
-  #printRoot .report-footer {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  #printRoot .report-image-pair img {
-    width: 100%;
-    height: 62mm;
-    max-height: 62mm;
-    object-fit: contain;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  #printRoot .report-evidence-side {
-    padding-block: 0 8px;
-  }
-
-  #printRoot .report-evidence-header {
-    padding-bottom: 6px;
-  }
-
-  #printRoot .report-evidence-grid {
-    margin-top: 8px;
-  }
-
-  #printRoot .report-evidence-side h3 {
-    margin-bottom: 4px;
-    padding: 4px 7px;
-  }
-
-  #printRoot .report-overlay-status {
-    margin-bottom: 4px;
-  }
-
-  #printRoot .report-image-pair {
-    gap: 6px;
-  }
-
-  #printRoot .report-support {
-    margin-top: 8px;
-    padding-top: 6px;
-  }
-
-  #printRoot .report-support dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 12px;
-  }
-
-  #printRoot .report-support dl > div:nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  #printRoot .report-support dl > div:nth-child(3) {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  #printRoot .report-support dl > div:nth-child(2) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  #printRoot .report-image-notes {
-    margin-top: 8px;
-    padding-block: 6px;
-    font-size: 12px;
-  }
-
-  #printRoot .report-image-notes li + li {
-    margin-top: 1px;
-  }
-
-  #printRoot .report-ruo-banner {
-    margin-top: 6px;
-    padding: 6px 8px;
-    font-size: 11px;
-    line-height: 1.35;
-  }
-
-  #printRoot .report-synthetic-demo-banner {
-    margin: 4px 0 6px;
-    padding: 5px 7px;
-    font-size: 10px;
-  }
-
-  #printRoot .report-footer {
-    margin-top: auto;
-  }
-
   * {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
-
-  #printRoot .vinmec-page {
-    width: 100%;
-    max-width: none;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    box-shadow: none;
-  }
-
-  #printRoot .vinmec-toolbar,
-  #printRoot .vinmec-up,
-  #printRoot .vinmec-note,
-  #printRoot .vinmec-modal {
-    display: none !important;
-  }
-
-  #printRoot .vinmec-card.noimg {
-    display: none;
-  }
-
-  #printRoot .vinmec-card .vinmec-ph {
-    height: 118px;
-  }
-
-  #printRoot .vinmec-sign .vinmec-sp {
-    height: 28px;
-  }
-
-  #printRoot .vinmec-side-label.noimg {
-    display: none;
-  }
 }
+
+/* #printRoot exists only while printing and is hidden on screen, so these rules apply to print
+   output and also let report-preview.js measure the printed form before window.print(). */
+
+#printRoot .report {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
+}
+
+#printRoot .report-page {
+  width: 100%;
+  min-height: 273mm;
+  margin: 0;
+  padding: 4mm 0;
+  border: 0;
+  background: #fff;
+}
+
+#printRoot .report-page + .report-page {
+  break-before: page;
+  page-break-before: always;
+}
+
+#printRoot .report-header,
+#printRoot .report-patient-line,
+#printRoot .report-case-block,
+#printRoot .report-result-side,
+#printRoot .report-evidence-side,
+#printRoot .report-image-pair figure,
+#printRoot .report-support,
+#printRoot .report-ruo-banner,
+#printRoot .report-synthetic-demo-banner,
+#printRoot .report-note-block,
+#printRoot .report-footer {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+#printRoot .report-image-pair img {
+  width: 100%;
+  height: 62mm;
+  max-height: 62mm;
+  object-fit: contain;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+#printRoot .report-evidence-side {
+  padding-block: 0 8px;
+}
+
+#printRoot .report-evidence-header {
+  padding-bottom: 6px;
+}
+
+#printRoot .report-evidence-grid {
+  margin-top: 8px;
+}
+
+#printRoot .report-evidence-side h3 {
+  margin-bottom: 4px;
+  padding: 4px 7px;
+}
+
+#printRoot .report-overlay-status {
+  margin-bottom: 4px;
+}
+
+#printRoot .report-image-pair {
+  gap: 6px;
+}
+
+#printRoot .report-support {
+  margin-top: 8px;
+  padding-top: 6px;
+}
+
+#printRoot .report-support dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+#printRoot .report-support dl > div:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+#printRoot .report-support dl > div:nth-child(3) {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#printRoot .report-support dl > div:nth-child(2) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+#printRoot .report-image-notes {
+  margin-top: 8px;
+  padding-block: 6px;
+  font-size: 12px;
+}
+
+#printRoot .report-image-notes li + li {
+  margin-top: 1px;
+}
+
+#printRoot .report-ruo-banner {
+  margin-top: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+#printRoot .report-synthetic-demo-banner {
+  margin: 4px 0 6px;
+  padding: 5px 7px;
+  font-size: 10px;
+}
+
+#printRoot .report-footer {
+  margin-top: auto;
+}
+
+#printRoot .vinmec-page {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+#printRoot .vinmec-toolbar,
+#printRoot .vinmec-up,
+#printRoot .vinmec-note,
+#printRoot .vinmec-modal {
+  display: none !important;
+}
+
+#printRoot .vinmec-card.noimg {
+  display: none;
+}
+
+#printRoot .vinmec-card .vinmec-ph {
+  height: 96px;
+}
+
+#printRoot .vinmec-sign .vinmec-sp {
+  height: 18px;
+}
+
+#printRoot .vinmec-side-label.noimg {
+  display: none;
+}
+
+/* Fit the Vinmec form on one A4 page: tighten spacing only; font sizes stay as on screen. */
+#printRoot .vinmec-page { line-height: 1.3; }
+#printRoot .vinmec-head { padding-bottom: 6px; }
+#printRoot .report-ruo-banner { padding: 4px 8px; margin: 6px 0; }
+#printRoot .vinmec-page h1 { margin: 6px 0 0; }
+#printRoot .vinmec-times { margin-bottom: 4px; }
+#printRoot .vinmec-pt { padding: 3px 10px; margin-bottom: 4px; }
+#printRoot .vinmec-kv { padding: 1px 0; }
+#printRoot .vinmec-page h2 { margin: 6px 0 3px; }
+#printRoot .vinmec-row > .vinmec-lab { padding: 3px 10px; }
+#printRoot .vinmec-row > .vinmec-txt { padding: 3px 10px; }
+#printRoot .vinmec-row li { padding: 0; }
+#printRoot .vinmec-side-label { margin: 3px 0 2px; }
+#printRoot .vinmec-imgs { gap: 6px; }
+#printRoot .vinmec-card .vinmec-cap { padding: 2px 8px; }
+#printRoot .vinmec-concl { margin-top: 6px; padding: 5px 10px; }
+#printRoot .vinmec-concl li { margin: 1px 0; }
+#printRoot .vinmec-concl .vinmec-follow { margin-top: 3px; padding: 3px 8px; }
+#printRoot .vinmec-sign { margin-top: 6px; }
+
 
 /* ==========================================================================
    Vinmec Clinical 1-Page A4 Report Styles

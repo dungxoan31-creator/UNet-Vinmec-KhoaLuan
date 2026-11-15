@@ -2,7 +2,7 @@
 Ovarian Volume Calculation and PCOM Morphological Criteria Service.
 
 Calculates ovarian volume via the international prolate ellipsoid formula:
-    V = 0.5233 * D1 * D2 * D3  (in cm³ / mL)
+    V = (π/6) * D1 * D2 * D3  (in cm³ / mL)
 where D1, D2, D3 are orthogonal diameters in centimeters.
 
 Clinical Reference:
@@ -25,8 +25,8 @@ PCOM_OVARIAN_VOLUME_THRESHOLD_ML: float = 10.0
 PCOM_FOLLICLE_COUNT_THRESHOLD_ROTTERDAM: int = 12
 PCOM_FOLLICLE_COUNT_THRESHOLD_MONASH: int = 20
 
-# Prolate ellipsoid coefficient: pi / 6 ≈ 0.523598775... conventionally rounded to 0.5233 in ultrasound software
-PROLATE_ELLIPSOID_COEFFICIENT: float = 0.5233
+# Prolate ellipsoid coefficient pi/6 (exact); previously a 0.5233 rounding.
+PROLATE_ELLIPSOID_COEFFICIENT: float = math.pi / 6
 
 BenHopLe = Literal["LEFT", "RIGHT", "UNKNOWN"]
 
@@ -38,7 +38,7 @@ def calculate_prolate_ellipsoid_volume_ml(
 ) -> float | None:
     """
     Calculates ovarian volume in mL (cm³) from three orthogonal diameters in mm.
-    Formula: V = 0.5233 * (d1 / 10) * (d2 / 10) * (d3 / 10)
+    Formula: V = (pi/6) * (d1 / 10) * (d2 / 10) * (d3 / 10)
     Returns None if any diameter is missing, non-positive, or non-finite.
     """
     for d in (d1_mm, d2_mm, d3_mm):
@@ -99,13 +99,17 @@ def danh_gia_hinh_thai_buong_trung(
         else default_follicle_thresh
     )
 
-    dimensions_present = all(
-        d is not None and isinstance(d, (int, float)) and math.isfinite(d) and d > 0
-        for d in (d1_mm, d2_mm, d3_mm)
+    provided = [d for d in (d1_mm, d2_mm, d3_mm) if d is not None]
+    invalid_dimension = any(
+        isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d) or d <= 0
+        for d in provided
     )
+    dimensions_present = len(provided) == 3 and not invalid_dimension
 
     volume_ml = None
-    if not is_calibrated and (d1_mm is not None or d2_mm is not None or d3_mm is not None):
+    if invalid_dimension:
+        calc_status = "INVALID_MEASUREMENT"
+    elif not is_calibrated and provided:
         calc_status = "UNCALIBRATED"
     elif not dimensions_present:
         calc_status = "INCOMPLETE_DIMENSIONS"
@@ -121,7 +125,11 @@ def danh_gia_hinh_thai_buong_trung(
         else:
             volume_met = volume_ml >= volume_threshold_ml
 
-    count_valid = isinstance(so_luong_nang_noan_2_9mm, int) and so_luong_nang_noan_2_9mm >= 0
+    count_valid = (
+        isinstance(so_luong_nang_noan_2_9mm, int)
+        and not isinstance(so_luong_nang_noan_2_9mm, bool)
+        and so_luong_nang_noan_2_9mm >= 0
+    )
     count_met = count_valid and so_luong_nang_noan_2_9mm >= effective_follicle_thresh
 
     if volume_met or count_met:
@@ -130,20 +138,13 @@ def danh_gia_hinh_thai_buong_trung(
     elif volume_ml is not None and count_valid:
         eval_status = "PCOM_CRITERIA_NOT_MET"
         statement = "Chưa đáp ứng tiêu chí hình thái buồng trứng đa nang (PCOM)"
+    # PCOM is volume OR count: one negative criterion with the other missing cannot establish NOT_MET.
     elif volume_ml is not None:
-        eval_status = "PCOM_CRITERIA_NOT_MET" if not volume_met else "PCOM_CRITERIA_MET"
-        statement = (
-            "Đáp ứng tiêu chí hình thái buồng trứng đa nang (PCOM) theo thể tích"
-            if volume_met
-            else "Thể tích buồng trứng dưới ngưỡng PCOM; cần đếm thêm nang lát cắt để kết luận"
-        )
+        eval_status = "INSUFFICIENT_DATA"
+        statement = "Thể tích buồng trứng dưới ngưỡng PCOM; cần FNPO đã xác nhận để kết luận"
     elif count_valid:
-        eval_status = "PCOM_CRITERIA_NOT_MET" if not count_met else "PCOM_CRITERIA_MET"
-        statement = (
-            "Đáp ứng tiêu chí hình thái buồng trứng đa nang (PCOM) theo số lượng nang"
-            if count_met
-            else "Số nang dưới ngưỡng PCOM; cần đo thể tích 3 chiều để kết luận"
-        )
+        eval_status = "INSUFFICIENT_DATA"
+        statement = "Số nang dưới ngưỡng PCOM; cần đo thể tích 3 chiều đã hiệu chuẩn để kết luận"
     else:
         eval_status = "INSUFFICIENT_DATA"
         statement = "Chưa đủ dữ liệu kích thước hoặc hiệu chuẩn mm để đánh giá hình thái PCOM"
@@ -158,7 +159,7 @@ def danh_gia_hinh_thai_buong_trung(
             "d2_height_mm": d2_mm,
             "d3_width_mm": d3_mm,
         },
-        "formula": "V = 0.5233 * D1 * D2 * D3 (prolate ellipsoid in cm3/mL)",
+        "formula": "V = (pi/6) * D1 * D2 * D3 (prolate ellipsoid in cm3/mL)",
         "pcom_morphology": {
             "status": eval_status,
             "clinical_statement": statement,

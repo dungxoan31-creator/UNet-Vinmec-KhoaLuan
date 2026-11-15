@@ -6,17 +6,62 @@ These features do not establish lesion morphology, diagnosis, or risk category.
 import cv2
 import numpy as np
 from scipy import ndimage as ndi
-from skimage.feature import peak_local_max
+from skimage.morphology import h_maxima, reconstruction
 from skimage.segmentation import watershed
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
+
+
+def _watershed_markers(height_px: np.ndarray, fm: np.ndarray, min_saddle_depth_px: float) -> np.ndarray:
+    """One marker per basin whose peak rises at least min_saddle_depth_px above the saddle to its neighbour.
+
+    Plain local-maximum peaks split oval regions, whose distance ridge holds many near-equal maxima.
+    """
+    markers = np.zeros(fm.shape, dtype=np.int32)
+    ys, xs = np.nonzero(fm)
+    if ys.size == 0:
+        return markers
+    # Reconstruction is the slow step; run it only on the mask's bounding box (+1 px of background).
+    y0, y1 = max(int(ys.min()) - 1, 0), int(ys.max()) + 2
+    x0, x1 = max(int(xs.min()) - 1, 0), int(xs.max()) + 2
+    # Integer tenths of a pixel: skimage h-maxima is unreliable on floats.
+    q = np.round(height_px[y0:y1, x0:x1] * 10).astype(np.int32)
+    rec = reconstruction(np.maximum(q - int(round(min_saddle_depth_px * 10)), 0), q, method="dilation")
+    plateaus = (h_maxima(rec.astype(np.int32), 1) > 0) & (fm[y0:y1, x0:x1] > 0)
+    labeled_res, _ = ndi.label(plateaus, structure=np.ones((3, 3)))
+    markers[y0:y1, x0:x1] = labeled_res
+    return markers
+
+
+def _vung_tu_nhan(danh_sach_nhan: np.ndarray, min_area_px: int) -> tuple[list[dict], list[float]]:
+    """Regions of a watershed label image at least min_area_px large, with equivalent-area diameters."""
+    # One pass over the label image rather than a full image scan per region.
+    areas = np.bincount(danh_sach_nhan.ravel())
+    raw_items: list[dict] = []
+    diameters_px: list[float] = []
+    for ma_nhan in range(1, len(areas)):
+        area = int(areas[ma_nhan])
+        if area < min_area_px:
+            continue
+        d_px = float(np.sqrt(4.0 * area / np.pi))
+        diameters_px.append(d_px)
+        ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
+        x_min, x_max = int(np.min(xs)), int(np.max(xs))
+        y_min, y_max = int(np.min(ys)), int(np.max(ys))
+        raw_items.append({
+            "center": [round(float(np.mean(xs)), 1), round(float(np.mean(ys)), 1)],
+            "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
+            "area_px": area,
+            "diameter_px": round(d_px, 2),
+        })
+    return raw_items, diameters_px
 
 
 def separate_and_count_follicles(
     follicle_mask: np.ndarray,
     ovary_mask: np.ndarray | None = None,
     pixel_spacing_mm: float | None = None,
-    min_distance_px: int = 5,
+    min_saddle_depth_px: float = 2.0,
     min_area_px: int = 12,
     pcos_range_mm: tuple[float, float] = (2.0, 9.0),
 ) -> dict:
@@ -39,80 +84,10 @@ def separate_and_count_follicles(
 
     # Distance Transform
     distance: np.ndarray = np.asarray(ndi.distance_transform_edt(fm), dtype=np.float32)
-    raw_coords = peak_local_max(
-        distance,
-        min_distance=min_distance_px,
-        labels=fm,
-        exclude_border=False,
-    )
-    coords: np.ndarray = np.asarray(raw_coords, dtype=int)
-
-    component_count, component_labels, component_stats, _ = cv2.connectedComponentsWithStats(fm, connectivity=8)
-    eligible_components = {
-        label
-        for label in range(1, component_count)
-        if int(component_stats[label, cv2.CC_STAT_AREA]) >= min_area_px
-    }
-
-    raw_items: list[dict] = []
-    if len(coords) == 0:
-        diameters_px = []
-        for k in sorted(eligible_components):
-            area = int(component_stats[k, cv2.CC_STAT_AREA])
-            d_px = float(np.sqrt(4.0 * area / np.pi))
-            diameters_px.append(d_px)
-            x = int(component_stats[k, cv2.CC_STAT_LEFT])
-            y = int(component_stats[k, cv2.CC_STAT_TOP])
-            w = int(component_stats[k, cv2.CC_STAT_WIDTH])
-            h = int(component_stats[k, cv2.CC_STAT_HEIGHT])
-            raw_items.append({
-                "center": [float(x + w / 2.0), float(y + h / 2.0)],
-                "bbox": [x, y, w, h],
-                "area_px": area,
-                "diameter_px": round(d_px, 2),
-            })
-    else:
-        # A component can have no retained peak when min_distance removes a
-        # narrow or small component. Add its distance maximum explicitly.
-        peak_components = {int(component_labels[tuple(coord)]) for coord in coords}
-        fallback_coords = []
-        for label in sorted(eligible_components - peak_components):
-            component = component_labels == label
-            dist_comp: np.ndarray = np.where(component, distance, -1.0)
-            y, x = np.unravel_index(int(np.argmax(dist_comp)), distance.shape)
-            fallback_coords.append((y, x))
-        if fallback_coords:
-            coords = np.concatenate((coords, np.asarray(fallback_coords, dtype=int)), axis=0)
-
-        mask_peaks = np.zeros(distance.shape, dtype=bool)
-        for coord in coords:
-            mask_peaks[int(coord[0]), int(coord[1])] = True
-        res_label = ndi.label(mask_peaks)
-        markers_arr: np.ndarray = np.asarray(res_label[0] if isinstance(res_label, tuple) else res_label)
-
-        # Watershed segmentation
-        danh_sach_nhan = watershed(-distance, markers_arr, mask=fm)
-
-        # One pass over the label image rather than a full image scan per region.
-        areas = np.bincount(danh_sach_nhan.ravel())
-        diameters_px = []
-        for ma_nhan in range(1, len(areas)):
-            area = int(areas[ma_nhan])
-            if area >= min_area_px:
-                d_px = float(np.sqrt(4.0 * area / np.pi))
-                diameters_px.append(d_px)
-                ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
-                if len(xs) > 0 and len(ys) > 0:
-                    x_min, x_max = int(np.min(xs)), int(np.max(xs))
-                    y_min, y_max = int(np.min(ys)), int(np.max(ys))
-                    cx = float(np.mean(xs))
-                    cy = float(np.mean(ys))
-                    raw_items.append({
-                        "center": [round(cx, 1), round(cy, 1)],
-                        "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
-                        "area_px": area,
-                        "diameter_px": round(d_px, 2),
-                    })
+    # Every connected component has a regional maximum, so each one receives a marker.
+    markers_arr = _watershed_markers(distance, fm, min_saddle_depth_px)
+    danh_sach_nhan = watershed(-distance, markers_arr, mask=fm)
+    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px)
 
     # Sort items spatially in top-to-bottom, left-to-right order for readable 1..N labeling
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
@@ -167,7 +142,7 @@ def separate_and_count_follicles_gradient(
     img_gray: np.ndarray | None = None,
     ovary_mask: np.ndarray | None = None,
     pixel_spacing_mm: float | None = None,
-    min_distance_px: int = 4,
+    min_saddle_depth_px: float = 2.0,
     min_area_px: int = 12,
     pcos_range_mm: tuple[float, float] = (2.0, 9.0),
     sobel_ksize: int = 3,
@@ -187,7 +162,7 @@ def separate_and_count_follicles_gradient(
             follicle_mask=follicle_mask,
             ovary_mask=ovary_mask,
             pixel_spacing_mm=pixel_spacing_mm,
-            min_distance_px=min_distance_px,
+            min_saddle_depth_px=min_saddle_depth_px,
             min_area_px=min_area_px,
             pcos_range_mm=pcos_range_mm,
         )
@@ -241,78 +216,13 @@ def separate_and_count_follicles_gradient(
 
     # Marker score balances distance from outer boundary with low gradient (avoiding placement on septa)
     marker_score = dist_norm * (1.0 - 0.5 * grad_norm)
-    raw_coords = peak_local_max(
-        marker_score,
-        min_distance=min_distance_px,
-        labels=fm,
-        exclude_border=False,
-    )
-    coords: np.ndarray = np.asarray(raw_coords, dtype=int)
+    # Scale back to pixels so the saddle depth means the same as in the baseline counter.
+    markers_arr = _watershed_markers(marker_score * d_max, fm, min_saddle_depth_px)
 
-    component_count, component_labels, component_stats, _ = cv2.connectedComponentsWithStats(fm, connectivity=8)
-    eligible_components = {
-        label
-        for label in range(1, component_count)
-        if int(component_stats[label, cv2.CC_STAT_AREA]) >= min_area_px
-    }
-
-    raw_items: list[dict] = []
-    if len(coords) == 0:
-        diameters_px = []
-        for k in sorted(eligible_components):
-            area = int(component_stats[k, cv2.CC_STAT_AREA])
-            d_px = float(np.sqrt(4.0 * area / np.pi))
-            diameters_px.append(d_px)
-            x = int(component_stats[k, cv2.CC_STAT_LEFT])
-            y = int(component_stats[k, cv2.CC_STAT_TOP])
-            w = int(component_stats[k, cv2.CC_STAT_WIDTH])
-            h = int(component_stats[k, cv2.CC_STAT_HEIGHT])
-            raw_items.append({
-                "center": [float(x + w / 2.0), float(y + h / 2.0)],
-                "bbox": [x, y, w, h],
-                "area_px": area,
-                "diameter_px": round(d_px, 2),
-            })
-    else:
-        peak_components = {int(component_labels[tuple(coord)]) for coord in coords}
-        fallback_coords = []
-        for label in sorted(eligible_components - peak_components):
-            comp_mask = component_labels == label
-            dist_comp: np.ndarray = np.where(comp_mask, distance, -1.0)
-            y, x = np.unravel_index(int(np.argmax(dist_comp)), distance.shape)
-            fallback_coords.append((y, x))
-        if fallback_coords:
-            coords = np.concatenate((coords, np.asarray(fallback_coords, dtype=int)), axis=0)
-
-        mask_peaks = np.zeros(distance.shape, dtype=bool)
-        for coord in coords:
-            mask_peaks[int(coord[0]), int(coord[1])] = True
-        res_label = ndi.label(mask_peaks)
-        markers_arr: np.ndarray = np.asarray(res_label[0] if isinstance(res_label, tuple) else res_label)
-
-        # Watershed topography: ridges along gradients (septa), basins at distance peaks
-        topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)
-        danh_sach_nhan = watershed(topo, markers_arr, mask=fm)
-
-        areas = np.bincount(danh_sach_nhan.ravel())
-        diameters_px = []
-        for ma_nhan in range(1, len(areas)):
-            area = int(areas[ma_nhan])
-            if area >= min_area_px:
-                d_px = float(np.sqrt(4.0 * area / np.pi))
-                diameters_px.append(d_px)
-                ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
-                if len(xs) > 0 and len(ys) > 0:
-                    x_min, x_max = int(np.min(xs)), int(np.max(xs))
-                    y_min, y_max = int(np.min(ys)), int(np.max(ys))
-                    cx = float(np.mean(xs))
-                    cy = float(np.mean(ys))
-                    raw_items.append({
-                        "center": [round(cx, 1), round(cy, 1)],
-                        "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
-                        "area_px": area,
-                        "diameter_px": round(d_px, 2),
-                    })
+    # Watershed topography: ridges along gradients (septa), basins at distance peaks
+    topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)
+    danh_sach_nhan = watershed(topo, markers_arr, mask=fm)
+    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px)
 
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
     spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)

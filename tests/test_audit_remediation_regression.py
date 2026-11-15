@@ -409,6 +409,31 @@ def test_facility_status_created_index_exists():
         )
 
 
+@pytest.mark.parametrize(
+    ("table", "index_name"),
+    [("predictions", "ix_predictions_image_created"), ("reviews", "ix_reviews_image_created")],
+)
+def test_latest_row_per_image_lookup_uses_index_on_existing_database(table, index_name):
+    """Without this index each per-image lookup scans the whole table (69 ms at 50k rows vs 0.05 ms)."""
+    from sqlalchemy import text
+
+    from backend.db.database import init_db
+
+    with SessionLocal() as db:
+        db.execute(text(f"DROP INDEX IF EXISTS {index_name}"))
+        db.commit()
+    init_db()
+    with SessionLocal() as db:
+        plan = " ".join(
+            row[3]
+            for row in db.execute(
+                text(f"EXPLAIN QUERY PLAN SELECT id FROM {table} WHERE image_id = 'x' ORDER BY created_at DESC LIMIT 1")
+            )
+        )
+    assert f"USING INDEX {index_name}" in plan, plan
+    assert "TEMP B-TREE" not in plan, plan
+
+
 def test_audit_leakage_hashes_file_bytes(tmp_path):
     """F07 Remediation: Split leakage audit hashes binary file contents via hashlib.file_digest, not path strings."""
     import csv

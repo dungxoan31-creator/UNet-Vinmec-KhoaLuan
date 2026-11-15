@@ -1,7 +1,8 @@
 import cv2
 import numpy as np
+import pytest
 
-from backend.services.morphology_extractor import separate_and_count_follicles
+from backend.services.morphology_extractor import separate_and_count_follicles, separate_and_count_follicles_gradient
 
 
 def test_separate_and_count_follicles_empty():
@@ -40,7 +41,7 @@ def test_separate_and_count_follicles_touching_split():
     assert num_cc == 2  # background + 1 merged blob
 
     # Watershed separation must split them into 2 distinct follicles!
-    res = separate_and_count_follicles(mat_na, min_distance_px=8)
+    res = separate_and_count_follicles(mat_na)
     assert res["count"] == 2
     assert len(res["diameters_px"]) == 2
 
@@ -81,7 +82,7 @@ def test_separate_and_count_follicles_items_metadata():
     # With pixel spacing = 0.25 mm/px:
     # 20px * 0.25 = 5.0 mm (in PCOS range [2.0, 9.0])
     # 30px * 0.25 = 7.5 mm (in PCOS range [2.0, 9.0])
-    res = separate_and_count_follicles(mat_na, pixel_spacing_mm=0.25, min_distance_px=6)
+    res = separate_and_count_follicles(mat_na, pixel_spacing_mm=0.25)
 
     assert res["count"] == 3
     assert "items" in res
@@ -99,3 +100,45 @@ def test_separate_and_count_follicles_items_metadata():
         assert item["in_pcos_range"] is True
         assert "viewer_center" in item
         assert "viewer_radius" in item
+
+
+def _ellipse(axes, angle):
+    mat_na = np.zeros((256, 256), dtype=np.uint8)
+    cv2.ellipse(mat_na, (128, 128), axes, angle, 0, 360, 1, -1)
+    return mat_na
+
+
+
+@pytest.mark.parametrize("angle", [0, 15, 30, 45, 60, 80])
+@pytest.mark.parametrize("axes", [(40, 10), (60, 12), (100, 8)])
+@pytest.mark.parametrize("counter", ["baseline", "gradient_flat_image"])
+def test_single_elongated_region_is_one_candidate(axes, angle, counter):
+    # Distance-transform ridges of oval regions have many near-equal maxima; they are one region.
+    mat_na = _ellipse(axes, angle)
+    if counter == "baseline":
+        res = separate_and_count_follicles(mat_na)
+    else:
+        res = separate_and_count_follicles_gradient(mat_na, img_gray=np.full(mat_na.shape, 40, np.uint8))
+    assert res["count"] == 1
+
+
+def test_rectangle_region_is_one_candidate():
+    mat_na = np.zeros((256, 256), dtype=np.uint8)
+    mat_na[100:140, 60:200] = 1
+    assert separate_and_count_follicles(mat_na)["count"] == 1
+
+
+@pytest.mark.parametrize(
+    "circles, expected",
+    [
+        ([((128, 100), 10), ((128, 116), 10)], 2),
+        ([((100, 128), 20), ((135, 128), 20)], 2),
+        ([((100, 100), 13), ((124, 100), 13), ((112, 121), 13)], 3),
+        ([((128, 128), 30), ((128, 168), 12)], 2),
+    ],
+)
+def test_overlapping_circles_still_split(circles, expected):
+    mat_na = np.zeros((256, 256), dtype=np.uint8)
+    for center, radius in circles:
+        cv2.circle(mat_na, center, radius, 1, -1)
+    assert separate_and_count_follicles(mat_na)["count"] == expected

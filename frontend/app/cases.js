@@ -151,7 +151,9 @@ export function adminDashboardMetricsMarkup(summary, health, errors = {}) {
     ? `${metric("Tổng ca khám", summary.total_cases)}${metric("Hoàn thành", summary.completed_cases)}${metric("Đồng thuận AI", summary.overall_consensus_rate_pct, "%")}${metric("Điểm IQA trung bình", summary.avg_iqa_score)}${metric("Ảnh đạt ngưỡng IQA", summary.iqa_pass_rate_pct, "%")}`
     : `<div class="metric dashboard-metric-error" role="alert"><span>Thống kê quản trị</span><strong>Không tải được</strong><small>${esc(errors.summary || "Máy chủ chưa trả số liệu.")}</small><button class="btn small" type="button" data-action="retry-summary">Thử lại</button></div>`;
   const healthMetric = health
-    ? `<div class="metric"><span>Tình trạng kỹ thuật máy chủ</span><strong>${statusLabel}</strong><small>Trạng thái kỹ thuật không xác nhận mức sẵn sàng lâm sàng.</small></div>`
+    ? `<div class="metric"><span>Tình trạng kỹ thuật máy chủ</span><strong>${statusLabel}</strong><small>Trạng thái kỹ thuật không xác nhận mức sẵn sàng lâm sàng.</small></div>` +
+      // HTTP "healthy" only covers the database; AI readiness is reported separately and unknown means not ready.
+      `<div class="metric"><span>AI phân đoạn</span><strong>${health.model_ready === true ? "Sẵn sàng" : "Chưa sẵn sàng"}</strong>${health.model_ready === true ? "" : `<small>${esc(health.model_unavailability_reason || "Máy chủ không xác nhận mô hình đã nạp.")}</small>`}</div>`
     : `<div class="metric dashboard-metric-error" role="alert"><span>Tình trạng kỹ thuật máy chủ</span><strong>Không tải được</strong><small>${esc(errors.health || "Chưa nhận được trạng thái máy chủ.")}</small><button class="btn small" type="button" data-action="retry-health">Thử lại</button></div>`;
   return `<div class="metrics">${summaryMetrics}${healthMetric}</div>`;
 }

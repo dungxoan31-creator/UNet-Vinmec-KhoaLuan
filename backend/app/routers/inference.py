@@ -79,14 +79,15 @@ from backend.services.image_service import (
 from backend.services.image_service import (
     kiem_tra_hop_le_khoang_cach_diem_anh as _validate_pixel_spacing,
 )
-from backend.services.inference_engine import InferenceEngine
+from backend.services.inference_engine import InferenceEngine, InvalidModelOutputError
 from backend.services.measurement_safety import (
     prediction_measurements_match_calibration,
     strip_unverified_physical_measurements,
 )
 from backend.services.metadata_extractor import extract_file_metadata
+from backend.services.model_service import InferenceBusyError
 from backend.services.patient_identity import get_or_create_patient
-from backend.services.source_measurements import measure_source_mask
+from backend.services.source_measurements import doi_chieu_hieu_chuan_dicom, measure_source_mask
 
 router = APIRouter(tags=["Image & Inference"], dependencies=[Depends(require_clinical)])
 logger = logging.getLogger(__name__)
@@ -1510,15 +1511,32 @@ def run_ai_prediction(
 
     # 2. Run Pure Neural Network Inference via SoDangKyMoHinh
     scale = float(transform_params.get("scale", 1.0))
-    inference_result = model_registry.predict(
-        tensor,
-        padded_gray,
-        pixel_spacing_mm=pixel_spacing,
-        model_key=model_key,
-        scale=scale,
-        generate_overlay=should_generate_overlay,
-        use_gradient_watershed=use_gradient_watershed,
-    )
+    try:
+        inference_result = model_registry.predict(
+            tensor,
+            padded_gray,
+            pixel_spacing_mm=pixel_spacing,
+            model_key=model_key,
+            scale=scale,
+            generate_overlay=should_generate_overlay,
+            use_gradient_watershed=use_gradient_watershed,
+        )
+    except InferenceBusyError:
+        raise
+    except InvalidModelOutputError:
+        logger.exception("AI output rejected [image_id=%s]", image_id)
+        raise HTTPException(
+            status_code=502,
+            detail="Kết quả AI không hợp lệ và đã bị loại bỏ. Dữ liệu ca khám không thay đổi; có thể đo thủ công.",
+            headers={"X-Model-Unavailability-Reason": "INVALID_MODEL_OUTPUT"},
+        )
+    except RuntimeError:
+        logger.exception("AI inference runtime failure [image_id=%s]", image_id)
+        raise HTTPException(
+            status_code=503,
+            detail="AI tạm thời không chạy được. Dữ liệu ca khám không thay đổi; thử lại sau hoặc đo thủ công.",
+            headers={"X-Model-Unavailability-Reason": "INFERENCE_RUNTIME_FAILURE"},
+        )
 
     if isinstance(inference_result.get("measurements"), dict):
         inference_result["measurements"]["calibration_source"] = nguon_hieu_chuan
@@ -1733,6 +1751,7 @@ def calibrate_image_spacing(
     point2_y: float | None = None,
     known_distance_mm: float | None = None,
     calibration_source: str | None = None,
+    calibration_choice: str | None = None,
     expected_revision: int | None = Header(None, ge=0, alias="X-Case-Expected-Revision"),
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
@@ -1752,6 +1771,14 @@ def calibrate_image_spacing(
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first() if img_record.study_id else None
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
+    # A client may only assert clinician-entered scale; DICOM and automatic sources are server-derived.
+    if calibration_source not in (None, "MANUAL", "manual_caliper"):
+        raise HTTPException(
+            status_code=422,
+            detail="calibration_source chỉ nhận MANUAL hoặc manual_caliper; nguồn DICOM/tự động do máy chủ xác định.",
+        )
+    if calibration_choice not in (None, "MANUAL", "DICOM"):
+        raise HTTPException(status_code=422, detail="calibration_choice chỉ nhận MANUAL hoặc DICOM.")
     source_tag = calibration_source or "manual_caliper"
     spacing = None
     if point1_x is not None and point1_y is not None and point2_x is not None and point2_y is not None:
@@ -1772,6 +1799,19 @@ def calibrate_image_spacing(
             detail="Vui lòng cung cấp pixel_spacing_mm hợp lệ (> 0) hoặc thông số khoảng cách chuẩn.",
         )
     spacing = kiem_tra_hop_le_khoang_cach_diem_anh(round(spacing, 4))
+    # Compare the clinician's value with the image's own DICOM scale; warn, never block, and record the choice.
+    dicom_spacing = trich_xuat_khoang_cach_hieu_chuan_dicom(img_record.raw_path) if img_record.raw_path else None
+    calibration_conflict = doi_chieu_hieu_chuan_dicom(spacing, dicom_spacing)
+    if calibration_choice == "DICOM":
+        if dicom_spacing is None:
+            raise HTTPException(status_code=422, detail="Ảnh không có tỷ lệ DICOM hợp lệ để chọn.")
+        spacing, source_tag = dicom_spacing, "DICOM"
+    calibration_decision = {
+        "dicom_pixel_spacing_mm": dicom_spacing,
+        "calibration_conflict": calibration_conflict,
+        "chosen_source": "DICOM" if calibration_choice == "DICOM" else "MANUAL",
+        "choice_confirmed": calibration_choice is not None,
+    }
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         img_record.study_id,
@@ -1835,6 +1875,7 @@ def calibrate_image_spacing(
                 "previous_pixel_spacing_mm": old_spacing,
                 "new_pixel_spacing_mm": spacing,
                 "calibration_source": source_tag,
+                **calibration_decision,
             }
         )
         if "original_inference_pixel_spacing_mm" not in prov:
@@ -1857,7 +1898,7 @@ def calibrate_image_spacing(
         entity_id=image_id,
         action_type="CALIBRATE_SPACING",
         actor_id=current_user.username,
-        details={"pixel_spacing_mm": spacing},
+        details={"pixel_spacing_mm": spacing, **calibration_decision},
     )
     db.add(audit)
     db.commit()
@@ -1867,6 +1908,8 @@ def calibrate_image_spacing(
         "image_id": image_id,
         "review_revision": study.review_revision or 0,
         "pixel_spacing_mm": spacing,
+        "calibration_source": source_tag,
+        "calibration_conflict": calibration_conflict,
         "measurements": updated_measurements,
         "message": f"Đã hiệu chuẩn tỉ lệ vật lý: {spacing} mm/pixel.",
     }

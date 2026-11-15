@@ -97,10 +97,11 @@ if _env_database_url:
             pool_pre_ping=True,
             pool_size=10,
             max_overflow=20,
+            hide_parameters=True,  # SQL error text is logged; bound values may be patient data
         )
     elif _env_database_url.startswith("sqlite://"):
         DATABASE_URL = _env_database_url
-        engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30})
+        engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30}, hide_parameters=True)
     else:
         raise ValueError(
             f"Unsupported database scheme in DATABASE_URL: {_env_database_url}. "
@@ -108,7 +109,7 @@ if _env_database_url:
         )
 else:
     DATABASE_URL = f"sqlite:///{DB_PATH}"
-    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30})
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30}, hide_parameters=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -551,6 +552,7 @@ class PredictionModel(Base):
     __table_args__ = (
         UniqueConstraint("id", "image_id", name="uq_prediction_id_image"),
         Index("uq_predictions_idempotency_key_digest", "idempotency_key_digest", unique=True),
+        Index("ix_predictions_image_created", "image_id", "created_at"),
     )
 
     id = Column(String(36), primary_key=True)
@@ -583,6 +585,7 @@ class ReviewModel(Base):
             ["predictions.id", "predictions.image_id"],
             name="fk_reviews_prediction_image",
         ),
+        Index("ix_reviews_image_created", "image_id", "created_at"),
     )
 
     id = Column(String(36), primary_key=True)
@@ -1213,6 +1216,8 @@ def _run_sqlite_schema_migrations(conn) -> None:
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS ix_studies_facility_status_created ON studies(facility_id, status, created_at);"
         )
+        cursor.execute("CREATE INDEX IF NOT EXISTS ix_predictions_image_created ON predictions(image_id, created_at);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS ix_reviews_image_created ON reviews(image_id, created_at);")
         conn.commit()
         _migrate_study_contralateral_constraint(raw_conn)
     except Exception as exc:

@@ -47,6 +47,10 @@ def _xay_dung_mo_hinh(model_kind, device, decoder_attention_type=None):
     return mo_hinh.to(device)
 
 
+class InvalidModelOutputError(RuntimeError):
+    """The model ran but produced an empty or non-finite output; the result must not be used."""
+
+
 def _la_that_bai_luc_chay_cuda(error):
     cuda_oom = getattr(torch.cuda, "OutOfMemoryError", None)
     if cuda_oom is not None and isinstance(error, cuda_oom):
@@ -482,15 +486,15 @@ class InferenceEngine:
         t1 = time.perf_counter()
         self.last_forward_ms = (t1 - t0) * 1000.0
         if probs.size == 0:
-            raise RuntimeError("Model inference produced an empty probability map.")
+            raise InvalidModelOutputError("Model inference produced an empty probability map.")
         if not np.isfinite(probs).all():
-            raise RuntimeError("Model inference produced non-finite probabilities.")
+            raise InvalidModelOutputError("Model inference produced non-finite probabilities.")
         return probs
 
     @staticmethod
     def _sigmoid_logits_huu_han(logits: torch.Tensor) -> torch.Tensor:
         if logits.numel() == 0 or not torch.isfinite(logits).all().item():
-            raise RuntimeError("Model inference produced empty or non-finite logits.")
+            raise InvalidModelOutputError("Model inference produced empty or non-finite logits.")
         return torch.sigmoid(logits).float()
 
     def predict_binary(

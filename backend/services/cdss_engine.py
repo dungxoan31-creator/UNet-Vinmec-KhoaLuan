@@ -225,7 +225,8 @@ def _la_phep_do_huu_han(value: Any) -> bool:
 class CDSSReasoningEngine:
     """Deterministic rules with explicit evidence boundaries."""
 
-    version = "0.2.0-research"
+    # 0.3.0: IOTA B1/B2/B4/M1/M4 flags that contradict entered morphology now fail closed.
+    version = "0.3.0-research"
     guideline_source = "IOTA Simple Rules + ACR O-RADS US v2022"
 
     def danh_gia_ca_benh(
@@ -625,6 +626,28 @@ class CDSSReasoningEngine:
                     conflicting_inputs.append(
                         f"iota_simple_rules.{rule_field} conflicts with vision_findings.color_score"
                     )
+
+        # One-way definitional implications (IOTA terms): a True flag requires the matching morphology.
+        locules = findings.get("locules_count")
+        solid = findings.get("has_solid_component")
+        diameter = findings.get("max_diameter_mm")
+        locules_known = type(locules) is int and locules >= 1
+        solid_known = type(solid) is bool
+        diameter_known = _la_phep_do_huu_han(diameter) and diameter > 0
+        implications = (
+            ("b1_unilocular_cyst", locules_known and solid_known, lambda: locules == 1 and not solid),
+            ("b2_solid_component_lt_7mm", solid_known, lambda: solid),
+            ("b4_smooth_multilocular_lt_100mm", locules_known and diameter_known,
+             lambda: locules >= 2 and diameter < 100),
+            ("m1_irregular_solid_tumor", solid_known, lambda: solid),
+            ("m4_irregular_multilocular_solid_ge_100mm", locules_known and solid_known and diameter_known,
+             lambda: locules >= 2 and solid and diameter >= 100),
+        )
+        for rule_field, inputs_known, consistent in implications:
+            if descriptors.get(rule_field) is True and inputs_known and not consistent():
+                conflicting_inputs.append(
+                    f"iota_simple_rules.{rule_field} conflicts with vision_findings morphology"
+                )
 
         if conflicting_inputs:
             result["invalid_feature_inputs"].extend(conflicting_inputs)

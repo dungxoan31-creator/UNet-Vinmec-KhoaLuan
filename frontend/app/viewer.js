@@ -29,7 +29,7 @@ import { imageSourceBitmap } from "./image-source.js";
 import { adnexPanelMarkup, bindAdnexPanel } from "./adnex.js";
 import { bindCdssPanel, cdssPanelMarkup } from "./cdss-panel.js";
 import { bindPcomAssessment, pcomAssessmentMarkup } from "./pcom-assessment.js";
-import { applyCalibrationAck, manualCaliperLength as measuredCaliperLength, unavailableMeasurements } from "./measurement-fallback.js";
+import { applyCalibrationAck, calibrationConflict, manualCaliperLength as measuredCaliperLength, unavailableMeasurements } from "./measurement-fallback.js";
 import { LatestMeasurementQueue } from "./latest-measurement-queue.js";
 import { bindResearchCandidate, researchCandidateMarkup } from "./research-candidate.js";
 import { bindRegionReview } from "./region-review.js";
@@ -1105,7 +1105,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const calibrationStatus = physical
         ? m.calibration_source === "DICOM"
           ? "Hiệu chuẩn từ DICOM."
-          : m.calibration_source === "MANUAL"
+          : ["MANUAL", "manual_caliper"].includes(m.calibration_source)
             ? "Hiệu chuẩn nhập tay."
             : "Đã có thang đo; nguồn hiệu chuẩn đang chờ xác nhận."
         : "Hiệu chuẩn px→mm: nhập pixel spacing để xem số đo theo đơn vị thực; hiện hiển thị px.";
@@ -1215,11 +1215,17 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const calBadge = $("#calibrationBadge");
       if (calBadge) {
         calBadge.textContent = manual.length
-          ? `Caliper bác sĩ · ${physical ? (m.calibration_source === "DICOM" ? "DICOM" : m.calibration_source === "MANUAL" ? "nhập tay" : "nguồn chưa xác định") : "px"}`
+          ? `Caliper bác sĩ · ${physical ? (m.calibration_source === "DICOM" ? "DICOM" : ["MANUAL", "manual_caliper"].includes(m.calibration_source) ? "nhập tay" : "nguồn chưa xác định") : "px"}`
           : physical
           ? m.calibration_source === "DICOM"
             ? "Đã hiệu chuẩn DICOM"
-            : m.calibration_source === "MANUAL" ? "Nhập tay" : "Nguồn chưa xác định"
+            : ["MANUAL", "manual_caliper"].includes(m.calibration_source) ? "Nhập tay" : "Nguồn chưa xác định"
+          : "";
+        // Keep the clinician's choice visible: a manual scale that differs from DICOM shows both values.
+        const lech = physical && m.calibration_source !== "DICOM" ? anh?.calibration_conflict : null;
+        if (lech) calBadge.textContent += ` · lệch DICOM ${lech.relative_difference_pct}%`;
+        calBadge.title = lech
+          ? `Nhập tay ${lech.manual_pixel_spacing_mm} mm/pixel; DICOM ${lech.dicom_pixel_spacing_mm} mm/pixel (lệch ${lech.relative_difference_pct}%, ngưỡng ${lech.threshold_pct}%).`
           : "";
         calBadge.style.display = physical || manual.length ? "" : "none";
       }
@@ -2661,6 +2667,16 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("[data-action=report]").onclick = () => {
       location.hash = "#report/" + encodeURIComponent(c.study_id);
     };
+    // Resolves "MANUAL" or "DICOM", or null when the clinician cancels; nothing is saved until a source is chosen.
+    const chooseCalibrationSource = (conflict) => new Promise((resolve) => {
+      const dialog = modal(
+        "Tỷ lệ nhập tay lệch so với DICOM",
+        `<p>Giá trị nhập tay lệch <strong>${esc(conflict.pct)}%</strong> so với tỷ lệ DICOM của ảnh (ngưỡng cảnh báo 5%). Kiểm tra lại rồi chọn nguồn sử dụng.</p>` +
+          `<ul><li>Nhập tay: <strong>${esc(conflict.manual.toFixed(4))} mm/pixel</strong></li><li>DICOM: <strong>${esc(conflict.dicom.toFixed(4))} mm/pixel</strong></li></ul>` +
+          '<div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn" value="MANUAL">Dùng giá trị nhập tay</button><button class="btn primary" value="DICOM">Dùng giá trị DICOM</button></div>',
+      );
+      dialog.addEventListener("close", () => resolve(["MANUAL", "DICOM"].includes(dialog.returnValue) ? dialog.returnValue : null), { once: true });
+    });
     $("[data-action=calibrate]").onclick = () => {
       if (!canEditCanvas() || state.busy || !state.editing.leaseToken)
         return toast("Ca đang ở chế độ chỉ xem hoặc đang lưu.");
@@ -2689,6 +2705,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           const data = Object.fromEntries(new FormData(e.target)),
             spacing = Number(data.mm) / Number(data.pixels);
           if (!Number.isFinite(spacing) || spacing <= 0) return;
+          const conflict = calibrationConflict(anh, spacing);
+          const calibrationChoice = conflict ? await chooseCalibrationSource(conflict) : null;
+          if (conflict && !calibrationChoice) return;
           const submitButton = e.target.querySelector('button[type="submit"]');
           if (submitButton?.disabled) return;
           if (submitButton) submitButton.disabled = true;
@@ -2707,7 +2726,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 "/api/images/" +
                   encodeURIComponent(targetImage.image_id) +
                   "/calibrate?pixel_spacing_mm=" +
-                  encodeURIComponent(spacing),
+                  encodeURIComponent(spacing) +
+                  (calibrationChoice ? "&calibration_choice=" + calibrationChoice : ""),
                 {
                   method: "POST",
                   headers: {

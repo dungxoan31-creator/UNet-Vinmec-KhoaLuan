@@ -594,10 +594,10 @@ def test_prediction_treats_legacy_invalid_spacing_as_uncalibrated(source_case, s
     received = []
     def capture_spacing(*_args, **kwargs):
         received.append(kwargs["pixel_spacing_mm"])
-        raise RuntimeError("captured")
+        raise LookupError("captured")  # not RuntimeError: the router maps those to 503
     monkeypatch.setattr(inference.model_registry, "predict", capture_spacing)
     with Session(engine) as db:
-        with pytest.raises(RuntimeError, match="captured"):
+        with pytest.raises(LookupError, match="captured"):
             inference.run_ai_prediction("image", db=db, current_user=_test_doctor())
     assert received == [None]
 
@@ -629,11 +629,11 @@ def test_prediction_uses_only_verified_calibration_metadata(source_case, source,
 
     def capture_spacing(*_args, **kwargs):
         received.append(kwargs["pixel_spacing_mm"])
-        raise RuntimeError("captured")
+        raise LookupError("captured")  # not RuntimeError: the router maps those to 503
 
     monkeypatch.setattr(inference.model_registry, "predict", capture_spacing)
     with Session(engine) as db:
-        with pytest.raises(RuntimeError, match="captured"):
+        with pytest.raises(LookupError, match="captured"):
             inference.run_ai_prediction("image", db=db, current_user=_test_doctor())
     assert received == [0.2]
 

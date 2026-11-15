@@ -5,6 +5,26 @@ import math
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
 from backend.services.inference_engine import InferenceEngine
 
+# Owner decision 2026-11-15: warn (never block) when manual scale differs from DICOM by more than 5%.
+NGUONG_LECH_HIEU_CHUAN_PCT = 5.0
+
+
+def doi_chieu_hieu_chuan_dicom(manual_spacing, dicom_spacing):
+    """Return both values when manual spacing differs from DICOM by more than the threshold, else None."""
+    manual = chuan_hoa_khoang_cach_diem_anh(manual_spacing)
+    dicom = chuan_hoa_khoang_cach_diem_anh(dicom_spacing)
+    if manual is None or dicom is None:
+        return None
+    pct = round(abs(manual - dicom) / dicom * 100, 1)
+    if pct <= NGUONG_LECH_HIEU_CHUAN_PCT:
+        return None
+    return {
+        "dicom_pixel_spacing_mm": float(dicom),
+        "manual_pixel_spacing_mm": float(manual),
+        "relative_difference_pct": pct,
+        "threshold_pct": NGUONG_LECH_HIEU_CHUAN_PCT,
+    }
+
 
 def du_lieu_mo_ta_hieu_chuan(stored_spacing, dicom_spacing=None, source=None):
     """Expose millimetres only when a stored value has trusted provenance."""
@@ -17,10 +37,15 @@ def du_lieu_mo_ta_hieu_chuan(stored_spacing, dicom_spacing=None, source=None):
         and math.isclose(spacing, normalized_dicom_spacing, rel_tol=.001, abs_tol=.00005)
     )
     if source in ("MANUAL", "manual_caliper"):
-        return {
+        manual = {
             "pixel_spacing_mm": float(spacing), "calibrated": True,
             "calibration_source": "manual_caliper" if source == "manual_caliper" else "MANUAL",
         }
+        if normalized_dicom_spacing is not None:
+            # Keep the DICOM value visible so the clinician can compare it with the chosen manual scale.
+            manual["dicom_pixel_spacing_mm"] = float(normalized_dicom_spacing)
+            manual["calibration_conflict"] = doi_chieu_hieu_chuan_dicom(spacing, normalized_dicom_spacing)
+        return manual
     if source in ("auto_scalebar", "ruler_detection"):
         return {
             "pixel_spacing_mm": float(spacing), "calibrated": True,

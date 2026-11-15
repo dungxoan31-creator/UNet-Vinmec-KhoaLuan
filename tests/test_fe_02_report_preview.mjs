@@ -595,3 +595,36 @@ test('report has no automatic patient-facing classification or care advice', () 
   assert.doesNotMatch(baoCao, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/);
   assert.doesNotMatch(baoCao, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
 });
+
+test('report trusts the viewer calibration tag the server writes (manual_caliper)', () => {
+  // POST /api/images/{id}/calibrate stores calibration_source "manual_caliper" by default.
+  const saved = savedReviewMeasurements({
+    review: {
+      max_diameter_mm: 12,
+      ortho_diameter_mm: 8,
+      total_area_cm2: 0.42,
+      hitl_feedback: {
+        measurement_context: { version: 1, status: 'AVAILABLE', calibration_source: 'manual_caliper' },
+      },
+    },
+  });
+  assert.equal(saved.calibrated, true);
+  assert.equal(saved.max_diameter_mm, 12);
+
+  const html = formatReportMeasurements({
+    mask: new Uint8Array([1]),
+    measurements: {
+      calibrated: true,
+      calibration_source: 'manual_caliper',
+      max_diameter_mm: 12,
+      ortho_diameter_mm: 8,
+      total_area_cm2: 0.42,
+      max_diameter_px: 120,
+      ortho_diameter_px: 80,
+      total_area_px: 420,
+    },
+  });
+  assert.match(html, /12\.00 × 8\.00 mm/);
+  assert.match(html, /Nguồn hiệu chuẩn: nhập tay/);
+  assert.doesNotMatch(html, /pixel/);
+});
