@@ -285,6 +285,7 @@ class PredictionResponse(BaseModel):
     acoustic_profile: dict[str, Any] | None = None
     cdss_classification: dict[str, Any] | None = None
     ai_diagnosis: dict[str, Any] | None = None
+    auto_assessment: dict[str, Any] | None = None
     unified_findings: dict[str, Any] | None = None
     idempotent_replay: bool = False
     clinical_disclaimer: str = (

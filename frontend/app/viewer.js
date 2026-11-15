@@ -278,6 +278,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       </section>
       <aside class="viewer-panel" aria-label="Thông tin lâm sàng">
         <h3>Thông tin lâm sàng</h3>
+        <button type="button" id="btnApplyAutoAssessment" class="btn small primary" hidden>⚡ Áp dụng toàn bộ gợi ý AI</button>
         <section class="viewer-tabpanel" id="clinicalPanel" aria-label="Thông tin lâm sàng">
           <div class="clinical-panel-notices">
             <div id="localReviewDraftNotice" class="banner warning small local-review-draft-notice" ${state.dirty && !state.draftConflict ? "" : "hidden"} role="status" aria-live="polite">
@@ -582,6 +583,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
       const applyAi = $("#btnApplyAiDiagnosis");
       if (applyAi) applyAi.disabled = blocked;
+      $("#btnApplyAutoAssessment").disabled = blocked;
       for (const id of ["notes", "morphology", "iotaMorphology", "oradsScore", "reviewContentAck"])
         if ($("#" + id)) $("#" + id).disabled = blocked;
       $("[data-action=quick-print]").disabled = blocked;
@@ -619,6 +621,29 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         notes.value = next;
         notes.dispatchEvent(new Event("input", { bubbles: true }));
         toast("Đã thêm gợi ý AI chưa xác nhận vào ghi chú.");
+      };
+      const goiY = anh?.prediction?.auto_assessment;
+      const autoApply = $("#btnApplyAutoAssessment");
+      autoApply.hidden = !goiY;
+      autoApply.classList.toggle("danger", Boolean(goiY?.critical_alert));
+      autoApply.title = goiY?.critical_alert ? "CRITICAL_ALERT: AI gợi ý nguy cơ ác tính cao" : "Gợi ý RUO, bác sĩ cần rà soát trước khi lưu";
+      autoApply.onclick = () => {
+        if (!goiY || !canEditCanvas() || state.busy || selecting) return;
+        const fields = [["iotaMorphology", goiY.suggested_iota], ["oradsScore", goiY.suggested_orads],
+          ["morphology", goiY.suggested_morphology_desc], ["notes", goiY.suggested_notes]];
+        // Overwriting doctor-entered text needs an explicit confirmation.
+        if (fields.some(([id, value]) => $("#" + id).value.trim() && $("#" + id).value !== (value || "")) &&
+          !window.confirm("Ghi đè nội dung bác sĩ đã nhập bằng gợi ý AI?")) return;
+        const source = "ai_suggested_autofill";
+        for (const [id, value] of fields) {
+          const field = $("#" + id);
+          field.value = value || "";
+          field.dispatchEvent(new CustomEvent(field.tagName === "SELECT" ? "change" : "input", { detail: { source } }));
+        }
+        recordUiEvent(c.study_id, "field_edit", { field: "auto_assessment", label: goiY.label, value: goiY.suggested_orads, source });
+        toast(goiY.critical_alert
+          ? "CẢNH BÁO: AI gợi ý nguy cơ ác tính cao. Đã điền gợi ý tự động từ AI (Bác sĩ cần rà soát lại trước khi Lưu)"
+          : "Đã điền gợi ý tự động từ AI (Bác sĩ cần rà soát lại trước khi Lưu)", Boolean(goiY.critical_alert));
       };
     }
     const syncToolButtons = () => {
@@ -2515,7 +2540,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         }
         if (anh) anh.orads = e.target.value;
         state.dirty = true;
-        recordUiEvent(c.study_id, "field_edit", { field: "oradsScore", value: $("#oradsScore").value, source: "manual" });
+        recordUiEvent(c.study_id, "field_edit", { field: "oradsScore", value: $("#oradsScore").value, source: e.detail?.source || "manual" });
         changed({
           refreshMeasurements: false,
           persistDraft: e.detail?.source !== "quick-pick",

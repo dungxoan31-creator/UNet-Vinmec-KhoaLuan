@@ -1,0 +1,101 @@
+import re
+
+import pytest
+
+from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8
+from backend.services.auto_assessment_service import generate_auto_assessment
+
+
+def _chan_doan(nhan: str, xac_suat: float = 0.85) -> dict:
+    return {"status": "PREDICTED", "suggested_label": nhan, "probabilities": {nhan: xac_suat}}
+
+
+def _so_do(d1: float, d2: float = 20.0) -> dict:
+    return {"calibrated": True, "max_diameter_mm": d1, "ortho_diameter_mm": d2}
+
+
+@pytest.mark.parametrize(
+    ("nhan", "d1", "iota", "orads"),
+    [
+        ("normal_ovary", 25, "", "O-RADS 1"),
+        ("simple_cyst", 29.9, "Nang đơn thùy dịch trong", "O-RADS 1"),
+        ("simple_cyst", 30, "Nang đơn thùy dịch trong", "O-RADS 2"),
+        ("simple_cyst", 99.9, "Nang đơn thùy dịch trong", "O-RADS 2"),
+        ("simple_cyst", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
+        ("teratoma", 99.9, "Nang đơn thùy có phần đặc", "O-RADS 2"),
+        ("teratoma", 100, "Nang đơn thùy có phần đặc", "O-RADS 3"),
+        ("chocolate_cyst", 45, "Nang đơn thùy dịch trong", "O-RADS 2"),
+        ("chocolate_cyst", 120, "Nang đơn thùy dịch trong", "O-RADS 3"),
+        ("serous_cystadenoma", 60, "Nang đơn thùy dịch trong", "O-RADS 2"),
+        ("serous_cystadenoma", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
+        ("mucinous_cystadenoma", 25, "Nang nhiều thùy", "O-RADS 3"),
+        ("theca_cell_tumor", 50, "Khối u đặc", "O-RADS 4"),
+        ("high_grade_serous_cystadenocarcinoma", 20, "Nang nhiều thùy có phần đặc", "O-RADS 5"),
+    ],
+)
+def test_bang_luat_theo_nhan_va_d1(nhan, d1, iota, orads):
+    ket_qua = generate_auto_assessment(_chan_doan(nhan), _so_do(d1))
+    assert ket_qua is not None
+    assert ket_qua["suggested_iota"] == iota
+    assert ket_qua["suggested_orads"] == orads
+    assert ket_qua["requires_clinician_confirmation"] is True
+    assert ket_qua["research_use_only"] is True
+    assert ket_qua["source"] == "ai_suggested_autofill"
+    assert ket_qua["confidence"] == 0.85
+    # The UI flags notes whose O-RADS differs from the selected category.
+    assert f"{orads}." in ket_qua["suggested_notes"]
+    assert len(ket_qua["suggested_morphology_desc"]) <= 100
+
+
+def test_moi_nhan_mmotu_deu_co_luat():
+    for nhan in DANH_SACH_LOP_MMOTU_8:
+        assert generate_auto_assessment(_chan_doan(nhan), _so_do(150)) is not None
+
+
+def test_van_ban_mau_chen_kich_thuoc():
+    ket_qua = generate_auto_assessment(_chan_doan("simple_cyst"), _so_do(42, 35))
+    assert ket_qua is not None
+    assert "kích thước 42x35 mm" in ket_qua["suggested_notes"]
+    assert ket_qua["suggested_notes"].startswith("Gợi ý AI (RUO, chưa xác nhận): Nang đơn giản")
+
+
+def test_canh_bao_do_chi_cho_ung_thu():
+    for nhan in DANH_SACH_LOP_MMOTU_8:
+        ket_qua = generate_auto_assessment(_chan_doan(nhan), _so_do(50))
+        assert ket_qua is not None
+        la_ung_thu = nhan == "high_grade_serous_cystadenocarcinoma"
+        assert ket_qua["critical_alert"] is la_ung_thu
+        assert ket_qua["alert_code"] == ("CRITICAL_ALERT" if la_ung_thu else None)
+
+
+@pytest.mark.parametrize(
+    "so_do",
+    [
+        None,
+        {"calibrated": False, "max_diameter_mm": 42, "ortho_diameter_mm": 35},
+        {"calibrated": True, "max_diameter_mm": None, "ortho_diameter_mm": None},
+        {"calibrated": True, "max_diameter_mm": float("nan"), "ortho_diameter_mm": 10},
+    ],
+)
+def test_chua_hieu_chuan_khong_doan_orads_phu_thuoc_kich_thuoc(so_do):
+    ket_qua = generate_auto_assessment(_chan_doan("simple_cyst"), so_do)
+    assert ket_qua is not None
+    assert ket_qua["suggested_orads"] is None
+    assert not re.search(r"O-RADS\s*\d", ket_qua["suggested_notes"])
+    assert "chưa hiệu chuẩn" in ket_qua["suggested_notes"]
+    # Size-independent categories still apply.
+    ung_thu = generate_auto_assessment(_chan_doan("high_grade_serous_cystadenocarcinoma"), so_do)
+    assert ung_thu is not None and ung_thu["suggested_orads"] == "O-RADS 5"
+
+
+@pytest.mark.parametrize(
+    "chan_doan",
+    [
+        None,
+        {"status": "ABSTAIN", "suggested_label": None},
+        {"status": "UNAVAILABLE", "reason": "CLASSIFIER_BUSY"},
+        {"status": "PREDICTED", "suggested_label": "invented"},
+    ],
+)
+def test_khong_goi_y_khi_khong_co_nhan_tin_cay(chan_doan):
+    assert generate_auto_assessment(chan_doan, _so_do(42)) is None

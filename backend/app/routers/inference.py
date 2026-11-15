@@ -37,7 +37,7 @@ from backend.app.config import (
     preprocessor,
 )
 from backend.app.security import get_current_user, require_clinical
-from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS, BYTE_TAI_LEN_TOI_DA
+from backend.core.image_utils import BYTE_TAI_LEN_TOI_DA, MAX_DECODED_IMAGE_PIXELS
 from backend.core.prediction_idempotency import prediction_idempotency_digests
 from backend.core.upload_idempotency import upload_idempotency_digests
 from backend.db.database import (
@@ -56,25 +56,26 @@ from backend.schemas.schemas import (
     MaskMeasurementsRequest,
     PredictionResponse,
 )
-from backend.services.calibration_service import get_automatic_calibration
 from backend.services.audit_service import record_clinical_access
+from backend.services.auto_assessment_service import generate_auto_assessment
+from backend.services.calibration_service import get_automatic_calibration
 from backend.services.case_lease_service import (
     _DANH_SACH_TRANG_THAI_CUOI_CUNG,
     co_quyen_giu_ca_benh_dang_hoat_dong,
     khoa_ca_benh_de_ghi,
-    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong,
     verify_active_case_lease_readonly,
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong,
 )
+from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.dicom_privacy import minimize_dicom_patient_metadata
 from backend.services.facility_service import is_global_admin
-from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
 from backend.services.image_classifier import image_classifier
 from backend.services.image_service import (
     decode_ultrasound_image,
-    trich_xuat_khoang_cach_hieu_chuan_dicom,
-    lay_hieu_chuan_anh,
     la_dicom_sieu_am_khung_don,
+    lay_hieu_chuan_anh,
+    trich_xuat_khoang_cach_hieu_chuan_dicom,
 )
 from backend.services.image_service import (
     kiem_tra_hop_le_khoang_cach_diem_anh as _validate_pixel_spacing,
@@ -356,6 +357,7 @@ def _stored_prediction_replay_response(
         "provenance": safe_provenance,
         "timings": extras.get("timings"),
         "ai_diagnosis": extras.get("ai_diagnosis"),
+        "auto_assessment": generate_auto_assessment(extras.get("ai_diagnosis"), safe_measurements),
         "unified_findings": extras.get("unified_findings"),
         "idempotent_replay": True,
     }
@@ -703,9 +705,7 @@ async def upload_image(
                 raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.")
             yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
             if first_pending_upload and not requires_lease:
-                has_images = (
-                    db.query(ImageModel.id).filter(ImageModel.study_id == study.id).first() is not None
-                )
+                has_images = db.query(ImageModel.id).filter(ImageModel.study_id == study.id).first() is not None
                 if (
                     (study.status or "").upper() != "PENDING"
                     or has_images
@@ -1064,9 +1064,7 @@ def get_viewer_source(
     ban_ghi_anh = db.query(ImageModel).filter(ImageModel.id == image_id).first()
     if not ban_ghi_anh:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của ca khảo sát.")
-    study = (
-        db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
-    )
+    study = db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     if not os.path.isfile(ban_ghi_anh.raw_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh gốc trên máy chủ.")
@@ -1121,9 +1119,7 @@ def export_source_mask(
     if not ban_ghi_anh or not os.path.isfile(ban_ghi_anh.raw_path):
         raise HTTPException(status_code=404, detail="Source image unavailable.")
 
-    study = (
-        db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
-    )
+    study = db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
 
     if kind == "reviewed":
@@ -1699,11 +1695,7 @@ def run_ai_prediction(
                         img_record,
                         sinh_lop_phu=should_generate_overlay,
                         bao_gom_anh_goc=include_original_image,
-                        ban_sua_doi_ban_xem_xet=(
-                            (committed_study.review_revision or 0)
-                            if committed_study
-                            else None
-                        ),
+                        ban_sua_doi_ban_xem_xet=((committed_study.review_revision or 0) if committed_study else None),
                     )
             raise
 
@@ -1734,6 +1726,7 @@ def run_ai_prediction(
         # Image classification comes from its separate hash-verified checkpoint,
         # never from segmentation geometry; it does not establish histology.
         "ai_diagnosis": phan_loai,
+        "auto_assessment": generate_auto_assessment(phan_loai, inference_result["measurements"]),
         "unified_findings": None,
         "idempotent_replay": False,
     }
@@ -1853,7 +1846,9 @@ def calibrate_image_spacing(
                 detail="Không thể cập nhật số đo vì kích thước mặt nạ dự đoán không hợp lệ; hãy chạy lại phân tích ảnh.",
             )
         effective_spacing = kiem_tra_hop_le_khoang_cach_diem_anh(spacing / calib_scale)
-        updated_measurements = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, pixel_spacing_mm=effective_spacing)
+        updated_measurements = engine.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(
+            mat_na, pixel_spacing_mm=effective_spacing
+        )
         if updated_measurements.get("calibrated") is not True:
             raise HTTPException(
                 status_code=422,
