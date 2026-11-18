@@ -40,28 +40,40 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
     cv2.imwrite(str(tep_anh), img_np)
 
     # Set up test database
-    db_engine = create_engine(
-        f"sqlite:///{tmp_path / 'caliper_test.db'}", connect_args={"check_same_thread": False}
-    )
+    db_engine = create_engine(f"sqlite:///{tmp_path / 'caliper_test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(db_engine)
 
     with Session(db_engine) as db:
         fac = db.query(FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
         if not fac:
-            fac = FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True)
+            fac = FacilityModel(
+                id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True
+            )
             db.add(fac)
         doc = db.query(UserModel).filter_by(id="test-doctor").first()
         if not doc:
-            doc = UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST")
+            doc = UserModel(
+                id="test-doctor",
+                username="doctor",
+                full_name="Test Doctor",
+                role="DOCTOR",
+                facility_id="FAC-DEFAULT-TEST",
+            )
             db.add(doc)
         benh_nhan = PatientModel(id="PAT-001", anonymized_pid="ANON-PID-001")
-        study = StudyModel(id="ST-001", patient_id=benh_nhan.id, facility_id="FAC-DEFAULT-TEST", status="ANALYZED", study_date=date.today())
+        study = StudyModel(
+            id="ST-001",
+            patient_id=benh_nhan.id,
+            facility_id="FAC-DEFAULT-TEST",
+            status="ANALYZED",
+            study_date=date.today(),
+        )
         anh = ImageModel(
             id="IMG-001",
             study_id=study.id,
             filename="test_caliper.png",
             raw_path=str(tep_anh),
-            file_hash="hash123",
+            source_content_sha256="hash123",
         )
         db.add_all([benh_nhan, study, anh])
         db.commit()
@@ -125,11 +137,19 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
     with Session(db_engine) as db:
         fac = db.query(FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
         if not fac:
-            fac = FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True)
+            fac = FacilityModel(
+                id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True
+            )
             db.add(fac)
         doc = db.query(UserModel).filter_by(id="test-doctor").first()
         if not doc:
-            doc = UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST")
+            doc = UserModel(
+                id="test-doctor",
+                username="doctor",
+                full_name="Test Doctor",
+                role="DOCTOR",
+                facility_id="FAC-DEFAULT-TEST",
+            )
             db.add(doc)
         benh_nhan = PatientModel(id="PAT-002", anonymized_pid="ANON-PID-002")
         db.add(benh_nhan)
@@ -155,7 +175,9 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
             }
 
             # Run prediction with caliper removal ON -> must fail-closed with 422
-            predict_url_locked = f"/api/predict/{ma_anh}?enable_caliper_removal=true&denoise_method=lee&generate_overlay=true"
+            predict_url_locked = (
+                f"/api/predict/{ma_anh}?enable_caliper_removal=true&denoise_method=lee&generate_overlay=true"
+            )
             predicted_locked = client.post(predict_url_locked, headers=headers_quyen_giu)
             assert predicted_locked.status_code == 422
             assert "Tự động xóa caliper chưa được xác thực" in predicted_locked.json()["detail"]

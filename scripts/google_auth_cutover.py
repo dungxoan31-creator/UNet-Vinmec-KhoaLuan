@@ -49,7 +49,7 @@ def masked_email(email: str | None) -> str:
 def muc_tieu_co_so_du_lieu(explicit: str | None) -> str | URL:
     target = explicit or os.environ.get("DATABASE_URL") or os.environ.get("APP_DB_PATH")
     if not target:
-        target = str(GOC_DU_AN / "ovarian_ai.db")
+        target = str(GOC_DU_AN / "data" / "demo_workspace" / "ovarian_ai.db")
     if target.startswith(("postgres://", "postgresql://")):
         prefix = "postgresql+psycopg://"
         target = prefix + target.split("://", 1)[1]
@@ -131,12 +131,16 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
     if missing_columns or "user_id" not in grant_columns or "role" not in grant_columns:
         return _report(email_quan_tri_vien, 0, 0, issues)
 
-    users = connection.execute(
-        text(
-            "SELECT id, email, email_verified, google_subject, role, is_global_admin, "
-            "facility_id, is_active, password_hash FROM users ORDER BY id"
+    users = (
+        connection.execute(
+            text(
+                "SELECT id, email, email_verified, google_subject, role, is_global_admin, "
+                "facility_id, is_active, password_hash FROM users ORDER BY id"
+            )
         )
-    ).mappings().all()
+        .mappings()
+        .all()
+    )
     grants: dict[str, set[str]] = {}
     for row in connection.execute(text("SELECT user_id, role FROM user_role_grants")):
         grants.setdefault(str(row.user_id), set()).add(str(row.role))
@@ -209,9 +213,7 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
                 email=email or None,
             )
 
-        if is_active and (
-            not email or not _is_true(user["email_verified"]) or not user["google_subject"]
-        ):
+        if is_active and (not email or not _is_true(user["email_verified"]) or not user["google_subject"]):
             them_van_de(
                 issues,
                 "identity_link_required",

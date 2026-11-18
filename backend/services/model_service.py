@@ -3,7 +3,6 @@ Model abstraction and registry for the RUO ovarian ultrasound segmentation proto
 The primary checkpoint and architecture are selected by the hash-verified model manifest.
 """
 
-import hashlib
 import json
 import math
 import os
@@ -19,10 +18,14 @@ import numpy as np
 import torch
 
 from backend.services.inference_engine import InferenceEngine
+from backend.services.nnunet_runtime import DEFAULT_MANIFEST, load_research_nnunet, prepare_nnunet_input
 
 
 class InferenceBusyError(RuntimeError):
     """The bounded inference queue is full or its wait deadline elapsed."""
+
+
+LoiSuyLuanDangBan = InferenceBusyError
 
 
 class InferenceAdmission:
@@ -60,6 +63,9 @@ class InferenceAdmission:
             self._capacity.release()
 
 
+KiemSoatTaiSuyLuan = InferenceAdmission
+
+
 def _inference_admission_from_environment():
     try:
         return InferenceAdmission(
@@ -73,6 +79,10 @@ def _inference_admission_from_environment():
 
 class BaseModelAdapter(ABC):
     """Abstract Base Class for all ultrasound segmentation model adapters."""
+
+    native_loader_available = False
+    research_only = False
+    metadata_only = False
 
     def __init__(self, name: str, version: str, architecture: str):
         self.name = name
@@ -103,6 +113,18 @@ class BaseModelAdapter(ABC):
         checksum = getattr(self, "checksum", None)
         if checksum is None and self.is_loaded and engine is not None:
             checksum = getattr(engine, "model_checksum", None)
+        if self.metadata_only:
+            integration_status = "METADATA_ONLY"
+            integration_reason = "Chỉ lưu metadata; chưa xác minh checkpoint hoặc triển khai suy luận."
+        elif not self.native_loader_available:
+            integration_status = "NATIVE_NOT_IMPLEMENTED"
+            integration_reason = "Adapter tham chiếu; chưa có loader và suy luận độc lập trong máy chủ."
+        elif self.research_only:
+            integration_status = "LOADED_RESEARCH" if self.is_loaded else "NOT_LOADED"
+            integration_reason = "Chỉ kiểm chứng kỹ thuật riêng; chưa đủ bằng chứng để phục vụ luồng bác sĩ."
+        else:
+            integration_status = "LOADED_SERVING" if self.is_loaded else "NOT_LOADED"
+            integration_reason = "Trạng thái kỹ thuật của mô hình được chọn theo manifest; kết quả vẫn thuộc RUO."
         return {
             "name": self.name,
             "version": self.version,
@@ -111,6 +133,13 @@ class BaseModelAdapter(ABC):
             "checkpoint": getattr(self, "checkpoint", None),
             "checksum": checksum if self.is_loaded else None,
             "threshold": getattr(engine, "threshold", None) if self.is_loaded else None,
+            "model_version": getattr(self, "model_version", None),
+            "adapter_version": self.version,
+            "native_loader_available": self.native_loader_available,
+            "research_only": self.research_only,
+            "serving_eligible": self.is_loaded and self.native_loader_available and not self.research_only,
+            "integration_status": integration_status,
+            "integration_reason": integration_reason,
         }
 
     def _ghi_nhan_du_phong_chinh(self, result: dict[str, Any]) -> dict[str, Any]:
@@ -118,21 +147,26 @@ class BaseModelAdapter(ABC):
         if not isinstance(provenance, dict):
             raise RuntimeError("Primary fallback did not return model provenance.")
         provenance["requested_model_name"] = self.name
-        provenance["adapter_mode"] = self.ADAPTER_MODE
+        provenance["adapter_mode"] = self.CHE_DO_BO_CHUYEN_DOI
         return result
 
     def _trang_thai_du_phong(self) -> str:
         engine = getattr(self, "fallback_engine", None)
-        architecture = getattr(engine, "architecture_name", None)
+        architecture = getattr(engine, "ten_kien_truc", None)
         if architecture:
             return f"NOT_LOADED — using manifest-selected primary model: {architecture}"
         return "NOT_LOADED — no manifest-selected primary model is available"
+
+
+BoChuyenDoiMoHinhCoSo = BaseModelAdapter
 
 
 class AttentionUNetAdapter(BaseModelAdapter):
     """
     Compatibility adapter for the manifest-selected segmentation checkpoint.
     """
+
+    native_loader_available = True
 
     def __init__(
         self,
@@ -159,7 +193,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
         self.expected_checkpoint_sha256 = expected_checkpoint_sha256
         self.model_version = model_version
         engine_kwargs = dict(
-            model_weights_path=weights_path,
+            duong_dan_trong_so_mo_hinh=weights_path,
             device=self.device,
             architecture=architecture,
             input_normalization=input_normalization,
@@ -172,14 +206,14 @@ class AttentionUNetAdapter(BaseModelAdapter):
         self.engine = InferenceEngine(**engine_kwargs)
         self.device = self.engine.device
         self.name = self.engine.model_name
-        self.architecture = self.engine.architecture_name
-        self.is_loaded = self.engine.is_model_ready
+        self.architecture = self.engine.ten_kien_truc
+        self.is_loaded = self.engine.la_mo_hinh_san_sang
 
     def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.weights_path = weights_path
         self.device = device
         engine_kwargs = dict(
-            model_weights_path=weights_path,
+            duong_dan_trong_so_mo_hinh=weights_path,
             device=device,
             architecture=self.model_architecture,
             input_normalization=self.input_normalization,
@@ -194,8 +228,8 @@ class AttentionUNetAdapter(BaseModelAdapter):
         self.engine = InferenceEngine(**engine_kwargs)
         self.device = self.engine.device
         self.name = self.engine.model_name
-        self.architecture = self.engine.architecture_name
-        self.is_loaded = self.engine.is_model_ready
+        self.architecture = self.engine.ten_kien_truc
+        self.is_loaded = self.engine.la_mo_hinh_san_sang
         return self.is_loaded
 
     def predict(
@@ -205,7 +239,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
         pixel_spacing_mm: float = 0.1,
         scale: float = 1.0,
         generate_overlay: bool = False,
-        use_gradient_watershed: bool = False,
+        use_gradient_watershed: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
         result = self.engine.run_inference(
@@ -220,33 +254,16 @@ class AttentionUNetAdapter(BaseModelAdapter):
         return result
 
 
-class S4MAdapter(BaseModelAdapter):
-    """
-    Adapter for S4M / MMOTU multi-organ ultrasound segmentation framework.
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native S4M loading and inference are not implemented.
-    Uses the manifest-selected primary engine when called directly.
-    """
-
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
-
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
-        super().__init__(
-            name="S4M Ultrasound Foundation Model",
-            version="1.0.0",
-            architecture="S4M Multi-Scale Cross-Attention Transformer",
-        )
-        self.fallback_engine = fallback_engine
-        # is_loaded reflects whether a NATIVE checkpoint is present, not fallback availability
-        self.is_loaded = False
+class _ReferenceModelAdapter(BaseModelAdapter):
+    """Shared behavior of the eight metadata-only reference architectures."""
 
     def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        """S4M loading is unsupported; an existing path is not evidence of loaded weights."""
         self.is_loaded = False
         return False
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
+        info["adapter_mode"] = self.CHE_DO_BO_CHUYEN_DOI
         info["checkpoint_status"] = self._trang_thai_du_phong()
         return info
 
@@ -260,7 +277,7 @@ class S4MAdapter(BaseModelAdapter):
         **kwargs: Any,
     ) -> dict[str, Any]:
         if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
+            result = self.fallback_engine.run_inference(
                 tensor_512,
                 padded_gray,
                 pixel_spacing_mm=pixel_spacing_mm,
@@ -268,21 +285,45 @@ class S4MAdapter(BaseModelAdapter):
                 generate_overlay=generate_overlay,
                 **kwargs,
             )
-            return self._ghi_nhan_du_phong_chinh(res)
+            return self._ghi_nhan_du_phong_chinh(result)
         raise RuntimeError(
             f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native S4M inference is not implemented."
+            f"native {self._native_reference} inference is not implemented."
         )
 
 
-class UltraSAMAdapter(BaseModelAdapter):
+class S4MAdapter(_ReferenceModelAdapter):
+    """
+    Adapter for S4M / VINMEC multi-organ ultrasound segmentation framework.
+    STATUS: FALLBACK_TO_PRIMARY_MODEL — native S4M loading and inference are not implemented.
+    Uses the manifest-selected primary engine when called directly.
+    """
+
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "S4M"
+
+    def __init__(self, fallback_engine: InferenceEngine | None = None):
+        super().__init__(
+            name="S4M Ultrasound Foundation Model",
+            version="1.0.0",
+            architecture="S4M: 4-points to Segment Anything (CAMMA)",
+        )
+        self.fallback_engine = fallback_engine
+        # is_loaded reflects whether a NATIVE checkpoint is present, not fallback availability
+        self.is_loaded = False
+
+
+class UltraSAMAdapter(_ReferenceModelAdapter):
     """
     Adapter for UltraSAM / UltraSAM3 zero-shot promptable segmentation.
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native UltraSAM loading and inference are not implemented.
     Uses the manifest-selected primary engine when called directly.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "UltraSAM"
 
     def __init__(self, fallback_engine: InferenceEngine | None = None):
         super().__init__(
@@ -291,51 +332,18 @@ class UltraSAMAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        """UltraSAM loading is unsupported; an existing path is not evidence of loaded weights."""
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native UltraSAM inference is not implemented."
-        )
-
-
-class DS2NetAdapter(BaseModelAdapter):
+class DS2NetAdapter(_ReferenceModelAdapter):
     """
     Adapter for DS²Net dual-stream ultrasound network.
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native DS²Net loading and inference are not implemented.
-    Reference: cv516Buaa/MMOTU_DS2Net (Apache-2.0). Dual-stream for OTU-2D + OTU-CEUS.
+    Reference: cv516Buaa/VINMEC_DS2Net (Apache-2.0). Dual-stream for OTU-2D + OTU-CEUS.
     Uses the manifest-selected primary engine when called directly.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "DS2Net"
 
     def __init__(self, fallback_engine: InferenceEngine | None = None):
         super().__init__(
@@ -346,50 +354,17 @@ class DS2NetAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        """DS2Net loading is unsupported; an existing path is not evidence of loaded weights."""
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native DS2Net inference is not implemented."
-        )
-
-
-class SovaSegAdapter(BaseModelAdapter):
+class SovaSegAdapter(_ReferenceModelAdapter):
     """
     Adapter for SovaSeg specialized ovarian follicle and cyst segmentation.
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native SovaSeg loading and inference are not implemented.
     Uses the manifest-selected primary engine when called directly.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "SovaSeg"
 
     def __init__(self, fallback_engine: InferenceEngine | None = None):
         super().__init__(
@@ -400,43 +375,8 @@ class SovaSegAdapter(BaseModelAdapter):
         self.fallback_engine = fallback_engine
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        """SovaSeg loading is unsupported; an existing path is not evidence of loaded weights."""
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native SovaSeg inference is not implemented."
-        )
-
-
-class TinyUSFMAdapter(BaseModelAdapter):
+class TinyUSFMAdapter(_ReferenceModelAdapter):
     """
     Adapter for TinyUSFM compact ultrasound foundation model (5.5M params).
     Reference: MacDunno/TinyUSFM (Apache-2.0).
@@ -444,7 +384,9 @@ class TinyUSFMAdapter(BaseModelAdapter):
     when called directly, with native prototype available in scripts/prototype_tinyusfm_adapter.py.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "TinyUSFM"
 
     def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
@@ -455,50 +397,17 @@ class TinyUSFMAdapter(BaseModelAdapter):
         self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        """Native TinyUSFM weights loader."""
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native TinyUSFM inference is not implemented."
-        )
-
-
-class CSASegNetAdapter(BaseModelAdapter):
+class CSASegNetAdapter(_ReferenceModelAdapter):
     """
     Adapter for CSA-SegNet Channel and Spatial Attention Network.
     Reference: phamthiloanhd/CSA-SegNet (Academic RUO).
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_csa_attention.py.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "CSA-SegNet"
 
     def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
@@ -509,49 +418,17 @@ class CSASegNetAdapter(BaseModelAdapter):
         self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native CSA-SegNet inference is not implemented."
-        )
-
-
-class MedSAMAdapter(BaseModelAdapter):
+class MedSAMAdapter(_ReferenceModelAdapter):
     """
     Adapter for MedSAM Medical Interactive Foundation Model.
     Reference: bowang-lab/MedSAM (Apache-2.0).
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_medsam_adapter.py.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "MedSAM"
 
     def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
@@ -562,42 +439,8 @@ class MedSAMAdapter(BaseModelAdapter):
         self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        self.is_loaded = False
-        return False
 
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native MedSAM inference is not implemented."
-        )
-
-
-class MedNeXtAdapter(BaseModelAdapter):
+class MedNeXtAdapter(_ReferenceModelAdapter):
     """
     Adapter for MedNeXt Medical ConvNeXt architecture.
     Reference: MIC-DKFZ/MedNeXt (Apache-2.0).
@@ -605,7 +448,9 @@ class MedNeXtAdapter(BaseModelAdapter):
     STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_mednext_block.py.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    _native_reference = "MedNeXt"
 
     def __init__(self, engine_du_phong: InferenceEngine | None = None):
         super().__init__(
@@ -616,54 +461,24 @@ class MedNeXtAdapter(BaseModelAdapter):
         self.fallback_engine = engine_du_phong
         self.is_loaded = False
 
-    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        self.is_loaded = False
-        return False
-
-    def get_info(self) -> dict[str, Any]:
-        info = super().get_info()
-        info["adapter_mode"] = self.ADAPTER_MODE
-        info["checkpoint_status"] = self._trang_thai_du_phong()
-        return info
-
-    def predict(
-        self,
-        tensor_512: torch.Tensor,
-        padded_gray: np.ndarray,
-        pixel_spacing_mm: float = 0.1,
-        scale: float = 1.0,
-        generate_overlay: bool = False,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        if self.fallback_engine:
-            res = self.fallback_engine.run_inference(
-                tensor_512,
-                padded_gray,
-                pixel_spacing_mm=pixel_spacing_mm,
-                scale=scale,
-                generate_overlay=generate_overlay,
-                **kwargs,
-            )
-            return self._ghi_nhan_du_phong_chinh(res)
-        raise RuntimeError(
-            f"{self.name}: The manifest-selected primary engine is unavailable; "
-            "native MedNeXt inference is not implemented."
-        )
-
 
 class NNUNetAdapter(BaseModelAdapter):
     """
-    Opt-in adapter for nnU-Net 2D PlainConvUNet (trained on MMOTU).
+    Opt-in adapter for nnU-Net 2D PlainConvUNet (trained on VINMEC).
     Reference: MIC-DKFZ/nnUNet (Apache-2.0) + dynamic_network_architectures.
-    Default status: NOT loaded. Opt-in via tai_trong_so() or explicit registry activation.
+    Default status: NOT loaded. Opt-in via the standalone technical checker;
+    native weights are research-only and are never eligible for clinical serving.
     """
 
-    ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+    native_loader_available = True
+    research_only = True
 
-    DEFAULT_CHECKPOINT = os.path.join(
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    CHECKPOINT_MAC_DINH = os.path.join(
         os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
         "nnUNet_results",
-        "Dataset101_MMOTU",
+        "Dataset101_VINMEC",
         "nnUNetTrainer__nnUNetPlans__2d",
         "fold_0",
         "checkpoint_best.safetensors",
@@ -675,6 +490,7 @@ class NNUNetAdapter(BaseModelAdapter):
         weights_path: str | None = None,
         device: str | None = None,
         threshold: float = 0.5,
+        manifest_path: str | None = None,
     ):
         super().__init__(
             name="nnU-Net 2D PlainConvUNet",
@@ -682,70 +498,57 @@ class NNUNetAdapter(BaseModelAdapter):
             architecture="PlainConvUNet 2D (nnU-Net Plans)",
         )
         self.fallback_engine = fallback_engine
-        self.default_weights_path = weights_path or self.DEFAULT_CHECKPOINT
+        self.duong_dan_trong_so_mac_dinh = weights_path or self.CHECKPOINT_MAC_DINH
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = float(threshold)
+        if not math.isfinite(self.threshold) or not 0 < self.threshold < 1:
+            raise ValueError("nnU-Net threshold must be finite and between zero and one")
+        self.manifest_path = manifest_path or str(DEFAULT_MANIFEST)
+        self._explicit_weights_path = weights_path
+        self.research_manifest: dict[str, Any] = {}
+        self.model_version = None
+        self.last_load_error = None
+        self.is_loaded = False
+        self.model: torch.nn.Module | None = None
+        self.checkpoint = None
+        self.checksum = None
+
+    def unload(self) -> None:
+        """Release this research model without touching the primary engine or files."""
         self.is_loaded = False
         self.model = None
         self.checkpoint = None
         self.checksum = None
+        self.model_version = None
+        self.research_manifest = {}
+        self.CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
 
     def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
-        duong_dan = weights_path or self.default_weights_path
-        if not duong_dan or not os.path.isfile(duong_dan):
-            self.is_loaded = False
-            self.ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
-            return False
-
-        if device:
-            self.device = device
-
+        self.unload()
+        self.last_load_error = None
         try:
-            from dynamic_network_architectures.architectures.unet import PlainConvUNet
-            from safetensors.torch import load_file
-
-            mo_hinh = PlainConvUNet(
-                input_channels=1,
-                n_stages=8,
-                features_per_stage=[32, 64, 128, 256, 512, 512, 512, 512],
-                conv_op=torch.nn.Conv2d,
-                kernel_sizes=[[3, 3]] * 8,
-                strides=[[1, 1]] + [[2, 2]] * 7,
-                n_conv_per_stage=[2] * 8,
-                num_classes=2,
-                n_conv_per_stage_decoder=[2] * 7,
-                conv_bias=True,
-                norm_op=torch.nn.InstanceNorm2d,
-                norm_op_kwargs={"eps": 1e-05, "affine": True},
-                dropout_op=None,
-                nonlin=torch.nn.LeakyReLU,
-                nonlin_kwargs={"inplace": True},
-                deep_supervision=True,
+            model, manifest, checksum = load_research_nnunet(
+                self.manifest_path,
+                weights_path or self._explicit_weights_path,
+                device,
             )
-
-            state = load_file(duong_dan)
-            net_state = {
-                k: v for k, v in state.items() if not k.startswith("optimizer_state") and not k.startswith("__")
-            }
-            mo_hinh.load_state_dict(net_state, strict=False)
-            mo_hinh.to(self.device)
-            mo_hinh.eval()
-
-            self.model = mo_hinh
-            self.checkpoint = duong_dan
-            with open(duong_dan, "rb") as f:
-                self.checksum = hashlib.sha256(f.read()).hexdigest()
+            self.model = model
+            self.device = device
+            self.research_manifest = manifest
+            self.model_version = manifest["model_version"]
+            self.checkpoint = manifest["resolved_checkpoint"]
+            self.checksum = checksum
             self.is_loaded = True
-            self.ADAPTER_MODE = "NATIVE"
+            self.CHE_DO_BO_CHUYEN_DOI = "NATIVE"
             return True
-        except Exception:
-            self.is_loaded = False
-            self.ADAPTER_MODE = "FALLBACK_TO_PRIMARY_MODEL"
+        except Exception as exc:
+            self.unload()
+            self.last_load_error = f"{type(exc).__name__}: {exc}"
             return False
 
     def get_info(self) -> dict[str, Any]:
         info = super().get_info()
-        info["adapter_mode"] = getattr(self, "ADAPTER_MODE", "FALLBACK_TO_PRIMARY_MODEL")
+        info["adapter_mode"] = getattr(self, "CHE_DO_BO_CHUYEN_DOI", "FALLBACK_TO_PRIMARY_MODEL")
         if not self.is_loaded:
             info["checkpoint_status"] = self._trang_thai_du_phong()
         else:
@@ -777,11 +580,13 @@ class NNUNetAdapter(BaseModelAdapter):
             raise RuntimeError(f"{self.name}: Checkpoint is not loaded and no fallback engine is available.")
 
         t0 = time.perf_counter()
-        x = tensor_512.to(self.device)
-        with torch.no_grad():
+        x = prepare_nnunet_input(padded_gray).to(self.device)
+        with torch.inference_mode():
             out = self.model(x)
 
         logits = out[0] if isinstance(out, (list, tuple)) else out
+        if logits.shape != (1, 2, 512, 512) or not torch.isfinite(logits).all().item():
+            raise RuntimeError("Native nnU-Net must return finite 1x2x512x512 logits")
         probs = torch.softmax(logits, dim=1)
         fg_prob = probs[:, 1, :, :].squeeze(0).cpu().numpy()
         mat_na_nhi_phan = (fg_prob >= self.threshold).astype(np.uint8)
@@ -815,8 +620,13 @@ class NNUNetAdapter(BaseModelAdapter):
             "model_name": "nnunet_2d",
             "provenance": {
                 "model_name": "nnunet_2d",
-                "model_version": self.version,
+                "model_version": self.model_version,
                 "model_checksum": self.checksum,
+                "checkpoint_sha256": self.checksum,
+                "plans_sha256": self.research_manifest["plans_sha256"],
+                "input_profile": self.research_manifest["input_profile"],
+                "research_only": True,
+                "adapter_mode": "NATIVE",
                 "device": str(self.device),
                 "threshold": self.threshold,
                 "architecture": self.architecture,
@@ -832,6 +642,8 @@ class BoChuyenDoiMoHinhUngVien(BaseModelAdapter):
     """
     Metadata-only entry for candidate or external checkpoints; no inference loader is implemented.
     """
+
+    metadata_only = True
 
     def __init__(
         self,
@@ -869,23 +681,23 @@ class SoDangKyMoHinh:
     Central registry for the manifest-selected serving model and metadata-only candidates.
     """
 
-    def __init__(self, checkpoint_path: str | None = None, model_selection: dict | None = None):
+    def __init__(self, checkpoint_path: str | None = None, lua_chon_mo_hinh: dict | None = None):
         self._admission = _inference_admission_from_environment()
         self.adapters: dict[str, BaseModelAdapter] = {}
-        self.primary_model_key = "attention_unet"
+        self.khoa_mo_hinh_chinh = "attention_unet"
         self.ensemble_enabled = False
 
         # Register all supported model architectures
-        self.model_selection = model_selection or {}
-        model_selection = self.model_selection
+        self.lua_chon_mo_hinh = lua_chon_mo_hinh or {}
+        lua_chon_mo_hinh = self.lua_chon_mo_hinh
         primary_adapter = AttentionUNetAdapter(
             weights_path=checkpoint_path,
-            architecture=model_selection.get("architecture", "auto"),
-            input_normalization=model_selection.get("input_normalization"),
-            threshold=model_selection.get("threshold"),
-            horizontal_flip_tta=model_selection.get("horizontal_flip_tta", False),
-            expected_checkpoint_sha256=model_selection.get("checkpoint_sha256"),
-            model_version=model_selection.get("model_version"),
+            architecture=lua_chon_mo_hinh.get("architecture", "auto"),
+            input_normalization=lua_chon_mo_hinh.get("input_normalization"),
+            threshold=lua_chon_mo_hinh.get("threshold"),
+            horizontal_flip_tta=lua_chon_mo_hinh.get("horizontal_flip_tta", False),
+            expected_checkpoint_sha256=lua_chon_mo_hinh.get("checkpoint_sha256"),
+            model_version=lua_chon_mo_hinh.get("model_version"),
         )
         primary_engine = primary_adapter.engine
 
@@ -967,7 +779,7 @@ class SoDangKyMoHinh:
         return self.adapters.get(key)
 
     def lay_bo_chuyen_doi_chinh(self) -> BaseModelAdapter:
-        adapter = self.adapters.get(self.primary_model_key)
+        adapter = self.adapters.get(self.khoa_mo_hinh_chinh)
         if adapter is None:
             return self.adapters["attention_unet"]
         return adapter
@@ -980,7 +792,7 @@ class SoDangKyMoHinh:
         model_key: str | None = None,
         scale: float = 1.0,
         generate_overlay: bool = False,
-        use_gradient_watershed: bool = False,
+        use_gradient_watershed: bool = True,
         **kwargs: Any,
     ) -> dict[str, Any]:
         if model_key is None:
@@ -989,10 +801,13 @@ class SoDangKyMoHinh:
             adapter = self.adapters.get(model_key)
             if adapter is None:
                 raise ValueError(f"Unknown model key '{model_key}'.")
-            if getattr(adapter, "ADAPTER_MODE", None) == "FALLBACK_TO_PRIMARY_MODEL":
+            if getattr(adapter, "CHE_DO_BO_CHUYEN_DOI", None) == "FALLBACK_TO_PRIMARY_MODEL":
                 raise ValueError(
                     f"Model '{model_key}' has no native loaded implementation; use the selected primary model."
                 )
+
+        if getattr(adapter, "research_only", False):
+            raise ValueError("Selected model is research-only; use the standalone technical verification command.")
 
         with self._admission.slot():
             return adapter.predict(
@@ -1008,7 +823,7 @@ class SoDangKyMoHinh:
     def get_admin_overview(self) -> dict[str, Any]:
         """Provides operational metrics for Admin / Engineering view."""
         self.tai_danh_sach_ung_vien_da_luu_ben_vung()
-        primary = self.adapters.get(self.primary_model_key)
+        primary = self.adapters.get(self.khoa_mo_hinh_chinh)
         engine = getattr(primary, "engine", None)
         selected_device = getattr(engine, "device", None)
         if selected_device is None:
@@ -1022,7 +837,7 @@ class SoDangKyMoHinh:
             model_info["model_id"] = ma_mo_hinh
             model_info["is_candidate"] = isinstance(adapter, BoChuyenDoiMoHinhUngVien)
             models_info.append(model_info)
-        architecture = primary.engine.architecture_name if primary and primary.is_loaded else None
+        architecture = primary.engine.ten_kien_truc if primary and primary.is_loaded else None
         if architecture and models_info:
             models_info[0]["name"] = architecture
             models_info[0]["architecture"] = architecture
@@ -1038,3 +853,7 @@ class SoDangKyMoHinh:
             "mean_inference_latency_ms": None,
             "last_updated": datetime.now(UTC).isoformat(),
         }
+
+
+# Backward compatibility alias
+ModelRegistry = SoDangKyMoHinh

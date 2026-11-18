@@ -1,0 +1,20 @@
+[
+  {"id": "dep-cdha", "name": "Khoa Chẩn đoán Hình ảnh", "code": "CDHA", "members": 0},
+  {"id": "dep-spk", "name": "Khoa Sản Phụ khoa", "code": "SPK", "members": 0},
+  {"id": "dep-ps", "name": "Khoa Phụ sản", "code": "PS", "members": 0},
+  {"id": "dep-sa", "name": "Khoa Siêu âm", "code": "SA", "members": 0},
+  {"id": "dep-kb", "name": "Khoa Khám bệnh", "code": "KB", "members": 0},
+  {"id": "dep-nth", "name": "Khoa Nội tổng hợp", "code": "NTH", "members": 0},
+  {"id": "dep-ngth", "name": "Khoa Ngoại tổng hợp", "code": "NGTH", "members": 0},
+  {"id": "dep-ub", "name": "Khoa Ung bướu", "code": "UB", "members": 0},
+  {"id": "dep-nt", "name": "Khoa Nội tiết", "code": "NT", "members": 0},
+  {"id": "dep-xn", "name": "Khoa Xét nghiệm", "code": "XN", "members": 0},
+  {"id": "dep-cc", "name": "Khoa Cấp cứu", "code": "CC", "members": 0},
+  {"id": "dep-gmhs", "name": "Khoa Gây mê Hồi sức", "code": "GMHS", "members": 0},
+  {"id": "dep-nhi", "name": "Khoa Nhi", "code": "NHI", "members": 0},
+  {"id": "dep-tm", "name": "Khoa Tim mạch", "code": "TM", "members": 0},
+  {"id": "dep-tn", "name": "Khoa Tiết niệu", "code": "TN", "members": 0},
+  {"id": "dep-gpb", "name": "Khoa Giải phẫu bệnh", "code": "GPB", "members": 0},
+  {"id": "dep-qlcl", "name": "Phòng Quản lý chất lượng", "code": "QLCL", "members": 0},
+  {"id": "dep-cntt", "name": "Phòng Công nghệ thông tin", "code": "CNTT", "members": 0}
+]

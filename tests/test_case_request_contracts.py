@@ -21,7 +21,7 @@ from backend.schemas.schemas import (
 
 @pytest.mark.parametrize(
     ("field", "limit"),
-    [("study_code", 64), ("patient_age", 20), ("probe_type", 50)],
+    [("patient_age", 20), ("probe_type", 50)],
 )
 def test_optional_case_metadata_matches_persisted_column_lengths(field, limit):
     value = "x" * limit
@@ -36,11 +36,10 @@ def test_whitespace_only_optional_case_metadata_is_normalized_to_none():
     ca_benh = CreateCaseRequest(
         patient_id="900000109",
         study_date="2026-10-21",
-        study_code="  ",
         patient_age="  ",
         probe_type="  ",
     )
-    assert (ca_benh.study_code, ca_benh.patient_age, ca_benh.probe_type) == (None, None, None)
+    assert (ca_benh.patient_age, ca_benh.probe_type) == (None, None)
 
 
 @pytest.mark.parametrize("request_model", [DoctorReviewRequest, CaseConfirmRequest])
@@ -95,8 +94,7 @@ def test_case_request_accepts_datetime_local_format():
     assert case_d.study_date == "2026-10-25"
 
 
-
-@pytest.mark.parametrize("unknown_field", ["patinet_age", "patient_name", "visit_no"])
+@pytest.mark.parametrize("unknown_field", ["patinet_age", "patient_name", "visit_no", "study_code"])
 def test_case_request_rejects_fields_outside_the_api_contract(unknown_field):
     with pytest.raises(ValidationError):
         CreateCaseRequest.model_validate(
@@ -210,12 +208,8 @@ def test_review_feedback_rejects_unknown_fields():
         )
 
 
-@pytest.mark.parametrize(
-    ("field", "limit"), [("anonymized_pid", 64), ("patient_age", 20)]
-)
-def test_upload_form_rejects_values_exceeding_patient_column_lengths(
-    doctor_access, field, limit
-):
+@pytest.mark.parametrize(("field", "limit"), [("anonymized_pid", 64), ("patient_age", 20)])
+def test_upload_form_rejects_values_exceeding_patient_column_lengths(doctor_access, field, limit):
     data = {field: "x" * (limit + 1)}
     with TestClient(app) as client:
         phan_hoi = client.post(
@@ -262,22 +256,14 @@ def test_batch_review_request_id_is_nonempty_strict_and_limited(value):
 
 def test_review_request_ids_trim_whitespace_and_allow_database_max_length():
     request_id = "x" * 36
-    single = DoctorReviewRequest.model_validate(
-        _payload_ban_xem_xet(request_id=f" {request_id} ")
-    )
-    batch = BatchReviewRequest.model_validate(
-        _payload_ban_xem_xet_batch(f" {request_id} ")
-    )
+    single = DoctorReviewRequest.model_validate(_payload_ban_xem_xet(request_id=f" {request_id} "))
+    batch = BatchReviewRequest.model_validate(_payload_ban_xem_xet_batch(f" {request_id} "))
 
     assert single.request_id == batch.request_id == request_id
 
 
-@pytest.mark.parametrize(
-    "field", ["orads", "orads_score"]
-)
-@pytest.mark.parametrize(
-    "value", [None, "", *(f"O-RADS {score}" for score in range(6))]
-)
+@pytest.mark.parametrize("field", ["orads", "orads_score"])
+@pytest.mark.parametrize("value", [None, "", *(f"O-RADS {score}" for score in range(6))])
 def test_review_contract_accepts_only_unclassified_or_standard_orads_values(field, value):
     ban_xem_xet = DoctorReviewRequest.model_validate(_payload_ban_xem_xet(**{field: value}))
     assert getattr(ban_xem_xet, field) == value
@@ -286,9 +272,7 @@ def test_review_contract_accepts_only_unclassified_or_standard_orads_values(fiel
 @pytest.mark.parametrize("field", ["orads", "orads_score"])
 @pytest.mark.parametrize("score", range(6))
 def test_review_contract_normalizes_legacy_numeric_orads_strings(field, score):
-    ban_xem_xet = DoctorReviewRequest.model_validate(
-        _payload_ban_xem_xet(**{field: str(score)})
-    )
+    ban_xem_xet = DoctorReviewRequest.model_validate(_payload_ban_xem_xet(**{field: str(score)}))
     assert getattr(ban_xem_xet, field) == f"O-RADS {score}"
 
 
@@ -301,13 +285,9 @@ def test_review_contract_rejects_nonstandard_orads_values(field, value):
 
 def test_review_contract_rejects_conflicting_orads_aliases():
     with pytest.raises(ValidationError, match="must match"):
-        DoctorReviewRequest.model_validate(
-            _payload_ban_xem_xet(orads="O-RADS 2", orads_score="O-RADS 5")
-        )
+        DoctorReviewRequest.model_validate(_payload_ban_xem_xet(orads="O-RADS 2", orads_score="O-RADS 5"))
 
 
 def test_review_contract_compares_aliases_after_legacy_normalization():
-    ban_xem_xet = DoctorReviewRequest.model_validate(
-        _payload_ban_xem_xet(orads="2", orads_score="O-RADS 2")
-    )
+    ban_xem_xet = DoctorReviewRequest.model_validate(_payload_ban_xem_xet(orads="2", orads_score="O-RADS 2"))
     assert ban_xem_xet.orads == ban_xem_xet.orads_score == "O-RADS 2"

@@ -31,27 +31,49 @@ DANH_SACH_TEN_FIXTURE = (
     "synthetic_ovary.dcm",
 )
 STAFF = (
-    ("Pham Minh Anh", "anhpm"), ("Vo Thanh Binh", "binhvt"),
-    ("Dang Quoc Cuong", "cuongdq"), ("Bui Ngoc Diep", "diepbn"),
-    ("Hoang Thu Ha", "hath"), ("Phan Duc Huy", "huypd"),
-    ("Do Thi Huong", "huongdt"), ("Ngo Gia Khanh", "khanhng"),
-    ("Duong Mai Lan", "landm"), ("Ly Quang Minh", "minhlq"),
-    ("Trinh Hoai Nam", "namth"), ("Cao Thi Ngoc", "ngocct"),
-    ("Vu Hoang Oanh", "oanhvh"), ("Ha Duc Phuc", "phuchd"),
-    ("Ta Minh Quan", "quantm"), ("Lam Thi Thu", "thult"),
-    ("Mai Quoc Tuan", "tuanmq"), ("Chu Van Viet", "vietcv"),
-    ("Nguyen Thi Xuan", "xuannt"), ("Dinh Hai Yen", "yendh"),
-    ("Pham Thi Anh", "anhpt"), ("Vo Minh Chau", "chauvm"),
-    ("Dang Thu Trang", "trangdt"), ("Bui Van Khoa", "khoabv"),
-    ("Hoang Duc Long", "longhd"), ("Phan Ngoc Ha", "haphn"),
-    ("Do Minh Tam", "tamdm"), ("Ngo Thi Van", "vannt"),
-    ("Duong Quoc Bao", "baodq"), ("Ly Thanh Tung", "tunglt"),
-    ("Trinh Ngoc Mai", "maitn"), ("Cao Duc Son", "soncd"),
-    ("Vu Thi Lien", "lienvt"), ("Ha Minh Duc", "duchm"),
-    ("Ta Quynh Nhu", "nhutq"), ("Lam Hoang Phuong", "phuonglh"),
-    ("Mai Thanh Thao", "thaomt"), ("Chu Nhat Minh", "minhcn"),
-    ("Nguyen Bao Chau", "chaunb"), ("Dinh Thu Hien", "hiendt"),
+    ("Pham Minh Anh", "anhpm"),
+    ("Vo Thanh Binh", "binhvt"),
+    ("Dang Quoc Cuong", "cuongdq"),
+    ("Bui Ngoc Diep", "diepbn"),
+    ("Hoang Thu Ha", "hath"),
+    ("Phan Duc Huy", "huypd"),
+    ("Do Thi Huong", "huongdt"),
+    ("Ngo Gia Khanh", "khanhng"),
+    ("Duong Mai Lan", "landm"),
+    ("Ly Quang Minh", "minhlq"),
+    ("Trinh Hoai Nam", "namth"),
+    ("Cao Thi Ngoc", "ngocct"),
+    ("Vu Hoang Oanh", "oanhvh"),
+    ("Ha Duc Phuc", "phuchd"),
+    ("Ta Minh Quan", "quantm"),
+    ("Lam Thi Thu", "thult"),
+    ("Mai Quoc Tuan", "tuanmq"),
+    ("Chu Van Viet", "vietcv"),
+    ("Nguyen Thi Xuan", "xuannt"),
+    ("Dinh Hai Yen", "yendh"),
+    ("Pham Thi Anh", "anhpt"),
+    ("Vo Minh Chau", "chauvm"),
+    ("Dang Thu Trang", "trangdt"),
+    ("Bui Van Khoa", "khoabv"),
+    ("Hoang Duc Long", "longhd"),
+    ("Phan Ngoc Ha", "haphn"),
+    ("Do Minh Tam", "tamdm"),
+    ("Ngo Thi Van", "vannt"),
+    ("Duong Quoc Bao", "baodq"),
+    ("Ly Thanh Tung", "tunglt"),
+    ("Trinh Ngoc Mai", "maitn"),
+    ("Cao Duc Son", "soncd"),
+    ("Vu Thi Lien", "lienvt"),
+    ("Ha Minh Duc", "duchm"),
+    ("Ta Quynh Nhu", "nhutq"),
+    ("Lam Hoang Phuong", "phuonglh"),
+    ("Mai Thanh Thao", "thaomt"),
+    ("Chu Nhat Minh", "minhcn"),
+    ("Nguyen Bao Chau", "chaunb"),
+    ("Dinh Thu Hien", "hiendt"),
 )
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -106,9 +128,12 @@ def _is_resumable_empty_seed(data_dir: Path, duong_dan_db: Path) -> bool:
     try:
         connection = sqlite3.connect(f"file:{duong_dan_db.as_posix()}?mode=ro", uri=True)
         try:
-            tables = [row[0] for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-            )]
+            tables = [
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                )
+            ]
             return all(connection.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone() is None for table in tables)
         finally:
             connection.close()
@@ -159,8 +184,6 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
         SessionLocal,
         StudyModel,
         UserModel,
-        VisitModel,
-        sinh_ma_luot_kham,
         init_db,
     )
 
@@ -198,10 +221,14 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
         for index, (full_name, ten_dang_nhap) in enumerate(STAFF):
             facility_index = index % 4
             nguoi_dung = UserModel(
-                id=str(uuid.uuid4()), username=ten_dang_nhap,
-                full_name=f"DEMO · {full_name}", role="DOCTOR",
-                department="Khoa Chẩn đoán Hình ảnh", facility_id=danh_sach_ma_co_so[facility_index],
-                password_hash=None, is_active=False,
+                id=str(uuid.uuid4()),
+                username=ten_dang_nhap,
+                full_name=f"DEMO · {full_name}",
+                role="DOCTOR",
+                department="Khoa Chẩn đoán Hình ảnh",
+                facility_id=danh_sach_ma_co_so[facility_index],
+                password_hash=None,
+                is_active=False,
                 must_change_password=False,
             )
             db.add(nguoi_dung)
@@ -215,31 +242,17 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
             facility_index = index % 4
             ma_co_so = danh_sach_ma_co_so[facility_index]
             bac_si = doctors_by_facility[facility_index][(index // 4) % len(doctors_by_facility[facility_index])]
-            ma_luot_kham = str(uuid.uuid4())
-            luot_kham = VisitModel(
-                id=ma_luot_kham,
-                visit_code=sinh_ma_luot_kham(),
-                facility_id=ma_co_so,
-                patient_id=None,
-                status="ACTIVE",
-                is_locked=False,
-                created_at=now - timedelta(days=index % 45, hours=index % 9),
-                updated_at=now - timedelta(days=index % 45, hours=index % 9),
-            )
             study_id = str(uuid.uuid4())
             case_date = (date.today() - timedelta(days=index % 45)).isoformat()
             case_created = now - timedelta(days=index % 45, hours=index % 9)
             study = StudyModel(
                 id=study_id,
-                study_code=f"DEMO-{facility_index + 1:02d}-{index + 1:04d}",
+                is_demo=True,
                 study_date=case_date,
                 status="PENDING",
                 ovary_side="BOTH",
                 contralateral_status="UNKNOWN",
-                clinical_indication=(
-                    "DỮ LIỆU TỔNG HỢP DEMO — minh họa quy trình, không phải hồ sơ bệnh nhân."
-                ),
-                visit_id=ma_luot_kham,
+                clinical_indication=("DỮ LIỆU TỔNG HỢP DEMO — minh họa quy trình, không phải hồ sơ bệnh nhân."),
                 facility_id=ma_co_so,
                 assignee_id=bac_si.id,
                 review_revision=0,
@@ -247,10 +260,13 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
                 probe_type="DEMO",
                 created_at=case_created,
             )
-            db.add_all([luot_kham, study])
+            db.add(study)
             db.flush()
 
-            chosen = [copied_fixtures[index % len(copied_fixtures)], copied_fixtures[(index + 1) % len(copied_fixtures)]]
+            chosen = [
+                copied_fixtures[index % len(copied_fixtures)],
+                copied_fixtures[(index + 1) % len(copied_fixtures)],
+            ]
             for side, (fixture_path, digest) in zip(("L", "R"), chosen, strict=True):
                 chieu_rong, chieu_cao = (640, 480) if "letterbox" in fixture_path.name else (512, 512)
                 db.add(
@@ -260,7 +276,6 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
                         filename=fixture_path.name,
                         laterality=side,
                         raw_path=str(fixture_path),
-                        file_hash=digest,
                         source_content_sha256=digest,
                         width=chieu_rong,
                         height=chieu_cao,
@@ -270,18 +285,25 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
 
             db.add(
                 NotificationModel(
-                    id=str(uuid.uuid4()), recipient_id=bac_si.id, facility_id=ma_co_so,
-                    study_id=study_id, event_type="CASE_ASSIGNED",
+                    id=str(uuid.uuid4()),
+                    recipient_id=bac_si.id,
+                    facility_id=ma_co_so,
+                    study_id=study_id,
+                    event_type="CASE_ASSIGNED",
                     title="Phân công ca demo mới",
-                    message=f"Bạn được giao ca tổng hợp {study.study_code}.",
-                    is_read=False, created_at=case_created,
+                    message=f"Bạn được giao ca tổng hợp {study.visit_no}.",
+                    is_read=False,
+                    created_at=case_created,
                     dedup_key=f"DEMO:ASSIGN:{study_id}",
                 )
             )
             db.add(
                 AuditLogModel(
-                    entity_name="study", entity_id=study_id, action_type="DEMO_CASE_SEEDED",
-                    actor_id="demo-seed", details={"data_origin": "synthetic_demo"},
+                    entity_name="study",
+                    entity_id=study_id,
+                    action_type="DEMO_CASE_SEEDED",
+                    actor_id="demo-seed",
+                    details={"data_origin": "synthetic_demo"},
                     timestamp=case_created,
                 )
             )
@@ -295,7 +317,6 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
         "users": len(ids_by_username),
         "doctors": len(STAFF),
         "cases": cases_created,
-        "visits": cases_created,
         "images": image_count,
         "patient_records": 0,
         "prediction_records": 0,

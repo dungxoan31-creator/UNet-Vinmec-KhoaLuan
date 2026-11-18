@@ -1,0 +1,94 @@
+{
+  "title": "Full Ovarian Ultrasound All-Sources Training (Overfitting / Complete Distribution)",
+  "model_architecture": "U-Net++ (resnet34) with scSE attention",
+  "total_train_images": 3299,
+  "total_val_images": 291,
+  "epochs": 10,
+  "best_epoch": 8,
+  "best_val_dice": 0.8071615859253766,
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\unetplusplus_all_sources_overfit_20261115\\all_sources_resnet34_scse_best.pth",
+  "best_checkpoint_sha256": "16dcbf970243b2a3bd8d6ce346823d75cc873f3d7b63e67cc102f7a79a1a784c",
+  "total_time_seconds": 32435.6,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.32330639789953375,
+      "train_dice": 0.7019314334338361,
+      "val_loss": 0.28459692353459254,
+      "val_dice": 0.7211785683893177,
+      "val_iou": 0.6371076319315662
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.2589991856750214,
+      "train_dice": 0.7503348571242708,
+      "val_loss": 0.24597401432182692,
+      "val_dice": 0.7633123777500571,
+      "val_iou": 0.6818530902470628
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.23458433100219928,
+      "train_dice": 0.7789454326123902,
+      "val_loss": 0.23894351353384044,
+      "val_dice": 0.777140683915517,
+      "val_iou": 0.6981040496532231
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.2148263214889801,
+      "train_dice": 0.7947154723152969,
+      "val_loss": 0.22996713027153928,
+      "val_dice": 0.7897998804915441,
+      "val_iou": 0.7142070433864854
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.19814773109374625,
+      "train_dice": 0.8109566791491075,
+      "val_loss": 0.23071491049781237,
+      "val_dice": 0.7934059345558898,
+      "val_iou": 0.7172342657226406
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.18629016050335132,
+      "train_dice": 0.8241535839167509,
+      "val_loss": 0.2167605524499939,
+      "val_dice": 0.8016806738833858,
+      "val_iou": 0.7272170132970157
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.1722016194191846,
+      "train_dice": 0.8352494306275339,
+      "val_loss": 0.21752741703227774,
+      "val_dice": 0.8056185498629531,
+      "val_iou": 0.7317379623243253
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.15326082311796418,
+      "train_dice": 0.8496865771394787,
+      "val_loss": 0.2134383679048656,
+      "val_dice": 0.8071615859253766,
+      "val_iou": 0.7348801587542443
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.14732720997523177,
+      "train_dice": 0.8560032796859741,
+      "val_loss": 0.21252893141075357,
+      "val_dice": 0.8062161905308293,
+      "val_iou": 0.7328317667523475
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.13673647587498028,
+      "train_dice": 0.8643599808577336,
+      "val_loss": 0.22125995154046033,
+      "val_dice": 0.806501862529206,
+      "val_iou": 0.7339535886294222
+    }
+  ]
+}

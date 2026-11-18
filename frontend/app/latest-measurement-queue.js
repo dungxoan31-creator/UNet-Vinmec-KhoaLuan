@@ -1,5 +1,5 @@
 // One in-flight measurement and at most the most recent pending snapshot.
-export class LatestMeasurementQueue {
+export class HangDoiPhepDoMoiNhat {
   #active = false;
   #pending = null;
   #disposed = false;

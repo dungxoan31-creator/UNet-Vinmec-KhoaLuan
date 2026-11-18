@@ -22,7 +22,7 @@ from backend.services.morphology_extractor import separate_and_count_follicles
 
 
 def main():
-    manifest_path = REPO_ROOT / "dataset" / "external_manifest_mmotu.json"
+    manifest_path = REPO_ROOT / "dataset" / "external_manifest_vinmec.json"
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest_data.get("samples", [])
 
@@ -52,28 +52,34 @@ def main():
             mask_bin = (mask > 0).astype(np.uint8)
             res = separate_and_count_follicles(mask_bin, pixel_spacing_mm=0.1)
 
-            polycystic_candidates.append({
-                "sample_id": s["sample_id"],
-                "filename": img_path.name,
-                "img_path": img_path,
-                "mask_path": mask_path,
-                "category": cat,
-                "gt_follicles": res["count"],
-                "gt_pcos": res["count_in_range"],
-                "gt_diameters": res["diameters_mm"] or [],
-            })
+            polycystic_candidates.append(
+                {
+                    "sample_id": s["sample_id"],
+                    "filename": img_path.name,
+                    "img_path": img_path,
+                    "mask_path": mask_path,
+                    "category": cat,
+                    "gt_follicles": res["count"],
+                    "gt_pcos": res["count_in_range"],
+                    "gt_diameters": res["diameters_mm"] or [],
+                }
+            )
 
     # Sắp xếp theo số lượng nang giảm dần
     polycystic_candidates.sort(key=lambda x: x["gt_follicles"], reverse=True)
 
     print("\n" + "=" * 95)
-    print(f"{'Top':<4} | {'File':<10} | {'Bệnh cảnh':<22} | {'GT Nang':<10} | {'GT Nang 2-9mm':<15} | {'Kích thước GT (mm)'}")
+    print(
+        f"{'Top':<4} | {'File':<10} | {'Bệnh cảnh':<22} | {'GT Nang':<10} | {'GT Nang 2-9mm':<15} | {'Kích thước GT (mm)'}"
+    )
     print("=" * 95)
     for idx, c in enumerate(polycystic_candidates[:12], 1):
         diams = ", ".join(f"{d:.1f}" for d in c["gt_diameters"][:5])
         if len(c["gt_diameters"]) > 5:
             diams += "..."
-        print(f"{idx:<4} | {c['filename']:<10} | {c['category']:<22} | {c['gt_follicles']:<10} | {c['gt_pcos']:<15} | [{diams}]")
+        print(
+            f"{idx:<4} | {c['filename']:<10} | {c['category']:<22} | {c['gt_follicles']:<10} | {c['gt_pcos']:<15} | [{diams}]"
+        )
     print("=" * 95)
 
     # Chạy AI Inference trên Top các ca có nhiều nang nhất
@@ -101,19 +107,23 @@ def main():
         foll = meas.get("follicles", {})
         f_items = foll.get("items", [])
 
-        ai_results.append({
-            "filename": c["filename"],
-            "category": c["category"],
-            "gt_follicles": c["gt_follicles"],
-            "gt_pcos": c["gt_pcos"],
-            "ai_follicles": foll.get("count", 0),
-            "ai_pcos": foll.get("count_in_range", 0),
-            "ai_total_lesions": meas.get("total_lesions", 0),
-            "ai_diameters": [item["diameter_mm"] for item in f_items if item.get("diameter_mm")],
-        })
+        ai_results.append(
+            {
+                "filename": c["filename"],
+                "category": c["category"],
+                "gt_follicles": c["gt_follicles"],
+                "gt_pcos": c["gt_pcos"],
+                "ai_follicles": foll.get("count", 0),
+                "ai_pcos": foll.get("count_in_range", 0),
+                "ai_total_lesions": meas.get("total_lesions", 0),
+                "ai_diameters": [item["diameter_mm"] for item in f_items if item.get("diameter_mm")],
+            }
+        )
 
     print("\n" + "=" * 105)
-    print(f"{'File':<10} | {'Bệnh cảnh':<22} | {'GT Nang':<10} | {'AI Nang':<10} | {'GT PCOS(2-9mm)':<16} | {'AI PCOS(2-9mm)':<16} | {'AI Khối tách'}")
+    print(
+        f"{'File':<10} | {'Bệnh cảnh':<22} | {'GT Nang':<10} | {'AI Nang':<10} | {'GT PCOS(2-9mm)':<16} | {'AI PCOS(2-9mm)':<16} | {'AI Khối tách'}"
+    )
     print("=" * 105)
     for r in ai_results:
         print(

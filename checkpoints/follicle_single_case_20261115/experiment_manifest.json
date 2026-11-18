@@ -1,0 +1,23 @@
+{
+  "model": "U-Net++ ResNet34; decoder fine-tuned on one follicle annotation",
+  "architecture": "unetplusplus_resnet34",
+  "checkpoint": "best_training_fit.pth",
+  "checkpoint_sha256": "0636578eb7370e754ec6e73ef5713f304e6658edc24580f52bf25f75a2a7b03b",
+  "model_version": "single_case_follicle_training_fit_20261115",
+  "candidate_only": true,
+  "serving_ready": false,
+  "selection_split": "TRAIN_ONLY",
+  "training_samples": 1,
+  "validation_samples": 0,
+  "test_samples": 0,
+  "threshold": 0.4,
+  "horizontal_flip_tta": true,
+  "input_normalization": {
+    "mean": 0.449,
+    "std": 0.226
+  },
+  "loss": "0.5 BCEWithLogitsLoss + 0.5 SoftDiceLoss",
+  "independent_evaluation_status": "NOT_PERFORMED",
+  "annotation_confirmation": "CLINICIAN_CONFIRMED_AS_REPORTED_BY_USER",
+  "disease_classifier_changed": false
+}

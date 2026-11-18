@@ -12,9 +12,9 @@ from torch.utils.data import DataLoader
 
 from ai_training.train_baseline_unet import (
     ComboLoss,
-    tinh_batch_dice,
-    tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh,
     kiem_tra_hop_le_nguon_goc_checkpoint,
+    tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh,
+    tinh_batch_dice,
 )
 from backend.models.unet import StandardUNet
 
@@ -96,9 +96,7 @@ def finetune(split_dir: Path, checkpoint: Path, output_dir: Path, epochs: int = 
                 "is_best": improved,
             }
         )
-        (output_dir / "finetune_2d_history.json").write_text(
-            json.dumps(lich_su, indent=2) + "\n", encoding="utf-8"
-        )
+        (output_dir / "finetune_2d_history.json").write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
             f"Epoch {epoch}/{epochs}: train_loss={train_loss:.4f}, "
             f"train_dice={train_dice:.4f}, val_dice={val_dice:.4f}",
@@ -126,9 +124,7 @@ def finetune(split_dir: Path, checkpoint: Path, output_dir: Path, epochs: int = 
         "checkpoint_sha256": final_sha256,
         "duration_seconds": round(time.time() - started, 2),
     }
-    (output_dir / "finetune_2d_run_config.json").write_text(
-        json.dumps(run_config, indent=2) + "\n", encoding="utf-8"
-    )
+    (output_dir / "finetune_2d_run_config.json").write_text(json.dumps(run_config, indent=2) + "\n", encoding="utf-8")
     return final
 
 

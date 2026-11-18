@@ -9,6 +9,7 @@ Image Upload, IQA Validation, and Medical AI Inference Endpoints:
 
 import base64
 import hashlib
+import json
 import logging
 import math
 import os
@@ -19,6 +20,7 @@ from datetime import datetime
 from io import BytesIO
 from typing import Any, Literal
 from uuid import UUID
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import cv2
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
@@ -34,9 +36,10 @@ from backend.app.config import (
     SYNTHETIC_DEMO_MODE,
     UPLOAD_DIR,
     model_registry,
+    model_unavailability_reason,
     preprocessor,
 )
-from backend.app.security import get_current_user, require_clinical
+from backend.app.security import require_case_reader, require_clinical
 from backend.core.image_utils import BYTE_TAI_LEN_TOI_DA, MAX_DECODED_IMAGE_PIXELS
 from backend.core.prediction_idempotency import prediction_idempotency_digests
 from backend.core.upload_idempotency import upload_idempotency_digests
@@ -66,7 +69,7 @@ from backend.services.case_lease_service import (
     verify_active_case_lease_readonly,
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong,
 )
-from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
+from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
 from backend.services.dicom_privacy import minimize_dicom_patient_metadata
 from backend.services.facility_service import is_global_admin
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
@@ -90,7 +93,7 @@ from backend.services.model_service import InferenceBusyError
 from backend.services.patient_identity import get_or_create_patient
 from backend.services.source_measurements import doi_chieu_hieu_chuan_dicom, measure_source_mask
 
-router = APIRouter(tags=["Image & Inference"], dependencies=[Depends(require_clinical)])
+router = APIRouter(tags=["Image & Inference"], dependencies=[Depends(require_case_reader)])
 logger = logging.getLogger(__name__)
 
 
@@ -135,7 +138,7 @@ def _preflight_dicom_dimensions(tap_du_lieu_dicom) -> None:
     _reject_oversized_decoded_dimensions(tap_du_lieu_dicom.get("Columns"), tap_du_lieu_dicom.get("Rows"))
 
 
-def _xac_minh_commit_tai_len(bind, ma_anh: str, duong_dan_tep: str, uploaded_hash: str) -> bool | None:
+def _xac_minh_commit_tai_len(bind, ma_anh: str, duong_dan_tep: str, source_content_sha256: str) -> bool | None:
     """Return True/False for a confirmed commit outcome, or None when it is uncertain."""
     if bind is None:
         return None
@@ -147,7 +150,7 @@ def _xac_minh_commit_tai_len(bind, ma_anh: str, duong_dan_tep: str, uploaded_has
             if (
                 ban_ghi_anh.raw_path != duong_dan_tep
                 or ban_ghi_anh.filename != os.path.basename(duong_dan_tep)
-                or ban_ghi_anh.file_hash != uploaded_hash
+                or ban_ghi_anh.source_content_sha256 != source_content_sha256
             ):
                 return None
             audit_exists = (
@@ -237,7 +240,7 @@ def _stored_upload_replay_response(
     if study is None:
         raise HTTPException(
             status_code=503,
-            detail="Ảnh đã được ghi nhận nhưng ca khảo sát không khả dụng để phát lại.",
+            detail="Ảnh đã được ghi nhận nhưng ca khám không khả dụng để phát lại.",
         )
     image_np = decode_ultrasound_image(stored_path)
     if image_np is None:
@@ -357,10 +360,290 @@ def _stored_prediction_replay_response(
         "provenance": safe_provenance,
         "timings": extras.get("timings"),
         "ai_diagnosis": extras.get("ai_diagnosis"),
-        "auto_assessment": generate_auto_assessment(extras.get("ai_diagnosis"), safe_measurements),
+        "auto_assessment": generate_auto_assessment(
+            extras.get("ai_diagnosis"),
+            safe_measurements,
+            {"menopausal_status": image_record.study.menopausal_status if image_record.study else None},
+        ),
         "unified_findings": extras.get("unified_findings"),
         "idempotent_replay": True,
     }
+
+
+_REUSED_UPLOAD_KEY_DETAIL = "Khóa thử lại đã được dùng cho một yêu cầu tải ảnh khác."
+_DUPLICATE_IMAGE_DETAIL = "Ảnh này đã tồn tại trong ca khám."
+
+
+def _remove_if_exists(path: str | None) -> None:
+    if path is None:
+        return
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def _find_upload_replay(db: Session, upload_key_digest: str, upload_request_digest: str | None):
+    """Return the image already stored under this idempotency key; 409 if the key was reused for another request."""
+    previous = db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
+    if previous is not None and previous.upload_idempotency_request_digest != upload_request_digest:
+        raise HTTPException(status_code=409, detail=_REUSED_UPLOAD_KEY_DETAIL)
+    return previous
+
+
+async def _read_upload_contents(file: UploadFile) -> bytes:
+    contents = await file.read(BYTE_TAI_LEN_TOI_DA + 1)
+    if len(contents) > BYTE_TAI_LEN_TOI_DA:
+        raise HTTPException(
+            status_code=413, detail="Dung lượng file quá lớn (> 20MB). Vui lòng nén hoặc chọn file nhỏ hơn."
+        )
+    if len(contents) < 64:
+        raise HTTPException(status_code=400, detail="File ảnh rỗng hoặc kích thước quá nhỏ (< 64 bytes).")
+    return contents
+
+
+async def _sanitize_dicom_upload(contents: bytes, study, laterality: str | None, ma_anh: str):
+    """Validate a single-frame US DICOM and minimize its patient metadata.
+
+    Returns (sanitized_bytes, sanitized_sha256, dicom_metadata).
+    """
+    try:
+        import pydicom
+
+        dicom_dataset = await run_in_threadpool(pydicom.dcmread, BytesIO(contents))
+        supported_dicom = la_dicom_sieu_am_khung_don(dicom_dataset)
+    except Exception:
+        supported_dicom = False
+    if not supported_dicom:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ DICOM siêu âm 2D một frame có Modality US.")
+    _preflight_dicom_dimensions(dicom_dataset)
+    burned_in_annotation = str(dicom_dataset.get("BurnedInAnnotation", "UNKNOWN")).strip().upper()
+    if burned_in_annotation != "NO":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "DICOM có chữ định danh trong pixel hoặc chưa xác nhận trạng thái. "
+                "Hãy rà soát và loại bỏ thông tin định danh trước khi tải lên."
+            ),
+        )
+    dicom_study_key = study.id if study else ma_anh
+    dicom_series_key = f"{dicom_study_key}:{laterality or ma_anh}"
+    await run_in_threadpool(
+        minimize_dicom_patient_metadata,
+        dicom_dataset,
+        study_key=dicom_study_key,
+        series_key=dicom_series_key,
+        instance_key=ma_anh,
+    )
+    sanitized = BytesIO()
+    try:
+        await run_in_threadpool(dicom_dataset.save_as, sanitized)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="DICOM cannot be safely normalized.") from exc
+    contents = sanitized.getvalue()
+    if len(contents) > BYTE_TAI_LEN_TOI_DA:
+        raise HTTPException(status_code=413, detail="Processed DICOM exceeds the upload size limit.")
+    dicom_metadata = {
+        "modality": "US",
+        "number_of_frames": 1,
+        "privacy_processing": {
+            "status": "partial_metadata_minimization",
+            "pixel_data_reviewed": False,
+            "burned_in_annotation": str(dicom_dataset.get("BurnedInAnnotation", "UNKNOWN")),
+        },
+    }
+    return contents, hashlib.sha256(contents).hexdigest(), dicom_metadata
+
+
+def _reject_duplicate_in_study(db: Session, study, source_content_sha256: str, uploaded_hash: str) -> None:
+    """Duplicate key is source_content_sha256 (original upload bytes); uploaded_hash is the stored bytes."""
+    for existing_image in db.query(ImageModel).filter(ImageModel.study_id == study.id):
+        if existing_image.source_content_sha256:
+            if existing_image.source_content_sha256 == source_content_sha256:
+                raise HTTPException(status_code=409, detail=_DUPLICATE_IMAGE_DETAIL)
+            continue
+        # Legacy rows without a stored hash: compare against the stored file on disk
+        # (for sanitized DICOM the stored bytes match uploaded_hash, not the original).
+        try:
+            with open(existing_image.raw_path, "rb") as existing_file:
+                if hashlib.file_digest(existing_file, "sha256").hexdigest() in {source_content_sha256, uploaded_hash}:
+                    raise HTTPException(status_code=409, detail=_DUPLICATE_IMAGE_DETAIL)
+        except FileNotFoundError:
+            continue
+
+
+def _enforce_side_image_limit(db: Session, study, laterality: str | None) -> None:
+    if study is None or laterality not in {"L", "R"}:
+        return
+    existing_side_count = (
+        db.query(ImageModel.id).filter(ImageModel.study_id == study.id, ImageModel.laterality == laterality).count()
+    )
+    if existing_side_count >= 20:
+        raise HTTPException(
+            status_code=413,
+            detail="Mỗi bên chỉ được lưu tối đa 20 ảnh tĩnh trong một ca nghiên cứu.",
+        )
+
+
+def _create_study_for_upload(db: Session, current_user: UserModel, anonymized_pid, patient_age):
+    """Create a PENDING study (and patient if a PID is given) in the uploader's facility."""
+    global_admin = is_global_admin(current_user)
+    if not global_admin and not current_user.facility_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên.",
+        )
+    assigned_facility_id = current_user.facility_id
+    if not assigned_facility_id:
+        raise HTTPException(status_code=403, detail="Chọn một cơ sở trước khi tạo ca khám.")
+
+    clean_pid = anonymized_pid.strip() if anonymized_pid else None
+    try:
+        benh_nhan = get_or_create_patient(
+            db,
+            clean_pid,
+            patient_age,
+            ma_co_so=assigned_facility_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
+    if benh_nhan:
+        db.flush()
+
+    study = StudyModel(
+        id=str(uuid.uuid4()),
+        patient=benh_nhan,
+        patient_id=benh_nhan.id if benh_nhan else None,
+        study_date=datetime.now().strftime("%Y-%m-%d"),
+        status="PENDING",
+        device_vendor=None,
+        probe_type=None,
+        facility_id=assigned_facility_id,
+        assignee_id=current_user.id,
+    )
+    db.add(study)
+    db.flush()
+    return study
+
+
+def _map_upload_integrity_error(exc: IntegrityError) -> None:
+    orig_str = str(getattr(exc, "orig", exc))
+    if "uq_study_source_content_sha256" in orig_str or "images.study_id, images.source_content_sha256" in orig_str:
+        raise HTTPException(status_code=409, detail=_DUPLICATE_IMAGE_DETAIL) from exc
+    if "FOREIGN KEY" in orig_str.upper() or "foreign key" in orig_str.lower():
+        raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.") from exc
+
+
+def _enqueue_failed_upload_cleanup(bind, failed_cleanup_paths: list[str]) -> None:
+    """Persist undeletable upload files to the deletion outbox in a fresh session."""
+    cleanup_db = None
+    try:
+        if bind is None:
+            raise RuntimeError("Could not obtain database bind for cleanup outbox")
+        cleanup_db = Session(bind=bind)
+        pending_ids = enqueue_upload_deletions(cleanup_db, failed_cleanup_paths, UPLOAD_DIR)
+        cleanup_db.commit()
+        retry_pending_file_deletions(cleanup_db, UPLOAD_DIR, pending_ids)
+    except Exception as cleanup_error:
+        cleanup_rollback_error_type = None
+        if cleanup_db is not None:
+            try:
+                cleanup_db.rollback()
+            except Exception as rollback_error:
+                cleanup_rollback_error_type = type(rollback_error).__name__
+        logger.critical(
+            "Upload cleanup and cleanup-outbox persistence both failed; orphan may remain.",
+            extra={
+                "upload_cleanup_double_failure": True,
+                "cleanup_error_type": type(cleanup_error).__name__,
+                "cleanup_rollback_error_type": cleanup_rollback_error_type,
+            },
+        )
+    finally:
+        if cleanup_db is not None:
+            try:
+                cleanup_db.close()
+            except Exception as close_error:
+                logger.critical(
+                    "Upload cleanup session close failed.",
+                    extra={
+                        "upload_cleanup_session_close_failure": True,
+                        "close_error_type": type(close_error).__name__,
+                    },
+                )
+
+
+def _reconcile_failed_upload(db: Session, ma_anh, duong_dan_tep, source_content_sha256, staged_path, response_payload):
+    """After an upload error: roll back, verify durable state, and clean files.
+
+    Returns the response payload if the commit is verified to have persisted;
+    otherwise returns None and the caller must re-raise the original error.
+    """
+    rollback_error_type = None
+    try:
+        db.rollback()
+    except Exception as rollback_error:
+        rollback_error_type = type(rollback_error).__name__
+        logger.critical(
+            "Upload transaction rollback failed; reconciling durable state.",
+            extra={
+                "upload_rollback_failure": True,
+                "rollback_error_type": rollback_error_type,
+            },
+        )
+
+    try:
+        bind = db.get_bind()
+    except Exception:
+        bind = None
+    try:
+        db.close()
+    except Exception as close_error:
+        logger.critical(
+            "Upload session close failed during transaction reconciliation.",
+            extra={
+                "upload_session_close_failure": True,
+                "close_error_type": type(close_error).__name__,
+            },
+        )
+
+    commit_state = _xac_minh_commit_tai_len(bind, ma_anh, duong_dan_tep, source_content_sha256)
+    if commit_state is True and response_payload is not None:
+        logger.critical(
+            "Upload commit raised after the image and audit record were persisted; returning verified result.",
+            extra={"upload_commit_error_after_persist": True},
+        )
+        return response_payload
+    if commit_state is None:
+        if staged_path is not None:
+            try:
+                os.remove(staged_path)
+            except OSError:
+                logger.critical(
+                    "Upload staging cleanup failed while the database outcome was uncertain.",
+                    extra={"upload_staging_cleanup_failure": True},
+                )
+        logger.critical(
+            "Upload commit outcome is uncertain; staged file retained for database safety.",
+            extra={
+                "upload_commit_state_unknown": True,
+                "rollback_error_type": rollback_error_type,
+            },
+        )
+        return None
+
+    cleanup_paths = [duong_dan_tep] + ([staged_path] if staged_path is not None else [])
+    failed_cleanup_paths = []
+    for cleanup_path in cleanup_paths:
+        try:
+            os.remove(cleanup_path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            failed_cleanup_paths.append(cleanup_path)
+    if failed_cleanup_paths:
+        _enqueue_failed_upload_cleanup(bind, failed_cleanup_paths)
+    return None
 
 
 @router.post("/api/upload")
@@ -388,7 +671,7 @@ async def upload_image(
             raise HTTPException(status_code=422, detail="PID must not be blank.")
     kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
     if laterality is not None and laterality not in {"R", "L"}:
-        raise HTTPException(status_code=422, detail="Bên khảo sát phải là R hoặc L.")
+        raise HTTPException(status_code=422, detail="Bên khám phải là R hoặc L.")
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first() if study_id else None
     if study_id and study is None:
         raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại.")
@@ -398,6 +681,7 @@ async def upload_image(
             detail="Chế độ demo yêu cầu ca DEMO-SYNTHETIC-* đã được tạo trước khi tải ảnh.",
         )
     existing_study_id = study.id if study else None
+    initial_assignment_revision = study.review_revision or 0 if study else None
     replacement_upload = replaces_image_id is not None
     if replacement_upload and expected_revision is None:
         raise HTTPException(status_code=409, detail="A replacement requires the current case revision.")
@@ -407,7 +691,7 @@ async def upload_image(
         else False
     )
     if existing_study_id:
-        yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+        require_case_edit_access(db, current_user, study)
     first_pending_upload = bool(
         study and (study.status or "").upper() == "PENDING" and not initial_image_exists and not replacement_upload
     )
@@ -433,23 +717,14 @@ async def upload_image(
             "RIGHT": {"R"},
         }.get(study.ovary_side)
         if allowed_lateralities is not None and laterality not in allowed_lateralities:
-            raise HTTPException(
-                status_code=422, detail="Bên ảnh không khớp với phạm vi bên đã khai báo cho ca khảo sát."
-            )
+            raise HTTPException(status_code=422, detail="Bên ảnh không khớp với phạm vi bên đã khai báo cho ca khám.")
     ext = os.path.splitext(file.filename or "uploaded_image.png")[1].lower()
     if ext not in [".png", ".jpg", ".jpeg", ".dcm"]:
         raise HTTPException(
             status_code=400, detail="Định dạng file không hợp lệ. Vui lòng chọn ảnh PNG, JPG, JPEG hoặc DICOM (.dcm)."
         )
 
-    contents = await file.read(BYTE_TAI_LEN_TOI_DA + 1)
-    if len(contents) > BYTE_TAI_LEN_TOI_DA:
-        raise HTTPException(
-            status_code=413, detail="Dung lượng file quá lớn (> 20MB). Vui lòng nén hoặc chọn file nhỏ hơn."
-        )
-
-    if len(contents) < 64:
-        raise HTTPException(status_code=400, detail="File ảnh rỗng hoặc kích thước quá nhỏ (< 64 bytes).")
+    contents = await _read_upload_contents(file)
     uploaded_hash = hashlib.sha256(contents).hexdigest()
     if SYNTHETIC_DEMO_MODE and uploaded_hash not in SYNTHETIC_DEMO_ALLOWED_UPLOAD_SHA256:
         raise HTTPException(
@@ -479,66 +754,14 @@ async def upload_image(
     dicom_metadata = None
     ma_anh = str(uuid.uuid4())
     if ext == ".dcm":
-        try:
-            import pydicom
-
-            dicom_dataset = await run_in_threadpool(pydicom.dcmread, BytesIO(contents))
-            supported_dicom = la_dicom_sieu_am_khung_don(dicom_dataset)
-        except Exception:
-            supported_dicom = False
-        if not supported_dicom:
-            raise HTTPException(status_code=400, detail="Chỉ hỗ trợ DICOM siêu âm 2D một frame có Modality US.")
-        _preflight_dicom_dimensions(dicom_dataset)
-        burned_in_annotation = str(dicom_dataset.get("BurnedInAnnotation", "UNKNOWN")).strip().upper()
-        if burned_in_annotation != "NO":
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "DICOM có chữ định danh trong pixel hoặc chưa xác nhận trạng thái. "
-                    "Hãy rà soát và loại bỏ thông tin định danh trước khi tải lên."
-                ),
-            )
-        dicom_study_key = study.id if study else ma_anh
-        dicom_series_key = f"{dicom_study_key}:{laterality or ma_anh}"
-        await run_in_threadpool(
-            minimize_dicom_patient_metadata,
-            dicom_dataset,
-            study_key=dicom_study_key,
-            series_key=dicom_series_key,
-            instance_key=ma_anh,
-        )
-        sanitized = BytesIO()
-        try:
-            await run_in_threadpool(dicom_dataset.save_as, sanitized)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail="DICOM cannot be safely normalized.") from exc
-        contents = sanitized.getvalue()
-        if len(contents) > BYTE_TAI_LEN_TOI_DA:
-            raise HTTPException(status_code=413, detail="Processed DICOM exceeds the upload size limit.")
-        uploaded_hash = hashlib.sha256(contents).hexdigest()
-        dicom_metadata = {
-            "modality": "US",
-            "number_of_frames": 1,
-            "privacy_processing": {
-                "status": "partial_metadata_minimization",
-                "pixel_data_reviewed": False,
-                "burned_in_annotation": str(dicom_dataset.get("BurnedInAnnotation", "UNKNOWN")),
-            },
-        }
+        contents, uploaded_hash, dicom_metadata = await _sanitize_dicom_upload(contents, study, laterality, ma_anh)
     else:
         # Corrupt or unsupported raster bytes continue through the normal 400 path.
         await run_in_threadpool(_preflight_raster_dimensions, contents)
 
     if upload_key_digest is not None:
-        previous_upload = (
-            db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
-        )
+        previous_upload = _find_upload_replay(db, upload_key_digest, upload_request_digest)
         if previous_upload is not None:
-            if previous_upload.upload_idempotency_request_digest != upload_request_digest:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Khóa thử lại đã được dùng cho một yêu cầu tải ảnh khác.",
-                )
             return _stored_upload_replay_response(
                 db,
                 previous_upload,
@@ -577,19 +800,7 @@ async def upload_image(
             raise HTTPException(status_code=422, detail="An expected case revision is required for this upload.")
 
     if study:
-        for existing_image in db.query(ImageModel).filter(ImageModel.study_id == study.id):
-            if existing_image.source_content_sha256 == source_content_sha256:
-                raise HTTPException(status_code=409, detail="Ảnh này đã tồn tại trong ca khảo sát.")
-            if existing_image.file_hash == uploaded_hash:
-                raise HTTPException(status_code=409, detail="Ảnh này đã tồn tại trong ca khảo sát.")
-            if existing_image.file_hash:
-                continue
-            try:
-                with open(existing_image.raw_path, "rb") as existing_file:
-                    if hashlib.file_digest(existing_file, "sha256").hexdigest() == uploaded_hash:
-                        raise HTTPException(status_code=409, detail="Ảnh này đã tồn tại trong ca khảo sát.")
-            except FileNotFoundError:
-                continue
+        _reject_duplicate_in_study(db, study, source_content_sha256, uploaded_hash)
 
     save_filename = f"{ma_anh}{ext}"
     duong_dan_tep = os.path.join(UPLOAD_DIR, save_filename)
@@ -616,6 +827,13 @@ async def upload_image(
         if img_np is None:
             raise HTTPException(status_code=400, detail="Không thể đọc nội dung file ảnh y tế. File có thể bị hỏng.")
 
+        auto_cal_source = "DICOM" if calibrated_spacing is not None else None
+        if calibrated_spacing is None and img_np is not None:
+            auto_cal = await run_in_threadpool(get_automatic_calibration, staged_path, img_np)
+            if auto_cal.get("calibrated") and auto_cal.get("pixel_spacing_mm") is not None:
+                calibrated_spacing = auto_cal["pixel_spacing_mm"]
+                auto_cal_source = str(auto_cal.get("source", "RULER")).upper()
+
         quality = await run_in_threadpool(preprocessor.validate_ultrasound_suitability, img_np)
         if not quality.get("is_acceptable", quality.get("is_suitable", False)):
             raise HTTPException(
@@ -628,22 +846,11 @@ async def upload_image(
             raise HTTPException(status_code=413, detail="Kích thước điểm ảnh giải mã quá lớn (> 25 triệu pixels).")
 
         if upload_key_digest is not None:
-            concurrent_upload = (
-                db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
-            )
+            concurrent_upload = _find_upload_replay(db, upload_key_digest, upload_request_digest)
             if concurrent_upload is not None:
-                if concurrent_upload.upload_idempotency_request_digest != upload_request_digest:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Khóa thử lại đã được dùng cho một yêu cầu tải ảnh khác.",
-                    )
                 db.rollback()
-                if staged_path is not None:
-                    try:
-                        os.remove(staged_path)
-                    except FileNotFoundError:
-                        pass
-                    staged_path = None
+                _remove_if_exists(staged_path)
+                staged_path = None
                 return _stored_upload_replay_response(
                     db,
                     concurrent_upload,
@@ -671,23 +878,10 @@ async def upload_image(
                 except HTTPException as exc:
                     if exc.status_code == 409 and upload_key_digest is not None:
                         db.rollback()
-                        committed_upload = (
-                            db.query(ImageModel)
-                            .filter(ImageModel.upload_idempotency_key_digest == upload_key_digest)
-                            .first()
-                        )
+                        committed_upload = _find_upload_replay(db, upload_key_digest, upload_request_digest)
                         if committed_upload is not None:
-                            if committed_upload.upload_idempotency_request_digest != upload_request_digest:
-                                raise HTTPException(
-                                    status_code=409,
-                                    detail="Khóa thử lại đã được dùng cho một yêu cầu tải ảnh khác.",
-                                ) from exc
-                            if staged_path is not None:
-                                try:
-                                    os.remove(staged_path)
-                                except FileNotFoundError:
-                                    pass
-                                staged_path = None
+                            _remove_if_exists(staged_path)
+                            staged_path = None
                             return _stored_upload_replay_response(
                                 db,
                                 committed_upload,
@@ -703,11 +897,12 @@ async def upload_image(
             study = db.query(StudyModel).filter(StudyModel.id == existing_study_id).first()
             if not study:
                 raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.")
-            yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+            require_case_edit_access(db, current_user, study)
             if first_pending_upload and not requires_lease:
                 has_images = db.query(ImageModel.id).filter(ImageModel.study_id == study.id).first() is not None
                 if (
                     (study.status or "").upper() != "PENDING"
+                    or study.review_revision != initial_assignment_revision
                     or has_images
                     or co_quyen_giu_ca_benh_dang_hoat_dong(db, study.id)
                 ):
@@ -727,57 +922,12 @@ async def upload_image(
                         detail="The selected image is not awaiting replacement in this case.",
                     )
 
-        target_study_id = study.id if study else None
-        if study is not None and laterality in {"L", "R"}:
-            existing_side_count = (
-                db.query(ImageModel.id)
-                .filter(ImageModel.study_id == study.id, ImageModel.laterality == laterality)
-                .count()
-            )
-            if existing_side_count >= 20:
-                raise HTTPException(
-                    status_code=413,
-                    detail="Mỗi bên chỉ được lưu tối đa 20 ảnh tĩnh trong một ca nghiên cứu.",
-                )
-        if not study_id:
-            global_admin = is_global_admin(current_user)
-            if not global_admin and not current_user.facility_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Tài khoản chưa được gán cơ sở y tế. Vui lòng liên hệ quản trị viên.",
-                )
-            assigned_facility_id = current_user.facility_id
-            if not assigned_facility_id:
-                raise HTTPException(status_code=403, detail="Chọn một cơ sở trước khi tạo ca khám.")
-
-            clean_pid = anonymized_pid.strip() if anonymized_pid else None
-            try:
-                benh_nhan = get_or_create_patient(
-                    db,
-                    clean_pid,
-                    patient_age,
-                    ma_co_so=assigned_facility_id,
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
-            if benh_nhan:
-                db.flush()
-
-            study_id = str(uuid.uuid4())
-            study = StudyModel(
-                id=study_id,
-                patient=benh_nhan,
-                patient_id=benh_nhan.id if benh_nhan else None,
-                study_code=f"STD-{datetime.now().strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}",
-                study_date=datetime.now().strftime("%Y-%m-%d"),
-                status="PENDING",
-                device_vendor=None,
-                probe_type=None,
-                facility_id=assigned_facility_id,
-            )
-            db.add(study)
-            db.flush()
-            target_study_id = study_id
+        _enforce_side_image_limit(db, study, laterality)
+        if study_id:
+            target_study_id = study.id if study else None
+        else:
+            study = _create_study_for_upload(db, current_user, anonymized_pid, patient_age)
+            target_study_id = study.id
 
         ban_ghi_anh = ImageModel(
             id=ma_anh,
@@ -785,7 +935,6 @@ async def upload_image(
             filename=save_filename,
             laterality=laterality,
             raw_path=duong_dan_tep,
-            file_hash=uploaded_hash,
             source_content_sha256=source_content_sha256,
             upload_idempotency_key_digest=upload_key_digest,
             upload_idempotency_request_digest=upload_request_digest,
@@ -794,9 +943,7 @@ async def upload_image(
             width=w,
             height=h,
             pixel_spacing_mm=pixel_spacing_mm if pixel_spacing_mm is not None else calibrated_spacing,
-            calibration_source=(
-                "MANUAL" if pixel_spacing_mm is not None else "DICOM" if calibrated_spacing is not None else None
-            ),
+            calibration_source=("MANUAL" if pixel_spacing_mm is not None else auto_cal_source),
         )
         db.add(ban_ghi_anh)
 
@@ -846,35 +993,16 @@ async def upload_image(
         except IntegrityError as exc:
             db.rollback()
             if upload_key_digest is not None:
-                committed_upload = (
-                    db.query(ImageModel).filter(ImageModel.upload_idempotency_key_digest == upload_key_digest).first()
-                )
+                committed_upload = _find_upload_replay(db, upload_key_digest, upload_request_digest)
                 if committed_upload is not None:
-                    if committed_upload.upload_idempotency_request_digest != upload_request_digest:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Khóa thử lại đã được dùng cho một yêu cầu tải ảnh khác.",
-                        ) from exc
-                    try:
-                        os.remove(duong_dan_tep)
-                    except FileNotFoundError:
-                        pass
+                    _remove_if_exists(duong_dan_tep)
                     return _stored_upload_replay_response(
                         db,
                         committed_upload,
                         du_lieu_mo_ta_dicom=dicom_metadata,
                         ten_tep_tho=file.filename,
                     )
-            orig_str = str(getattr(exc, "orig", exc))
-            if (
-                "uq_study_file_hash" in orig_str
-                or "images.study_id, images.file_hash" in orig_str
-                or "uq_study_source_content_sha256" in orig_str
-                or "images.study_id, images.source_content_sha256" in orig_str
-            ):
-                raise HTTPException(status_code=409, detail="Ảnh này đã tồn tại trong ca khảo sát.") from exc
-            if "FOREIGN KEY" in orig_str.upper() or "foreign key" in orig_str.lower():
-                raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại hoặc đã bị xóa.") from exc
+            _map_upload_integrity_error(exc)
             raise
     except VisitNumberCapacityExceeded as exc:
         db.rollback()
@@ -883,104 +1011,11 @@ async def upload_image(
             detail="Đã hết dải Visit No 6 chữ số. Cần quản trị viên xử lý trước khi tạo lượt mới.",
         ) from exc
     except Exception:
-        rollback_error_type = None
-        try:
-            db.rollback()
-        except Exception as rollback_error:
-            rollback_error_type = type(rollback_error).__name__
-            logger.critical(
-                "Upload transaction rollback failed; reconciling durable state.",
-                extra={
-                    "upload_rollback_failure": True,
-                    "rollback_error_type": rollback_error_type,
-                },
-            )
-
-        try:
-            bind = db.get_bind()
-        except Exception:
-            bind = None
-        try:
-            db.close()
-        except Exception as close_error:
-            logger.critical(
-                "Upload session close failed during transaction reconciliation.",
-                extra={
-                    "upload_session_close_failure": True,
-                    "close_error_type": type(close_error).__name__,
-                },
-            )
-
-        commit_state = _xac_minh_commit_tai_len(bind, ma_anh, duong_dan_tep, uploaded_hash)
-        if commit_state is True and response_payload is not None:
-            logger.critical(
-                "Upload commit raised after the image and audit record were persisted; returning verified result.",
-                extra={"upload_commit_error_after_persist": True},
-            )
-            return response_payload
-        if commit_state is None:
-            if staged_path is not None:
-                try:
-                    os.remove(staged_path)
-                except OSError:
-                    logger.critical(
-                        "Upload staging cleanup failed while the database outcome was uncertain.",
-                        extra={"upload_staging_cleanup_failure": True},
-                    )
-            logger.critical(
-                "Upload commit outcome is uncertain; staged file retained for database safety.",
-                extra={
-                    "upload_commit_state_unknown": True,
-                    "rollback_error_type": rollback_error_type,
-                },
-            )
-            raise
-
-        cleanup_paths = [duong_dan_tep] + ([staged_path] if staged_path is not None else [])
-        failed_cleanup_paths = []
-        for cleanup_path in cleanup_paths:
-            try:
-                os.remove(cleanup_path)
-            except FileNotFoundError:
-                continue
-            except OSError:
-                failed_cleanup_paths.append(cleanup_path)
-        if failed_cleanup_paths:
-            cleanup_db = None
-            try:
-                if bind is None:
-                    raise RuntimeError("Could not obtain database bind for cleanup outbox")
-                cleanup_db = Session(bind=bind)
-                pending_ids = enqueue_upload_deletions(cleanup_db, failed_cleanup_paths, UPLOAD_DIR)
-                cleanup_db.commit()
-                retry_pending_file_deletions(cleanup_db, UPLOAD_DIR, pending_ids)
-            except Exception as cleanup_error:
-                cleanup_rollback_error_type = None
-                if cleanup_db is not None:
-                    try:
-                        cleanup_db.rollback()
-                    except Exception as rollback_error:
-                        cleanup_rollback_error_type = type(rollback_error).__name__
-                logger.critical(
-                    "Upload cleanup and cleanup-outbox persistence both failed; orphan may remain.",
-                    extra={
-                        "upload_cleanup_double_failure": True,
-                        "cleanup_error_type": type(cleanup_error).__name__,
-                        "cleanup_rollback_error_type": cleanup_rollback_error_type,
-                    },
-                )
-            finally:
-                if cleanup_db is not None:
-                    try:
-                        cleanup_db.close()
-                    except Exception as close_error:
-                        logger.critical(
-                            "Upload cleanup session close failed.",
-                            extra={
-                                "upload_cleanup_session_close_failure": True,
-                                "close_error_type": type(close_error).__name__,
-                            },
-                        )
+        verified_payload = _reconcile_failed_upload(
+            db, ma_anh, duong_dan_tep, source_content_sha256, staged_path, response_payload
+        )
+        if verified_payload is not None:
+            return verified_payload
         raise
 
     return response_payload
@@ -1058,19 +1093,19 @@ def get_viewer_source(
     enable_caliper_removal: bool = False,
     denoise_method: Literal["none", "lee", "srad", "median"] = "none",
     db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_clinical),
+    current_user: UserModel = Depends(require_case_reader),
 ):
     """Return the same preprocessed pixels used for inference when reopening a case."""
     ban_ghi_anh = db.query(ImageModel).filter(ImageModel.id == image_id).first()
     if not ban_ghi_anh:
-        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của ca khảo sát.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của ca khám.")
     study = db.query(StudyModel).filter(StudyModel.id == ban_ghi_anh.study_id).first() if ban_ghi_anh.study_id else None
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     if not os.path.isfile(ban_ghi_anh.raw_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp ảnh gốc trên máy chủ.")
     decoded = decode_ultrasound_image(ban_ghi_anh.raw_path, grayscale=True)
     if decoded is None:
-        raise HTTPException(status_code=422, detail="Không thể giải mã ảnh của ca khảo sát.")
+        raise HTTPException(status_code=422, detail="Không thể giải mã ảnh của ca khám.")
     try:
         _, padded_gray, transform_params, iqa_report = preprocessor.preprocess_for_inference(
             decoded,
@@ -1100,16 +1135,15 @@ def get_viewer_source(
     }
 
 
-@router.get("/api/images/{image_id}/mask.png")
-def export_source_mask(
+def _selected_source_mask(
     image_id: str,
-    kind: Literal["ai", "reviewed"] = "reviewed",
-    review_id: str | None = None,
-    prediction_id: str | None = None,
-    db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_clinical),
+    kind: Literal["ai", "reviewed"],
+    review_id: str | None,
+    prediction_id: str | None,
+    db: Session,
+    current_user: UserModel,
 ):
-    """Export the selected binary mask in the decoded source image's pixel space."""
+    """Resolve access, immutable saved result and decoded-source mask for exports."""
     if kind == "ai" and review_id is not None:
         raise HTTPException(status_code=422, detail="review_id không thể kết hợp với kind='ai'.")
     if kind == "reviewed" and prediction_id is not None:
@@ -1159,6 +1193,27 @@ def export_source_mask(
         mat_na_nguon = preprocessor.inverse_letterbox_mask(mat_na_mo_hinh, transform)
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail="Stored mask is invalid.") from exc
+    return ban_ghi_anh, result, decoded, mat_na_nguon
+
+
+@router.get("/api/images/{image_id}/mask.png")
+def export_source_mask(
+    image_id: str,
+    kind: Literal["ai", "reviewed"] = "reviewed",
+    review_id: str | None = None,
+    prediction_id: str | None = None,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_case_reader),
+):
+    """Export the selected binary mask in the decoded source image's pixel space."""
+    ban_ghi_anh, _, _, mat_na_nguon = _selected_source_mask(
+        image_id,
+        kind,
+        review_id,
+        prediction_id,
+        db,
+        current_user,
+    )
     encoded, buffer = cv2.imencode(".png", (mat_na_nguon > 0).astype("uint8") * 255)
     if not encoded:
         raise HTTPException(status_code=500, detail="Mask export failed.")
@@ -1180,6 +1235,78 @@ def export_source_mask(
     )
 
 
+@router.get("/api/images/{image_id}/follicles.zip")
+def export_source_follicle_bundle(
+    image_id: str,
+    kind: Literal["ai", "reviewed"] = "reviewed",
+    review_id: str | None = None,
+    prediction_id: str | None = None,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_clinical),
+):
+    """Download source-coordinate masks and measurements, without source image pixels.
+
+    Source-image overlays remain behind the separate research-export gate. This
+    endpoint extends the protected mask export and does not confirm clinical truth.
+    """
+    from backend.services.follicle_artifacts import build_follicle_artifacts
+
+    image, result, decoded, semantic = _selected_source_mask(
+        image_id,
+        kind,
+        review_id,
+        prediction_id,
+        db,
+        current_user,
+    )
+    calibration = lay_hieu_chuan_anh(image)
+    try:
+        files, analysis = build_follicle_artifacts(
+            decoded,
+            semantic,
+            kind,
+            pixel_spacing_mm=calibration["pixel_spacing_mm"],
+        )
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Follicle bundle could not be generated.") from exc
+    # The existing research gate prohibits downloadable source/overlay imagery.
+    files = {name: files[name] for name in (f"{kind}_mask.png", f"{kind}_instance.png")}
+    analysis.get("files", {}).pop("overlay", None)
+    analysis.get("sha256", {}).pop("overlay", None)
+    analysis.update(
+        {
+            "selected_result": {"kind": kind, "id": result.id, "image_id": image.id},
+            "calibration": calibration,
+            "overlay_included": False,
+            "source_image_included": False,
+            "overlay_exclusion_reason": "RESEARCH_SOURCE_EXPORT_GATE",
+        }
+    )
+    files[f"{kind}_items.json"] = (json.dumps(analysis, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    archive_bytes = BytesIO()
+    with ZipFile(archive_bytes, "w", compression=ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    record_clinical_access(
+        db,
+        current_user,
+        loai_hanh_dong="CLINICAL_FOLLICLE_BUNDLE_READ",
+        ten_thuc_the="image",
+        ma_thuc_the=image.id,
+        ma_ca_chup=image.study_id,
+        route_template="/api/images/{image_id}/follicles.zip",
+    )
+    return Response(
+        content=archive_bytes.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename={kind}_follicles.zip",
+            "Cache-Control": "no-store",
+            "X-Mask-Coordinate-Space": "decoded-source-image",
+        },
+    )
+
+
 def tai_nguon_da_giai_ma(image_record):
     if image_record is None or not os.path.isfile(image_record.raw_path):
         raise HTTPException(status_code=404, detail="Source image unavailable.")
@@ -1192,39 +1319,15 @@ def tai_nguon_da_giai_ma(image_record):
     return decoded
 
 
-@router.get("/api/images/{image_id}/source.png")
 def export_decoded_source(
     image_id: str,
     db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_clinical),
+    current_user: UserModel = Depends(require_case_reader),
 ):
-    """Return the full decoded raster, without CLAHE, letterboxing or viewer filters."""
-    ban_ghi = db.query(ImageModel).filter(ImageModel.id == image_id).first()
-    if not ban_ghi:
-        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nguồn.")
-    study = db.query(StudyModel).filter(StudyModel.id == ban_ghi.study_id).first() if ban_ghi.study_id else None
-    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
-    decoded = tai_nguon_da_giai_ma(ban_ghi)
-    encoded, buffer = cv2.imencode(".png", decoded)
-    if not encoded:
-        raise HTTPException(status_code=500, detail="Source export failed.")
-    record_clinical_access(
-        db,
-        current_user,
-        loai_hanh_dong="CLINICAL_IMAGE_READ",
-        ten_thuc_the="image",
-        ma_thuc_the=ban_ghi.id,
-        ma_ca_chup=ban_ghi.study_id,
-    )
-    return Response(
-        content=buffer.tobytes(),
-        media_type="image/png",
-        headers={
-            "X-Image-Coordinate-Space": "decoded-source-image",
-            "X-Source-Width": str(decoded.shape[1]),
-            "X-Source-Height": str(decoded.shape[0]),
-        },
-    )
+    """Compatibility entry point; the cases router owns source-image access."""
+    from backend.app.routers.cases import get_image_source_png
+
+    return get_image_source_png(image_id, current_user=current_user, db=db)
 
 
 @router.post("/api/images/{image_id}/measurements")
@@ -1263,7 +1366,7 @@ def validate_image_quality(
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(get_current_user),
+    current_user: UserModel = Depends(require_clinical),
 ):
     """
     Performs pre-inference Image Quality Assessment (IQA) & Modality Validation.
@@ -1281,7 +1384,7 @@ def validate_image_quality(
     if not img_record:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế trên hệ thống.")
     if not img_record.study_id:
-        raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
+        raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khám có thể chỉnh sửa.")
     study = db.query(StudyModel).filter(StudyModel.id == img_record.study_id).first()
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
@@ -1368,13 +1471,13 @@ def run_ai_prediction(
     enable_caliper_removal: bool = False,
     denoise_method: Literal["none", "lee", "srad", "median"] = "none",
     model_key: str | None = None,
-    use_gradient_watershed: bool = False,
+    use_gradient_watershed: bool = True,
     expected_revision: int | None = Header(None, ge=0, alias="X-Case-Expected-Revision"),
     lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
     page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
     idempotency_key: UUID | None = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(get_current_user),
+    current_user: UserModel = Depends(require_clinical),
 ):
     """
     Executes end-to-end preprocessing and manifest-selected model inference via SoDangKyMoHinh,
@@ -1401,7 +1504,7 @@ def run_ai_prediction(
 
     if not image_id.startswith("sample_"):
         if not study_id:
-            raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
+            raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khám có thể chỉnh sửa.")
         yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
             db,
             study_id,
@@ -1418,6 +1521,21 @@ def run_ai_prediction(
     stored_calibration = lay_hieu_chuan_anh(img_record)
     pixel_spacing = pixel_spacing_mm if pixel_spacing_mm is not None else stored_calibration["pixel_spacing_mm"]
     nguon_hieu_chuan = "MANUAL" if pixel_spacing_mm is not None else stored_calibration["calibration_source"]
+    # Validate explicit selection before replay: a cached primary prediction must
+    # never masquerade as a response to an unavailable research model request.
+    if model_key is not None:
+        selected_adapter = model_registry.get_adapter(model_key)
+        if selected_adapter is None:
+            raise HTTPException(status_code=422, detail="Mã mô hình không tồn tại.")
+        if (
+            not selected_adapter.is_loaded
+            or getattr(selected_adapter, "CHE_DO_BO_CHUYEN_DOI", None) == "FALLBACK_TO_PRIMARY_MODEL"
+            or getattr(selected_adapter, "research_only", False)
+        ):
+            raise HTTPException(
+                status_code=503, detail="Mô hình được chọn chưa có triển khai và checkpoint độc lập đã xác minh."
+            )
+
     prediction_key_digest = None
     prediction_request_digest = None
     if isinstance(idempotency_key, UUID):
@@ -1426,7 +1544,7 @@ def run_ai_prediction(
             current_user.id,
             {
                 "image_id": image_id,
-                "source_sha256": img_record.source_content_sha256 or img_record.file_hash,
+                "source_sha256": img_record.source_content_sha256,
                 "pixel_spacing_mm": pixel_spacing,
                 "calibration_source": nguon_hieu_chuan,
             },
@@ -1462,19 +1580,11 @@ def run_ai_prediction(
         )
 
     if not model_registry.lay_bo_chuyen_doi_chinh().is_loaded:
-        raise HTTPException(status_code=503, detail="Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn.")
-
-    if model_key is not None:
-        selected_adapter = model_registry.get_adapter(model_key)
-        if selected_adapter is None:
-            raise HTTPException(status_code=422, detail="Mã mô hình không tồn tại.")
-        if (
-            not selected_adapter.is_loaded
-            or getattr(selected_adapter, "ADAPTER_MODE", None) == "FALLBACK_TO_PRIMARY_MODEL"
-        ):
-            raise HTTPException(
-                status_code=503, detail="Mô hình được chọn chưa có triển khai và checkpoint độc lập đã xác minh."
-            )
+        raise HTTPException(
+            status_code=503,
+            detail="Phân tích AI tạm thời không khả dụng. Mô hình chưa hoàn tất kiểm định hoặc chưa sẵn sàng phục vụ.",
+            headers={"X-Model-Unavailability-Reason": model_unavailability_reason() or "CHECKPOINT_UNAVAILABLE"},
+        )
 
     if not os.path.exists(duong_dan_tep):
         raise HTTPException(status_code=404, detail="File ảnh không tồn tại trên ổ đĩa.")
@@ -1559,7 +1669,7 @@ def run_ai_prediction(
     import json
     from datetime import UTC
 
-    model_sel = getattr(model_registry, "model_selection", {}) or {}
+    model_sel = getattr(model_registry, "lua_chon_mo_hinh", {}) or {}
     serving_config_bytes = json.dumps(model_sel, sort_keys=True).encode("utf-8")
     serving_config_sha256 = hashlib.sha256(serving_config_bytes).hexdigest()
 
@@ -1726,7 +1836,11 @@ def run_ai_prediction(
         # Image classification comes from its separate hash-verified checkpoint,
         # never from segmentation geometry; it does not establish histology.
         "ai_diagnosis": phan_loai,
-        "auto_assessment": generate_auto_assessment(phan_loai, inference_result["measurements"]),
+        "auto_assessment": generate_auto_assessment(
+            phan_loai,
+            inference_result["measurements"],
+            {"menopausal_status": img_record.study.menopausal_status if img_record.study else None},
+        ),
         "unified_findings": None,
         "idempotent_replay": False,
     }
@@ -1910,7 +2024,7 @@ def calibrate_image_spacing(
     }
 
 
-@router.post("/api/v1/inference/interactive-prompt", include_in_schema=False)
+@router.post("/api/v1/inference/interactive-prompt", include_in_schema=False, dependencies=[Depends(require_clinical)])
 def run_interactive_prompt_segmentation(_req: InteractivePromptRequest):
     """Fail closed until a validated, reviewed interactive-segmentation workflow exists."""
     raise HTTPException(
@@ -1935,7 +2049,7 @@ def classify_lesion(
     current_user: UserModel = Depends(require_clinical),
 ):
     """
-    Classifies ovarian pathology across 8 MMOTU disease categories given an image and optional mask.
+    Classifies ovarian pathology across 8 VINMEC disease categories given an image and optional mask.
     Combines ResNet-34 pathology classification, morphological measurements, and DiagnosticReasoningEngine.
     """
     img_record = db.query(ImageModel).filter(ImageModel.id == image_id).first()
@@ -1975,34 +2089,15 @@ def classify_lesion(
     return result
 
 
-class OvarianVolumeRequest(BaseModel):
-    model_config = {"extra": "forbid"}
-    laterality: Literal["LEFT", "RIGHT", "UNKNOWN"] = "UNKNOWN"
-    d1_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    d2_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    d3_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    follicle_count_2_9mm: int | None = Field(default=None, ge=0)
-    pixel_spacing_mm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    guideline: Literal["monash_2018_2023", "rotterdam_2003"] = "monash_2018_2023"
-
-
-@router.post("/api/ovarian-volume/evaluate")
-def evaluate_ovarian_volume_and_pcom(
-    payload: OvarianVolumeRequest,
-    current_user: UserModel = Depends(require_clinical),
-):
-    """
-    Evaluates prolate ellipsoid ovarian volume (V = 0.5233 * D1 * D2 * D3) and PCOM morphological criteria.
-    Requires doctor authorization.
-    """
-    from backend.services.ovarian_volume_service import danh_gia_hinh_thai_buong_trung
-
-    return danh_gia_hinh_thai_buong_trung(
-        laterality=payload.laterality,
-        d1_mm=payload.d1_mm,
-        d2_mm=payload.d2_mm,
-        d3_mm=payload.d3_mm,
-        so_luong_nang_noan_2_9mm=payload.follicle_count_2_9mm,
-        khoang_cach_diem_anh_mm=payload.pixel_spacing_mm,
-        guideline=payload.guideline,
-    )
+# Backward compatibility aliases
+tai_len_anh = upload_image
+trich_xuat_sieu_du_lieu_tiep_nhan = extract_intake_metadata
+lay_nguon_trinh_xem = get_viewer_source
+xuat_mat_na_nguon = export_source_mask
+xuat_nguon_da_giai_ma = export_decoded_source
+phep_do_mat_na_nguon = source_mask_measurements
+kiem_tra_chat_luong_anh = validate_image_quality
+chay_du_doan_ai = run_ai_prediction
+hieu_chuan_thang_do_anh = calibrate_image_spacing
+chay_phan_doan_nhac_tuong_tac = run_interactive_prompt_segmentation
+phan_loai_ton_thuong = classify_lesion

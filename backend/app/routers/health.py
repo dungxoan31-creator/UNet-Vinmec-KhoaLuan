@@ -11,14 +11,17 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import (
     ENABLED_FEATURES,
-    SYNTHETIC_DEMO_MODE,
     MOI_TRUONG_HE_THONG,
+    SYNTHETIC_DEMO_MODE,
     is_feature_enabled,
     model_registry,
+    model_unavailability_reason,
 )
 from backend.app.security import get_current_user
 from backend.db.database import ImageModel, ReviewModel, StudyModel, UserModel, engine, lay_db
 from backend.schemas.schemas import DashboardStatsResponse
+from backend.services.facility_service import is_global_admin
+from backend.services.ground_truth_service import dieu_kien_ground_truth_chinh_thuc
 
 router = APIRouter(tags=["System & Metrics"])
 logger = logging.getLogger(__name__)
@@ -30,7 +33,7 @@ def get_system_capabilities() -> dict[str, Any]:
         "research_review": True,
         "research_export": False,
         "hitl_events": True,
-        "manual_review": False,
+        "manual_review": True,
         "case_leases": True,
         "remote_lease": True,
         "clinical_production_ready": False,
@@ -53,29 +56,32 @@ def liveness_check():
     return {"status": "alive", "timestamp": datetime.now(UTC).isoformat()}
 
 
-@router.get("/api/health/ready")
-def readiness_check():
-    """
-    Readiness probe: verifies live database connectivity and model readiness.
-    Returns 200 OK when service can process inferences and transactions,
-    or 503 Service Unavailable if dependencies are unhealthy.
-    """
+def _runtime_readiness(*, log_database_error: bool = False):
+    """Observe dependencies without exposing connection exception details."""
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         db_ready = True
     except Exception as exc:
         db_ready = False
-        logger.warning(
-            "Readiness database check failed.",
-            extra={"database_readiness_error_type": type(exc).__name__},
-        )
+        if log_database_error:
+            logger.warning(
+                "Readiness database check failed.",
+                extra={"database_readiness_error_type": type(exc).__name__},
+            )
 
     adapter = model_registry.lay_bo_chuyen_doi_chinh()
     model_ready = bool(adapter and getattr(adapter, "is_loaded", False))
     engine_obj = getattr(adapter, "engine", None) if model_ready else None
-    if engine_obj and getattr(engine_obj, "is_model_ready", False) is False:
+    if engine_obj and getattr(engine_obj, "la_mo_hinh_san_sang", False) is False:
         model_ready = False
+    return db_ready, model_ready, adapter
+
+
+@router.get("/api/health/ready")
+def readiness_check():
+    """Return 503 when database or model dependencies are not technically ready."""
+    db_ready, model_ready, adapter = _runtime_readiness(log_database_error=True)
 
     is_ready = db_ready and model_ready
     status_code = 200 if is_ready else 503
@@ -86,6 +92,7 @@ def readiness_check():
         "database": "connected" if db_ready else "disconnected",
         "database_engine": engine.dialect.name,
         "model_ready": model_ready,
+        "model_unavailability_reason": model_unavailability_reason(),
         "clinical_production_ready": False,
         "research_use_only": True,
         "clinical_validation_status": "BLOCKED",
@@ -100,18 +107,8 @@ def readiness_check():
 
 @router.get("/api/health")
 def health_check():
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        db_ready = True
-    except Exception:
-        db_ready = False
-
-    adapter = model_registry.lay_bo_chuyen_doi_chinh()
-    is_ready = bool(adapter and getattr(adapter, "is_loaded", False))
+    db_ready, is_ready, adapter = _runtime_readiness()
     engine_obj = getattr(adapter, "engine", None) if is_ready else None
-    if engine_obj and getattr(engine_obj, "is_model_ready", False) is False:
-        is_ready = False
     checksum = getattr(engine_obj, "model_checksum", None) if is_ready else None
     model_name = getattr(adapter, "name", "Standard U-Net")
 
@@ -127,6 +124,7 @@ def health_check():
         "primary_model": model_name,
         "environment": MOI_TRUONG_HE_THONG,
         "model_ready": is_ready,
+        "model_unavailability_reason": model_unavailability_reason(),
         "database_ready": db_ready,
         "checkpoint_sha256": checksum,
         "capabilities": get_system_capabilities(),
@@ -146,19 +144,29 @@ def get_dashboard_statistics(
 ):
     """Count real records only, strictly scoped by user's assigned facility."""
     from fastapi.params import Depends
+
     is_direct_test = current_user is None or isinstance(current_user, Depends)
-    is_global = is_direct_test or (getattr(current_user, "is_global_admin", False) and not getattr(current_user, "facility_id", None))
+    is_global = is_direct_test or is_global_admin(current_user)
     if not is_global and not getattr(current_user, "facility_id", None):
-        raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
+        raise HTTPException(
+            status_code=403,
+            detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.",
+        )
 
     studies_q = db.query(StudyModel)
     images_q = db.query(ImageModel)
-    official = db.query(ReviewModel).filter(ReviewModel.is_official_ground_truth.is_(True))
+    official = db.query(ReviewModel).filter(dieu_kien_ground_truth_chinh_thuc())
 
     if not is_global:
         studies_q = studies_q.filter(StudyModel.facility_id == current_user.facility_id)
-        images_q = images_q.join(StudyModel, ImageModel.study_id == StudyModel.id).filter(StudyModel.facility_id == current_user.facility_id)
-        official = official.join(ImageModel, ReviewModel.image_id == ImageModel.id).join(StudyModel, ImageModel.study_id == StudyModel.id).filter(StudyModel.facility_id == current_user.facility_id)
+        images_q = images_q.join(StudyModel, ImageModel.study_id == StudyModel.id).filter(
+            StudyModel.facility_id == current_user.facility_id
+        )
+        official = (
+            official.join(ImageModel, ReviewModel.image_id == ImageModel.id)
+            .join(StudyModel, ImageModel.study_id == StudyModel.id)
+            .filter(StudyModel.facility_id == current_user.facility_id)
+        )
 
     total_cases = studies_q.count()
     official_count = official.count()
@@ -167,14 +175,16 @@ def get_dashboard_statistics(
         db.query(func.count(distinct(StudyModel.id)))
         .join(ImageModel, ImageModel.study_id == StudyModel.id)
         .join(ReviewModel, ReviewModel.image_id == ImageModel.id)
-        .filter(ReviewModel.is_official_ground_truth.is_(True))
+        .filter(dieu_kien_ground_truth_chinh_thuc())
     )
     if not is_global:
         approved_q = approved_q.filter(StudyModel.facility_id == current_user.facility_id)
 
     approved_cases = approved_q.scalar() or 0
-    accepted = official.filter(ReviewModel.doctor_action == "ACCEPTED_RAW").count()
-    acceptance = round(100 * accepted / official_count, 1) if official_count else None
+    official_ai = official.filter(ReviewModel.prediction_id.isnot(None))
+    official_ai_count = official_ai.count()
+    accepted = official_ai.filter(ReviewModel.doctor_action == "ACCEPTED_RAW").count()
+    acceptance = round(100 * accepted / official_ai_count, 1) if official_ai_count else None
     average_review = official.with_entities(func.avg(ReviewModel.time_spent_seconds)).scalar()
     pending = max(0, total_cases - approved_cases)
 
@@ -193,3 +203,10 @@ def get_dashboard_statistics(
         "realtime_active_users": None,
         "last_updated": datetime.now(UTC).isoformat(),
     }
+
+
+# Backward compatibility aliases
+lay_kha_nang_he_thong = get_system_capabilities
+kiem_tra_song_con = liveness_check
+kiem_tra_san_sang = readiness_check
+lay_thong_ke_bang_dieu_khien = get_dashboard_statistics

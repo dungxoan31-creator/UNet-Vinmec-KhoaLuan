@@ -48,8 +48,8 @@ def lease_api(tmp_path):
         db.add(
             StudyModel(
                 id="lease-study",
+                assignee_id="lease-doctor",
                 patient_id="lease-patient",
-                study_code="LEASE-1",
                 study_date="2026-10-21",
                 status="PENDING",
             )
@@ -112,15 +112,11 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     assert renewed.json()["granted"] is True
     assert renewed.json()["lease_token"] == owner["lease_token"]
 
-    denied_release = client.request(
-        "DELETE", duong_dan, json=payload_phat_hanh(OTHER, owner["lease_token"])
-    )
+    denied_release = client.request("DELETE", duong_dan, json=payload_phat_hanh(OTHER, owner["lease_token"]))
     assert denied_release.status_code == 200
     assert denied_release.json()["released"] is False
 
-    released = client.request(
-        "DELETE", duong_dan, json=payload_phat_hanh(OWNER, owner["lease_token"])
-    )
+    released = client.request("DELETE", duong_dan, json=payload_phat_hanh(OWNER, owner["lease_token"]))
     assert released.json()["released"] is True
     assert client.post(duong_dan, json=OTHER).json()["granted"] is True
 
@@ -128,7 +124,9 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
 def test_delayed_heartbeat_cannot_recreate_a_released_lease(lease_api):
     client, _, _ = lease_api
     owner = client.post(duong_dan_quyen_giu(), json=OWNER).json()
-    assert client.request("DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, owner["lease_token"])).json()["released"]
+    assert client.request("DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, owner["lease_token"])).json()[
+        "released"
+    ]
     late = client.post(duong_dan_quyen_giu(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
     assert late["granted"] is False
     assert client.post(duong_dan_quyen_giu(), json=OTHER).json()["granted"] is True
@@ -147,7 +145,7 @@ def test_expired_heartbeat_cannot_renew_without_reacquiring(lease_api):
 
 def test_lease_commit_acknowledgement_failure_returns_persisted_token(lease_api, monkeypatch):
     _, nguoi_dung_dang_hoat_dong, test_session = lease_api
-    from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh, bam_token_quyen_giu
+    from backend.services.case_lease_service import bam_token_quyen_giu, chiem_giu_quyen_giu_ca_benh
 
     with test_session() as db:
         real_commit = db.commit
@@ -236,9 +234,7 @@ def test_expired_lease_can_be_taken_over_atomically(lease_api):
     with test_session() as db:
         lease = db.execute(text("SELECT study_id FROM case_leases WHERE study_id = 'lease-study'")).first()
         assert lease is not None
-        db.execute(
-            text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'")
-        )
+        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
         db.commit()
 
     contenders = [
@@ -252,9 +248,10 @@ def test_expired_lease_can_be_taken_over_atomically(lease_api):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(acquire, contenders))
     assert sum(result["granted"] for result in results) == 1
-    assert client.request(
-        "DELETE", duong_dan, json=payload_phat_hanh(OWNER, first["lease_token"])
-    ).json()["released"] is False
+    assert (
+        client.request("DELETE", duong_dan, json=payload_phat_hanh(OWNER, first["lease_token"])).json()["released"]
+        is False
+    )
 
 
 def test_active_lease_is_required_for_review_writes(lease_api):
@@ -299,9 +296,7 @@ def test_review_writes_require_a_lease_after_expiry_or_release(lease_api):
     assert lease["granted"] is True
 
     with test_session() as db:
-        db.execute(
-            text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'")
-        )
+        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
         db.commit()
 
     expired_attempt = {
@@ -349,16 +344,12 @@ def test_image_calibration_requires_the_active_case_lease(lease_api):
     headers["X-Case-Expected-Revision"] = "1"
 
     with test_session() as db:
-        db.execute(
-            text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'")
-        )
+        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
         db.commit()
     assert client.post(calibration_url, headers=headers).status_code == 423
     with test_session() as db:
         assert db.get(ImageModel, "lease-image").pixel_spacing_mm == 0.4
-    released = client.request(
-        "DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, lease["lease_token"])
-    )
+    released = client.request("DELETE", duong_dan_quyen_giu(), json=payload_phat_hanh(OWNER, lease["lease_token"]))
     assert released.json()["released"] is True
     assert client.post(calibration_url, headers=headers).status_code == 423
     with test_session() as db:
@@ -506,7 +497,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
         "model_registry",
         SimpleNamespace(
             lay_bo_chuyen_doi_chinh=lambda: adapter,
-            model_selection={},
+            lua_chon_mo_hinh={},
             predict=tracked_predict,
         ),
     )
@@ -514,9 +505,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
     prediction_url = f"/api/predict/{ma_anh}?pixel_spacing_mm=0.4"
     assert client.post(prediction_url).status_code == 423
     assert prediction_calls == []
-    missing_revision_headers = {
-        key: value for key, value in headers.items() if key != "X-Case-Expected-Revision"
-    }
+    missing_revision_headers = {key: value for key, value in headers.items() if key != "X-Case-Expected-Revision"}
     missing_revision = client.post(prediction_url, headers=missing_revision_headers)
     with test_session() as db:
         missing_revision_state = {
@@ -524,10 +513,13 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
             "review_revision": db.get(StudyModel, "lease-study").review_revision,
             "audit_logs": db.query(AuditLogModel).filter_by(action_type="RUN_PREDICTION").count(),
         }
-    assert (
-        missing_revision.status_code == 422
-        and missing_revision_state == {"predictions": 0, "review_revision": 1, "audit_logs": 0}
-    ), f"expected a revision rejection with no writes; got status={missing_revision.status_code}, state={missing_revision_state}"
+    assert missing_revision.status_code == 422 and missing_revision_state == {
+        "predictions": 0,
+        "review_revision": 1,
+        "audit_logs": 0,
+    }, (
+        f"expected a revision rejection with no writes; got status={missing_revision.status_code}, state={missing_revision_state}"
+    )
     assert prediction_calls == []
 
     stale_headers = {**headers, "X-Case-Expected-Revision": "0"}
@@ -538,10 +530,13 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
             "review_revision": db.get(StudyModel, "lease-study").review_revision,
             "audit_logs": db.query(AuditLogModel).filter_by(action_type="RUN_PREDICTION").count(),
         }
-    assert (
-        stale_revision.status_code == 409
-        and stale_revision_state == {"predictions": 0, "review_revision": 1, "audit_logs": 0}
-    ), f"expected a stale revision rejection with no writes; got status={stale_revision.status_code}, state={stale_revision_state}"
+    assert stale_revision.status_code == 409 and stale_revision_state == {
+        "predictions": 0,
+        "review_revision": 1,
+        "audit_logs": 0,
+    }, (
+        f"expected a stale revision rejection with no writes; got status={stale_revision.status_code}, state={stale_revision_state}"
+    )
     assert prediction_calls == []
 
     current_headers = {
@@ -634,15 +629,24 @@ def test_prediction_is_rejected_for_reviewed_study_before_model_or_lease_checks(
     assert phan_hoi.json()["detail"] == "Ca khám đã hoàn tất rà soát hoặc đã khóa, không thể chạy lại dự đoán AI."
 
 
-def test_reviewed_status_can_be_leased_for_review_correction(lease_api):
+@pytest.mark.parametrize(
+    ("status", "expected_http"),
+    [("REVIEWED", 200), ("SIGNED_PRELIM", 409), ("APPROVED", 409), ("LOCKED", 409)],
+)
+def test_clinical_correction_lease_respects_case_status(lease_api, status, expected_http):
     client, _, test_session = lease_api
     with test_session() as db:
-        db.get(StudyModel, "lease-study").status = "REVIEWED"
+        db.get(StudyModel, "lease-study").status = status
         db.commit()
 
-    phan_hoi = client.post(duong_dan_quyen_giu(), json=OWNER)
-    assert phan_hoi.status_code == 200
-    assert phan_hoi.json()["granted"] is True
+    response = client.post(duong_dan_quyen_giu(), json=OWNER)
+    assert response.status_code == expected_http, response.text
+    if status == "REVIEWED":
+        assert response.json()["granted"] is True
+        assert response.json()["lease_token"]
+    else:
+        with test_session() as db:
+            assert db.query(CaseLeaseModel).filter_by(study_id="lease-study").count() == 0
 
 
 def test_deleting_case_cascades_its_active_lease(lease_api):

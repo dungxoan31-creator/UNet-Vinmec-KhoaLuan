@@ -17,10 +17,15 @@ const {signInWithGoogle} = require('./helpers/google_auth_e2e.cjs');
     assert.equal(await page.locator('body').innerText().then(text => /100000001|900000001/.test(text)), false);
     await page.locator('[data-action=add-patient]').click();
     assert.equal(await page.locator('#modal [name=pid]').count(), 0);
-    assert.equal(await page.locator('#modal [name=phone]').count(), 0);
-    assert.equal(await page.locator('#modal [name=national_id]').count(), 0);
-    assert.equal(await page.locator('#modal [name=birth_year]').evaluate(input => input.required), false);
+    // Data minimization: only report-backed fields are collected, and none beyond the name is mandatory.
+    assert.equal(await page.locator('#modal [name=nationality], #modal [name=hometown]').count(), 0);
+    for (const name of ['phone', 'national_id', 'birth_date']) {
+      assert.equal(await page.locator(`#modal [name=${name}]`).count(), 1, name);
+      assert.equal(await page.locator(`#modal [name=${name}]`).evaluate(input => input.required), false, name);
+    }
+    assert.equal(await page.locator('#modal [name=national_id]').inputValue(), '',
+      'A CCCD is never prefilled; only its protected hash is stored.');
     assert.equal(errors.length, 0, errors.join('\n'));
-    console.log('PASS: empty facility directory, no fake PID, no redundant identity fields, and optional birth year.');
+    console.log('PASS: empty facility directory, no fake PID, optional phone/CCCD/birth fields, no unjustified identity fields.');
   } finally {await server.close();}
 })().catch(error => {console.error(error.stack || error); process.exitCode = 1;});

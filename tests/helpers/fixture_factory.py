@@ -89,12 +89,11 @@ def create_test_study(
     ma_co_so: str | None = None,
     ma_benh_nhan: str | None = None,
     study_id: str | None = None,
-    study_code: str | None = None,
+    is_demo: bool = False,
     ma_nguoi_duoc_giao: str | None = None,
     status: str = "PENDING",
 ) -> StudyModel:
     std_id = study_id or str(uuid.uuid4())
-    code = study_code or f"STD-{uuid.uuid4().hex[:8].upper()}"
     fac_id = ma_co_so
     if not fac_id:
         default_fac = create_test_facility(db, "FAC-DEFAULT-TEST")
@@ -102,7 +101,7 @@ def create_test_study(
 
     study = StudyModel(
         id=std_id,
-        study_code=code,
+        is_demo=is_demo,
         study_date=str(date.today()),
         status=status,
         facility_id=fac_id,
@@ -130,7 +129,6 @@ def create_test_image(
         study_id=ma_ca_chup,
         filename=filename,
         raw_path=str(img_path),
-        file_hash=f"hash-{uuid.uuid4().hex[:12]}",
         source_content_sha256=f"sha256-{uuid.uuid4().hex[:16]}",
         laterality="R",
     )

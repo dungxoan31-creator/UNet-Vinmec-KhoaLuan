@@ -1,9 +1,11 @@
 """Tenant-scoped, minimal patient directory for intake workflows."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -39,12 +41,39 @@ def _item(
         gender=row.gender or "female",
         has_national_id=bool(row.national_id_hmac),
         received_by=received_by,
+        responsible_doctor_id=visit.assignee_id if visit else row.received_by_id,
+        directory_doctor_id=row.received_by_id,
+        assignment_revision=visit.review_revision or 0 if visit else 0,
+        examination_status=(
+            "EXAMINED" if visit and visit.status in {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"} else "WAITING"
+        ),
         visit_no=visit.visit_no if visit else None,
+        study_id=visit.id if visit else None,
         received_at=received_at,
         version=row.version,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _require_patient_details(
+    payload: PatientDirectoryCreateRequest, existing: PatientDirectoryModel | None = None
+) -> None:
+    for field, label in (
+        ("birth_year", "Năm sinh"),
+        ("birth_date", "Ngày sinh"),
+        ("phone", "Số điện thoại"),
+        ("gender", "Giới tính"),
+    ):
+        value = getattr(payload, field) if field in payload.model_fields_set else getattr(existing, field, None)
+        if value is None or value == "" or (field == "gender" and value == "unknown"):
+            raise HTTPException(status_code=422, detail=f"{label} là thông tin bắt buộc.")
+    if "national_id" in payload.model_fields_set:
+        has_national_id = bool(payload.national_id)
+    else:
+        has_national_id = bool(existing and existing.national_id_hmac)
+    if not has_national_id:
+        raise HTTPException(status_code=422, detail="CCCD là thông tin bắt buộc, gồm đúng 12 chữ số.")
 
 
 def _demographics(payload: PatientDirectoryCreateRequest, facility_id: str, *, creating: bool = False) -> dict:
@@ -69,8 +98,15 @@ def _demographics(payload: PatientDirectoryCreateRequest, facility_id: str, *, c
 
 
 def _muc_phan_hoi(db: Session, row: PatientDirectoryModel) -> PatientDirectoryItem:
-    doctor = db.get(UserModel, row.received_by_id) if row.received_by_id else None
-    return _item(row, received_by=doctor.full_name or doctor.username if doctor else None)
+    visit = (
+        db.query(StudyModel)
+        .filter(StudyModel.patient_directory_id == row.id, StudyModel.facility_id == row.facility_id)
+        .order_by(StudyModel.created_at.desc(), StudyModel.id.desc())
+        .first()
+    )
+    doctor_id = visit.assignee_id if visit else row.received_by_id
+    doctor = db.get(UserModel, doctor_id) if doctor_id else None
+    return _item(row, received_by=doctor.full_name or doctor.username if doctor else None, visit=visit)
 
 
 def _ghi_nhan_kiem_toan(
@@ -93,6 +129,15 @@ def list_patient_directory(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     search: str | None = Query(None, max_length=120),
+    patient_code: str | None = Query(None, max_length=120),
+    visit_no: str | None = Query(None, max_length=120),
+    display_name: str | None = Query(None, max_length=120),
+    birth_year: int | None = Query(None, ge=1900, le=2100),
+    birth_date: date | None = Query(None),
+    phone: str | None = Query(None, max_length=30),
+    received_date: date | None = Query(None),
+    received_by: str | None = Query(None, max_length=120),
+    examination_status: Literal["WAITING", "EXAMINED"] | None = Query(None),
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
 ):
@@ -106,9 +151,76 @@ def list_patient_directory(
         query = query.filter(
             (PatientDirectoryModel.display_name.ilike(term)) | (PatientDirectoryModel.patient_code.ilike(term))
         )
+    for column, value in (
+        (PatientDirectoryModel.patient_code, patient_code),
+        (PatientDirectoryModel.display_name, display_name),
+        (PatientDirectoryModel.phone, phone),
+    ):
+        if value and value.strip():
+            query = query.filter(column.icontains(value.strip(), autoescape=True))
+    if birth_year is not None:
+        query = query.filter(PatientDirectoryModel.birth_year == birth_year)
+    if birth_date is not None:
+        query = query.filter(PatientDirectoryModel.birth_date == birth_date.isoformat())
+    latest_id = (
+        select(StudyModel.id)
+        .where(StudyModel.patient_directory_id == PatientDirectoryModel.id, StudyModel.facility_id == ma_co_so)
+        .order_by(StudyModel.created_at.desc(), StudyModel.id.desc())
+        .limit(1)
+        .correlate(PatientDirectoryModel)
+        .scalar_subquery()
+    )
+    query = query.outerjoin(StudyModel, StudyModel.id == latest_id)
+    examined = func.coalesce(StudyModel.status.in_(["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"]), False)
+    received_at = func.coalesce(StudyModel.created_at, PatientDirectoryModel.created_at)
+    if visit_no and visit_no.strip():
+        query = query.filter(StudyModel.visit_no.icontains(visit_no.strip(), autoescape=True))
+    if received_by and received_by.strip():
+        query = query.outerjoin(
+            UserModel,
+            UserModel.id
+            == case((StudyModel.id.is_not(None), StudyModel.assignee_id), else_=PatientDirectoryModel.received_by_id),
+        )
+        query = query.filter(
+            func.coalesce(func.nullif(UserModel.full_name, ""), UserModel.username).icontains(
+                received_by.strip(), autoescape=True
+            )
+        )
+    if received_date:
+        # Intake displays local dates in Vietnam; stored timestamps are UTC.
+        start = datetime.combine(received_date, time(), timezone(timedelta(hours=7))).astimezone(UTC)
+        query = query.filter(received_at >= start, received_at < start + timedelta(days=1))
+    if examination_status:
+        query = query.filter(examined if examination_status == "EXAMINED" else ~examined)
     total = query.count()
     rows = (
-        query.order_by(PatientDirectoryModel.display_name, PatientDirectoryModel.id).offset(offset).limit(limit).all()
+        query.order_by(
+            case((examined, 1), else_=0).asc(),
+            # Only pending cases get assignment priority; completed ordering stays unchanged.
+            case(
+                (
+                    ~examined
+                    & (
+                        case(
+                            (StudyModel.id.is_not(None), StudyModel.assignee_id),
+                            else_=PatientDirectoryModel.received_by_id,
+                        )
+                        == current_user.id
+                    )
+                    & co_vai_tro(current_user, "DOCTOR"),
+                    0,
+                ),
+                else_=1,
+            ).asc(),
+            case((~examined, received_at), else_=None).asc(),
+            case((examined, received_at), else_=None).desc(),
+            StudyModel.visit_no.asc().nulls_last(),
+            PatientDirectoryModel.patient_code.asc().nulls_last(),
+            PatientDirectoryModel.id.asc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
     )
     latest = {}
     if rows:
@@ -134,7 +246,7 @@ def list_patient_directory(
     items = []
     for row in rows:
         visit = latest.get(row.id)
-        doctor_id = row.received_by_id or (visit.assignee_id if visit else None)
+        doctor_id = visit.assignee_id if visit else row.received_by_id
         items.append(_item(row, received_by=doctors.get(doctor_id), visit=visit).model_dump(mode="json"))
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -167,6 +279,7 @@ def create_patient_directory_entry(
     db: Session = Depends(lay_db),
 ):
     ma_co_so = _ma_co_so(current_user)
+    _require_patient_details(payload)
     doctor_id = current_user.id if co_vai_tro(current_user, "DOCTOR") else None
     if payload.responsible_doctor_id:
         doctor = db.get(UserModel, payload.responsible_doctor_id)
@@ -174,7 +287,7 @@ def create_patient_directory_entry(
             raise HTTPException(status_code=422, detail="Chọn bác sĩ đang hoạt động tại cơ sở hiện tại.")
         doctor_id = doctor.id
     now = datetime.now(UTC)
-    patient_code = (payload.patient_code or "").strip() or sinh_ma_benh_nhan()
+    patient_code = (payload.patient_code or "").strip() or sinh_ma_benh_nhan(db)
     row = PatientDirectoryModel(
         id=str(uuid.uuid4()),
         facility_id=ma_co_so,
@@ -197,7 +310,7 @@ def create_patient_directory_entry(
         db.refresh(row)
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Không thể lưu hồ sơ trong danh bạ cơ sở.") from exc
+        raise HTTPException(status_code=500, detail="Không thể lưu hồ sơ trong danh sách cơ sở.") from exc
     return _muc_phan_hoi(db, row)
 
 
@@ -229,6 +342,20 @@ def update_patient_directory_entry(
     db: Session = Depends(lay_db),
 ):
     ma_co_so = _ma_co_so(current_user)
+    existing_patient = (
+        db.query(PatientDirectoryModel)
+        .filter(
+            PatientDirectoryModel.id == patient_id,
+            PatientDirectoryModel.facility_id == ma_co_so,
+            PatientDirectoryModel.is_active.is_(True),
+        )
+        .first()
+    )
+    if existing_patient is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ trong cơ sở hiện tại.")
+    if _muc_phan_hoi(db, existing_patient).examination_status == "EXAMINED":
+        raise HTTPException(status_code=403, detail="Bệnh nhân đã khám xong; không thể sửa hồ sơ.")
+    _require_patient_details(payload, existing_patient)
     now = datetime.now(UTC)
     if "birth_year" in payload.model_fields_set and "birth_date" not in payload.model_fields_set:
         existing = (
@@ -248,6 +375,21 @@ def update_patient_directory_entry(
         "updated_at": now,
     }
     fields = ["display_name"]
+    if "responsible_doctor_id" in payload.model_fields_set:
+        doctor = db.get(UserModel, payload.responsible_doctor_id) if payload.responsible_doctor_id else None
+        if not doctor or not doctor.is_active or doctor.facility_id != ma_co_so or not co_vai_tro(doctor, "DOCTOR"):
+            raise HTTPException(status_code=422, detail="Chọn bác sĩ đang hoạt động tại cơ sở hiện tại.")
+        latest = _muc_phan_hoi(db, existing_patient)
+        if latest.study_id and doctor.id != latest.responsible_doctor_id:
+            raise HTTPException(status_code=409, detail="Đổi bác sĩ của lượt khám qua thao tác phân công hồ sơ.")
+        if not co_vai_tro(current_user, "ADMIN") and doctor.id not in (
+            current_user.id,
+            existing_patient.received_by_id,
+        ):
+            raise HTTPException(status_code=403, detail="Bác sĩ chỉ được nhận phân công cho chính mình.")
+        if not latest.study_id:
+            changes["received_by_id"] = doctor.id
+            fields.append("received_by_id")
     if "patient_code" in payload.model_fields_set and payload.patient_code is not None:
         clean_code = payload.patient_code.strip()
         if clean_code:
@@ -287,7 +429,7 @@ def update_patient_directory_entry(
             raise HTTPException(
                 status_code=409, detail="Hồ sơ đã được cập nhật ở phiên khác. Tải lại trước khi lưu."
             ) from exc
-        raise HTTPException(status_code=503, detail="Danh bạ đang được cập nhật. Vui lòng thử lại.") from exc
+        raise HTTPException(status_code=503, detail="Danh sách đang được cập nhật. Vui lòng thử lại.") from exc
     if updated != 1:
         db.rollback()
         latest = (
@@ -370,5 +512,22 @@ def deactivate_patient_directory_entry(
         db.commit()
     except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Không thể xóa hồ sơ khỏi danh bạ.") from exc
+        raise HTTPException(status_code=500, detail="Không thể xóa hồ sơ khỏi danh sách.") from exc
     return Response(status_code=204)
+
+
+# Function aliases
+danh_sach_benh_nhan = list_patient_directory
+danh_sach_bac_si_tiep_nhan = list_intake_doctors
+tao_muc_danh_sach_benh_nhan = create_patient_directory_entry
+lay_muc_danh_sach_benh_nhan = get_patient_directory_entry
+cap_nhat_muc_danh_sach_benh_nhan = update_patient_directory_entry
+vo_hieu_hoa_muc_danh_sach_benh_nhan = deactivate_patient_directory_entry
+
+# Backward compatibility aliases
+danh_sach_danh_sach_benh_nhan = danh_sach_benh_nhan
+danh_sach_danh_ba_benh_nhan = danh_sach_benh_nhan
+tao_muc_danh_ba_benh_nhan = tao_muc_danh_sach_benh_nhan
+lay_muc_danh_ba_benh_nhan = lay_muc_danh_sach_benh_nhan
+cap_nhat_muc_danh_ba_benh_nhan = cap_nhat_muc_danh_sach_benh_nhan
+vo_hieu_hoa_muc_danh_ba_benh_nhan = vo_hieu_hoa_muc_danh_sach_benh_nhan

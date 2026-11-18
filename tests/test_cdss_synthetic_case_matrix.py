@@ -158,10 +158,10 @@ DANH_SACH_CA_BENH_TONG_HOP = [
     },
     {
         "id": "CASE-10",
-        "description": "Simple cyst under 30mm without physiologic follicle flag",
+        "description": "Simple cyst under 30mm without menopausal status",
         "findings": _base_valid_findings(max_diameter_mm=25.0),
         "context": {},
-        "expected_status": "UNSUPPORTED_PATTERN",
+        "expected_status": "INSUFFICIENT_DATA",
         "expected_orads": None,
     },
     {
@@ -463,9 +463,7 @@ def test_cdss_synthetic_case_matrix(case):
     )
 
     # 1. Ruleset locking check
-    assert result.get("ruleset_version") == "2022.1", (
-        f"{case['id']}: ruleset_version must be locked to '2022.1'"
-    )
+    assert result.get("ruleset_version") == "2022.1", f"{case['id']}: ruleset_version must be locked to '2022.1'"
 
     # 2. Main engine status check
     if "expected_status" in case:

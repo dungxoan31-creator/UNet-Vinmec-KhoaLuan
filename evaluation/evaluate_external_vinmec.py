@@ -11,7 +11,10 @@ import numpy as np
 import torch
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
-from ai_training.train_baseline_unet import kiem_tra_hop_le_nguon_goc_checkpoint, kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
+from ai_training.train_baseline_unet import (
+    kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen,
+    kiem_tra_hop_le_nguon_goc_checkpoint,
+)
 from backend.core.dataset_paths import resolve_dataset_path
 from backend.models.unet import StandardUNet
 from backend.services.preprocessor import UltrasoundPreprocessor
@@ -74,7 +77,9 @@ def _development_image_dirs(root: Path, thu_muc_tap_chia: Path) -> list[Path]:
     return sorted(directories)
 
 
-def evaluate(source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs: list[Path], threshold: float = 0.5) -> dict:
+def evaluate(
+    source_dir: Path, checkpoint: Path, output_dir: Path, training_dirs: list[Path], threshold: float = 0.5
+) -> dict:
     checkpoint = Path(checkpoint).resolve()
     run_config_path = checkpoint.parent / "full_unet_run_config.json"
     if not checkpoint.is_file() or not run_config_path.is_file():

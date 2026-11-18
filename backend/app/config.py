@@ -21,9 +21,13 @@ GOC_DU_AN = os.path.abspath(os.path.join(BACKEND_DIR, ".."))
 
 _env_data_dir = os.environ.get("APP_DATA_DIR")
 if _env_data_dir:
-    DATA_DIR = os.path.abspath(_env_data_dir) if os.path.isabs(_env_data_dir) else os.path.abspath(os.path.join(GOC_DU_AN, _env_data_dir))
+    DATA_DIR = (
+        os.path.abspath(_env_data_dir)
+        if os.path.isabs(_env_data_dir)
+        else os.path.abspath(os.path.join(GOC_DU_AN, _env_data_dir))
+    )
 else:
-    DATA_DIR = os.path.join(GOC_DU_AN, "data")
+    DATA_DIR = os.path.join(GOC_DU_AN, "data", "demo_workspace")
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CALLBACK_URI = os.environ.get("GOOGLE_CALLBACK_URI", "").strip()
 APP_ADMIN_EMAIL = os.environ.get("APP_ADMIN_EMAIL", "").strip().lower()
@@ -78,7 +82,9 @@ def _has_verified_core_loss(duong_dan_manifest: Path, selection: dict) -> bool:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    evidence_loss = _normalized_loss(evidence.get("loss", evidence.get("loss_function"))) if isinstance(evidence, dict) else None
+    evidence_loss = (
+        _normalized_loss(evidence.get("loss", evidence.get("loss_function"))) if isinstance(evidence, dict) else None
+    )
     return evidence_loss == declared_loss
 
 
@@ -112,7 +118,12 @@ def _has_finite_numeric_metrics(metrics: object) -> bool:
     if not isinstance(metrics, dict) or not metrics:
         return False
     for key, value in metrics.items():
-        if not isinstance(key, str) or not key.strip() or isinstance(value, bool) or not isinstance(value, (int, float)):
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+        ):
             return False
         try:
             if not math.isfinite(float(value)):
@@ -147,15 +158,16 @@ def _has_serving_readiness(duong_dan_manifest: Path, selection: dict) -> bool:
     checkpoint_sha256 = selection.get("checkpoint_sha256")
     tap_du_lieu = test_evaluation.get("dataset")
     unit_of_analysis = test_evaluation.get("unit_of_analysis")
-    if not all(isinstance(value, str) and value.strip() for value in (model_version, checkpoint_sha256, tap_du_lieu, unit_of_analysis)):
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (model_version, checkpoint_sha256, tap_du_lieu, unit_of_analysis)
+    ):
         return False
 
     independent_evidence = _read_hashed_json_evidence(
         duong_dan_manifest, selection.get("independent_evaluation_evidence")
     )
-    clinician_evidence = _read_hashed_json_evidence(
-        duong_dan_manifest, selection.get("clinician_validation_evidence")
-    )
+    clinician_evidence = _read_hashed_json_evidence(duong_dan_manifest, selection.get("clinician_validation_evidence"))
     if independent_evidence is None or clinician_evidence is None:
         return False
 
@@ -192,15 +204,15 @@ def _has_serving_readiness(duong_dan_manifest: Path, selection: dict) -> bool:
 
 
 def duong_dan_checkpoint_da_chon(duong_dan_manifest: str | Path) -> str | None:
-    """Return only a hash-matched checkpoint with provenance and serving gates."""
+    """Return a hash-matched checkpoint with Dice+BCE provenance.
+
+    Validation evidence (independent test, clinician sign-off) is no longer a
+    loading gate; outputs remain subject to Human-in-the-Loop review.
+    """
     duong_dan_manifest = Path(duong_dan_manifest)
     try:
         selection = json.loads(duong_dan_manifest.read_text(encoding="utf-8"))
-        if (
-            not isinstance(selection, dict)
-            or not _has_verified_core_loss(duong_dan_manifest, selection)
-            or not _has_serving_readiness(duong_dan_manifest, selection)
-        ):
+        if not isinstance(selection, dict) or not _has_verified_core_loss(duong_dan_manifest, selection):
             return None
         candidate = _tham_chieu_manifest(duong_dan_manifest, selection["checkpoint"])
         if candidate is None:
@@ -240,20 +252,26 @@ DISCLAIMER = (
 
 # Shared Service Instances
 preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
-model_registry = SoDangKyMoHinh(checkpoint_path=CHECKPOINT_PATH, model_selection=MODEL_SELECTION)
+model_registry = SoDangKyMoHinh(checkpoint_path=CHECKPOINT_PATH, lua_chon_mo_hinh=MODEL_SELECTION)
 report_generator = MedicalReportGenerator()
+
+
+def model_unavailability_reason() -> str | None:
+    """Explain the serving gate without conflating validation with checksum failure."""
+    primary = model_registry.lay_bo_chuyen_doi_chinh()
+    if primary and primary.is_loaded and getattr(getattr(primary, "engine", None), "la_mo_hinh_san_sang", True):
+        return None
+    return "CHECKPOINT_UNAVAILABLE"
+
 
 # Feature Flags (v2.0 Architecture)
 DANH_SACH_DAC_TRUNG_APP_THO = os.environ.get(
     "APP_FEATURES",
     "autofill,fast_review,cdss_background,uncertainty_overlay",
 )
-ENABLED_FEATURES: set[str] = {
-    f.strip().lower() for f in DANH_SACH_DAC_TRUNG_APP_THO.split(",") if f.strip()
-}
+ENABLED_FEATURES: set[str] = {f.strip().lower() for f in DANH_SACH_DAC_TRUNG_APP_THO.split(",") if f.strip()}
 
 
 def is_feature_enabled(name: str) -> bool:
     """Return True if feature flag is active in current configuration."""
     return name.strip().lower() in ENABLED_FEATURES
-

@@ -29,11 +29,17 @@ def main() -> None:
     if count < 1 or count > 100:
         raise SystemExit("count must be between 1 and 100")
     if len(sys.argv) < 3 or len(sys.argv) > 5:
-        raise SystemExit("usage: seed_synthetic_signed_prelim_queue.py COUNT FIXTURE_PNG [FACILITY_ID] [STUDY_CODE_PREFIX]")
+        raise SystemExit(
+            "usage: seed_synthetic_signed_prelim_queue.py COUNT FIXTURE_PNG [FACILITY_ID] [STUDY_CODE_PREFIX]"
+        )
 
     duong_dan_nguon = Path(sys.argv[2]).resolve(strict=True)
-    ma_co_so = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else os.environ.get("APP_DOCTOR_FACILITY_ID", "fac-vinmec-times-city")
-    study_code_prefix = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "SYNTHETIC-SIGNED"
+    ma_co_so = (
+        sys.argv[3]
+        if len(sys.argv) > 3 and sys.argv[3]
+        else os.environ.get("APP_DOCTOR_FACILITY_ID", "fac-vinmec-times-city")
+    )
+    fixture_prefix = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "SYNTHETIC-SIGNED"
     byte_nguon = duong_dan_nguon.read_bytes()
     content_hash = hashlib.sha256(byte_nguon).hexdigest()
     upload_path = Path(os.environ["APP_DATA_DIR"]) / "uploads" / "synthetic-signed-queue.png"
@@ -44,21 +50,22 @@ def main() -> None:
     seeded = []
     with SessionLocal() as db:
         if not db.get(FacilityModel, ma_co_so):
-            db.add(FacilityModel(
-                id=ma_co_so,
-                name=f"Synthetic facility {study_code_prefix}",
-                facility_code=f"SYN-{uuid.uuid4().hex[:12]}",
-                is_active=True,
-            ))
+            db.add(
+                FacilityModel(
+                    id=ma_co_so,
+                    name=f"Synthetic facility {fixture_prefix}",
+                    facility_code=f"SYN-{uuid.uuid4().hex[:12]}",
+                    is_active=True,
+                )
+            )
             db.flush()
         for index in range(count):
             study_id = str(uuid.uuid4())
-            study_code = f"{study_code_prefix}-{index + 1:04d}"
             db.add(
                 StudyModel(
                     id=study_id,
                     patient_id=None,
-                    study_code=study_code,
+                    is_demo=True,
                     study_date="2026-10-29",
                     status="SIGNED_PRELIM",
                     ovary_side="LEFT",
@@ -77,7 +84,6 @@ def main() -> None:
                     filename=f"synthetic-signed-{index + 1:04d}.png",
                     laterality="L",
                     raw_path=str(upload_path),
-                    file_hash=content_hash,
                     source_content_sha256=content_hash,
                     width=512,
                     height=512,
@@ -114,7 +120,8 @@ def main() -> None:
                     created_at=created_at + timedelta(seconds=index),
                 )
             )
-            seeded.append({"study_id": study_id, "study_code": study_code, "image_id": ma_anh})
+            db.flush()
+            seeded.append({"study_id": study_id, "visit_no": db.get(StudyModel, study_id).visit_no, "image_id": ma_anh})
         db.commit()
 
     print(json.dumps(seeded, separators=(",", ":")))

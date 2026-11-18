@@ -79,7 +79,6 @@ def test_study():
         study = StudyModel(
             id=study_id,
             patient_id=None,
-            study_code="STU-TELEMETRY-001",
             facility_id="FAC-DEFAULT-TEST",
             status="PENDING",
             study_date="2026-10-25T14:00",

@@ -33,3 +33,16 @@ export function classificationNote(result, existing = "") {
   if (existing.includes(line)) return existing;
   return existing.trim() ? `${existing}\n${line}` : line;
 }
+
+// O-RADS stays physician-selected: the bulk AI apply never fills it, and never overwrites entered text.
+export function autoAssessmentFill(suggestion, current) {
+  const notes = (suggestion?.suggested_notes || "").replace(/\s*O-RADS \d\./g, "");
+  const proposed = { iotaMorphology: suggestion?.suggested_iota, morphology: suggestion?.suggested_morphology_desc, notes };
+  const fill = {}, kept = [];
+  for (const [id, value] of Object.entries(proposed)) {
+    if (!value) continue;
+    if ((current[id] || "").trim()) kept.push(id);
+    else fill[id] = value;
+  }
+  return { fill, kept, oradsReference: suggestion?.suggested_orads || null };
+}

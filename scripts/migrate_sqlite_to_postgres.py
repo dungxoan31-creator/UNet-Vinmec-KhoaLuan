@@ -34,14 +34,12 @@ TABLE_ORDER = [
     "visit_number_sequences",
     "pending_file_deletions",
     "audit_logs",
-    "email_verification_challenges",
     "auth_rate_limits",
     "pending_google_identity_links",
-    # Level 2: Users (facility_id) and Visits (facility_id, patient_id)
+    # Level 2: Users (facility_id)
     "users",
     "user_role_grants",
-    "visits",
-    # Level 3: Studies (patient_id, patient_directory_id, visit_id, facility_id, assignee_id)
+    # Level 3: Studies (patient_id, patient_directory_id, facility_id, assignee_id)
     "studies",
     # Level 4: Images & case lifecycle dependent on studies / users
     "images",
@@ -50,7 +48,6 @@ TABLE_ORDER = [
     "review_batches",
     "ui_events",
     "notifications",
-    "correction_requests",
     # Level 5: Predictions & reviews dependent on images
     "predictions",
     "reviews",
@@ -114,11 +111,12 @@ def setup_postgresql_schema(pg_url: str) -> bool:
     os.environ["DATABASE_URL"] = pg_url
     try:
         from backend.db.database import Base, _ensure_audit_immutability_postgres, create_engine
+
         norm_url = pg_url
         if norm_url.startswith("postgres://"):
-            norm_url = "postgresql+psycopg://" + norm_url[len("postgres://"):]
+            norm_url = "postgresql+psycopg://" + norm_url[len("postgres://") :]
         elif norm_url.startswith("postgresql://") and not norm_url.startswith("postgresql+psycopg://"):
-            norm_url = "postgresql+psycopg://" + norm_url[len("postgresql://"):]
+            norm_url = "postgresql+psycopg://" + norm_url[len("postgresql://") :]
 
         engine = create_engine(norm_url, pool_pre_ping=True)
         Base.metadata.create_all(bind=engine, checkfirst=True)
@@ -169,13 +167,6 @@ def verify_postgresql_constraints_and_indexes(pg_conn) -> list[str]:
             FROM (
                 SELECT s.id
                 FROM studies s
-                JOIN visits v ON v.id = s.visit_id
-                WHERE s.facility_id IS NOT NULL
-                  AND v.facility_id IS NOT NULL
-                  AND s.facility_id <> v.facility_id
-                UNION ALL
-                SELECT s.id
-                FROM studies s
                 JOIN patients p ON p.id = s.patient_id
                 WHERE s.facility_id IS NOT NULL
                   AND p.facility_id IS NOT NULL
@@ -186,21 +177,12 @@ def verify_postgresql_constraints_and_indexes(pg_conn) -> list[str]:
                 JOIN patient_directory pd ON pd.id = s.patient_directory_id
                 WHERE s.facility_id IS NOT NULL
                   AND s.facility_id <> pd.facility_id
-                UNION ALL
-                SELECT v.id
-                FROM visits v
-                JOIN patients p ON p.id = v.patient_id
-                WHERE v.facility_id IS NOT NULL
-                  AND p.facility_id IS NOT NULL
-                  AND v.facility_id <> p.facility_id
             ) AS cross_facility_references;
             """
         )
         cross_facility_references = cur.fetchone()[0]
         if cross_facility_references > 0:
-            errors.append(
-                f"Found {cross_facility_references} cross-facility relationship reference(s)."
-            )
+            errors.append(f"Found {cross_facility_references} cross-facility relationship reference(s).")
 
     return errors
 
@@ -270,6 +252,10 @@ def migrate(
     cursor = sqlite_conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     existing_tables = {row[0] for row in cursor.fetchall()}
+    if "visits" in existing_tables:
+        sqlite_conn.close()
+        logger.error("The source still uses the legacy visits schema. Upgrade a SQLite backup before exporting.")
+        return False
 
     tables_to_migrate = [t for t in TABLE_ORDER if t in existing_tables]
     for t in existing_tables:
@@ -293,7 +279,7 @@ def migrate(
     # Normalize connection URL for psycopg
     norm_pg_url = pg_url
     if norm_pg_url.startswith("postgresql+psycopg://"):
-        norm_pg_url = "postgresql://" + norm_pg_url[len("postgresql+psycopg://"):]
+        norm_pg_url = "postgresql://" + norm_pg_url[len("postgresql+psycopg://") :]
 
     if setup_schema:
         if not setup_postgresql_schema(pg_url):
@@ -415,7 +401,7 @@ def main():
     parser = argparse.ArgumentParser(description="Migrate SQLite clinical database to PostgreSQL")
     parser.add_argument(
         "--sqlite-path",
-        default=os.environ.get("APP_DB_PATH", "ovarian_ai.db"),
+        default=os.environ.get("APP_DB_PATH", "data/demo_workspace/ovarian_ai.db"),
         help="Path to source SQLite database file",
     )
     parser.add_argument(

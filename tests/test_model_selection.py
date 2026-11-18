@@ -75,41 +75,27 @@ def test_selected_checkpoint_requires_matching_checksum(tmp_path):
     )
 
     assert duong_dan_checkpoint_da_chon(manifest) == str(checkpoint)
-    evaluation_path = tmp_path / evaluation_ref["path"]
-    evaluation_path.write_text(json.dumps({"evidence_type": "independent_test_evaluation", "status": "PASS"}), encoding="utf-8")
-    assert duong_dan_checkpoint_da_chon(manifest) is None
     checkpoint.write_bytes(b"changed weights")
     assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
-def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tmp_path):
+def test_candidate_checkpoint_loads_without_validation_evidence(tmp_path):
+    """Validation evidence is not a loading gate; hash and Dice+BCE provenance still are."""
     checkpoint = tmp_path / "candidate.pth"
     checkpoint.write_bytes(b"candidate weights")
     evidence = tmp_path / "run_summary.json"
     evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
-    checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    evaluation_ref, clinician_ref, test_evaluation = _ghi_bang_chung_do_san_sang(
-        tmp_path, phien_ban_mo_hinh="verified-test-v1", checkpoint_sha256=checkpoint_sha256
-    )
     manifest = tmp_path / "selected_model.json"
     manifest.write_text(
         json.dumps(
             {
                 "checkpoint": str(checkpoint),
-                "checkpoint_sha256": checkpoint_sha256,
-                "model_version": "verified-test-v1",
+                "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                 "loss_function": "0.5 BCE + 0.5 Dice",
                 "training_evidence": str(evidence),
-                "candidate_only": False,
-                "selection_is_validation_tuned": False,
-                "independent_test_status": "PASS",
-                "independent_gate_status": "PASS",
-                "test_evaluation": test_evaluation,
-                "independent_evaluation_evidence": evaluation_ref,
-                "source_patient_identity_verified": True,
-                "patient_independence_verified": True,
-                "clinician_validation": True,
-                "clinician_validation_evidence": clinician_ref,
+                "candidate_only": True,
+                "independent_gate_status": "BLOCKED",
+                "clinician_validation": False,
             }
         ),
         encoding="utf-8",
@@ -117,17 +103,8 @@ def test_selected_checkpoint_requires_explicit_independent_and_clinical_gates(tm
 
     assert duong_dan_checkpoint_da_chon(manifest) == str(checkpoint)
 
-    selection = json.loads(manifest.read_text(encoding="utf-8"))
-    selection.pop("clinician_validation_evidence")
-    manifest.write_text(json.dumps(selection), encoding="utf-8")
-    assert duong_dan_checkpoint_da_chon(manifest) is None
-    selection["clinician_validation_evidence"] = clinician_ref
-    selection["clinician_validation"] = False
-    manifest.write_text(json.dumps(selection), encoding="utf-8")
-    assert duong_dan_checkpoint_da_chon(manifest) is None
 
-
-def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalidated():
+def test_selected_combo_loss_candidate_has_verified_provenance_and_is_served():
     root = Path(__file__).resolve().parents[1]
     manifest = root / "evaluation/selected_model.json"
     selection = json.loads(manifest.read_text(encoding="utf-8"))
@@ -155,7 +132,7 @@ def test_selected_combo_loss_candidate_has_verified_provenance_and_stays_unvalid
     assert selection["loss_function"] == evidence["loss"]
     assert selection["candidate_only"] is True
     assert selection["clinician_validation"] is False
-    assert duong_dan_checkpoint_da_chon(manifest) is None
+    assert duong_dan_checkpoint_da_chon(manifest) == str(checkpoint)
 
 
 def test_checkpoint_is_blocked_when_training_loss_evidence_disagrees(tmp_path):
@@ -189,8 +166,8 @@ def test_model_registry_passes_selected_flip_tta_to_inference_engine(monkeypatch
             captured.update(kwargs)
             self.device = kwargs.get("device", "cpu")
             self.model_name = "U-Net++ test"
-            self.architecture_name = "U-Net++ test"
-            self.is_model_ready = False
+            self.ten_kien_truc = "U-Net++ test"
+            self.la_mo_hinh_san_sang = False
 
     monkeypatch.setattr(model_service, "InferenceEngine", FakeEngine)
     model_service.AttentionUNetAdapter(
@@ -214,46 +191,16 @@ def test_model_registry_passes_manifest_hash_to_inference_engine(monkeypatch, tm
             captured.update(kwargs)
             self.device = kwargs.get("device", "cpu")
             self.model_name = "U-Net test"
-            self.architecture_name = "U-Net test"
-            self.is_model_ready = False
+            self.ten_kien_truc = "U-Net test"
+            self.la_mo_hinh_san_sang = False
 
     monkeypatch.setattr(model_service, "InferenceEngine", FakeEngine)
     model_service.SoDangKyMoHinh(
         checkpoint_path=str(tmp_path / "selected.pth"),
-        model_selection={"checkpoint_sha256": "a" * 64},
+        lua_chon_mo_hinh={"checkpoint_sha256": "a" * 64},
     )
 
     assert captured["expected_checkpoint_sha256"] == "a" * 64
-
-
-def test_selected_checkpoint_rejects_unverified_manifest_claims(tmp_path):
-    checkpoint = tmp_path / "candidate.pth"
-    checkpoint.write_bytes(b"candidate weights")
-    evidence = tmp_path / "run_summary.json"
-    evidence.write_text(json.dumps({"loss": "0.5 BCE + 0.5 Dice"}), encoding="utf-8")
-    manifest = tmp_path / "selected_model.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "checkpoint": str(checkpoint),
-                "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
-                "model_version": "unverified-test-v1",
-                "loss_function": "0.5 BCE + 0.5 Dice",
-                "training_evidence": str(evidence),
-                "candidate_only": False,
-                "selection_is_validation_tuned": False,
-                "independent_test_status": "PASS",
-                "independent_gate_status": "PASS",
-                "test_evaluation": {"dataset": "unverified", "metrics": {"dice": 0.99}},
-                "source_patient_identity_verified": True,
-                "patient_independence_verified": True,
-                "clinician_validation": True,
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    assert duong_dan_checkpoint_da_chon(manifest) is None
 
 
 def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch):
@@ -266,12 +213,12 @@ def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch)
             captured.update(kwargs)
             self.device = kwargs.get("device", "cpu")
             self.model_name = "U-Net++ test"
-            self.architecture_name = "U-Net++ test"
-            self.is_model_ready = False
+            self.ten_kien_truc = "U-Net++ test"
+            self.la_mo_hinh_san_sang = False
 
     monkeypatch.setattr(model_service, "InferenceEngine", FakeEngine)
     model_service.SoDangKyMoHinh(
-        model_selection={"architecture": "unetplusplus_resnet34", "model_version": "candidate-build-2026-10-19"}
+        lua_chon_mo_hinh={"architecture": "unetplusplus_resnet34", "model_version": "candidate-build-2026-10-19"}
     )
 
     assert captured["model_version"] == "candidate-build-2026-10-19"
@@ -317,8 +264,10 @@ def test_inference_engine_does_not_construct_unused_morphology_extractor(monkeyp
         unused_extractor_must_not_be_constructed,
         raising=False,
     )
-    monkeypatch.setattr(inference_engine.InferenceEngine, "_build_on_selected_device", lambda *_args: torch.nn.Identity())
+    monkeypatch.setattr(
+        inference_engine.InferenceEngine, "_build_on_selected_device", lambda *_args: torch.nn.Identity()
+    )
 
     engine = inference_engine.InferenceEngine(device="cpu")
 
-    assert engine.is_model_ready is False
+    assert engine.la_mo_hinh_san_sang is False

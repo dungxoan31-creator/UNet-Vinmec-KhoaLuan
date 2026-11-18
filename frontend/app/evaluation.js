@@ -1,5 +1,5 @@
 import { request } from "./api.js";
-import { binaryErrorMap } from "./evaluation-images.js";
+import { anhXaLoiNhiPhan } from "./evaluation-images.js";
 import {
   $,
   esc,
@@ -189,7 +189,7 @@ export async function renderEvaluation(root) {
                 );
                 const derived =
                   detail.error_map_base64 ||
-                  (await binaryErrorMap(
+                  (await anhXaLoiNhiPhan(
                     detail.ground_truth_mask_base64,
                     detail.prediction_mask_base64,
                   ));

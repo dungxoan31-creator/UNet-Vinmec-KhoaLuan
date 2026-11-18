@@ -58,8 +58,24 @@ def test_same_client_key_is_scoped_to_the_authenticated_doctor(doctor_access):
 
     with TestClient(app) as client:
         first = client.post("/api/cases", json=payload, headers=headers)
+        with SessionLocal() as db:
+            db.merge(
+                UserModel(
+                    id="another-test-doctor",
+                    username="other-doctor",
+                    full_name="Other Doctor",
+                    role="DOCTOR",
+                    facility_id="FAC-DEFAULT-TEST",
+                    is_active=True,
+                )
+            )
+            db.commit()
         app.dependency_overrides[get_current_user] = lambda: UserModel(
-            id="another-test-doctor", username="other-doctor", full_name="Other Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST"
+            id="another-test-doctor",
+            username="other-doctor",
+            full_name="Other Doctor",
+            role="DOCTOR",
+            facility_id="FAC-DEFAULT-TEST",
         )
         second_user = client.post("/api/cases", json=payload, headers=headers)
 
@@ -103,18 +119,10 @@ def test_legacy_studies_table_migrates_case_idempotency_columns_and_unique_key()
         assert {"idempotency_key_digest", "idempotency_request_digest"} <= columns
 
         digest = "a" * 64
-        connection.execute(
-            "INSERT INTO studies (id, idempotency_key_digest) VALUES (?, ?)", ("one", digest)
-        )
+        connection.execute("INSERT INTO studies (id, idempotency_key_digest) VALUES (?, ?)", ("one", digest))
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute(
-                "INSERT INTO studies (id, idempotency_key_digest) VALUES (?, ?)", ("two", digest)
-            )
-        connection.execute(
-            "INSERT INTO studies (id, idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",)
-        )
-        connection.execute(
-            "INSERT INTO studies (id, idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",)
-        )
+            connection.execute("INSERT INTO studies (id, idempotency_key_digest) VALUES (?, ?)", ("two", digest))
+        connection.execute("INSERT INTO studies (id, idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",))
+        connection.execute("INSERT INTO studies (id, idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",))
     finally:
         connection.close()

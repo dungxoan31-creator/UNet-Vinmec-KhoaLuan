@@ -1,0 +1,359 @@
+{
+  "experiment_id": "updated train dataset-42-1794939280",
+  "task": "multi-task image classification",
+  "task_specs": {
+    "appears_abnormal": {
+      "label_field": "appears_abnormal",
+      "class_names": [
+        "Appears normal",
+        "Appears abnormal"
+      ],
+      "unknown_value": -1
+    },
+    "morphology_visible": {
+      "label_field": "morphology_visible",
+      "class_names": [
+        "Not-visible",
+        "Visible"
+      ],
+      "unknown_value": -1
+    }
+  },
+  "model_architecture": "Shared ResNet34 encoder with independent binary heads",
+  "preprocessing": "BGR decode, LAB CLAHE, RGB letterbox 256, ImageNet normalization",
+  "candidate_only": true,
+  "research_use_only": true,
+  "patient_level_identity_verified": false,
+  "split_level": "exact-file-hash groups; patient identity unavailable",
+  "split_manifest": "ai_training\\splits\\workbook_multitask_20261118\\manifest.json",
+  "dataset_manifest_sha256": "20057ca61bfb98c72930cdcf14e2f6565d53e3c106edc1379e5e0c443f3ecf25",
+  "dataset_counts": {
+    "train": 2496,
+    "val": 312,
+    "test": 312
+  },
+  "training_configuration": {
+    "epochs": 3,
+    "batch_size": 16,
+    "learning_rate": 0.0001,
+    "seed": 42,
+    "device": "cuda",
+    "positive_class_weighting": true,
+    "decision_threshold": 0.5
+  },
+  "code_version": "uncommitted-worktree",
+  "seed": 42,
+  "epochs": 3,
+  "best_epoch": 3,
+  "best_validation_macro_f1_mean": 0.7314366512287132,
+  "validation_metrics": {
+    "appears_abnormal": {
+      "count": 311,
+      "accuracy": 0.684887459807074,
+      "macro_f1": 0.6675610820244329,
+      "auc_roc": 0.8490150764828877,
+      "confusion_matrix": [
+        [
+          71,
+          7
+        ],
+        [
+          91,
+          142
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.4382716049382716,
+          "recall": 0.9102564102564102,
+          "f1": 0.5916666666666667
+        },
+        "1": {
+          "precision": 0.9530201342281879,
+          "recall": 0.6094420600858369,
+          "f1": 0.7434554973821988
+        }
+      }
+    },
+    "morphology_visible": {
+      "count": 312,
+      "accuracy": 0.8589743589743589,
+      "macro_f1": 0.7953122204329934,
+      "auc_roc": 0.9521222937844339,
+      "confusion_matrix": [
+        [
+          221,
+          42
+        ],
+        [
+          2,
+          47
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9910313901345291,
+          "recall": 0.8403041825095057,
+          "f1": 0.9094650205761317
+        },
+        "1": {
+          "precision": 0.5280898876404494,
+          "recall": 0.9591836734693877,
+          "f1": 0.681159420289855
+        }
+      }
+    }
+  },
+  "test_metrics": {
+    "appears_abnormal": {
+      "count": 307,
+      "accuracy": 0.6416938110749185,
+      "macro_f1": 0.6306867891513561,
+      "auc_roc": 0.8236820257368204,
+      "confusion_matrix": [
+        [
+          72,
+          16
+        ],
+        [
+          94,
+          125
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.43373493975903615,
+          "recall": 0.8181818181818182,
+          "f1": 0.5669291338582677
+        },
+        "1": {
+          "precision": 0.8865248226950354,
+          "recall": 0.5707762557077626,
+          "f1": 0.6944444444444444
+        }
+      }
+    },
+    "morphology_visible": {
+      "count": 311,
+      "accuracy": 0.8360128617363344,
+      "macro_f1": 0.7078198397347333,
+      "auc_roc": 0.9458606764260474,
+      "confusion_matrix": [
+        [
+          233,
+          50
+        ],
+        [
+          1,
+          27
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9957264957264957,
+          "recall": 0.823321554770318,
+          "f1": 0.9013539651837523
+        },
+        "1": {
+          "precision": 0.35064935064935066,
+          "recall": 0.9642857142857143,
+          "f1": 0.5142857142857143
+        }
+      }
+    }
+  },
+  "checkpoint": "checkpoints\\workbook_multitask_classifier_20261118\\multitask_resnet34_best.pth",
+  "checkpoint_sha256": "5078ba82d09c1b3cc2e401a1be7ede97ced44a5660a90e66918dfac605a780ec",
+  "training_time_seconds": 172.4,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5115230626020676,
+      "val_macro_f1": 0.6877419259819197,
+      "val_metrics": {
+        "appears_abnormal": {
+          "count": 311,
+          "accuracy": 0.6302250803858521,
+          "macro_f1": 0.61690071446169,
+          "auc_roc": 0.7629580719709476,
+          "confusion_matrix": [
+            [
+              69,
+              9
+            ],
+            [
+              106,
+              127
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.3942857142857143,
+              "recall": 0.8846153846153846,
+              "f1": 0.5454545454545454
+            },
+            "1": {
+              "precision": 0.9338235294117647,
+              "recall": 0.5450643776824035,
+              "f1": 0.6883468834688347
+            }
+          }
+        },
+        "morphology_visible": {
+          "count": 312,
+          "accuracy": 0.8269230769230769,
+          "macro_f1": 0.7585831375021493,
+          "auc_roc": 0.9296965934662839,
+          "confusion_matrix": [
+            [
+              212,
+              51
+            ],
+            [
+              3,
+              46
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.986046511627907,
+              "recall": 0.8060836501901141,
+              "f1": 0.887029288702929
+            },
+            "1": {
+              "precision": 0.4742268041237113,
+              "recall": 0.9387755102040817,
+              "f1": 0.6301369863013698
+            }
+          }
+        }
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.3678963013375417,
+      "val_macro_f1": 0.7212630385732017,
+      "val_metrics": {
+        "appears_abnormal": {
+          "count": 311,
+          "accuracy": 0.6334405144694534,
+          "macro_f1": 0.6233106672333192,
+          "auc_roc": 0.8024100363156157,
+          "confusion_matrix": [
+            [
+              73,
+              5
+            ],
+            [
+              109,
+              124
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.4010989010989011,
+              "recall": 0.9358974358974359,
+              "f1": 0.5615384615384615
+            },
+            "1": {
+              "precision": 0.9612403100775194,
+              "recall": 0.5321888412017167,
+              "f1": 0.6850828729281768
+            }
+          }
+        },
+        "morphology_visible": {
+          "count": 312,
+          "accuracy": 0.8814102564102564,
+          "macro_f1": 0.8192154099130844,
+          "auc_roc": 0.9494839760999456,
+          "confusion_matrix": [
+            [
+              229,
+              34
+            ],
+            [
+              3,
+              46
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9870689655172413,
+              "recall": 0.870722433460076,
+              "f1": 0.9252525252525253
+            },
+            "1": {
+              "precision": 0.575,
+              "recall": 0.9387755102040817,
+              "f1": 0.7131782945736435
+            }
+          }
+        }
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.33398773912818003,
+      "val_macro_f1": 0.7314366512287132,
+      "val_metrics": {
+        "appears_abnormal": {
+          "count": 311,
+          "accuracy": 0.684887459807074,
+          "macro_f1": 0.6675610820244329,
+          "auc_roc": 0.8490150764828877,
+          "confusion_matrix": [
+            [
+              71,
+              7
+            ],
+            [
+              91,
+              142
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.4382716049382716,
+              "recall": 0.9102564102564102,
+              "f1": 0.5916666666666667
+            },
+            "1": {
+              "precision": 0.9530201342281879,
+              "recall": 0.6094420600858369,
+              "f1": 0.7434554973821988
+            }
+          }
+        },
+        "morphology_visible": {
+          "count": 312,
+          "accuracy": 0.8589743589743589,
+          "macro_f1": 0.7953122204329934,
+          "auc_roc": 0.9521222937844339,
+          "confusion_matrix": [
+            [
+              221,
+              42
+            ],
+            [
+              2,
+              47
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9910313901345291,
+              "recall": 0.8403041825095057,
+              "f1": 0.9094650205761317
+            },
+            "1": {
+              "precision": 0.5280898876404494,
+              "recall": 0.9591836734693877,
+              "f1": 0.681159420289855
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { buildResearchDraft } from "../frontend/app/research-report-draft.js";
 
 test("research draft preserves measurement exclusion warning", () => {
   const result = buildResearchDraft({
-    studyCode: "synthetic",
+    visitNumber: "synthetic",
     image: { measurements: { warning: "Một vùng dưới ngưỡng" } },
   });
   assert.match(result.text, /Ghi chú đo lường: Một vùng dưới ngưỡng/);
@@ -13,7 +13,7 @@ test("research draft preserves measurement exclusion warning", () => {
 
 test("test_research_draft_uses_only_reviewed_values", () => {
   const { text, missingFields, disclosure } = buildResearchDraft({
-    studyCode: "CASE-01",
+    visitNumber: "CASE-01",
     image: {
       laterality: "L",
       orads: "O-RADS 5 (legacy draft)",
@@ -39,7 +39,7 @@ test("test_research_draft_uses_only_reviewed_values", () => {
   });
 
   assert.equal(text, [
-    "Mã ca: CASE-01",
+    "Mã Visit: CASE-01",
     "Bên: Buồng trứng trái",
     "O-RADS do bác sĩ ghi nhận: O-RADS 3",
     "Mô tả hình thái do bác sĩ ghi nhận: Nang đơn thùy",
@@ -58,7 +58,7 @@ test("test_research_draft_uses_only_reviewed_values", () => {
 
 test("test_research_draft_lists_missing_fields", () => {
   const result = buildResearchDraft({
-    studyCode: "CASE-02",
+    visitNumber: "CASE-02",
     image: { laterality: "R", measurements: {} },
   });
 
@@ -76,7 +76,7 @@ test("test_research_draft_lists_missing_fields", () => {
 
 test("test_research_draft_uses_pixels_when_uncalibrated", () => {
   const result = buildResearchDraft({
-    studyCode: "CASE-03",
+    visitNumber: "CASE-03",
     image: {
       laterality: "R",
       measurements: {
@@ -101,7 +101,7 @@ test("test_research_draft_uses_pixels_when_uncalibrated", () => {
 
 test("test_research_draft_omits_nonfinite_measurements", () => {
   const result = buildResearchDraft({
-    studyCode: "CASE-04",
+    visitNumber: "CASE-04",
     image: {
       laterality: "L",
       measurements: {
@@ -122,7 +122,7 @@ test("test_research_draft_omits_nonfinite_measurements", () => {
 
 test("test_research_draft_never_emits_management", () => {
   const result = buildResearchDraft({
-    studyCode: "CASE-05",
+    visitNumber: "CASE-05",
     image: { laterality: "L", measurements: {} },
   });
 
@@ -133,7 +133,7 @@ test("test_research_draft_never_emits_management", () => {
 test("test_research_draft_preserves_html_like_note_as_literal_text", () => {
   const clinicianText = "<img src=x onerror=alert(1)>";
   const result = buildResearchDraft({
-    studyCode: "CASE-06",
+    visitNumber: "CASE-06",
     image: {
       laterality: "L",
       review: { clinical_notes: clinicianText },

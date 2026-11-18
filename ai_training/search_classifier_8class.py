@@ -1,4 +1,4 @@
-"""Run bounded image-level MMOTU classifier trials selected by validation accuracy.
+"""Run bounded image-level VINMEC classifier trials selected by validation accuracy.
 
 This is a research hyperparameter search. The official validation partition becomes
 model-selection data after repeated trials and must not be presented as an unbiased
@@ -20,12 +20,66 @@ if str(ROOT) not in sys.path:
 from ai_training.train_classifier_8class import huan_luyen_bo_phan_loai
 
 TRIALS: tuple[dict[str, Any], ...] = (
-    {"name": "balanced_256_finetune_lr1e4", "seed": 43, "image_size": 256, "batch_size": 8, "learning_rate": 1e-4, "head_learning_rate": 1e-3, "balanced_sampling": True, "freeze_encoder": False},
-    {"name": "balanced_256_finetune_lr5e5", "seed": 44, "image_size": 256, "batch_size": 8, "learning_rate": 5e-5, "head_learning_rate": 5e-4, "balanced_sampling": True, "freeze_encoder": False},
-    {"name": "balanced_384_linear_probe", "seed": 45, "image_size": 384, "batch_size": 4, "learning_rate": 1e-4, "head_learning_rate": 1e-3, "balanced_sampling": True, "freeze_encoder": True},
-    {"name": "weighted_256_finetune", "seed": 46, "image_size": 256, "batch_size": 8, "learning_rate": 1e-4, "head_learning_rate": 1e-3, "balanced_sampling": False, "freeze_encoder": False},
-    {"name": "balanced_384_finetune_lr3e5", "seed": 47, "image_size": 384, "batch_size": 4, "learning_rate": 3e-5, "head_learning_rate": 3e-4, "balanced_sampling": True, "freeze_encoder": False},
-    {"name": "balanced_256_finetune_seed48", "seed": 48, "image_size": 256, "batch_size": 8, "learning_rate": 1e-4, "head_learning_rate": 1e-3, "balanced_sampling": True, "freeze_encoder": False},
+    {
+        "name": "balanced_256_finetune_lr1e4",
+        "seed": 43,
+        "image_size": 256,
+        "batch_size": 8,
+        "learning_rate": 1e-4,
+        "head_learning_rate": 1e-3,
+        "balanced_sampling": True,
+        "freeze_encoder": False,
+    },
+    {
+        "name": "balanced_256_finetune_lr5e5",
+        "seed": 44,
+        "image_size": 256,
+        "batch_size": 8,
+        "learning_rate": 5e-5,
+        "head_learning_rate": 5e-4,
+        "balanced_sampling": True,
+        "freeze_encoder": False,
+    },
+    {
+        "name": "balanced_384_linear_probe",
+        "seed": 45,
+        "image_size": 384,
+        "batch_size": 4,
+        "learning_rate": 1e-4,
+        "head_learning_rate": 1e-3,
+        "balanced_sampling": True,
+        "freeze_encoder": True,
+    },
+    {
+        "name": "weighted_256_finetune",
+        "seed": 46,
+        "image_size": 256,
+        "batch_size": 8,
+        "learning_rate": 1e-4,
+        "head_learning_rate": 1e-3,
+        "balanced_sampling": False,
+        "freeze_encoder": False,
+    },
+    {
+        "name": "balanced_384_finetune_lr3e5",
+        "seed": 47,
+        "image_size": 384,
+        "batch_size": 4,
+        "learning_rate": 3e-5,
+        "head_learning_rate": 3e-4,
+        "balanced_sampling": True,
+        "freeze_encoder": False,
+    },
+    {
+        "name": "balanced_256_finetune_seed48",
+        "seed": 48,
+        "image_size": 256,
+        "batch_size": 8,
+        "learning_rate": 1e-4,
+        "head_learning_rate": 1e-3,
+        "balanced_sampling": True,
+        "freeze_encoder": False,
+    },
 )
 
 
@@ -54,7 +108,7 @@ def run_accuracy_search(
     thu_muc_dau_ra = Path(thu_muc_dau_ra)
     thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
     if cau_hinh_chay_baseline is None:
-        cau_hinh_chay_baseline = ROOT / "checkpoints/mmotu_8class_classifier_2026-10-27_balanced/run_config.json"
+        cau_hinh_chay_baseline = ROOT / "checkpoints/vinmec_8class_classifier_2026-10-27_balanced/run_config.json"
     cau_hinh_chay_baseline = Path(cau_hinh_chay_baseline)
     baseline: dict[str, Any] | None = None
     if cau_hinh_chay_baseline.is_file():
@@ -169,11 +223,13 @@ def run_accuracy_search(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Bounded MMOTU image-level classifier search by validation accuracy.")
+    parser = argparse.ArgumentParser(description="Bounded VINMEC image-level classifier search by validation accuracy.")
     parser.add_argument("--images-dir", type=Path, default=ROOT / "dataset/2d/images")
-    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/mmotu_2d_train_cls.txt")
-    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/mmotu_2d_val_cls.txt")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "checkpoints/mmotu_8class_accuracy_search_2026-10-27")
+    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/vinmec_2d_train_cls.txt")
+    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/vinmec_2d_val_cls.txt")
+    parser.add_argument(
+        "--output-dir", type=Path, default=ROOT / "checkpoints/vinmec_8class_accuracy_search_2026-10-27"
+    )
     parser.add_argument("--max-trials", type=int, default=len(TRIALS))
     parser.add_argument("--no-improvement-limit", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=24)
@@ -181,7 +237,7 @@ def main() -> None:
     parser.add_argument(
         "--baseline-run-config",
         type=Path,
-        default=ROOT / "checkpoints/mmotu_8class_classifier_2026-10-27_balanced/run_config.json",
+        default=ROOT / "checkpoints/vinmec_8class_classifier_2026-10-27_balanced/run_config.json",
     )
     args = parser.parse_args()
     run_accuracy_search(

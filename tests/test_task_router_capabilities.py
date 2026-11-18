@@ -25,7 +25,7 @@ def test_task_router_service_lists_all_six_capabilities():
     task_ids = {cap["task_id"] for cap in capabilities}
     expected_ids = {
         TaskType.LESION_SEGMENTATION.value,
-        TaskType.CALIPER_CDSS.value,
+        TaskType.CALIPER_MEASUREMENT.value,
         TaskType.LESION_MORPHOLOGY_8CLASS.value,
         TaskType.PCOS_PCOM_ANALYSIS.value,
         TaskType.FOLLICLE_DETECTION_COUNTING.value,
@@ -59,10 +59,10 @@ def test_task_router_scientific_references_presence():
 
     authors_blob = " ".join(ref["authors"] for ref in references)
     assert "Teede" in authors_blob  # PCOS 2023 Guideline
-    assert "Zhao" in authors_blob   # MMOTU 2023
+    assert "Zhao" in authors_blob  # Zhao et al. (Vinmec cohort)
     assert "American College of Radiology" in authors_blob  # ACR O-RADS
     assert "American College of Obstetricians and Gynecologists" in authors_blob  # ACOG Torsion
-    assert "BMJ" in authors_blob    # BMJ Torsion Review
+    assert "BMJ" in authors_blob  # BMJ Torsion Review
 
 
 def test_task_capability_lookup_by_id():
@@ -91,9 +91,7 @@ def test_api_v1_system_capabilities_endpoint():
         assert "capabilities" in data
         assert len(data["capabilities"]) == 6
         assert data["summary"]["active_tasks"] == 0
-        segmentation = next(
-            cap for cap in data["capabilities"] if cap["task_id"] == TaskType.LESION_SEGMENTATION.value
-        )
+        segmentation = next(cap for cap in data["capabilities"] if cap["task_id"] == TaskType.LESION_SEGMENTATION.value)
         assert segmentation["research_use_only"] is True
         assert segmentation["is_production_ready"] is False
         assert segmentation["status"] == TaskStatus.RESEARCH.value

@@ -1,0 +1,38 @@
+{
+  "train": {
+    "total": 4981,
+    "class_counts": {
+      "Normal": 3506,
+      "PCOS": 1475
+    },
+    "source_counts": {
+      "pcos_over_segmentasyon_multiclass": 3243,
+      "pcos_image_classification_folder": 958,
+      "pcos_detection_multiclass": 780
+    }
+  },
+  "val": {
+    "total": 686,
+    "class_counts": {
+      "Normal": 438,
+      "PCOS": 248
+    },
+    "source_counts": {
+      "pcos_over_segmentasyon_multiclass": 328,
+      "pcos_detection_multiclass": 220,
+      "pcos_image_classification_folder": 138
+    }
+  },
+  "test": {
+    "total": 553,
+    "class_counts": {
+      "Normal": 338,
+      "PCOS": 215
+    },
+    "source_counts": {
+      "pcos_image_classification_folder": 267,
+      "pcos_over_segmentasyon_multiclass": 160,
+      "pcos_detection_multiclass": 126
+    }
+  }
+}

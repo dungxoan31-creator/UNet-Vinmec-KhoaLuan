@@ -2,8 +2,16 @@ import re
 from pathlib import Path
 
 
+def _requirements_lines(path=Path("requirements.txt")):
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("-r "):
+            yield from _requirements_lines(path.parent / line.strip()[3:].strip())
+        else:
+            yield line
+
+
 def _minimum_version(ten_goi: str) -> tuple[int, ...]:
-    requirements = Path("requirements.txt").read_text(encoding="utf-8").splitlines()
+    requirements = _requirements_lines()
     pattern = re.compile(
         rf"^{re.escape(ten_goi)}\s*>=\s*(\d+(?:\.\d+)+)(?:\s|$)",
         re.IGNORECASE,
@@ -42,10 +50,7 @@ def test_clean_test_environment_declares_evaluation_import_dependencies():
 
 
 def test_project_declares_only_the_headless_opencv_wheel():
-    requirements = Path("requirements.txt").read_text(encoding="utf-8").splitlines()
+    requirements = _requirements_lines()
 
     assert _minimum_version("opencv-python-headless") >= (4, 8, 0)
-    assert not any(
-        re.match(r"^opencv-python\s*[<>=~]", line.strip(), re.IGNORECASE)
-        for line in requirements
-    )
+    assert not any(re.match(r"^opencv-python\s*[<>=~]", line.strip(), re.IGNORECASE) for line in requirements)

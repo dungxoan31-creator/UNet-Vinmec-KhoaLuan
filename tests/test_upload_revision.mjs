@@ -3,14 +3,14 @@ import test from "node:test";
 
 import {
   acknowledgeUploadRevision,
-  addUploadRevisionHeaders,
+  themHeadersBanSuaDoiTaiLen,
 } from "../frontend/app/upload.js";
 
 test("ordinary image uploads send the lease's current review revision", () => {
   const headers = { "X-Case-Lease-Token": "lease-token" };
   const lease = { expectedRevision: () => 7 };
 
-  const result = addUploadRevisionHeaders(headers, lease, {});
+  const result = themHeadersBanSuaDoiTaiLen(headers, lease, {});
 
   assert.equal(result["X-Case-Expected-Revision"], "7");
   assert.equal(result["X-Case-Lease-Token"], "lease-token");
@@ -18,7 +18,7 @@ test("ordinary image uploads send the lease's current review revision", () => {
 
 test("replacement uploads keep their captured revision and image link", () => {
   const lease = { expectedRevision: () => 8 };
-  const headers = addUploadRevisionHeaders({}, lease, {
+  const headers = themHeadersBanSuaDoiTaiLen({}, lease, {
     replacesImageId: "image-old",
     expectedRevision: 6,
   });
@@ -46,7 +46,7 @@ test("successful upload acknowledges its new revision before the next write", ()
 
 test("upload revision cannot advance without a server acknowledgment", () => {
   assert.throws(
-    () => addUploadRevisionHeaders({}, { expectedRevision: () => null }, {}),
+    () => themHeadersBanSuaDoiTaiLen({}, { expectedRevision: () => null }, {}),
     /revision hiện tại/,
   );
   assert.throws(

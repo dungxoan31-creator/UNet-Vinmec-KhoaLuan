@@ -1,0 +1,17 @@
+{
+  "n": 469,
+  "accuracy": 0.6844349680170576,
+  "macro_f1": 0.6056186236142302,
+  "balanced_accuracy": 0.5996326992777727,
+  "stored_accuracy": 0.6844,
+  "stored_macro_f1": 0.6056,
+  "accuracy_95ci": [
+    0.6417910447761194,
+    0.7270788912579957
+  ],
+  "macro_f1_95ci": [
+    0.5390780716364942,
+    0.6568509924198135
+  ],
+  "caveat": "image-level validation set used for checkpoint selection; not patient-level; not an independent test"
+}

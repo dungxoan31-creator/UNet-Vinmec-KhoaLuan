@@ -1,0 +1,24 @@
+{
+  "task": "follicle_semantic_segmentation",
+  "checkpoint": "checkpoints\\model_a_follicles_20261116\\model_a_follicles_best.pth",
+  "checkpoint_sha256": "7e578271a64b18995d6c89a8167b3e7fbbbdd54cd641e0169d7286bff0213bee",
+  "threshold": 0.4,
+  "source_patient_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "splits": {
+    "val": {
+      "count": 45,
+      "dice": 0.910450095600552,
+      "iou": 0.8421624938646952,
+      "precision": 0.9069583137830098,
+      "recall": 0.9259884436925252
+    },
+    "test": {
+      "count": 23,
+      "dice": 0.9044456792914349,
+      "iou": 0.8300227652425352,
+      "precision": 0.9150218056595844,
+      "recall": 0.9033137637635936
+    }
+  }
+}

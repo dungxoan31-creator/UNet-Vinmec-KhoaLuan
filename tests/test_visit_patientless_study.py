@@ -15,7 +15,6 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     UserRoleGrantModel,
-    VisitModel,
 )
 from backend.services.patient_identity import get_or_create_patient
 
@@ -76,7 +75,6 @@ def test_visit_for_patientless_study_with_pid(visit_sync_env):
     # Create patientless study
     study = StudyModel(
         id=f"study-pl-1-{prefix}",
-        study_code=f"ST-PL-1-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
         patient_id=None,
@@ -97,16 +95,11 @@ def test_visit_for_patientless_study_with_pid(visit_sync_env):
     assert resp.status_code == 201, resp.text
     data = resp.json()
 
-    # Check visit
-    ma_luot_kham = data["id"]
-    luot_kham = db.get(VisitModel, ma_luot_kham)
-    assert luot_kham is not None
-    assert luot_kham.patient_id is not None
-
-    # Check study updated with the same patient
+    assert data["id"] == study.id
+    assert data["visit_no"] == study.visit_no
+    assert data["patient_linked"] is True
     db.refresh(study)
-    assert study.patient_id == luot_kham.patient_id
-    assert study.visit_id == luot_kham.id
+    assert study.patient_id is not None
 
 
 def test_visit_for_patientless_study_without_pid(visit_sync_env):
@@ -119,7 +112,6 @@ def test_visit_for_patientless_study_without_pid(visit_sync_env):
 
     study = StudyModel(
         id=f"study-pl-2-{prefix}",
-        study_code=f"ST-PL-2-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
         patient_id=None,
@@ -139,14 +131,11 @@ def test_visit_for_patientless_study_without_pid(visit_sync_env):
     )
     assert resp.status_code == 201, resp.text
 
-    # Both remain patientless
     db.refresh(study)
     assert study.patient_id is None
-    assert study.visit_id is not None
-
-    luot_kham = db.get(VisitModel, study.visit_id)
-    assert luot_kham is not None
-    assert luot_kham.patient_id is None
+    assert resp.json()["id"] == study.id
+    assert resp.json()["visit_no"] == study.visit_no
+    assert resp.json()["patient_linked"] is False
 
 
 def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
@@ -162,7 +151,6 @@ def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
 
     study = StudyModel(
         id=f"study-pl-3-{prefix}",
-        study_code=f"ST-PL-3-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
         patient_id=benh_nhan.id,

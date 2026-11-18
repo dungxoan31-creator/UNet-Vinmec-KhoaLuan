@@ -17,10 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FakeParityEngine:
     """Mock engine that predicts specific mask patterns."""
+
     def __init__(self, mode="match"):
         self.mode = mode
         self.threshold = 0.5
-        self.is_model_ready = True
+        self.la_mo_hinh_san_sang = True
         self.device = "cpu"
 
     def predict_binary(self, tensor_512: torch.Tensor) -> np.ndarray:
@@ -67,20 +68,22 @@ def _setup_three_case_fixture(tmp_path):
         cv2.imwrite(str(img_file), img_arr)
         cv2.imwrite(str(tep_mat_na), mask_arr)
 
-        danh_sach_ca_benh.append({
-            "sample_id": sid,
-            "source_case_id": f"c_{sid}",
-            "patient_id": f"p_{sid}",
-            "split": "val",
-            "modality": "2d",
-            "image_path": str(img_file.relative_to(root_dir)).replace("\\", "/"),
-            "mask_path": str(tep_mat_na.relative_to(root_dir)).replace("\\", "/"),
-            "image_sha256": hashlib.sha256(img_file.read_bytes()).hexdigest(),
-            "mask_sha256": hashlib.sha256(tep_mat_na.read_bytes()).hexdigest(),
-            "identity_evidence": "",
-            "label_evidence": "",
-            "development_history_evidence": ""
-        })
+        danh_sach_ca_benh.append(
+            {
+                "sample_id": sid,
+                "source_case_id": f"c_{sid}",
+                "patient_id": f"p_{sid}",
+                "split": "val",
+                "modality": "2d",
+                "image_path": str(img_file.relative_to(root_dir)).replace("\\", "/"),
+                "mask_path": str(tep_mat_na.relative_to(root_dir)).replace("\\", "/"),
+                "image_sha256": hashlib.sha256(img_file.read_bytes()).hexdigest(),
+                "mask_sha256": hashlib.sha256(tep_mat_na.read_bytes()).hexdigest(),
+                "identity_evidence": "",
+                "label_evidence": "",
+                "development_history_evidence": "",
+            }
+        )
 
     manifest_csv = root_dir / "manifest.csv"
     with open(manifest_csv, "w", encoding="utf-8", newline="") as f:
@@ -93,31 +96,17 @@ def _setup_three_case_fixture(tmp_path):
         "schema_version": 1,
         "protocol_id": "test_proto",
         "run_kinds": ["validation_dry_run", "retrospective_test_replay", "independent_test"],
-        "model": {
-            "architecture": "standard_unet",
-            "checkpoint_path": "dummy.pth",
-            "strict_load": False
-        },
+        "model": {"architecture": "standard_unet", "checkpoint_path": "dummy.pth", "strict_load": False},
         "preprocess": {
             "color_mode": "grayscale",
             "target_size": [512, 512],
             "clahe": {"clip_limit": 2.0, "tile_grid_size": [8, 8]},
             "normalization": "scale_255",
-            "data_type": "float32"
+            "data_type": "float32",
         },
-        "inference": {
-            "device": "cpu",
-            "batch_size": 1,
-            "threshold": 0.5,
-            "operator": ">=",
-            "mode": "eval"
-        },
+        "inference": {"device": "cpu", "batch_size": 1, "threshold": 0.5, "operator": ">=", "mode": "eval"},
         "postprocess": {"morphology": None, "remove_small_components": False},
-        "evaluation": {
-            "coordinate_space": "native",
-            "interpolation": "nearest",
-            "bootstrap_seed": 42
-        }
+        "evaluation": {"coordinate_space": "native", "interpolation": "nearest", "bootstrap_seed": 42},
     }
     protocol_json.write_text(json.dumps(proto_data), encoding="utf-8")
 
@@ -134,7 +123,7 @@ def test_pipeline_three_case_oracle(tmp_path):
         duong_dan_manifest=manifest_csv,
         output=output_dir,
         loai_chay="validation_dry_run",
-        engine=FakeParityEngine(mode="match")
+        engine=FakeParityEngine(mode="match"),
     )
 
     assert res["status"] == "COMPLETE"
@@ -161,7 +150,7 @@ def test_no_overwrite(tmp_path):
             duong_dan_manifest=manifest_csv,
             output=output_dir,
             loai_chay="validation_dry_run",
-            engine=FakeParityEngine(mode="match")
+            engine=FakeParityEngine(mode="match"),
         )
 
 
@@ -173,7 +162,7 @@ def test_partial_run_never_published(tmp_path):
         def __init__(self):
             self.calls = 0
             self.threshold = 0.5
-            self.is_model_ready = True
+            self.la_mo_hinh_san_sang = True
             self.device = "cpu"
 
         def predict_binary(self, tensor_512):
@@ -189,7 +178,7 @@ def test_partial_run_never_published(tmp_path):
             duong_dan_manifest=manifest_csv,
             output=output_dir,
             loai_chay="validation_dry_run",
-            engine=FailingEngine()
+            engine=FailingEngine(),
         )
 
     # Check status is PARTIAL or FAILED, not COMPLETE
@@ -199,6 +188,7 @@ def test_partial_run_never_published(tmp_path):
 
 def test_changed_protocol_or_manifest_rejected_by_lock(tmp_path):
     from evaluation.run_evaluation import dong_bang_quy_trinh
+
     root_dir, protocol_json, manifest_csv = _setup_three_case_fixture(tmp_path)
     lock_dir = tmp_path / "lock_dir"
     dong_bang_quy_trinh(protocol_json, manifest_csv, lock_dir, prior_test_access=False)
@@ -221,12 +211,13 @@ def test_changed_protocol_or_manifest_rejected_by_lock(tmp_path):
             output=output_dir,
             loai_chay="validation_dry_run",
             engine=engine,
-            duong_dan_khoa_chan=lock_file
+            duong_dan_khoa_chan=lock_file,
         )
 
 
 def test_prior_test_access_prevents_independent_label(tmp_path):
     from evaluation.run_evaluation import dong_bang_quy_trinh
+
     root_dir, protocol_json, manifest_csv = _setup_three_case_fixture(tmp_path)
     lock_dir = tmp_path / "lock_dir_prior"
     dong_bang_quy_trinh(protocol_json, manifest_csv, lock_dir, prior_test_access=True)
@@ -243,7 +234,7 @@ def test_prior_test_access_prevents_independent_label(tmp_path):
             output=output_dir,
             loai_chay="independent_test",
             engine=engine,
-            duong_dan_khoa_chan=lock_file
+            duong_dan_khoa_chan=lock_file,
         )
 
 
@@ -262,4 +253,3 @@ def test_independent_test_requires_protocol_lock_before_creating_output(tmp_path
         )
 
     assert not output_dir.exists()
-

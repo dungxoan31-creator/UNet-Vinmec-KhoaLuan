@@ -4,7 +4,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
 const UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export function csrfTokenFromCookie() {
+export function csrfTokenTuCookie() {
   const cookieString = globalThis.document?.cookie;
   if (typeof cookieString !== "string") return null;
   for (const item of cookieString.split(";")) {
@@ -21,7 +21,7 @@ export function csrfTokenFromCookie() {
 
 export function cookieSessionHeaders(method = "GET") {
   const headers = { "X-Auth-Mode": "cookie" };
-  const csrf = csrfTokenFromCookie();
+  const csrf = csrfTokenTuCookie();
   if (!SAFE_METHODS.has(String(method).toUpperCase()) && csrf)
     headers["X-CSRF-Token"] = csrf;
   return headers;
@@ -137,15 +137,26 @@ export async function request(
       error.retryAfter = r.headers.get("Retry-After");
       throw error;
     }
-    if (!r.ok)
-      throw new ApiError(
-        [404, 405, 501].includes(r.status)
+    if (!r.ok) {
+      if (r.status === 403 && !SAFE_METHODS.has(method.toUpperCase()) && state.editing?.allowed) {
+        state.editing.allowed = false;
+        window.dispatchEvent(new CustomEvent("ova:lease-lost"));
+      }
+      // A 404 carrying the server's own reason (e.g. missing case) is shown as-is; only an
+      // absent route (FastAPI's default "Not Found") or 405/501 reads as an unavailable feature.
+      const routeUnavailable = [405, 501].includes(r.status) ||
+        (r.status === 404 && (typeof data.detail !== "string" || data.detail === "Not Found"));
+      const error = new ApiError(
+        routeUnavailable
           ? "Chức năng này chưa khả dụng trên máy chủ. Vui lòng liên hệ quản trị viên."
           : typeof data.detail === "string"
             ? data.detail
             : `Yêu cầu thất bại (${r.status}).`,
         r.status,
       );
+      error.modelUnavailabilityReason = r.headers.get("X-Model-Unavailability-Reason");
+      throw error;
+    }
     return data;
   });
 }
@@ -186,7 +197,7 @@ export async function protectedImage(duongDan, timeoutMs = DEFAULT_REQUEST_TIMEO
   );
 }
 
-export function uploadFile(
+export function taiLenTep(
   tep,
   studyId,
   side,
@@ -265,3 +276,9 @@ export function uploadFile(
     xhr.send(form);
   });
 }
+
+export const LoiApi = ApiError;
+export const tieuDePhienCookie = cookieSessionHeaders;
+export const guiYeuCauApi = request;
+export const taiLenTepAnh = taiLenTep;
+export const uploadImage = taiLenTep;

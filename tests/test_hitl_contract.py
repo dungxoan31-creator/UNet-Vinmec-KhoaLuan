@@ -54,12 +54,13 @@ def test_unavailable_report_endpoint_does_not_validate_unused_payload_shape():
     assert phan_hoi.status_code == 501
 
 
-def test_review_requires_prediction_id():
-    with pytest.raises(ValidationError):
-        DoctorReviewRequest(
-            image_id="image-1",
-            verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [512 * 512]},
-        )
+def test_manual_review_allows_no_prediction_without_inventing_an_id():
+    review = DoctorReviewRequest(
+        image_id="image-1",
+        doctor_action="MODIFIED",
+        verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [512 * 512]},
+    )
+    assert review.prediction_id is None
 
 
 def test_v1_confirmation_reuses_mask_validation():
@@ -78,7 +79,7 @@ def test_baseline_threshold_keeps_small_regions():
 
     engine = InferenceEngine.__new__(InferenceEngine)
     engine.threshold = 0.5
-    engine.architecture_name = "Standard U-Net (Baseline)"
+    engine.ten_kien_truc = "Standard U-Net (Baseline)"
     probability = np.zeros((16, 16), dtype=np.float32)
     probability[2, 3] = 0.8
     du_doan = engine.post_process_mask(probability)
@@ -91,7 +92,7 @@ def test_admin_overview_has_no_fabricated_benchmark():
 
     registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {}
-    registry.primary_model_key = "attention_unet"
+    registry.khoa_mo_hinh_chinh = "attention_unet"
     registry.ensemble_enabled = False
     overview = registry.get_admin_overview()
     assert overview["active_primary_model"] is None
@@ -108,7 +109,7 @@ def test_admin_overview_reports_loaded_architecture_not_internal_key(monkeypatch
     monkeypatch.setattr(adapter, "is_loaded", True)
     assert adapter.is_loaded
     overview = model_registry.get_admin_overview()
-    actual_architecture = adapter.engine.architecture_name
+    actual_architecture = adapter.engine.ten_kien_truc
     assert overview["active_primary_model"] == actual_architecture
     assert overview["fallback_model"] == actual_architecture
     assert overview["registered_models"][0]["name"] == actual_architecture
@@ -135,7 +136,7 @@ def test_deployed_baseline_uses_one_forward_pass_without_prediction_overrides():
     engine = InferenceEngine.__new__(InferenceEngine)
     engine.device = "cpu"
     engine.threshold = 0.5
-    engine.architecture_name = "Standard U-Net (Baseline)"
+    engine.ten_kien_truc = "Standard U-Net (Baseline)"
     engine.model = ConstantModel()
     engine.morph_extractor = EmptyMorphology()
     engine.model_checksum = "test"
@@ -153,7 +154,15 @@ def test_dashboard_counts_only_database_records():
     from sqlalchemy.orm import Session
 
     from backend.app.routers.health import get_dashboard_statistics
-    from backend.db.database import Base, ImageModel, PatientModel, ReviewModel, StudyModel
+    from backend.db.database import (
+        Base,
+        ImageModel,
+        PatientModel,
+        PredictionModel,
+        ReviewModel,
+        StudyModel,
+        UserModel,
+    )
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -162,6 +171,7 @@ def test_dashboard_counts_only_database_records():
         assert empty["total_cases_received"] == 0
         assert empty["doctor_approved_cases"] == 0
         db.add(PatientModel(id="patient-1", anonymized_pid="test-patient"))
+        db.add(UserModel(id="doc-1", username="doctor-1", full_name="Doctor", role="DOCTOR"))
         study = StudyModel(id="study-1", patient_id="patient-1", study_date="2026-09-29")
         db.add(study)
         db.commit()
@@ -170,10 +180,17 @@ def test_dashboard_counts_only_database_records():
         assert one_case["pending_evaluation_cases"] == 1
         study.status = "REVIEWED"
         db.add(ImageModel(id="image-1", study_id="study-1", filename="sample.png", raw_path="sample.png"))
+        # ACCEPTED_RAW is only valid against a stored AI prediction.
+        db.add(
+            PredictionModel(
+                id="prediction-1", image_id="image-1", raw_mask_rle={"counts": [512 * 512]}, measurements={}
+            )
+        )
         db.add(
             ReviewModel(
                 id="review-1",
                 image_id="image-1",
+                prediction_id="prediction-1",
                 doctor_id="UNVERIFIED_REVIEWER",
                 doctor_action="ACCEPTED_RAW",
                 verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [512 * 512]},
@@ -188,6 +205,14 @@ def test_dashboard_counts_only_database_records():
         assert simulated["ai_consensus_rate_pct"] is None
         assert simulated["average_review_time_seconds"] is None
         db.get(ReviewModel, "review-1").is_official_ground_truth = True
+        db.commit()
+        # The flag alone (e.g. seeded data) is not official ground truth without a recorded confirmer.
+        flag_only = get_dashboard_statistics(db)
+        assert flag_only["ground_truth_confirmed"] == 0
+        assert flag_only["doctor_approved_cases"] == 0
+        review = db.get(ReviewModel, "review-1")
+        review.ground_truth_confirmed_by = "doc-1"
+        review.ground_truth_mask_sha256 = "0" * 64
         db.commit()
         official_fixture = get_dashboard_statistics(db)
         assert official_fixture["doctor_approved_cases"] == 1
@@ -228,7 +253,9 @@ def test_predict_rejects_missing_checkpoint(monkeypatch):
             return self
 
         def first(self):
-            return SimpleNamespace(raw_path="unused", filename="image.png", study_id="study-1", facility_id="FAC-DEFAULT-TEST")
+            return SimpleNamespace(
+                raw_path="unused", filename="image.png", study_id="study-1", facility_id="FAC-DEFAULT-TEST"
+            )
 
         def scalar(self):
             return "PENDING"

@@ -10,10 +10,10 @@ from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import get_dataloaders
 from ai_training.train_baseline_unet import (
-    tinh_batch_dice,
     compute_batch_metrics,
-    load_initial_checkpoint,
     huan_luyen_baseline,
+    load_initial_checkpoint,
+    tinh_batch_dice,
 )
 from scripts.prepare_vinmec import prepare_splits
 from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
@@ -34,21 +34,25 @@ def _ghi_tap_chia_benh_nhan_da_xac_minh(thu_muc_tap_chia):
                 fieldnames=("case_id", "patient_id", "image_path", "mask_path", "image_sha256", "mask_sha256"),
             )
             writer.writeheader()
-            writer.writerow({
-                "case_id": f"case-{split}",
-                "patient_id": f"patient-{split}",
-                "image_path": str(duong_dan_anh),
-                "mask_path": str(duong_dan_mat_na),
-                "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
-                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
-            })
+            writer.writerow(
+                {
+                    "case_id": f"case-{split}",
+                    "patient_id": f"patient-{split}",
+                    "image_path": str(duong_dan_anh),
+                    "mask_path": str(duong_dan_mat_na),
+                    "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
+                    "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
+                }
+            )
         counts[split] = 1
     (thu_muc_tap_chia / "manifest.json").write_text(
-        json.dumps({
-            "patient_ids_verified": True,
-            "source_patient_identity_verified": True,
-            "split_counts": counts,
-        }),
+        json.dumps(
+            {
+                "patient_ids_verified": True,
+                "source_patient_identity_verified": True,
+                "split_counts": counts,
+            }
+        ),
         encoding="utf-8",
     )
     gan_kem_bang_chung_dinh_danh_nguon(thu_muc_tap_chia)
@@ -115,6 +119,7 @@ def test_training_persists_metrics_and_configuration_each_epoch(tmp_path, monkey
     ]
     loader = DataLoader(samples, batch_size=2)
     monkeypatch.setattr("ai_training.train_baseline_unet.get_train_val_dataloaders", lambda **kwargs: (loader, loader))
+
     def tiny_model(**kwargs):
         mo_hinh = torch.nn.Conv2d(1, 1, 1)
         with torch.no_grad():
@@ -123,7 +128,9 @@ def test_training_persists_metrics_and_configuration_each_epoch(tmp_path, monkey
         return mo_hinh
 
     monkeypatch.setattr("ai_training.train_baseline_unet.StandardUNet", tiny_model)
-    checkpoint = huan_luyen_baseline(epochs=2, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), seed=17, patience=8, splits_dir=str(split_dir))
+    checkpoint = huan_luyen_baseline(
+        epochs=2, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), seed=17, patience=8, splits_dir=str(split_dir)
+    )
     assert torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert torch.load(tmp_path / "baseline_unet_last.pth", map_location="cpu", weights_only=True)
     lich_su = json.loads((tmp_path / "vinmec_unet_best_history.json").read_text())
@@ -158,7 +165,10 @@ def test_amp_gradient_overflow_skips_update_instead_of_crashing(tmp_path, monkey
 
     monkeypatch.setattr("ai_training.train_baseline_unet.StandardUNet", tiny_model)
     scaler_type = torch.amp.GradScaler
-    monkeypatch.setattr("ai_training.train_baseline_unet.torch.amp.GradScaler", lambda device, enabled: scaler_type(device, enabled=enabled, init_scale=2.0**30))
+    monkeypatch.setattr(
+        "ai_training.train_baseline_unet.torch.amp.GradScaler",
+        lambda device, enabled: scaler_type(device, enabled=enabled, init_scale=2.0**30),
+    )
     schedulers = []
     cosine_annealing_lr = torch.optim.lr_scheduler.CosineAnnealingLR
 
@@ -168,7 +178,9 @@ def test_amp_gradient_overflow_skips_update_instead_of_crashing(tmp_path, monkey
         return scheduler
 
     monkeypatch.setattr(baseline_unet, "CosineAnnealingLR", create_scheduler)
-    checkpoint = huan_luyen_baseline(epochs=1, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), splits_dir=str(split_dir))
+    checkpoint = huan_luyen_baseline(
+        epochs=1, kich_thuoc_batch=2, thu_muc_checkpoint=str(tmp_path), splits_dir=str(split_dir)
+    )
     lich_su = json.loads((tmp_path / "vinmec_unet_best_history.json").read_text())
     assert lich_su[0]["amp_skipped_steps"] == 1
     assert schedulers[0].last_epoch == 0

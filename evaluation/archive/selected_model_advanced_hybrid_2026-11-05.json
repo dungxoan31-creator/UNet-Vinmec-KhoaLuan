@@ -9,7 +9,7 @@
   "horizontal_flip_tta": true,
   "decoder_attention_type": "scse",
   "loss_function": "AdvancedHybridLoss(0.5 FocalTversky + 0.3 SoftDice + 0.2 BCE)",
-  "pretraining_source": "MMOTU 2D Ovarian Ultrasound (1000 pairs, zero-shot transfer)",
+  "pretraining_source": "VINMEC 2D Ovarian Ultrasound (1000 pairs, zero-shot transfer)",
   "input_normalization": {
     "mean": 0.449,
     "std": 0.226

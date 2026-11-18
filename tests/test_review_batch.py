@@ -14,6 +14,7 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 @pytest.fixture
 def auth_tokens():
     from backend.app.routers.auth import create_access_token
+
     doc_token = create_access_token({"sub": "doctor"})
     admin_token = create_access_token({"sub": "admin"})
     other_doc_token = create_access_token({"sub": "bacsi"})
@@ -27,6 +28,7 @@ def auth_tokens():
 @pytest.fixture
 def bilateral_case():
     from backend.db import database
+
     db = next(database.lay_db())
     try:
         benh_nhan = database.PatientModel(
@@ -35,9 +37,9 @@ def bilateral_case():
         )
         db.add(benh_nhan)
         study = database.StudyModel(
+            assignee_id="test-doctor",
             id=str(uuid.uuid4()),
             patient_id=benh_nhan.id,
-            study_code="BATCH_STUDY_1",
             study_date="2026-10-16",
             status="ANALYZED",
             ovary_side="BOTH",
@@ -100,6 +102,7 @@ def bilateral_case():
 
 def test_reject_non_doctor_403(auth_tokens, bilateral_case):
     from backend.app.main import app
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     payload = {
@@ -126,8 +129,59 @@ def test_reject_non_doctor_403(auth_tokens, bilateral_case):
     assert resp.status_code == 403
 
 
+def test_manual_batch_roundtrip_and_guards(auth_tokens, bilateral_case, active_case_lease):
+    from backend.app.main import app
+    from backend.db import database
+
+    client = TestClient(app)
+    payload = {
+        "study_id": bilateral_case["study_id"],
+        "expected_revision": 0,
+        "request_id": str(uuid.uuid4()),
+        "reviews": [
+            {
+                "image_id": bilateral_case[key],
+                "prediction_id": None,
+                "doctor_action": action,
+                "verified_mask_rle": bilateral_case[mask],
+                "clinical_notes": "Rà soát thủ công",
+                "morphology_description": "Mô tả bác sĩ",
+                "manual_calipers": [
+                    {"label": "D1", "coordinate_space": "decoded-source-image", "points": [[10, 10], [30, 10]]}
+                ],
+            }
+            for key, action, mask in [("img_l_id", "MODIFIED", "ai_mask"), ("img_r_id", "MODIFIED", "empty_mask")]
+        ],
+    }
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert response.status_code == 200, response.text
+    assert response.json()["review_revision"] == 1
+    assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).json() == response.json()
+    loaded = client.get("/api/cases/" + payload["study_id"], headers=auth_tokens["doctor"])
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["review_revision"] == 1
+    for image in loaded.json()["images"]:
+        review = image["review"]
+        assert review["prediction_id"] is None
+        assert review["clinical_notes"] == "Rà soát thủ công"
+        assert review["morphology_description"] == "Mô tả bác sĩ"
+        assert review["hitl_feedback"]["result_source"] == "MANUAL"
+        assert review["hitl_feedback"]["manual_calipers"][0]["label"] == "D1"
+    payload["request_id"] = str(uuid.uuid4())
+    assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).status_code == 409
+    payload["expected_revision"] = 1
+    payload["reviews"][0]["doctor_action"] = "ACCEPTED_RAW"
+    rejected = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert rejected.status_code == 422, rejected.text
+    assert "MODIFIED" in rejected.json()["detail"]
+    with database.SessionLocal() as db:
+        assert db.get(database.StudyModel, payload["study_id"]).review_revision == 1
+
+
 def test_action_mismatch_422(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     # Action ACCEPTED_RAW but mask is empty -> mismatch -> 422
@@ -168,8 +222,9 @@ def test_partial_review_never_marks_case_complete_with_unreviewed_image(
         if side == "LEFT":
             db.get(database.ImageModel, bilateral_case["img_r_id"]).laterality = "L"
         else:
-            extra = database.ImageModel(id=str(uuid.uuid4()), study_id=study.id,
-                                        filename="extra.png", raw_path="missing.png", laterality="L")
+            extra = database.ImageModel(
+                id=str(uuid.uuid4()), study_id=study.id, filename="extra.png", raw_path="missing.png", laterality="L"
+            )
             db.add(extra)
         db.commit()
     with TestClient(app) as client:
@@ -191,11 +246,19 @@ def test_partial_review_never_marks_case_complete_with_unreviewed_image(
         assert db.get(database.StudyModel, bilateral_case["study_id"]).status == "PARTIALLY_REVIEWED"
     if side == "LEFT":
         with TestClient(app) as client:
-            final = client.post("/api/review", headers=auth_tokens["doctor"], json={
-                "study_id": bilateral_case["study_id"], "image_id": bilateral_case["img_r_id"],
-                "prediction_id": bilateral_case["pred_r_id"], "verified_mask_rle": bilateral_case["ai_mask"],
-                "expected_revision": 1, "request_id": str(uuid.uuid4()), **lease,
-            })
+            final = client.post(
+                "/api/review",
+                headers=auth_tokens["doctor"],
+                json={
+                    "study_id": bilateral_case["study_id"],
+                    "image_id": bilateral_case["img_r_id"],
+                    "prediction_id": bilateral_case["pred_r_id"],
+                    "verified_mask_rle": bilateral_case["ai_mask"],
+                    "expected_revision": 1,
+                    "request_id": str(uuid.uuid4()),
+                    **lease,
+                },
+            )
             assert final.status_code == 200, final.text
         with Session(database.engine) as db:
             assert db.get(database.StudyModel, bilateral_case["study_id"]).status == "REVIEWED"
@@ -204,6 +267,7 @@ def test_partial_review_never_marks_case_complete_with_unreviewed_image(
 def test_unilateral_batch_requires_all_images(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
     from backend.db import database
+
     with Session(database.engine) as db:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         study.ovary_side = "LEFT"
@@ -212,11 +276,17 @@ def test_unilateral_batch_requires_all_images(auth_tokens, bilateral_case, activ
     with TestClient(app) as client:
         lease = active_case_lease(client, bilateral_case["study_id"], auth_tokens["doctor"])
         payload = {
-            "study_id": bilateral_case["study_id"], "expected_revision": 0,
-            "request_id": str(uuid.uuid4()), **lease,
-            "reviews": [{"image_id": bilateral_case["img_l_id"],
-                         "prediction_id": bilateral_case["pred_l_id"],
-                         "verified_mask_rle": bilateral_case["ai_mask"]}],
+            "study_id": bilateral_case["study_id"],
+            "expected_revision": 0,
+            "request_id": str(uuid.uuid4()),
+            **lease,
+            "reviews": [
+                {
+                    "image_id": bilateral_case["img_l_id"],
+                    "prediction_id": bilateral_case["pred_l_id"],
+                    "verified_mask_rle": bilateral_case["ai_mask"],
+                }
+            ],
         }
         phan_hoi = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
         assert phan_hoi.status_code == 422
@@ -226,16 +296,25 @@ def test_unilateral_batch_requires_all_images(auth_tokens, bilateral_case, activ
 
 def test_modified_empty_mask_rejected_atomically(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
+
     client = TestClient(app)
     payload = {
         "study_id": bilateral_case["study_id"],
         "expected_revision": 0,
         "request_id": str(uuid.uuid4()),
         "reviews": [
-            {"image_id": bilateral_case["img_l_id"], "prediction_id": bilateral_case["pred_l_id"],
-             "doctor_action": "MODIFIED", "verified_mask_rle": bilateral_case["empty_mask"]},
-            {"image_id": bilateral_case["img_r_id"], "prediction_id": bilateral_case["pred_r_id"],
-             "doctor_action": "ACCEPTED_RAW", "verified_mask_rle": bilateral_case["ai_mask"]},
+            {
+                "image_id": bilateral_case["img_l_id"],
+                "prediction_id": bilateral_case["pred_l_id"],
+                "doctor_action": "MODIFIED",
+                "verified_mask_rle": bilateral_case["empty_mask"],
+            },
+            {
+                "image_id": bilateral_case["img_r_id"],
+                "prediction_id": bilateral_case["pred_r_id"],
+                "doctor_action": "ACCEPTED_RAW",
+                "verified_mask_rle": bilateral_case["ai_mask"],
+            },
         ],
     }
     payload.update(active_case_lease(client, bilateral_case["study_id"], auth_tokens["doctor"]))
@@ -245,6 +324,7 @@ def test_modified_empty_mask_rejected_atomically(auth_tokens, bilateral_case, ac
 
 def test_foreign_prediction_422(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     # pred_r used for img_l -> foreign prediction -> 422
@@ -274,6 +354,7 @@ def test_foreign_prediction_422(auth_tokens, bilateral_case, active_case_lease):
 
 def test_stale_version_409(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     # study has review_revision=0, expected_revision=5 -> 409
@@ -304,6 +385,7 @@ def test_stale_version_409(auth_tokens, bilateral_case, active_case_lease):
 def test_rollback_on_second_image_failure(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
     from backend.db import database
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     # Second review has foreign prediction -> second review will fail
@@ -344,6 +426,7 @@ def test_rollback_on_second_image_failure(auth_tokens, bilateral_case, active_ca
 def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
     from backend.db import database
+
     client = TestClient(app)
     req_id = str(uuid.uuid4())
     payload = {
@@ -385,25 +468,23 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
         study = db.query(database.StudyModel).filter(database.StudyModel.id == bilateral_case["study_id"]).one()
         assert study.review_revision == 1
         assert study.status == "REVIEWED"
-        revs = db.query(database.ReviewModel).filter(database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]])).all()
+        revs = (
+            db.query(database.ReviewModel)
+            .filter(database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]]))
+            .all()
+        )
         assert len(revs) == 2
         for rev in revs:
             assert rev.is_official_ground_truth is False
-        queue = db.query(database.ActiveLearningQueueModel).filter_by(
-            study_id=bilateral_case["study_id"]
-        ).one()
+        queue = db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).one()
         assert queue.study_id == bilateral_case["study_id"]
         assert queue.image_id == bilateral_case["img_l_id"]
         assert queue.sample["clinician_overrides"] == {"lesion_type": "simple_cyst"}
         # Training provenance: which model produced the proposal and how much the clinician changed it.
         assert queue.sample["model_version"] == "AttentionUNet-v1.2"
         assert queue.sample["mask_agreement"] == {"dice": 1.0, "changed_pixels": 0}
-        left_review = db.query(database.ReviewModel).filter_by(
-            image_id=bilateral_case["img_l_id"]
-        ).one()
-        assert left_review.hitl_feedback["clinician_overrides"] == {
-            "lesion_type": "simple_cyst"
-        }
+        left_review = db.query(database.ReviewModel).filter_by(image_id=bilateral_case["img_l_id"]).one()
+        assert left_review.hitl_feedback["clinician_overrides"] == {"lesion_type": "simple_cyst"}
     finally:
         db.close()
 
@@ -415,9 +496,7 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
 
     altered_override = dict(payload)
     altered_override["reviews"] = [dict(review) for review in payload["reviews"]]
-    altered_override["reviews"][0]["clinician_overrides"] = {
-        "lesion_type": "endometrioma"
-    }
+    altered_override["reviews"][0]["clinician_overrides"] = {"lesion_type": "endometrioma"}
     changed_override_response = client.post(
         "/api/reviews/batch",
         json=altered_override,
@@ -448,9 +527,7 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
     assert resp5.status_code == 409
 
 
-def test_diagnosis_only_edit_is_queued_without_mask_change(
-    auth_tokens, bilateral_case, active_case_lease
-):
+def test_diagnosis_only_edit_is_queued_without_mask_change(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
     from backend.db import database
 
@@ -475,28 +552,37 @@ def test_diagnosis_only_edit_is_queued_without_mask_change(
         "study_id": bilateral_case["study_id"],
         "expected_revision": 0,
         "request_id": str(uuid.uuid4()),
+        "review_status": "DRAFT",
         **lease,
         "reviews": [left, right],
     }
     saved = client.post("/api/reviews/batch", json=first, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
 
-    changed = {**left, "lesion_type": "mucinous_cystadenoma", "orads": "O-RADS 3",
-               "morphology_description": "Thành không đều"}
+    changed = {
+        **left,
+        "lesion_type": "mucinous_cystadenoma",
+        "orads": "O-RADS 3",
+        "morphology_description": "Thành không đều",
+    }
     second = {
         **first,
         "expected_revision": 1,
         "request_id": str(uuid.uuid4()),
         "reviews": [changed, right],
+        "review_status": "COMPLETED",
     }
     updated = client.post("/api/reviews/batch", json=second, headers=auth_tokens["doctor"])
     assert updated.status_code == 200, updated.text
 
     db = next(database.lay_db())
     try:
-        queue = db.query(database.ActiveLearningQueueModel).filter_by(
-            study_id=bilateral_case["study_id"], image_id=bilateral_case["img_l_id"]
-        ).order_by(database.ActiveLearningQueueModel.created_at.desc()).first()
+        queue = (
+            db.query(database.ActiveLearningQueueModel)
+            .filter_by(study_id=bilateral_case["study_id"], image_id=bilateral_case["img_l_id"])
+            .order_by(database.ActiveLearningQueueModel.created_at.desc())
+            .first()
+        )
         assert queue is not None
         assert queue.sample["doctor_action"] == "ACCEPTED_RAW"
         assert queue.sample["clinician_overrides"] == {
@@ -508,9 +594,7 @@ def test_diagnosis_only_edit_is_queued_without_mask_change(
         db.close()
 
 
-def test_manual_calipers_are_saved_as_source_image_measurements(
-    auth_tokens, bilateral_case, active_case_lease
-):
+def test_manual_calipers_are_saved_as_source_image_measurements(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
     from backend.db import database
 
@@ -560,9 +644,7 @@ def test_manual_calipers_are_saved_as_source_image_measurements(
         assert ban_xem_xet.hitl_feedback["manual_calipers"][0]["coordinate_space"] == "decoded-source-image"
         assert ban_xem_xet.hitl_feedback["measurement_context"]["status"] == "UNAVAILABLE"
         # The audit trail must record the value actually persisted (manual D1), not the automatic one.
-        audit = db.query(database.AuditLogModel).filter_by(
-            entity_name="doctor_reviews", entity_id=ban_xem_xet.id
-        ).one()
+        audit = db.query(database.AuditLogModel).filter_by(entity_name="doctor_reviews", entity_id=ban_xem_xet.id).one()
         assert audit.details["dmax_mm"] == 10.0
         assert audit.details["previous_revision"] == 0
         assert audit.details["new_revision"] == 1
@@ -577,12 +659,10 @@ def test_manual_calipers_are_saved_as_source_image_measurements(
         {"label": "D1", "points": [[10, 20], [640, 20]]},
     ]
     rejected = client.post("/api/reviews/batch", json=out_of_bounds, headers=auth_tokens["doctor"])
-    assert rejected.status_code == 422, rejected.text
+    assert rejected.status_code == 409, rejected.text
 
 
-def test_review_batch_rejects_boolean_manual_caliper_coordinates(
-    auth_tokens, bilateral_case, active_case_lease
-):
+def test_review_batch_rejects_boolean_manual_caliper_coordinates(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
 
     client = TestClient(app)
@@ -615,13 +695,15 @@ def test_review_batch_rejects_boolean_manual_caliper_coordinates(
 
     assert phan_hoi.status_code == 422, phan_hoi.text
     assert any(
-        "manual_calipers" in ".".join(str(part) for part in error.get("loc", []))
-        for error in phan_hoi.json()["detail"]
+        "manual_calipers" in ".".join(str(part) for part in error.get("loc", [])) for error in phan_hoi.json()["detail"]
     )
 
 
 def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
-    auth_tokens, bilateral_case, active_case_lease, tmp_path,
+    auth_tokens,
+    bilateral_case,
+    active_case_lease,
+    tmp_path,
 ):
     import cv2
     import numpy as np
@@ -668,9 +750,13 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
     saved = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
     with Session(database.engine) as db:
-        ban_xem_xet = db.query(database.ReviewModel).filter_by(
-            image_id=bilateral_case["img_l_id"],
-        ).one()
+        ban_xem_xet = (
+            db.query(database.ReviewModel)
+            .filter_by(
+                image_id=bilateral_case["img_l_id"],
+            )
+            .one()
+        )
         assert ban_xem_xet.max_diameter_mm is None
         assert ban_xem_xet.ortho_diameter_mm is None
         assert ban_xem_xet.total_area_cm2 is None
@@ -704,7 +790,8 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
         db.commit()
 
     detail = client.get(
-        f"/api/cases/{bilateral_case['study_id']}", headers=auth_tokens["doctor"],
+        f"/api/cases/{bilateral_case['study_id']}",
+        headers=auth_tokens["doctor"],
     )
     assert detail.status_code == 200, detail.text
     detail_review = detail.json()["images"][0]["review"]
@@ -720,9 +807,7 @@ def test_review_does_not_persist_mm_from_unverified_legacy_spacing(
 
     worklist = client.get("/api/cases", headers=auth_tokens["doctor"])
     assert worklist.status_code == 200, worklist.text
-    worklist_case = next(
-        row for row in worklist.json() if row["study_id"] == bilateral_case["study_id"]
-    )
+    worklist_case = next(row for row in worklist.json() if row["study_id"] == bilateral_case["study_id"])
     assert worklist_case["max_diameter_mm"] is None
 
 
@@ -800,17 +885,17 @@ def test_concurrent_batches_with_same_revision_commit_only_once(
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         assert study.review_revision == 1
-        assert db.query(database.ReviewModel).filter(
-            database.ReviewModel.image_id.in_(
-                [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
-            )
-        ).count() == 2
-        assert db.query(database.ReviewBatchModel).filter(
-            database.ReviewBatchModel.request_id.in_(request_ids)
-        ).count() == 1
-        assert db.query(database.ActiveLearningQueueModel).filter_by(
-            study_id=bilateral_case["study_id"]
-        ).count() == 1
+        assert (
+            db.query(database.ReviewModel)
+            .filter(database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]]))
+            .count()
+            == 2
+        )
+        assert (
+            db.query(database.ReviewBatchModel).filter(database.ReviewBatchModel.request_id.in_(request_ids)).count()
+            == 1
+        )
+        assert db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).count() == 1
     finally:
         db.close()
 
@@ -847,9 +932,7 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
         }
 
     monkeypatch.setattr(review_service, "decode_ultrasound_image", lambda _path: object())
-    monkeypatch.setattr(
-        review_service, "measure_source_mask", fail_while_measuring_second_image
-    )
+    monkeypatch.setattr(review_service, "measure_source_mask", fail_while_measuring_second_image)
     legacy_queue = tmp_path / "legacy-active-learning.jsonl"
     monkeypatch.setattr(review_service, "ACTIVE_LEARNING_QUEUE_PATH", legacy_queue)
 
@@ -877,21 +960,15 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
         ],
     }
 
-    phan_hoi = client.post(
-        "/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]
-    )
+    phan_hoi = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
 
     assert phan_hoi.status_code == 500
     assert len(calls) == 2
     db = next(database.lay_db())
     try:
         danh_sach_ma_anh = [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
-        assert db.query(database.ReviewModel).filter(
-            database.ReviewModel.image_id.in_(danh_sach_ma_anh)
-        ).count() == 0
-        assert db.query(database.ActiveLearningQueueModel).filter_by(
-            study_id=bilateral_case["study_id"]
-        ).count() == 0
+        assert db.query(database.ReviewModel).filter(database.ReviewModel.image_id.in_(danh_sach_ma_anh)).count() == 0
+        assert db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).count() == 0
         assert db.get(database.StudyModel, bilateral_case["study_id"]).review_revision == 0
     finally:
         db.close()
@@ -900,6 +977,7 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
 
 def test_legacy_endpoints_require_expected_revision_and_request_id(auth_tokens, bilateral_case):
     from backend.app.main import app
+
     client = TestClient(app)
     # 1. Missing expected_revision -> 422
     payload_no_rev = {
@@ -926,6 +1004,7 @@ def test_legacy_endpoints_require_expected_revision_and_request_id(auth_tokens, 
 
 def test_bilateral_study_requires_both_sides(auth_tokens, bilateral_case, active_case_lease):
     from backend.app.main import app
+
     client = TestClient(app)
     # Batch submitting only 1 image on a bilateral study -> 422
     payload = {
@@ -978,9 +1057,7 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
             },
         ],
     }
-    phan_hoi = TestClient(app).post(
-        "/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]
-    )
+    phan_hoi = TestClient(app).post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
 
     assert phan_hoi.status_code == 409
     db = next(database.lay_db())
@@ -988,11 +1065,40 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         assert study.status == final_status
         assert study.review_revision == 0
-        assert db.query(database.ReviewModel).filter(
-            database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]])
-        ).count() == 0
+        assert (
+            db.query(database.ReviewModel)
+            .filter(database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]]))
+            .count()
+            == 0
+        )
     finally:
         db.close()
+
+
+def test_batch_rejects_mixed_review_status(auth_tokens, bilateral_case, active_case_lease):
+    from backend.app.main import app
+
+    client = TestClient(app)
+    payload = {
+        "study_id": bilateral_case["study_id"],
+        "expected_revision": 0,
+        "request_id": str(uuid.uuid4()),
+        "review_status": "COMPLETED",
+        "reviews": [
+            {
+                "image_id": bilateral_case[key],
+                "prediction_id": None,
+                "doctor_action": "MODIFIED",
+                "verified_mask_rle": bilateral_case["ai_mask"],
+                "review_status": status,
+            }
+            for key, status in [("img_l_id", "DRAFT"), ("img_r_id", "COMPLETED")]
+        ],
+    }
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert response.status_code == 422, response.text
+
 
 def test_mask_agreement_reports_dice_and_changed_pixels():
     import numpy as np

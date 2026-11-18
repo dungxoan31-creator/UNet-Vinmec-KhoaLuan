@@ -1,0 +1,164 @@
+[
+  {
+    "step": 10,
+    "loss": 0.13773182034492493,
+    "elapsed_seconds": 4.33,
+    "dice": 0.8487540304499157,
+    "iou": 0.7372482101124013,
+    "predicted_region_count": 13,
+    "reference_region_count": 12
+  },
+  {
+    "step": 20,
+    "loss": 0.0896967202425003,
+    "elapsed_seconds": 6.57,
+    "dice": 0.8912180403366683,
+    "iou": 0.8037811515325122,
+    "predicted_region_count": 14,
+    "reference_region_count": 12
+  },
+  {
+    "step": 30,
+    "loss": 0.062232982367277145,
+    "elapsed_seconds": 8.72,
+    "dice": 0.9353497318090698,
+    "iou": 0.8785511634712027,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 40,
+    "loss": 0.043627336621284485,
+    "elapsed_seconds": 10.87,
+    "dice": 0.95176485971275,
+    "iou": 0.9079688546330703,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 50,
+    "loss": 0.029215585440397263,
+    "elapsed_seconds": 13.14,
+    "dice": 0.9606219529706186,
+    "iou": 0.9242276722277775,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 60,
+    "loss": 0.022462058812379837,
+    "elapsed_seconds": 15.64,
+    "dice": 0.9645655270655271,
+    "iou": 0.9315563198624247,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 70,
+    "loss": 0.0197699386626482,
+    "elapsed_seconds": 18.16,
+    "dice": 0.9661229961458974,
+    "iou": 0.9344660849833869,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 80,
+    "loss": 0.018421536311507225,
+    "elapsed_seconds": 20.67,
+    "dice": 0.9672222600176883,
+    "iou": 0.9365250843170321,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 90,
+    "loss": 0.015278009697794914,
+    "elapsed_seconds": 23.22,
+    "dice": 0.9697589138346582,
+    "iou": 0.9412931855049537,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 100,
+    "loss": 0.012888889759778976,
+    "elapsed_seconds": 25.71,
+    "dice": 0.969985687715635,
+    "iou": 0.941720591789061,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 110,
+    "loss": 0.010976355522871017,
+    "elapsed_seconds": 28.0,
+    "dice": 0.9703265136989668,
+    "iou": 0.9423633089599476,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 120,
+    "loss": 0.011655120179057121,
+    "elapsed_seconds": 30.53,
+    "dice": 0.971631748505744,
+    "iou": 0.9448286127988957,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 130,
+    "loss": 0.008497660979628563,
+    "elapsed_seconds": 33.07,
+    "dice": 0.9705522988426848,
+    "iou": 0.9427893206731923,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 140,
+    "loss": 0.01163524854928255,
+    "elapsed_seconds": 35.29,
+    "dice": 0.9695993860953334,
+    "iou": 0.9409926323908823,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 150,
+    "loss": 0.008593456819653511,
+    "elapsed_seconds": 37.54,
+    "dice": 0.9715872047782288,
+    "iou": 0.9447443762781186,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 160,
+    "loss": 0.010249109007418156,
+    "elapsed_seconds": 39.76,
+    "dice": 0.9690019783068422,
+    "iou": 0.9398679317691585,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 170,
+    "loss": 0.010710705071687698,
+    "elapsed_seconds": 42.04,
+    "dice": 0.9714162905652267,
+    "iou": 0.9444212285833682,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 180,
+    "loss": 0.006957415957003832,
+    "elapsed_seconds": 44.29,
+    "dice": 0.9710249427709368,
+    "iou": 0.943681711183378,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  }
+]

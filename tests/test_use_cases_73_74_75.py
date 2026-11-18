@@ -78,7 +78,6 @@ def test_setup(tmp_path, monkeypatch):
         # Populate a sample study, image, prediction, review for UC-73
         study = StudyModel(
             id="std-01",
-            study_code="ST-2026-001",
             patient_id="pat-01",
             study_date=datetime.now(UTC).date().isoformat(),
             review_revision=1,
@@ -90,10 +89,12 @@ def test_setup(tmp_path, monkeypatch):
         img_file = tmp_path / "raw_image.jpg"
         import cv2
         import numpy as np
+
         dummy_img = np.zeros((512, 512, 3), dtype=np.uint8)
         cv2.imwrite(str(img_file), dummy_img)
 
         import hashlib
+
         img_sha = hashlib.sha256(img_file.read_bytes()).hexdigest()
 
         anh = ImageModel(
@@ -101,7 +102,7 @@ def test_setup(tmp_path, monkeypatch):
             study_id="std-01",
             filename="raw_image.jpg",
             raw_path=str(img_file),
-            file_hash=img_sha,
+            source_content_sha256=img_sha,
             width=512,
             height=512,
             laterality="L",
@@ -161,6 +162,7 @@ def test_setup(tmp_path, monkeypatch):
 # ==========================================
 # UC-73: Research Export ZIP Policy Tests
 # ==========================================
+
 
 def test_uc73_export_rejected_without_patient_consent(test_setup):
     client = test_setup["client"]
@@ -239,17 +241,24 @@ def test_uc73_export_rejected_when_consent_omitted(test_setup):
 # UC-74: Admin Ground Truth Export Policy Tests
 # ==========================================
 
+
 def test_uc74_export_rejected_for_non_admin_roles(test_setup):
     client = test_setup["client"]
     doc_headers = test_setup["doc_headers"]
     tech_headers = test_setup["tech_headers"]
 
     # DOCTOR must be forbidden
-    resp_doc = client.get("/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true", headers=doc_headers)
+    resp_doc = client.get(
+        "/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true",
+        headers=doc_headers,
+    )
     assert resp_doc.status_code == 403
 
     # TECHNICIAN must be forbidden
-    resp_tech = client.get("/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true", headers=tech_headers)
+    resp_tech = client.get(
+        "/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true",
+        headers=tech_headers,
+    )
     assert resp_tech.status_code == 403
 
 
@@ -281,6 +290,7 @@ def test_uc74_export_fails_closed_even_when_request_self_attests_approval_and_co
 # ==========================================
 # UC-75: Evaluation Images Download Policy Tests
 # ==========================================
+
 
 def test_uc75_anonymous_blocked_from_evaluation_samples(test_setup):
     client = test_setup["client"]

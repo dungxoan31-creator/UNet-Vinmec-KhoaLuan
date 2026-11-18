@@ -36,7 +36,6 @@ def candidate_case():
         study = StudyModel(
             id=study_id,
             patient_id=ma_benh_nhan,
-            study_code=f"CAND_{uuid.uuid4().hex[:8]}",
             study_date="2026-10-25",
             status="ANALYZED",
             ovary_side="BOTH",
@@ -60,22 +59,24 @@ def candidate_case():
             height=512,
         )
         db.add_all([study, image_left, image_right])
-        db.add_all([
-            PredictionModel(
-                id=prediction_left_id,
-                image_id=image_left_id,
-                model_version="CandidateTest-v1",
-                raw_mask_rle=mat_na,
-                measurements={},
-            ),
-            PredictionModel(
-                id=prediction_right_id,
-                image_id=image_right_id,
-                model_version="CandidateTest-v1",
-                raw_mask_rle=mat_na,
-                measurements={},
-            ),
-        ])
+        db.add_all(
+            [
+                PredictionModel(
+                    id=prediction_left_id,
+                    image_id=image_left_id,
+                    model_version="CandidateTest-v1",
+                    raw_mask_rle=mat_na,
+                    measurements={},
+                ),
+                PredictionModel(
+                    id=prediction_right_id,
+                    image_id=image_right_id,
+                    model_version="CandidateTest-v1",
+                    raw_mask_rle=mat_na,
+                    measurements={},
+                ),
+            ]
+        )
         db.commit()
     finally:
         db.close()
@@ -158,9 +159,7 @@ def test_candidate_requires_clinical_access(candidate_case):
     assert denied.status_code == 403
 
 
-def test_candidate_uses_prediction_bound_to_image_and_study(
-    candidate_case, doctor_access, monkeypatch
-):
+def test_candidate_uses_prediction_bound_to_image_and_study(candidate_case, doctor_access, monkeypatch):
     left_mask = np.zeros((512, 512), dtype=np.uint8)
     left_mask[20:24, 30:34] = 1
     right_mask = np.zeros((512, 512), dtype=np.uint8)
@@ -177,7 +176,9 @@ def test_candidate_uses_prediction_bound_to_image_and_study(
 
     from backend.app.config import model_registry
 
-    monkeypatch.setattr(model_registry, "predict", lambda *args, **kwargs: pytest.fail("candidate endpoint reran inference"))
+    monkeypatch.setattr(
+        model_registry, "predict", lambda *args, **kwargs: pytest.fail("candidate endpoint reran inference")
+    )
     with TestClient(app) as client:
         valid = client.post(
             "/api/v1/segment/candidate",
@@ -254,15 +255,10 @@ def test_candidate_missing_or_cross_linked_prediction_is_rejected(candidate_case
         candidate_payload(candidate_case, prediction_id=candidate_case["pred_r_id"]),
     ]
     with TestClient(app) as client:
-        responses = [
-            client.post("/api/v1/segment/candidate", json=body)
-            for body in danh_sach_ca_benh
-        ]
+        responses = [client.post("/api/v1/segment/candidate", json=body) for body in danh_sach_ca_benh]
 
     assert [response.status_code for response in responses] == [404, 404, 404, 404]
-    assert {response.json()["detail"] for response in responses} == {
-        "Candidate source not found."
-    }
+    assert {response.json()["detail"] for response in responses} == {"Candidate source not found."}
 
 
 @pytest.mark.parametrize(

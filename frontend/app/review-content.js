@@ -34,7 +34,9 @@ export function clinicianDiagnosisOverrides(anh) {
 
 export function matchesSubmittedReview(anh, body) {
   return anh.image_id === body.image_id &&
-    anh.prediction?.prediction_id === body.prediction_id &&
+    (anh.manualReview ? null : (anh.prediction?.prediction_id ?? null)) === body.prediction_id &&
+    (anh.disposition || "INCLUDED") === (body.disposition || "INCLUDED") &&
+    (anh.exclusionReason || null) === (body.exclusion_reason || null) &&
     JSON.stringify(encode(anh.mask)) === JSON.stringify(body.verified_mask_rle) &&
     JSON.stringify(anh.manualCalipers || []) === JSON.stringify(body.manual_calipers || []) &&
     (anh.orads || "") === (body.orads || "") &&
@@ -51,7 +53,10 @@ export function isCompleteReviewAck(result, studyId, expectedRevision, bodies) {
     new Set(result.reviews.map(banXemXet => banXemXet.image_id)).size === bodies.length &&
     bodies.every(body => result.reviews.some(banXemXet =>
       typeof banXemXet.review_id === "string" && banXemXet.review_id.length > 0 &&
-      banXemXet.image_id === body.image_id && banXemXet.prediction_id === body.prediction_id &&
+      banXemXet.image_id === body.image_id && (banXemXet.prediction_id ?? null) === (body.prediction_id ?? null) &&
+      (banXemXet.review_status || "COMPLETED") === (body.review_status || "COMPLETED") &&
+      (banXemXet.disposition || "INCLUDED") === (body.disposition || "INCLUDED") &&
+      (banXemXet.exclusion_reason || null) === (body.exclusion_reason || null) &&
       banXemXet.doctor_action === body.doctor_action));
 }
 

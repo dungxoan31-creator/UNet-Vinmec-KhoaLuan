@@ -14,6 +14,7 @@ exclude = [
     "artifacts",
     "audit_fix_logs",
     "evaluation/milestone_3_*",
+    "dataset",
 ]
 
 [tool.ruff.lint]
@@ -30,6 +31,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"backend/app/main.py" = ["E402"]
 "tests/conftest.py" = ["E402"]
 "tests/serve_isolated_app.py" = ["E402"]
 "scripts/export_hitl_sessions.py" = ["E402"]
@@ -40,6 +42,9 @@ ignore = [
 "ai_training/train_classifier_8class.py" = ["E402"]
 "ai_training/train_multi_source_boosted.py" = ["E402"]
 "ai_training/train_full_overfit.py" = ["E402"]
+"ai_training/create_full_training_cohort.py" = ["E402"]
+"ai_training/import_kista_ovarium.py" = ["E402"]
+"ai_training/import_pcos_follicles.py" = ["E402"]
 "scripts/*" = ["E402"]
 "tests/seed_synthetic_signed_prelim_queue.py" = ["E402"]
 

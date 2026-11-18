@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.db.database import PendingFileDeletionModel
 
 
-def enqueue_upload_deletions(db: Session, raw_paths: list[str], upload_root: str | Path) -> list[str]:
+def dua_tep_tai_len_vao_hang_doi_xoa(db: Session, raw_paths: list[str], upload_root: str | Path) -> list[str]:
     """Add in-root uploads to the same transaction as their owning case deletion."""
     root = Path(upload_root).resolve()
     deletion_ids = []
@@ -31,6 +31,10 @@ def enqueue_upload_deletions(db: Session, raw_paths: list[str], upload_root: str
     return deletion_ids
 
 
+# Backward compatibility alias
+enqueue_upload_deletions = dua_tep_tai_len_vao_hang_doi_xoa
+
+
 def _xac_dinh_duong_dan_cho_xu_ly(relative_path: str, goc_tai_len: str | Path) -> Path | None:
     if not relative_path:
         return None
@@ -45,7 +49,7 @@ def _xac_dinh_duong_dan_cho_xu_ly(relative_path: str, goc_tai_len: str | Path) -
     return parent / nguon.name
 
 
-def retry_pending_file_deletions(
+def thu_lai_xoa_tep_cho_xu_ly(
     db: Session,
     goc_tai_len: str | Path,
     deletion_ids: list[str] | None = None,
@@ -70,9 +74,9 @@ def retry_pending_file_deletions(
 
     if completed_ids:
         for pending_id in completed_ids:
-            db.query(PendingFileDeletionModel).filter(
-                PendingFileDeletionModel.id == pending_id
-            ).delete(synchronize_session=False)
+            db.query(PendingFileDeletionModel).filter(PendingFileDeletionModel.id == pending_id).delete(
+                synchronize_session=False
+            )
         try:
             db.commit()
         except Exception:
@@ -84,3 +88,7 @@ def retry_pending_file_deletions(
     if deletion_ids is not None:
         remaining = remaining.filter(PendingFileDeletionModel.id.in_(deletion_ids))
     return remaining.first() is not None
+
+
+# Backward compatibility alias
+retry_pending_file_deletions = thu_lai_xoa_tep_cho_xu_ly

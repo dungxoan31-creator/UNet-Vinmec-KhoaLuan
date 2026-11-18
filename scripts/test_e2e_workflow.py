@@ -205,9 +205,7 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
     assert res_intake.status_code == 200, f"Intake failed: {res_intake.text}"
     case_data = res_intake.json()
     ma_ca_benh = case_data["study_id"]
-    print(
-        f"[Step 2] Case created successfully: ID={ma_ca_benh}, StudyCode={case_data.get('study_code')}, VisitNo={case_data.get('visit_no')}"
-    )
+    print(f"[Step 2] Case created successfully: ID={ma_ca_benh}, VisitNo={case_data.get('visit_no')}")
 
     # Step 3: Upload ultrasound image
     sample_img_path = "data/demo_workspace/uploads/synthetic-demo/synthetic_left.jpg"

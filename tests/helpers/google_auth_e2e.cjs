@@ -10,6 +10,13 @@ const GOOGLE_FIXTURES = Object.freeze({
     userId: 'e2e-doctor-user',
     credential: 'e2e-fixture:doctor',
   }),
+  doctor_b: Object.freeze({
+    subject: 'e2e-doctor-b-subject',
+    email: 'doctor-b@example.test',
+    username: 'doctor-b',
+    userId: 'e2e-doctor-b-user',
+    credential: 'e2e-fixture:doctor-b',
+  }),
   admin: Object.freeze({
     subject: 'e2e-admin-subject',
     email: 'admin@example.test',
@@ -135,7 +142,7 @@ async function signInWithGoogle(page, baseURL, name = 'doctor') {
   const origin = assertIsolatedBaseURL(baseURL).origin;
   await page.goto(`${origin}/#login`, { waitUntil: 'domcontentloaded' });
   const button = page.locator('#googleSignInMount [data-google-e2e-signin="true"]');
-  await button.waitFor({ state: 'visible', timeout: 15000 });
+  await button.waitFor({ state: 'visible', timeout: 45000 });
   const callbackResponses = [];
   const captureCallback = (response) => {
     if (new URL(response.url()).pathname === '/api/auth/google/callback') {

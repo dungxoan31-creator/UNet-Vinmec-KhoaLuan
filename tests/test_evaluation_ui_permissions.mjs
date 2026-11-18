@@ -5,7 +5,7 @@ import {
   availableContexts,
   can,
   role,
-  setActiveContext,
+  datNguCanhDangHoatDong,
   state,
 } from '../frontend/app/state.js';
 
@@ -19,7 +19,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
   };
   try {
     state.user = { id: 'dual-context-user', role: 'ADMIN', roles: ['ADMIN', 'DOCTOR'] };
-    assert.equal(role(), 'Bác sĩ · Quản trị viên');
+    assert.equal(role(), 'Quản trị viên');
     assert.deepEqual(availableContexts(), ['doctor', 'admin']);
     assert.equal(activeContext(), 'doctor');
     assert.equal(can('dashboard'), true);
@@ -28,7 +28,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
     assert.equal(can('evaluation'), false);
     assert.equal(can('admin'), false);
 
-    assert.equal(setActiveContext('admin'), true);
+    assert.equal(datNguCanhDangHoatDong('admin'), true);
     assert.equal(activeContext(), 'admin');
     assert.equal(can('dashboard'), true);
     assert.equal(can('evaluation'), true);
@@ -37,7 +37,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
     assert.equal(can('intake'), false);
     assert.equal(can('notifications'), false);
     assert.equal(can('profile'), true);
-    assert.equal(setActiveContext('invalid'), false);
+    assert.equal(datNguCanhDangHoatDong('invalid'), false);
 
     state.user = { id: 'another-user', role: 'ADMIN', roles: ['ADMIN', 'DOCTOR'] };
     assert.equal(activeContext(), 'doctor');
@@ -69,4 +69,14 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
   state.user = null;
   assert.equal(can('evaluation'), false);
   assert.equal(can('cases'), false);
+});
+
+test('account role labels are fixed and independent of the active UI context', () => {
+  assert.equal(role({ role: 'ADMIN', roles: ['DOCTOR', 'ADMIN'] }), 'Quản trị viên');
+  assert.equal(role({ role: 'DOCTOR', roles: ['DOCTOR'] }), 'Bác sĩ');
+  assert.equal(role({ role: 'ADMIN' }), 'Quản trị viên');
+  assert.equal(role({ role: 'DOCTOR' }), 'Bác sĩ');
+  assert.equal(role({ roles: [] }), null);
+  assert.equal(role({ role: 'UNKNOWN' }), null);
+  assert.equal(role(null), null);
 });

@@ -17,7 +17,6 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
-    VisitModel,
 )
 
 
@@ -126,31 +125,25 @@ def test_create_visit_with_cross_facility_study_returns_generic_404(r5_setup):
     assert resp.json()["detail"] == "Không tìm thấy ca khám."
 
 
-def test_create_visit_status_locked_synchronizes_is_locked(r5_setup):
+def test_create_visit_rejects_prelocked_case(r5_setup):
     client = r5_setup["client"]
     token_a = r5_setup["token_a"]
     db = r5_setup["db"]
+    before = db.query(StudyModel).count()
 
     resp = client.post(
         "/api/v1/visits",
         json={"status": "LOCKED"},
         headers={"Authorization": f"Bearer {token_a}"},
     )
-    assert resp.status_code == 201
-    data = resp.json()
-    assert data["status"] == "LOCKED"
-    assert data["is_locked"] is True
-
-    # Check database model directly
-    visit_in_db = db.query(VisitModel).filter(VisitModel.id == data["id"]).first()
-    assert visit_in_db is not None
-    assert visit_in_db.status == "LOCKED"
-    assert visit_in_db.is_locked is True
+    assert resp.status_code == 422
+    assert db.query(StudyModel).count() == before
 
 
 def test_unhandled_error_handler_logs_request_id(caplog):
     route_path = "/api/test-r5-crash"
     if not any(getattr(r, "path", None) == route_path for r in app.routes):
+
         @app.get(route_path)
         def _route_that_crashes():
             raise RuntimeError("Simulated unhandled exception for R5")
@@ -168,7 +161,8 @@ def test_unhandled_error_handler_logs_request_id(caplog):
     assert data["request_id"] == custom_request_id
     assert resp.headers.get("X-Content-Type-Options") == "nosniff"
     assert any(
-        f"Unhandled server exception [request_id={custom_request_id}]: Simulated unhandled exception for R5" in record.getMessage()
+        f"Unhandled server exception [request_id={custom_request_id}]: Simulated unhandled exception for R5"
+        in record.getMessage()
         for record in caplog.records
     )
 
@@ -183,6 +177,7 @@ def test_unhandled_error_handler_logs_request_id(caplog):
     generated_id = data_no_header["request_id"]
     assert uuid.UUID(generated_id)
     assert any(
-        f"Unhandled server exception [request_id={generated_id}]: Simulated unhandled exception for R5" in record.getMessage()
+        f"Unhandled server exception [request_id={generated_id}]: Simulated unhandled exception for R5"
+        in record.getMessage()
         for record in caplog.records
     )

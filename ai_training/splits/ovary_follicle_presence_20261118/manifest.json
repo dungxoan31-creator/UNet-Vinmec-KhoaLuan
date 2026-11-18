@@ -1,0 +1,39 @@
+{
+  "task": "ovary_follicle_object_presence",
+  "tasks": {
+    "follicle_present": {
+      "label_field": "follicle_present",
+      "class_names": ["Absent", "Present"],
+      "unknown_value": -1
+    },
+    "ovary_present": {
+      "label_field": "ovary_present",
+      "class_names": ["Absent", "Present"],
+      "unknown_value": -1
+    }
+  },
+  "patient_level_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "exact_duplicate_groups": 2,
+  "quarantined_cross_split_or_conflicting_label_groups": 0,
+  "splits": {
+    "train": {
+      "total": 3241,
+      "source_counts": {
+        "pcos_over_segmentasyon_multiclass": 3241
+      }
+    },
+    "val": {
+      "total": 328,
+      "source_counts": {
+        "pcos_over_segmentasyon_multiclass": 328
+      }
+    },
+    "test": {
+      "total": 160,
+      "source_counts": {
+        "pcos_over_segmentasyon_multiclass": 160
+      }
+    }
+  }
+}

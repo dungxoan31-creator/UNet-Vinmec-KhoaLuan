@@ -67,7 +67,7 @@
 - [x] Defect: `peak_local_max` markers split one oval region into many (ellipse 80×20 → 4, rectangle 140×40 → 21).
 - [x] Fix: shared `_watershed_markers` (h-maxima on reconstruction, 8-connected plateaus, saddle depth 2 px) used by both `separate_and_count_follicles` and `separate_and_count_follicles_gradient`; `min_distance_px` replaced by `min_saddle_depth_px`; duplicated region loop merged into `_vung_tu_nhan`.
 - [x] Tests: 41 new cases in `tests/test_follicle_watershed.py` (rotated ellipses, rectangle, overlapping circles must still split).
-- [x] Descriptive check on 1469 MMOTU lesion masks: single connected region counted as >1 dropped from 545 to 62 masks; count never increased. Not an accuracy result — no follicle ground truth exists (C5 NOT EVALUATED).
+- [x] Descriptive check on 1469 VINMEC lesion masks: single connected region counted as >1 dropped from 545 to 62 masks; count never increased. Not an accuracy result — no follicle ground truth exists (C5 NOT EVALUATED).
 - [x] Latency: 1024×768 typical mask 82 ms; 2048² worst case 0.85 s (old 0.58 s), after bounding-box crop.
 
 ## Task 6: HITL review audit integrity (Workstream D5) — DONE; D1–D4 inspected
@@ -117,7 +117,7 @@ Re-run 18:57 (repo quiet >1 h): same three failures. `report_review_p0_e2e` also
 
 ## Task 11: Performance (Workstream I) — DONE
 
-Measured on RTX 3050 Laptop (4 GB), real MMOTU images, warm model:
+Measured on RTX 3050 Laptop (4 GB), real VINMEC images, warm model:
 
 | Stage | Median |
 |---|---|

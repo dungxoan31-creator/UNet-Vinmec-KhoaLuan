@@ -7,8 +7,8 @@ const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
-function issueApiBearer(_page, server, account) {
-  return fixtureBearerToken(server, account);
+function issueApiBearer(_page, server, account, options) {
+  return fixtureBearerToken(server, account, options);
 }
 
 async function main() {
@@ -132,8 +132,8 @@ async function main() {
     assert.equal(await page.locator('[name=pid]').count(), 0,
       'Demo intake must not display or request a generated patient ID.');
     assert.match(await page.locator('.intake-identity').innerText(), /Không gắn hồ sơ/);
-    assert.equal(await page.locator('[name=reason]').isDisabled(), true,
-      'Demo mode must not collect clinical indication text.');
+    assert.equal(await page.locator('[name=reason]').count(), 0,
+      'Intake must not collect clinical indication text.');
     // Exercise the real browser→API→database path with a non-square source image.
     // This fixture is synthetic and its SHA-256 is already pinned by the RUO demo allowlist.
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
@@ -164,7 +164,8 @@ async function main() {
       const upstreamBody = await upstream.text();
       if (upstreamStatus !== 200) {
         if (committedPredictions.length === 0)
-          notifyFirstPredictionCommit({ status: upstreamStatus, body: upstreamBody });
+          notifyFirstPredictionCommit({ status: upstreamStatus, body: upstreamBody,
+            reason: upstreamHeaders['x-model-unavailability-reason'] || null });
         return route.fulfill({ status: upstreamStatus, headers: upstreamHeaders, body: upstreamBody });
       }
       const result = JSON.parse(upstreamBody);
@@ -189,7 +190,7 @@ async function main() {
     await page.waitForFunction(() => /^\d{6}$/.test(document.querySelector('[data-visit-no]')?.textContent || ''));
     const visitNo = await page.locator('[data-visit-no]').textContent();
     const firstPredictionOutcome = await firstPredictionCommitted;
-    if (firstPredictionOutcome?.status === 503 && /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(firstPredictionOutcome.body || '')) {
+    if (firstPredictionOutcome?.status === 503 && firstPredictionOutcome.reason) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedEvidence = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
@@ -207,7 +208,7 @@ async function main() {
       fs.mkdirSync(evidenceDir, { recursive: true });
       const evidence = {
         status: 'BLOCKED',
-        blocker: 'Inference returned HTTP 503 because the selected checkpoint is not loaded or its SHA-256 does not match the verified selection.',
+        blocker: `Inference returned HTTP 503 from the model serving gate (${firstPredictionOutcome.reason}).`,
         response: { status: firstPredictionOutcome.status, body: firstPredictionOutcome.body },
         visitNo,
         ui: blockedEvidence,
@@ -218,6 +219,7 @@ async function main() {
       await page.screenshot({ path: path.join(evidenceDir, 'clinical-roundtrip-provenance-blocked.png'), fullPage: true });
       assert.deepEqual(errors, [], 'The fail-closed provenance response must not cause browser exceptions.');
       console.log(JSON.stringify(evidence));
+      process.exitCode = 77; // BLOCKED by the model serving gate: not a PASS, not a code defect.
       return;
     }
     assert.equal(firstPredictionOutcome?.status ?? 200, 200, firstPredictionOutcome?.body);
@@ -670,7 +672,7 @@ async function main() {
       };
     });
     assert.equal(draftBeforeNavigation.dirty, true);
-    assert.equal(draftBeforeNavigation.reviewRevision, 0,
+    assert.equal(draftBeforeNavigation.reviewRevision, currentReviewRevision,
       'a failed review POST must not advance the saved revision');
     assert.equal(draftBeforeNavigation.conflict, false);
     assert.ok(draftBeforeNavigation.liveDraftSaved);
@@ -718,7 +720,7 @@ async function main() {
     });
     assert.deepEqual(recoveredDraftAfterNavigation, {
       dirty: true,
-      reviewRevision: 0,
+      reviewRevision: currentReviewRevision,
       conflict: false,
       leftNotes: draftBeforeNavigation.leftNotes,
       rightNotes: draftBeforeNavigation.rightNotes,
@@ -780,7 +782,7 @@ async function main() {
       userId: draftBeforeNavigation.userId,
       studyId: id,
       dirty: true,
-      reviewRevision: 0,
+      reviewRevision: currentReviewRevision,
       conflict: false,
       editable: true,
       leftNotes: draftBeforeNavigation.leftNotes,
@@ -835,7 +837,7 @@ async function main() {
     }, 'logout must clear authentication while retaining only the owner-scoped recoverable local draft');
     console.log('PASS: logout API revokes the client session while preserving the same user-scoped live and mask drafts');
     await signInWithGoogle(page, server.base, 'doctor');
-    authToken = issueApiBearer(page, server, 'doctor');
+    authToken = issueApiBearer(page, server, 'doctor', { tokenVersion: 2 });
     const currentUserAfterRelogin = await page.request.get(`${server.base}/api/auth/current-user`);
     assert.equal(currentUserAfterRelogin.status(), 200, await currentUserAfterRelogin.text());
     const revokedSessionCheck = await page.request.get(`${server.base}/api/auth/current-user`, {
@@ -894,7 +896,7 @@ async function main() {
       userId: logoutDraftKeys.userId,
       studyId: id,
       dirty: true,
-      reviewRevision: 0,
+      reviewRevision: currentReviewRevision,
       conflict: false,
       editable: true,
       leftNotes: draftBeforeNavigation.leftNotes,
@@ -943,9 +945,9 @@ async function main() {
     }, id);
     assert.deepEqual(offlineSaveState, {
       online: false,
-      pendingReview: { caseId: id, userId: logoutDraftKeys.userId },
+      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, draft: false },
       dirty: true,
-      reviewRevision: 0,
+      reviewRevision: currentReviewRevision,
       note: draftBeforeNavigation.leftNotes,
       liveDraft: logoutDraftKeys.liveValue,
       maskDraft: logoutDraftKeys.maskValue,
@@ -963,7 +965,7 @@ async function main() {
     assert.equal(automaticRetry.waitError, undefined, automaticRetry.waitError);
     const automaticRetryPayload = JSON.parse(automaticRetry.postData());
     assert.equal(automaticRetryPayload.study_id, id);
-    assert.equal(automaticRetryPayload.expected_revision, 0);
+    assert.equal(automaticRetryPayload.expected_revision, currentReviewRevision);
     assert.equal(automaticRetryPayload.reviews.length, 2);
     await waitForAppState(page, snapshot => !snapshot.busy, { message: 'failed reconnect retry settled' });
     await page.unroute('**/api/reviews/batch');
@@ -974,15 +976,15 @@ async function main() {
     });
     assert.deepEqual(offlineRecoveryState, {
       dirty: true,
-      reviewRevision: 0,
-      pendingReview: { caseId: id, userId: logoutDraftKeys.userId },
+      reviewRevision: currentReviewRevision,
+      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, draft: false },
       online: true,
     }, 'a failed automatic reconnect attempt must leave the draft pending for a visible/manual retry');
     const serverReviewAfterOfflineFailure = await page.request.get(`${server.base}/api/cases/${encodeURIComponent(id)}`, {
       headers: { Authorization: `Bearer ${authToken}` },
     });
     assert.equal(serverReviewAfterOfflineFailure.status(), 200, await serverReviewAfterOfflineFailure.text());
-    assert.equal((await serverReviewAfterOfflineFailure.json()).review_revision, 0,
+    assert.equal((await serverReviewAfterOfflineFailure.json()).review_revision, currentReviewRevision,
       'An aborted reconnect attempt must not advance the persisted review revision.');
     let offlineReloadDialogType = null;
     page.once('dialog', async dialog => {
@@ -1017,7 +1019,7 @@ async function main() {
       userId: logoutDraftKeys.userId,
       studyId: id,
       dirty: true,
-      reviewRevision: 0,
+      reviewRevision: currentReviewRevision,
       conflict: false,
       editable: true,
       leftNotes: draftBeforeNavigation.leftNotes,
@@ -1128,14 +1130,14 @@ async function main() {
     assert.equal(phanHoi.status(), 200, await phanHoi.text());
     const saved = await phanHoi.json();
     assert.equal(saved.status, 'SUCCESS');
-    assert.equal(saved.review_revision, 1);
+    assert.equal(saved.review_revision, currentReviewRevision + 1);
     await page.waitForFunction(() => window.__reviewDraftAckSnapshots?.length === 1);
     const stateAtReviewAck = await page.evaluate(() => window.__reviewDraftAckSnapshots[0]);
     assert.deepEqual(stateAtReviewAck, {
       busy: true,
       dirty: false,
       status: 'REVIEWED',
-      reviewRevision: 1,
+      reviewRevision: currentReviewRevision + 1,
       noticeHidden: true,
     }, 'The persistent notice clears at server ACK before the primary save operation unlocks.');
     await page.waitForFunction(() => document.querySelector('[data-action="save-review"]')?.disabled === false);
@@ -1143,7 +1145,7 @@ async function main() {
       const { state } = await import('/static/app/state.js');
       return { dirty: state.dirty, reviewRevision: state.case?.review_revision };
     });
-    assert.deepEqual(savedReviewState, { dirty: false, reviewRevision: 1 },
+    assert.deepEqual(savedReviewState, { dirty: false, reviewRevision: currentReviewRevision + 1 },
       'A server-confirmed clean review must remain clean after the primary save operation returns.');
     const failedTelemetryRequest = await telemetryFailure;
     assert.equal(failedTelemetryRequest.waitError, undefined, failedTelemetryRequest.waitError);
@@ -1223,7 +1225,7 @@ async function main() {
     const detail = await page.request.get(server.base + '/api/cases/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(detail.status(), 200);
     const persisted = await detail.json();
-    assert.equal(persisted.review_revision, 1);
+    assert.equal(persisted.review_revision, currentReviewRevision + 1);
     for (const anh of persisted.images) {
       assert.ok(anh.review.review_id);
       assert.equal(anh.review.doctor_id, 'doctor');
@@ -1254,527 +1256,11 @@ async function main() {
     });
     await page.evaluate(studyId => { location.hash = '#viewer/' + studyId; }, id);
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Rà soát kỹ thuật ảnh tổng hợp bên trái.');
-    let advancedRegionRevision = null;
-    const advancedUiAvailable = (await page.locator('#assessmentAdvanced').count()) > 0;
-    if (advancedUiAvailable) {
-    if (!(await page.locator('#assessmentAdvanced').evaluate(element => element.open)))
-      await page.locator('#assessmentAdvanced > summary').click();
-    const leftImage = persisted.images.find(anh => anh.laterality === 'L');
-    const leftImageId = leftImage.image_id;
-    assert.equal(leftImage.width, 640);
-    assert.equal(leftImage.height, 480,
-      'The live roundtrip must retain the non-square decoded source dimensions in PostgreSQL/SQLite.');
-    const leftReviewId = persisted.images.find(anh => anh.laterality === 'L').review.review_id;
-    let dropCandidateOnce = true;
-    const candidateRoute = `**/api/cases/${id}/images/${leftImageId}/reviews/${leftReviewId}/region-candidates`;
-    await page.route(candidateRoute, route => {
-      if (dropCandidateOnce) {
-        dropCandidateOnce = false;
-        return route.abort('failed');
-      }
-      return route.continue();
-    });
-    await page.locator('[data-region-load]').click();
-    await page.locator('#regionReviewMount [role="alert"]').waitFor();
-    assert.equal(await page.locator('[data-region-load]').isVisible(), true,
-      'A failed candidate request must leave a direct retry action.');
-    const retriedCandidateResponse = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'GET' && new URL(phanHoi.url()).pathname.endsWith('/region-candidates'));
-    await page.locator('[data-region-load]').click();
-    const actualCandidateResponse = await retriedCandidateResponse;
-    assert.equal(actualCandidateResponse.status(), 200, await actualCandidateResponse.text());
-    await page.unroute(candidateRoute);
-    const candidates = await actualCandidateResponse.json();
-    await page.waitForFunction(expectedCount => {
-      const panel = document.querySelector('.region-review');
-      return panel && document.querySelectorAll('[data-region-component]').length === expectedCount &&
-        (expectedCount > 0 || panel.textContent.includes('0 vùng'));
-    }, candidates.components.length);
-    assert.equal(await page.locator('[data-region-component]').count(), candidates.components.length,
-      'The UI must display exactly the candidate components returned by the real backend.');
-    if (candidates.components.length) {
-      const firstRegion = page.locator('[data-region-component]').first();
-      await firstRegion.hover();
-      await page.waitForFunction(() => document.querySelector('#viewport')?.dataset.highlightedRegion === '1');
-      await page.mouse.move(10, 10);
-      await page.waitForFunction(() => document.querySelector('#viewport')?.dataset.highlightedRegion === '');
-    }
-    await page.locator('[data-region-accepted]').check();
-    const regionWrite = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith('/region-assignments'));
-    await page.locator('[data-region-submit]').click();
-    const regionWriteResponse = await regionWrite;
-    assert.equal(regionWriteResponse.status(), 200, await regionWriteResponse.text());
-    const confirmedRegions = await regionWriteResponse.json();
-    assert.equal(confirmedRegions.review_id, candidates.review_id);
-    assert.equal(confirmedRegions.mask_sha256, candidates.mask_sha256);
-    assert.equal(confirmedRegions.assignments.length, candidates.components.length);
-    assert.equal(new Set(confirmedRegions.assignments.map(row => row.region_id)).size, candidates.components.length);
-    const regionStateResponse = await page.request.get(
-      `${server.base}/api/cases/${encodeURIComponent(id)}/images/${encodeURIComponent(persisted.images.find(anh => anh.laterality === 'L').image_id)}/region-assignments`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    assert.equal(regionStateResponse.status(), 200, await regionStateResponse.text());
-    const savedRegionState = await regionStateResponse.json();
-    assert.equal(savedRegionState.stale, false);
-    assert.equal(savedRegionState.assignment.review_revision, 2);
-
-    const targetComponent = [...candidates.components].sort((a, b) => b.pixel_count - a.pixel_count)[0];
-    const targetAssignment = confirmedRegions.assignments.find(row => row.component_index === targetComponent.component_index);
-    assert.ok(targetAssignment, 'The largest reviewed component must have an explicit persisted region assignment.');
-    const selectRegion = page.locator(`[data-region-select="${targetAssignment.region_id}"]`);
-    await selectRegion.waitFor();
-    await selectRegion.click();
-    await page.waitForFunction(() => document.querySelector('#cdssRegionStatus')?.textContent.includes('D1 chưa có'));
-
-    const calibrationWrite = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === `/api/images/${leftImageId}/calibrate`);
-    await page.locator('[data-action=calibrate]').click();
-    await page.locator('#modal input[name=pixels]').fill('100');
-    await page.locator('#modal input[name=mm]').fill('10');
-    await page.locator('#modal button[type=submit]').click();
-    const phanHoiHieuChuan = await calibrationWrite;
-    assert.equal(phanHoiHieuChuan.status(), 200, await phanHoiHieuChuan.text());
-    await page.waitForFunction(() => document.querySelector('#toasts .toast:not(.danger)')?.textContent ||
-      document.querySelector('#regionCaliperStatus')?.textContent);
-    await page.locator(`[data-region-select="${targetAssignment.region_id}"]`).click();
-    await page.waitForFunction(() => document.querySelector('#cdssRegionStatus')?.textContent.includes('D1 chưa có'));
-
-    const [x, y, chieuRong, chieuCao] = targetComponent.bounding_box_xywh;
-    const modelY = y + Math.floor(chieuCao / 2);
-    const modelX1 = x + Math.max(1, Math.floor(chieuRong * 0.2));
-    const modelX2 = x + Math.min(chieuRong - 2, Math.floor(chieuRong * 0.8));
-    assert.ok(modelX2 - modelX1 >= 2, 'Selected synthetic region must have a measurable major axis.');
-    const canvasBox = await page.locator('#viewport').boundingBox();
-    const view = {
-      scale: Math.min(canvasBox.width / 512, canvasBox.height / 512) * 0.94,
-      x: 0,
-      y: 0,
-    };
-    view.x = (canvasBox.width - 512 * view.scale) / 2;
-    view.y = (canvasBox.height - 512 * view.scale) / 2;
-    const zoomAnchor = { x: canvasBox.x + canvasBox.width * 0.62, y: canvasBox.y + canvasBox.height * 0.43 };
-    const anchorModel = {
-      x: (zoomAnchor.x - canvasBox.x - view.x) / view.scale,
-      y: (zoomAnchor.y - canvasBox.y - view.y) / view.scale,
-    };
-    await page.mouse.move(zoomAnchor.x, zoomAnchor.y);
-    await page.mouse.wheel(0, -120);
-    view.scale = Math.min(12, view.scale * 1.12);
-    view.x = zoomAnchor.x - canvasBox.x - anchorModel.x * view.scale;
-    view.y = zoomAnchor.y - canvasBox.y - anchorModel.y * view.scale;
-    await page.locator('[data-tool="pan"]').click();
-    const panStart = { x: canvasBox.x + canvasBox.width * 0.5, y: canvasBox.y + canvasBox.height * 0.5 };
-    const panDelta = { x: 29, y: 17 };
-    await page.mouse.move(panStart.x, panStart.y);
-    await page.mouse.down();
-    await page.mouse.move(panStart.x + panDelta.x, panStart.y + panDelta.y, { steps: 4 });
-    await page.mouse.up();
-    view.x += panDelta.x;
-    view.y += panDelta.y;
-    const clickTransformedSourcePoint = async (sourceX, sourceY) => {
-      const rect = await page.locator('#viewport').boundingBox();
-      await page.mouse.click(
-        rect.x + view.x + sourceX * view.scale,
-        rect.y + view.y + sourceY * view.scale,
-      );
-    };
-    assert.equal(await page.locator('#regionCaliperRetry').isVisible(), false,
-      'Retry action must stay hidden until a caliper request fails.');
-    await page.locator('[data-tool=caliper-d1]').click();
-    const caliperUrl = `**/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/calipers`;
-    let dropCaliperOnce = true;
-    await page.route(caliperUrl, route => {
-      if (dropCaliperOnce && route.request().method() === 'POST') {
-        dropCaliperOnce = false;
-        return route.abort('failed');
-      }
-      return route.continue();
-    });
-    const firstCaliperAttempt = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    await clickTransformedSourcePoint(modelX1, modelY);
-    await clickTransformedSourcePoint(modelX2, modelY);
-    const failedCaliperRequest = await firstCaliperAttempt;
-    const failedCaliperPayload = JSON.parse(failedCaliperRequest.postData());
-    await page.locator('#regionCaliperRetry').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#regionCaliperStatus').innerText(), /nút thử lại để gửi cùng request ID/i);
-    const retryCaliperAttempt = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    const regionCaliperWrite = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    await page.locator('#regionCaliperRetry').click();
-    const retriedCaliperRequest = await retryCaliperAttempt;
-    assert.equal(JSON.parse(retriedCaliperRequest.postData()).request_id, failedCaliperPayload.request_id,
-      'Caliper retry must reuse its idempotency key after a lost response.');
-    const caliperResponse = await regionCaliperWrite;
-    await page.unroute(caliperUrl);
-    assert.equal(caliperResponse.status(), 200, await caliperResponse.text());
-    let savedRegionCaliper = await caliperResponse.json();
-    assert.equal(savedRegionCaliper.assignment_request_id, confirmedRegions.assignment_request_id);
-    assert.equal(savedRegionCaliper.region_id, targetAssignment.region_id);
-    assert.ok(savedRegionCaliper.diameter_mm > 0);
-    const expectedSourcePoint = (modelX, modelY) => [modelX * 1.25, (modelY - 64) * 1.25];
-    const expectedD1Start = expectedSourcePoint(modelX1, modelY);
-    const expectedD1End = expectedSourcePoint(modelX2, modelY);
-    const expectedD1Length = expectedD1End[0] - expectedD1Start[0];
-    assert.ok(Math.abs(savedRegionCaliper.diameter_px - expectedD1Length) <= 1,
-      'Zoom/pan and 640×480 letterboxing must preserve the decoded-source caliper length.');
-    assert.ok(Math.abs(savedRegionCaliper.points[0][0] - expectedD1Start[0]) <= 1 &&
-      Math.abs(savedRegionCaliper.points[1][0] - expectedD1End[0]) <= 1 &&
-      Math.abs(savedRegionCaliper.points[0][1] - expectedD1Start[1]) <= 1 &&
-      Math.abs(savedRegionCaliper.points[1][1] - expectedD1End[1]) <= 1,
-      'Caliper endpoints must persist in decoded-source coordinates after zoom/pan and letterboxing.');
-    assert.equal(savedRegionCaliper.calibration_source, 'MANUAL');
-    await page.waitForFunction(() => document.querySelector('#regionCaliperStatus')?.textContent.includes('mm'));
-
-    // Persist a newer D1 while losing the browser response, then supersede it from a second real API request.
-    // Retrying the first request must release the stale pending action and reload the latest D1.
-    let persistThenDropCaliperResponse = true;
-    await page.route(caliperUrl, async route => {
-      if (persistThenDropCaliperResponse && route.request().method() === 'POST') {
-        persistThenDropCaliperResponse = false;
-        const persistedResponse = await route.fetch();
-        assert.equal(persistedResponse.status(), 200, await persistedResponse.text());
-        await route.abort('failed');
-        return;
-      }
-      await route.continue();
-    });
-    const lostButCommittedRequest = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    await clickTransformedSourcePoint(modelX1, modelY);
-    await clickTransformedSourcePoint(modelX2, modelY);
-    const lostCommittedRequest = await lostButCommittedRequest;
-    const lostCommittedPayload = JSON.parse(lostCommittedRequest.postData());
-    await page.locator('#regionCaliperRetry').waitFor({ state: 'visible' });
-
-    const supersedingPayload = {
-      ...lostCommittedPayload,
-      request_id: crypto.randomUUID(),
-      expected_revision: lostCommittedPayload.expected_revision + 1,
-    };
-    const supersedingResponse = await page.request.post(
-      `${server.base}/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/calipers`,
-      { headers: { Authorization: `Bearer ${authToken}` }, data: supersedingPayload },
-    );
-    assert.equal(supersedingResponse.status(), 200, await supersedingResponse.text());
-    const supersedingCaliper = await supersedingResponse.json();
-    assert.equal(supersedingCaliper.measurement_revision, lostCommittedPayload.expected_revision + 2);
-    assert.equal(supersedingCaliper.current, true);
-
-    const staleRetryResponse = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' &&
-      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    const latestCalipersReload = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'GET' &&
-      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    const staleRetryRequest = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    await page.locator('#regionCaliperRetry').click();
-    const retriedStaleRequest = await staleRetryRequest;
-    assert.equal(JSON.parse(retriedStaleRequest.postData()).request_id, lostCommittedPayload.request_id,
-      'Retry after a lost response must keep the idempotency key for the committed event.');
-    const staleResponse = await staleRetryResponse;
-    assert.equal(staleResponse.status(), 200, await staleResponse.text());
-    const staleCaliperResponse = await staleResponse.json();
-    assert.equal(staleCaliperResponse.current, false,
-      'An idempotent replay must disclose that its measurement was superseded.');
-    const reloadedCalipersResponse = await latestCalipersReload;
-    assert.equal(reloadedCalipersResponse.status(), 200, await reloadedCalipersResponse.text());
-    const reloadedCalipers = await reloadedCalipersResponse.json();
-    assert.equal(reloadedCalipers.measurements.D1.request_id, supersedingCaliper.request_id,
-      'The viewer must reload the newer D1 after discarding the stale retry.');
-    await page.waitForFunction(() => document.querySelector('#regionCaliperRetry')?.hidden === true);
-    await page.waitForFunction(() =>
-      document.querySelector('#regionCaliperStatus')?.textContent.includes('D1:') &&
-      !document.querySelector('#regionCaliperStatus')?.textContent.includes('thử lại để gửi cùng request ID'));
-    await page.unroute(caliperUrl);
-
-    const followupD1Write = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' &&
-      new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`));
-    await clickTransformedSourcePoint(modelX1, modelY);
-    await clickTransformedSourcePoint(modelX2, modelY);
-    const followupD1Response = await followupD1Write;
-    assert.equal(followupD1Response.status(), 200, await followupD1Response.text());
-    savedRegionCaliper = await followupD1Response.json();
-    assert.equal(savedRegionCaliper.current, true);
-    assert.equal(savedRegionCaliper.measurement_revision, supersedingCaliper.measurement_revision + 1,
-      'The clinician must be able to save a fresh D1 after the stale retry is resolved.');
-
-    const modelXForD2 = x + Math.floor(chieuRong / 2);
-    const modelY1 = y + Math.max(1, Math.floor(chieuCao * 0.2));
-    const modelY2 = y + Math.min(chieuCao - 2, Math.floor(chieuCao * 0.8));
-    assert.ok(modelY2 - modelY1 >= 2,
-      'Selected synthetic region must have a measurable orthogonal axis.');
-    await page.locator('[data-tool="caliper-d2"]').click();
-    const d2Write = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' &&
-      new URL(phanHoi.url()).pathname.endsWith('/regions/' + targetAssignment.region_id + '/calipers'));
-    await clickTransformedSourcePoint(modelXForD2, modelY1);
-    await clickTransformedSourcePoint(modelXForD2, modelY2);
-    const d2Response = await d2Write;
-    assert.equal(d2Response.status(), 200, await d2Response.text());
-    const savedRegionCaliperD2 = await d2Response.json();
-    assert.equal(savedRegionCaliperD2.label, 'D2');
-    assert.equal(savedRegionCaliperD2.assignment_request_id, confirmedRegions.assignment_request_id);
-    assert.equal(savedRegionCaliperD2.region_id, targetAssignment.region_id);
-    const expectedD2Start = expectedSourcePoint(modelXForD2, modelY1);
-    const expectedD2End = expectedSourcePoint(modelXForD2, modelY2);
-    const expectedD2Length = expectedD2End[1] - expectedD2Start[1];
-    assert.ok(Math.abs(savedRegionCaliperD2.diameter_px - expectedD2Length) <= 1,
-      'Zoom/pan and 640×480 letterboxing must preserve the decoded-source D2 length.');
-    assert.ok(Math.abs(savedRegionCaliperD2.points[0][0] - expectedD2Start[0]) <= 1 &&
-      Math.abs(savedRegionCaliperD2.points[1][0] - expectedD2End[0]) <= 1 &&
-      Math.abs(savedRegionCaliperD2.points[0][1] - expectedD2Start[1]) <= 1 &&
-      Math.abs(savedRegionCaliperD2.points[1][1] - expectedD2End[1]) <= 1,
-      'D2 endpoints must persist in decoded-source coordinates after zoom/pan and letterboxing.');
-    assert.equal(savedRegionCaliperD2.calibration_source, 'MANUAL');
-
-    // Seed a long synthetic D1 history through the live API so the browser must page it.
-    const historyLease = await page.evaluate(async () => {
-      const { state } = await import('/static/app/state.js');
-      return {
-        caseId: state.editing?.caseId,
-        allowed: state.editing?.allowed,
-        leaseToken: state.editing?.leaseToken,
-        pageInstanceId: state.editing?.pageInstanceId,
-      };
-    });
-    assert.equal(historyLease.caseId, id);
-    assert.equal(historyLease.allowed, true);
-    assert.ok(historyLease.leaseToken, 'Synthetic history writes use the active viewer lease, not a stale HITL session header.');
-    assert.ok(historyLease.pageInstanceId);
-    let seededD1Revision = savedRegionCaliper.measurement_revision;
-    for (let index = 0; index < 100; index += 1) {
-      const phanHoi = await page.request.post(
-        `${server.base}/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/calipers`,
-        {
-          headers: { Authorization: `Bearer ${authToken}` },
-          data: {
-            request_id: crypto.randomUUID(),
-            expected_revision: seededD1Revision,
-            assignment_request_id: confirmedRegions.assignment_request_id,
-            review_id: confirmedRegions.review_id,
-            region_id: targetAssignment.region_id,
-            mask_sha256: confirmedRegions.mask_sha256,
-            label: 'D1',
-            points: savedRegionCaliper.points,
-            coordinate_space: 'decoded-source-image',
-            lease_token: historyLease.leaseToken,
-            page_instance_id: historyLease.pageInstanceId,
-          },
-        },
-      );
-      assert.equal(phanHoi.status(), 200, `Synthetic caliper history revision ${seededD1Revision + 1}: ${await phanHoi.text()}`);
-      savedRegionCaliper = await phanHoi.json();
-      seededD1Revision += 1;
-      assert.equal(savedRegionCaliper.measurement_revision, seededD1Revision);
-      assert.equal(savedRegionCaliper.current, true);
-    }
-    await page.locator(`[data-region-select="${targetAssignment.region_id}"]`).click();
-    await page.waitForFunction(() =>
-      /D1 .* mm .* D2 .* mm/.test(document.querySelector('#cdssRegionStatus')?.textContent || ''));
-
-    await page.locator('#cdssPanel > summary').click();
-    await page.locator('#cdssForm [name=assessment_source]').selectOption('clinician');
-    await page.locator('#cdssForm [name=modality]').selectOption('ultrasound_2d');
-    await page.locator('#cdssForm [name=ultrasound_exam_complete]').selectOption('false');
-    assert.equal(Number(await page.locator('#cdssForm [name=max_diameter_mm]').inputValue()), savedRegionCaliper.diameter_mm,
-      'D1 may prefill the exact measured diameter only when calibration provenance is valid.');
-    await page.locator('#cdssConfirm').check();
-    const assessmentUrl = `**/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/cdss-assessments`;
-    let dropAssessmentOnce = true;
-    await page.route(assessmentUrl, route => {
-      if (dropAssessmentOnce && route.request().method() === 'POST') {
-        dropAssessmentOnce = false;
-        return route.abort('failed');
-      }
-      return route.continue();
-    });
-    const firstAssessmentAttempt = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
-    await page.locator('#cdssEvaluate').click();
-    const failedAssessmentRequest = await firstAssessmentAttempt;
-    const failedAssessmentPayload = JSON.parse(failedAssessmentRequest.postData());
-    const expectedAssessmentFindings = {
-      assessment_source: 'clinician',
-      modality: 'ultrasound_2d',
-      ultrasound_exam_complete: false,
-      max_diameter_mm: savedRegionCaliper.diameter_mm,
-    };
-    assert.equal(failedAssessmentPayload.assignment_request_id, confirmedRegions.assignment_request_id);
-    assert.equal(failedAssessmentPayload.region_id, targetAssignment.region_id);
-    assert.equal(failedAssessmentPayload.review_id, leftReviewId);
-    assert.equal(failedAssessmentPayload.expected_assessment_revision, 0);
-    assert.equal(failedAssessmentPayload.confirmed, true);
-    assert.deepEqual(failedAssessmentPayload.vision_findings, expectedAssessmentFindings,
-      'The live CDSS request must contain the exact clinician-entered fields and the selected region D1.');
-    assert.deepEqual(failedAssessmentPayload.patient_context, {});
-    await page.waitForFunction(() => document.querySelector('#cdssResult')?.dataset.status === 'ERROR');
-    assert.equal(await page.locator('#cdssEvaluate').isEnabled(), true,
-      'A failed CDSS request must leave an explicit retry action available.');
-    const retryAssessmentAttempt = page.waitForRequest(request =>
-      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
-    const assessmentWrite = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`));
-    await page.locator('#cdssEvaluate').click();
-    const retriedAssessmentRequest = await retryAssessmentAttempt;
-    assert.equal(JSON.parse(retriedAssessmentRequest.postData()).request_id, failedAssessmentPayload.request_id,
-      'CDSS retry must reuse its idempotency key after a lost response.');
-    const phanHoiDanhGia = await assessmentWrite;
-    await page.unroute(assessmentUrl);
-    assert.equal(phanHoiDanhGia.status(), 200, await phanHoiDanhGia.text());
-    const savedAssessment = await phanHoiDanhGia.json();
-    assert.equal(savedAssessment.status, 'SAVED_RUO');
-    assert.equal(savedAssessment.assessment_revision, 1);
-    assert.equal(savedAssessment.assignment_request_id, confirmedRegions.assignment_request_id);
-    assert.equal(savedAssessment.region_id, targetAssignment.region_id);
-    assert.equal(savedAssessment.review_id, leftReviewId);
-    assert.equal(savedAssessment.review_revision, savedRegionState.assignment.review_revision);
-    assert.deepEqual(savedAssessment.vision_findings, expectedAssessmentFindings);
-    assert.deepEqual(savedAssessment.patient_context, {});
-    assert.equal(savedAssessment.source_caliper_event_id, savedRegionCaliper.request_id);
-    assert.equal(savedAssessment.result.status, 'INSUFFICIENT_DATA');
-    assert.equal(savedAssessment.result.orads_stratification.category, null);
-    assert.match(await page.locator('#cdssResult').innerText(), /Đánh giá đã lưu · phiên bản 1/);
-
-    // Seed older RUO assessment revisions through the live endpoint; they remain traceable but stale.
-    let seededAssessmentRevision = savedAssessment.assessment_revision;
-    let latestSeededAssessment = savedAssessment;
-    for (let index = 0; index < 100; index += 1) {
-      const phanHoi = await page.request.post(
-        `${server.base}/api/cases/${id}/images/${leftImageId}/regions/${targetAssignment.region_id}/cdss-assessments`,
-        {
-          headers: { Authorization: `Bearer ${authToken}` },
-          data: {
-            ...failedAssessmentPayload,
-            request_id: crypto.randomUUID(),
-            expected_assessment_revision: seededAssessmentRevision,
-            vision_findings: {
-              ...failedAssessmentPayload.vision_findings,
-              max_diameter_mm: savedRegionCaliper.diameter_mm,
-            },
-            source_caliper_event_id: savedRegionCaliper.request_id,
-          },
-        },
-      );
-      assert.equal(phanHoi.status(), 200, `Synthetic assessment history revision ${seededAssessmentRevision + 1}: ${await phanHoi.text()}`);
-      latestSeededAssessment = await phanHoi.json();
-      seededAssessmentRevision += 1;
-      assert.equal(latestSeededAssessment.assessment_revision, seededAssessmentRevision);
-      assert.deepEqual(latestSeededAssessment.vision_findings, expectedAssessmentFindings);
-      assert.equal(latestSeededAssessment.current, true);
-    }
-
-    // Leave and reopen again: both the region caliper and exact RUO assessment must hydrate from SQLite.
-    await page.evaluate(() => { location.hash = '#cases'; });
-    await page.locator('#caseResults').waitFor();
-    await page.evaluate(studyId => { location.hash = '#viewer/' + studyId; }, id);
-    if (!(await page.locator('#assessmentAdvanced').evaluate(element => element.open)))
-      await page.locator('#assessmentAdvanced > summary').click();
-    await page.locator('[data-region-load]').click();
-    await page.locator(`[data-region-select="${targetAssignment.region_id}"]`).waitFor();
-    await page.locator(`[data-region-select="${targetAssignment.region_id}"]`).click();
-    await page.waitForFunction(expectedRevision =>
-      document.querySelector('#cdssResult')?.textContent.includes(`Đánh giá đã lưu · phiên bản ${expectedRevision}`),
-    latestSeededAssessment.assessment_revision);
-    await page.waitForFunction(() =>
-      /D1 .* mm .* D2 .* mm/.test(document.querySelector('#cdssRegionStatus')?.textContent || ''));
-    assert.equal(Number(await page.locator('#cdssForm [name=max_diameter_mm]').inputValue()), savedRegionCaliper.diameter_mm);
-    assert.equal(await page.locator('#cdssForm [name=assessment_source]').inputValue(), 'clinician');
-    assert.equal(await page.locator('#cdssForm [name=modality]').inputValue(), 'ultrasound_2d');
-    assert.equal(await page.locator('#cdssForm [name=ultrasound_exam_complete]').inputValue(), 'false');
-    assert.match(await page.locator('#regionCaliperStatus').innerText(), /D1: .* mm/);
-    assert.equal(await page.locator('#cdssConfirm').isChecked(), false);
-
-    await page.locator('#cdssPanel > summary').click();
-    await page.locator('#cdssRegionHistory > summary').click();
-    await page.locator('#cdssRegionHistoryMore').waitFor({ state: 'visible' });
-    const historyBeforePage = await page.locator('#cdssRegionHistoryContent').innerText();
-    assert.equal(historyBeforePage.split('\n').filter(line => /^D1 · revision /.test(line)).length, 100);
-    assert.equal(historyBeforePage.split('\n').filter(line => /^Revision \d+ · /.test(line)).length, 100);
-    const cursorPageResponses = [
-      page.waitForResponse(phanHoi => {
-        const url = new URL(phanHoi.url());
-        return phanHoi.request().method() === 'GET' &&
-          url.pathname.endsWith(`/regions/${targetAssignment.region_id}/calipers`) && url.searchParams.has('cursor');
-      }),
-      page.waitForResponse(phanHoi => {
-        const url = new URL(phanHoi.url());
-        return phanHoi.request().method() === 'GET' &&
-          url.pathname.endsWith(`/regions/${targetAssignment.region_id}/cdss-assessments`) && url.searchParams.has('cursor');
-      }),
-    ];
-    await page.locator('#cdssRegionHistoryMore').click();
-    const [caliperHistoryPage, assessmentHistoryPage] = await Promise.all(cursorPageResponses);
-    assert.equal(caliperHistoryPage.status(), 200, await caliperHistoryPage.text());
-    assert.equal(assessmentHistoryPage.status(), 200, await assessmentHistoryPage.text());
-    const caliperHistoryBody = await caliperHistoryPage.json();
-    const assessmentHistoryBody = await assessmentHistoryPage.json();
-    assert.equal(caliperHistoryBody.history.length, 5);
-    assert.equal(assessmentHistoryBody.history.length, 1);
-    assert.equal(caliperHistoryBody.history_has_more, false);
-    assert.equal(assessmentHistoryBody.history_has_more, false);
-    await page.waitForFunction(() => document.querySelector('#cdssRegionHistoryMore')?.hidden === true);
-    const completeHistory = await page.locator('#cdssRegionHistoryContent').innerText();
-    assert.equal(completeHistory.split('\n').filter(line => /^D1 · revision /.test(line)).length,
-      seededD1Revision);
-    assert.equal(completeHistory.split('\n').filter(line => /^D2 · revision /.test(line)).length, 1);
-    assert.equal(completeHistory.split('\n').filter(line => /^Revision \d+ · /.test(line)).length,
-      latestSeededAssessment.assessment_revision);
-    assert.match(completeHistory, new RegExp(`D1 · revision ${seededD1Revision} · .*hiện hành`));
-    assert.match(completeHistory, new RegExp(`Revision ${latestSeededAssessment.assessment_revision} · .*hiện hành`));
-    assert.match(completeHistory, /D1 · revision 1 · .*lịch sử \/ stale/);
-    assert.match(completeHistory, /Revision 1 · .*lịch sử \/ stale/);
-    console.log(`PASS: browser loads live paginated history without duplicates; ${seededD1Revision} D1 + 1 D2 events, ${latestSeededAssessment.assessment_revision} assessments; cursor pages ${caliperHistoryBody.history.length}/${assessmentHistoryBody.history.length}; stale rows stay historical`);
-
-    advancedRegionRevision = savedRegionState.assignment.review_revision;
-    } else {
-      assert.equal(await page.locator('#viewerInternalData').isVisible(), false);
-      assert.equal(await page.locator('#regionReviewMount').isVisible(), false);
-      console.log('PASS: advanced region workflow is removed from the UI; backend region contracts remain covered separately');
-    }
-
-    // Exercise ADNEX through the real browser request and isolated backend, using synthetic test inputs.
-    await page.locator('#adnexPanel > summary').click();
-    await page.locator('#adnexVariant').selectOption('WITHOUT_CA125');
-    await page.locator('#adnexAge').fill('45');
-    await page.locator('#adnexOncology').selectOption('false');
-    await page.locator('#adnexPersistent').selectOption('true');
-    await page.locator('#adnexSurgery').selectOption('true');
-    await page.locator('#adnexComplete').selectOption('true');
-    await page.locator('#adnexPhysiologic').selectOption('false');
-    await page.locator('#adnexDiameter').fill('40');
-    await page.locator('#adnexSolidDiameter').fill('0');
-    await page.locator('#adnexLocules').fill('1');
-    await page.locator('#adnexPapillary').fill('0');
-    await page.locator('#adnexShadow').selectOption('false');
-    await page.locator('#adnexAscites').selectOption('false');
-    const liveAdnexResponse = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' &&
-      new URL(phanHoi.url()).pathname === '/api/v1/cdss/evaluate');
-    await page.locator('#adnexEvaluate').click();
-    const liveAdnexHttpResponse = await liveAdnexResponse;
-    assert.equal(liveAdnexHttpResponse.status(), 200, await liveAdnexHttpResponse.text());
-    const liveAdnexBody = await liveAdnexHttpResponse.json();
-    const liveAdnex = liveAdnexBody.adnex_evaluation;
-    assert.equal(liveAdnex.status, 'EVALUATED_RUO');
-    assert.equal(liveAdnex.eligibility_status, 'ELIGIBLE');
-    assert.equal(liveAdnex.model_variant, 'WITHOUT_CA125');
-    const liveProbabilities = Object.values(liveAdnex.probabilities);
-    assert.equal(liveProbabilities.length, 5);
-    assert.ok(liveProbabilities.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
-    assert.ok(Math.abs(liveProbabilities.reduce((sum, value) => sum + value, 0) - 1) <= 1e-6);
-    const liveMalignancyTotal = liveProbabilities.slice(1).reduce((sum, value) => sum + value, 0);
-    assert.ok(Math.abs(liveMalignancyTotal - liveAdnex.total_malignancy_probability) <= 1e-6);
-    await page.locator('#adnexResult[data-status="EVALUATED_RUO"]').waitFor();
-    assert.equal(await page.locator('#adnexProbabilityList [data-adnex-probability]').count(), 5);
-    console.log('PASS: ADNEX browser → live isolated backend → probability-vector validation/rendering on synthetic inputs');
-
-    if (advancedUiAvailable)
-      console.log('PASS: region review, source-coordinate calibrated caliper, live CDSS persistence and reload through browser/API/SQLite');
+    assert.equal(await page.locator('#viewerInternalData').isVisible(), false);
+    assert.equal(await page.locator('#regionReviewMount').isVisible(), false);
+    assert.equal(await page.locator('#adnexPanel, #cdssPanel, #pcomAssessmentPanel').count(), 0,
+      'Manual ADNEX/CDSS/PCOM forms are removed from the clinical panel');
+    console.log('PASS: region workflow and manual ADNEX/CDSS/PCOM forms are absent from the UI');
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Rà soát kỹ thuật ảnh tổng hợp bên phải.');
     await page.evaluate(() => {
@@ -1827,7 +1313,7 @@ async function main() {
     assert.deepEqual(await page.locator('#toasts .toast.danger').allTextContents(), [],
       'Normal report navigation must not leave an error toast.');
     const supportIndex = baoCao.indexOf('THÔNG TIN HỖ TRỢ');
-    assert.ok(baoCao.includes(`Revision: ${advancedRegionRevision ?? persisted.review_revision}`),
+    assert.ok(baoCao.includes(`Revision: ${persisted.review_revision}`),
       'The report must show the revision actually persisted by the enabled workflow.');
     assert.match(baoCao, new RegExp(`Visit:\\s*${visitNo}`));
     assert.match(baoCao, /Trạng thái lưu rà soát\s+Đã lưu rà soát cho các ảnh trong hồ sơ/);
@@ -1838,7 +1324,7 @@ async function main() {
     assert.match(baoCao, /KẾT QUẢ GHI NHẬN/);
     assert.match(baoCao, /BÊN TRÁI/);
     assert.match(baoCao, /BÊN PHẢI/);
-    assert.match(baoCao, /HÌNH ẢNH KHẢO SÁT/);
+    assert.match(baoCao, /HÌNH ẢNH KHÁM/);
     assert.match(reportSummary, /Rà soát kỹ thuật ảnh tổng hợp bên trái/);
     assert.match(reportSummary, /Rà soát kỹ thuật ảnh tổng hợp bên phải/);
     assert.doesNotMatch(reportEvidence, /Rà soát kỹ thuật ảnh tổng hợp bên (trái|phải)/);
@@ -1950,7 +1436,7 @@ async function main() {
     assert.equal(await page.locator('[data-action=print]').isDisabled(), true,
       'A capability change while the app remains open must keep printing locked.');
     console.log('PASS: report content and printing fail closed on unavailable, contradictory, and newly changed capabilities; retry recovers with the synthetic disclosure');
-    console.log(JSON.stringify({ status: 'PASS', scope: 'isolated auth/intake/upload/IQA/model/review/DB/reopen/report/print with synthetic images; advanced region UI is tested only when present; success responses are live and request failures are fault-injected', reviewRevision: saved.review_revision, regionRevision: advancedRegionRevision, advancedUiAvailable, images: persisted.images.length, pdfPages: pdfPageCount, pageErrors: errors.length }));
+    console.log(JSON.stringify({ status: 'PASS', scope: 'isolated auth/intake/upload/IQA/model/review/DB/reopen/report/print with synthetic images; success responses are live and request failures are fault-injected', reviewRevision: saved.review_revision, images: persisted.images.length, pdfPages: pdfPageCount, pageErrors: errors.length }));
   } finally {
     const isolatedRuntime = server.runtime;
     await server.close();

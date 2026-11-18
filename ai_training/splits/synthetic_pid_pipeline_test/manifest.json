@@ -1,0 +1,21 @@
+{
+  "synthetic_ids": true,
+  "id_format": "9 digits",
+  "id_source": "SYNTHETIC_FOR_PIPELINE_TEST_ONLY",
+  "patient_identity_available": false,
+  "patient_level_independence_verified": false,
+  "allowed_use": "pipeline testing only; not evidence for patient-level evaluation",
+  "grouping_rule": "sorted by numeric image id within each split, 2 images per ID; odd leftover image gets its own ID",
+  "counts": {
+    "TRAIN": {
+      "images": 1000,
+      "synthetic_pids": 500,
+      "singleton_pids": 0
+    },
+    "VAL": {
+      "images": 469,
+      "synthetic_pids": 235,
+      "singleton_pids": 1
+    }
+  }
+}

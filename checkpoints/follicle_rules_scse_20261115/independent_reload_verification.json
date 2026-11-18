@@ -1,0 +1,16 @@
+{
+  "architecture": "U-Net++ (ResNet34 ImageNet + scSE Attention)",
+  "decoder_attention_type": "scse",
+  "checkpoint_sha256": "894c7ad23666f00d49ed2ea51bd6794c6f47a3da6e1a87b01dd54712352cd6d4",
+  "metrics": {
+    "dice": 0.9704747888316163,
+    "iou": 0.9426430536171596,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  "fresh_engine_reproduces_saved_mask": true,
+  "source_measurement_count": 12,
+  "semantic_and_instance_exports_verified": true,
+  "instance_ids_match_items": true,
+  "evaluation_scope": "TRAINING_IMAGE_ONLY"
+}

@@ -23,7 +23,7 @@ def test_model_initialization_falls_back_to_cpu_when_cuda_allocation_fails(monke
     engine = inference_engine.InferenceEngine(architecture="attention_unet")
 
     assert engine.device == "cpu"
-    assert "CUDA" in engine.device_fallback_reason
+    assert "CUDA" in engine.ly_do_du_phong_thiet_bi
 
 
 def test_checkpoint_transfer_falls_back_to_cpu_on_cuda_oom(monkeypatch, tmp_path):
@@ -50,13 +50,13 @@ def test_checkpoint_transfer_falls_back_to_cpu_on_cuda_oom(monkeypatch, tmp_path
     checkpoint.write_bytes(b"test checkpoint")
 
     engine = inference_engine.InferenceEngine(
-        model_weights_path=checkpoint,
+        duong_dan_trong_so_mo_hinh=checkpoint,
         architecture="attention_unet",
         expected_checkpoint_sha256="a" * 64,
     )
 
     assert engine.device == "cpu"
-    assert engine.is_model_ready is True
+    assert engine.la_mo_hinh_san_sang is True
     assert engine.model.target_device == "cpu"
 
 
@@ -77,14 +77,14 @@ def _engine_gia(model):
 
     engine = InferenceEngine.__new__(InferenceEngine)
     engine.device = "cuda"
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
     engine.horizontal_flip_tta = False
     engine.model = model
     engine._device_condition = threading.Condition()
     engine._active_cuda_inferences = 0
-    engine._device_transition = False
+    engine._chuyen_doi_trang_thai_thiet_bi = False
     engine.chuan_bi_dau_vao_mo_hinh = lambda tensor: tensor
-    engine.device_fallback_reason = None
+    engine.ly_do_du_phong_thiet_bi = None
     return engine
 
 
@@ -98,7 +98,7 @@ def test_cuda_inference_failure_retries_same_model_on_cpu(monkeypatch):
     probabilities = engine.forward_probabilities(torch.ones((1, 1, 2, 2)))
 
     assert engine.device == "cpu"
-    assert engine.device_fallback_reason == "CUDA out of memory"
+    assert engine.ly_do_du_phong_thiet_bi == "CUDA out of memory"
     assert mo_hinh.calls == 2
     np.testing.assert_allclose(probabilities, np.full((2, 2), 0.5, dtype=np.float32))
 
@@ -194,14 +194,14 @@ def test_model_admin_reports_selected_device_instead_of_available_hardware(monke
 
     class LoadedAdapter:
         is_loaded = True
-        engine = SimpleNamespace(device="cpu", architecture_name="Test U-Net")
+        engine = SimpleNamespace(device="cpu", ten_kien_truc="Test U-Net")
 
         def get_info(self):
             return {"name": "Test U-Net", "architecture": "Test U-Net", "is_loaded": True}
 
     registry = model_service.SoDangKyMoHinh.__new__(model_service.SoDangKyMoHinh)
     registry.adapters = {"attention_unet": LoadedAdapter()}
-    registry.primary_model_key = "attention_unet"
+    registry.khoa_mo_hinh_chinh = "attention_unet"
     registry.ensemble_enabled = False
     monkeypatch.setattr(model_service, "_get_candidate_models_file", lambda: str(tmp_path / "missing.json"))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)

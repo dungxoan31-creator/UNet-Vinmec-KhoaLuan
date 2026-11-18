@@ -1,19 +1,19 @@
 const disclosure =
   "Bản nháp nghiên cứu RUO; nội dung cần bác sĩ kiểm tra và xác nhận.";
 
-const textValue = (...values) =>
+const giaTriVanBan = (...values) =>
   values.find((value) => typeof value === "string" && value.trim())?.trim() ||
   null;
 
-const numberValue = (value) =>
+const giaTriSo = (value) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-const formatNumber = (value) => value.toFixed(2);
+const dinhDangSo = (value) => value.toFixed(2);
 
-export function buildResearchDraft({ studyCode, image: anh } = {}) {
+export function buildResearchDraft({ visitNumber, image: anh } = {}) {
   const lines = [];
   const missingFields = [];
-  const code = textValue(studyCode);
+  const code = giaTriVanBan(visitNumber);
   const laterality =
     anh?.laterality === "L"
       ? "Buồng trứng trái"
@@ -22,17 +22,17 @@ export function buildResearchDraft({ studyCode, image: anh } = {}) {
         : null;
   const banXemXet = anh?.review || {};
 
-  if (code) lines.push(`Mã ca: ${code}`);
-  else missingFields.push("Mã ca");
+  if (code) lines.push(`Mã Visit: ${code}`);
+  else missingFields.push("Mã Visit");
   if (laterality) lines.push(`Bên: ${laterality}`);
-  else missingFields.push("Bên khảo sát");
+  else missingFields.push("Bên khám");
 
-  const orads = textValue(banXemXet.orads_score, banXemXet.orads, anh?.orads);
-  const morphology = textValue(
+  const orads = giaTriVanBan(banXemXet.orads_score, banXemXet.orads, anh?.orads);
+  const morphology = giaTriVanBan(
     banXemXet.morphology_description,
     anh?.morphologyDesc,
   );
-  const notes = textValue(banXemXet.clinical_notes, anh?.notes);
+  const notes = giaTriVanBan(banXemXet.clinical_notes, anh?.notes);
 
   if (orads)
     lines.push(`O-RADS do bác sĩ ghi nhận: ${orads}`);
@@ -51,36 +51,36 @@ export function buildResearchDraft({ studyCode, image: anh } = {}) {
     (hasManualCalipers && Object.values(manual).some((value) => value?.calibrated === true));
   const diameterUnit = calibrated ? "mm" : "px";
   const areaUnit = calibrated ? "cm²" : "px²";
-  const d1 = numberValue(hasManualCalipers
+  const d1 = giaTriSo(hasManualCalipers
     ? (calibrated ? manual.D1?.diameter_mm : manual.D1?.diameter_px)
     : (calibrated ? danhSachPhepDo.max_diameter_mm : danhSachPhepDo.max_diameter_px));
-  const d2 = numberValue(hasManualCalipers
+  const d2 = giaTriSo(hasManualCalipers
     ? (calibrated ? manual.D2?.diameter_mm : manual.D2?.diameter_px)
     : (calibrated ? danhSachPhepDo.ortho_diameter_mm : danhSachPhepDo.ortho_diameter_px));
-  const area = numberValue(
+  const area = giaTriSo(
     calibrated ? danhSachPhepDo.total_area_cm2 : danhSachPhepDo.total_area_px,
   );
 
   if (d1 !== null && d2 !== null)
     lines.push(
-      `Kích thước: ${formatNumber(d1)} × ${formatNumber(d2)} ${diameterUnit}`,
+      `Kích thước: ${dinhDangSo(d1)} × ${dinhDangSo(d2)} ${diameterUnit}`,
     );
   else
     missingFields.push(
       `Kích thước d₁ × d₂ (${diameterUnit})`,
     );
   if (area !== null)
-    lines.push(`Diện tích: ${formatNumber(area)} ${areaUnit}`);
+    lines.push(`Diện tích: ${dinhDangSo(area)} ${areaUnit}`);
   else missingFields.push(`Diện tích (${areaUnit})`);
   if (typeof danhSachPhepDo.warning === "string" && danhSachPhepDo.warning.trim())
     lines.push(`Ghi chú đo lường: ${danhSachPhepDo.warning.trim()}`);
 
   if (calibrated) {
-    const volume = numberValue(danhSachPhepDo.total_volume_cm3);
+    const volume = giaTriSo(danhSachPhepDo.total_volume_cm3);
     if (volume !== null)
-      lines.push(`Thể tích: ${formatNumber(volume)} cm³`);
+      lines.push(`Thể tích: ${dinhDangSo(volume)} cm³`);
     else missingFields.push("Thể tích (cm³)");
-    const nguon = textValue(danhSachPhepDo.calibration_source);
+    const nguon = giaTriVanBan(danhSachPhepDo.calibration_source);
     if (nguon) lines.push(`Hiệu chuẩn: ${nguon}`);
   } else {
     missingFields.push("Thể tích (cần hiệu chuẩn)");

@@ -15,6 +15,7 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 @pytest.fixture
 def auth_tokens(test_case_setup):
     from backend.app.routers.auth import create_access_token
+
     doc_token = create_access_token({"sub": "doctor"})
     other_token = create_access_token({"sub": "bacsi"})
     admin_token = create_access_token({"sub": "admin"})
@@ -32,6 +33,7 @@ def auth_tokens(test_case_setup):
 @pytest.fixture
 def test_case_setup():
     from backend.db import database
+
     db = next(database.lay_db())
     try:
         co_so = db.query(database.FacilityModel).filter_by(id="FAC-DEFAULT-TEST").first()
@@ -69,7 +71,6 @@ def test_case_setup():
         study = database.StudyModel(
             id=str(uuid.uuid4()),
             patient_id=benh_nhan.id,
-            study_code="STUDY_HITL_001",
             study_date="2026-10-16",
             status="ANALYZED",
             ovary_side="BOTH",
@@ -143,6 +144,7 @@ def test_case_setup():
 
 def test_owner_and_sequence_validation(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
@@ -196,6 +198,7 @@ def test_owner_and_sequence_validation(auth_tokens, test_case_setup):
 
 def test_event_duplicate_is_idempotent(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
@@ -242,6 +245,7 @@ def test_event_duplicate_is_idempotent(auth_tokens, test_case_setup):
 
 def test_event_id_payload_conflict(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
@@ -298,12 +302,18 @@ def test_event_id_payload_conflict(auth_tokens, test_case_setup):
 
 def test_rejects_negative_nonfinite_duration(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
     res_sess = client.post(
         "/api/hitl/sessions",
-        json={"study_id": c["study_id"], "participant_code": "TECH_03", "participant_role": "technical_tester", "data_origin": "live"},
+        json={
+            "study_id": c["study_id"],
+            "participant_code": "TECH_03",
+            "participant_role": "technical_tester",
+            "data_origin": "live",
+        },
         headers=auth_tokens["doctor"],
     )
     session_id = res_sess.json()["id"]
@@ -329,12 +339,18 @@ def test_rejects_negative_nonfinite_duration(auth_tokens, test_case_setup):
 
 def test_rejects_wrong_case_and_demo(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
     res_sess = client.post(
         "/api/hitl/sessions",
-        json={"study_id": c["study_id"], "participant_code": "TECH_04", "participant_role": "technical_tester", "data_origin": "live"},
+        json={
+            "study_id": c["study_id"],
+            "participant_code": "TECH_04",
+            "participant_role": "technical_tester",
+            "data_origin": "live",
+        },
         headers=auth_tokens["doctor"],
     )
     session_id = res_sess.json()["id"]
@@ -360,12 +376,18 @@ def test_rejects_wrong_case_and_demo(auth_tokens, test_case_setup):
 
 def test_only_server_can_confirm_session(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
     res_sess = client.post(
         "/api/hitl/sessions",
-        json={"study_id": c["study_id"], "participant_code": "TECH_05", "participant_role": "technical_tester", "data_origin": "live"},
+        json={
+            "study_id": c["study_id"],
+            "participant_code": "TECH_05",
+            "participant_role": "technical_tester",
+            "data_origin": "live",
+        },
         headers=auth_tokens["doctor"],
     )
     session_id = res_sess.json()["id"]
@@ -391,6 +413,7 @@ def test_only_server_can_confirm_session(auth_tokens, test_case_setup):
 
 def test_missing_final_ack_is_incomplete(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
     lease = {
@@ -401,7 +424,12 @@ def test_missing_final_ack_is_incomplete(auth_tokens, test_case_setup):
     # Create session
     res_sess = client.post(
         "/api/hitl/sessions",
-        json={"study_id": c["study_id"], "participant_code": "TECH_06", "participant_role": "technical_tester", "data_origin": "live"},
+        json={
+            "study_id": c["study_id"],
+            "participant_code": "TECH_06",
+            "participant_role": "technical_tester",
+            "data_origin": "live",
+        },
         headers=auth_tokens["doctor"],
     )
     session_id = res_sess.json()["id"]
@@ -510,12 +538,18 @@ def test_missing_final_ack_is_incomplete(auth_tokens, test_case_setup):
 
 def test_event_limits(auth_tokens, test_case_setup):
     from backend.app.main import app
+
     client = TestClient(app)
     c = test_case_setup
 
     res_sess = client.post(
         "/api/hitl/sessions",
-        json={"study_id": c["study_id"], "participant_code": "LIMIT_01", "participant_role": "technical_tester", "data_origin": "live"},
+        json={
+            "study_id": c["study_id"],
+            "participant_code": "LIMIT_01",
+            "participant_role": "technical_tester",
+            "data_origin": "live",
+        },
         headers=auth_tokens["doctor"],
     )
     session_id = res_sess.json()["id"]
@@ -534,7 +568,9 @@ def test_event_limits(auth_tokens, test_case_setup):
         }
         for i in range(101)
     ]
-    resp = client.post(f"/api/hitl/sessions/{session_id}/events", json={"events": huge_batch}, headers=auth_tokens["doctor"])
+    resp = client.post(
+        f"/api/hitl/sessions/{session_id}/events", json={"events": huge_batch}, headers=auth_tokens["doctor"]
+    )
     assert resp.status_code == 422
 
 
@@ -631,7 +667,10 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
 
 @pytest.mark.parametrize("concurrent_winner_committed", [False, True])
 def test_hitl_integrity_recovery_never_writes_outside_lock(
-    auth_tokens, test_case_setup, monkeypatch, concurrent_winner_committed,
+    auth_tokens,
+    test_case_setup,
+    monkeypatch,
+    concurrent_winner_committed,
 ):
     import hashlib
     import json
@@ -785,9 +824,7 @@ def test_terminal_hitl_session_rejects_new_events(auth_tokens, test_case_setup, 
 
 
 @pytest.mark.parametrize("terminal_status", ["COMPLETED", "ABORTED"])
-def test_review_batch_cannot_reopen_terminal_hitl_session(
-    auth_tokens, test_case_setup, terminal_status
-):
+def test_review_batch_cannot_reopen_terminal_hitl_session(auth_tokens, test_case_setup, terminal_status):
     from backend.app.main import app
     from backend.db.database import HITLSessionModel, ReviewModel, SessionLocal, StudyModel
 
@@ -845,9 +882,7 @@ def test_review_batch_cannot_reopen_terminal_hitl_session(
         assert db.query(ReviewModel).filter_by(image_id=ca_benh["img_l_id"]).count() == 0
 
 
-def test_hitl_session_cannot_be_linked_to_multiple_review_batches(
-    auth_tokens, test_case_setup
-):
+def test_hitl_session_cannot_be_linked_to_multiple_review_batches(auth_tokens, test_case_setup):
     from backend.app.main import app
     from backend.db.database import HITLSessionModel, ReviewBatchModel, SessionLocal, StudyModel
 

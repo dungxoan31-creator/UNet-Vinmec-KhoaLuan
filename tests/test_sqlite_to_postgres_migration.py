@@ -9,9 +9,9 @@ from backend.db.database import Base
 from scripts.migrate_sqlite_to_postgres import (
     TABLE_ORDER,
     ma_bam_hang_chuan_tac,
+    migrate,
     tinh_ma_kiem_tra_hang,
     tinh_thong_ke_bang_sqlite,
-    migrate,
     verify_postgresql_constraints_and_indexes,
 )
 
@@ -72,7 +72,7 @@ def test_migration_validation_failure_rolls_back_insert_transaction(tmp_path, mo
     class FakeCursor:
         def __init__(self):
             self.rows = []
-            self.fetchone_value = None
+            self.gia_tri_fetchone = None
 
         def __enter__(self):
             return self
@@ -87,11 +87,11 @@ def test_migration_validation_failure_rolls_back_insert_transaction(tmp_path, mo
             elif 'select * from "patients"' in normalized:
                 self.rows = []  # Simulate a destination that did not persist the inserted row.
             elif "from pg_indexes" in normalized:
-                self.fetchone_value = (1,)
+                self.gia_tri_fetchone = (1,)
             elif "select tgname from pg_trigger" in normalized:
                 self.rows = [("trg_audit_logs_no_update",), ("trg_audit_logs_no_delete",)]
             elif "from studies s" in normalized:
-                self.fetchone_value = (0,)
+                self.gia_tri_fetchone = (0,)
 
         def executemany(self, _query, _rows):
             pass
@@ -101,7 +101,7 @@ def test_migration_validation_failure_rolls_back_insert_transaction(tmp_path, mo
             return rows
 
         def fetchone(self):
-            value, self.fetchone_value = self.fetchone_value, None
+            value, self.gia_tri_fetchone = self.gia_tri_fetchone, None
             return value
 
     class FakeTransaction:

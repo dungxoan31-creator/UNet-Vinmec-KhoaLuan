@@ -28,7 +28,7 @@ export function components(matNa) {
   }
   return groups;
 }
-export function cleanMask(matNa, action) {
+export function donDepMatNa(matNa, action) {
   const out = matNa.slice();
   if (action === "small") {
     for (const group of components(matNa))

@@ -21,17 +21,23 @@ import math
 from typing import Any, Literal
 
 # Threshold constants (verify against current guideline; Rotterdam 2003 > 10 cm³, Monash 2018/2023 >= 10 mL)
-PCOM_OVARIAN_VOLUME_THRESHOLD_ML: float = 10.0
-PCOM_FOLLICLE_COUNT_THRESHOLD_ROTTERDAM: int = 12
-PCOM_FOLLICLE_COUNT_THRESHOLD_MONASH: int = 20
+NGUONG_THE_TICH_BUONG_TRUNG_PCOM_ML: float = 10.0
+PCOM_OVARIAN_VOLUME_THRESHOLD_ML = NGUONG_THE_TICH_BUONG_TRUNG_PCOM_ML
+
+NGUONG_SO_LUONG_NANG_ROTTERDAM_PCOM: int = 12
+PCOM_FOLLICLE_COUNT_THRESHOLD_ROTTERDAM = NGUONG_SO_LUONG_NANG_ROTTERDAM_PCOM
+
+NGUONG_SO_LUONG_NANG_MONASH_PCOM: int = 20
+PCOM_FOLLICLE_COUNT_THRESHOLD_MONASH = NGUONG_SO_LUONG_NANG_MONASH_PCOM
 
 # Prolate ellipsoid coefficient pi/6 (exact); previously a 0.5233 rounding.
-PROLATE_ELLIPSOID_COEFFICIENT: float = math.pi / 6
+HE_SO_HINH_BAU_DUC_XOAY: float = math.pi / 6
+PROLATE_ELLIPSOID_COEFFICIENT = HE_SO_HINH_BAU_DUC_XOAY
 
 BenHopLe = Literal["LEFT", "RIGHT", "UNKNOWN"]
 
 
-def calculate_prolate_ellipsoid_volume_ml(
+def tinh_the_tich_hinh_bau_duc_xoay_ml(
     d1_mm: float | None,
     d2_mm: float | None,
     d3_mm: float | None,
@@ -55,8 +61,12 @@ def calculate_prolate_ellipsoid_volume_ml(
     d2_cm = float(d2_mm) / 10.0
     d3_cm = float(d3_mm) / 10.0
 
-    vol_ml = PROLATE_ELLIPSOID_COEFFICIENT * d1_cm * d2_cm * d3_cm
+    vol_ml = HE_SO_HINH_BAU_DUC_XOAY * d1_cm * d2_cm * d3_cm
     return round(vol_ml, 2)
+
+
+# Backward compatibility alias
+calculate_prolate_ellipsoid_volume_ml = tinh_the_tich_hinh_bau_duc_xoay_ml
 
 
 def danh_gia_hinh_thai_buong_trung(
@@ -101,8 +111,7 @@ def danh_gia_hinh_thai_buong_trung(
 
     provided = [d for d in (d1_mm, d2_mm, d3_mm) if d is not None]
     invalid_dimension = any(
-        isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d) or d <= 0
-        for d in provided
+        isinstance(d, bool) or not isinstance(d, (int, float)) or not math.isfinite(d) or d <= 0 for d in provided
     )
     dimensions_present = len(provided) == 3 and not invalid_dimension
 

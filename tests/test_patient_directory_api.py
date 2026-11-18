@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from threading import Barrier
 from uuid import uuid4
 
@@ -10,6 +11,413 @@ from sqlalchemy.orm import Session
 from backend.app.main import app
 from backend.app.security import create_access_token
 from backend.db.database import Base, FacilityModel, PatientDirectoryModel, StudyModel, UserModel, lay_db
+
+
+@pytest.mark.parametrize("doctor_id", ["dir-doctor-a", "dir-colleague"])
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {},
+        {"search": "Priority"},
+        {"examination_status": "WAITING"},
+        {"examination_status": "EXAMINED"},
+        {"received_by": "Doctor A"},
+    ],
+)
+def test_directory_my_pending_priority_preserves_status_dates_and_pagination(patient_directory_env, doctor_id, filters):
+    env = patient_directory_env
+    # Same display name deliberately: assignment priority must use IDs.
+    cases = [
+        ("other-old", "dir-colleague", None, "ANALYZED", 1),
+        ("unassigned", None, None, None, 2),
+        ("mine-fallback", None, "dir-doctor-a", "PARTIALLY_REVIEWED", 3),
+        ("mine-new", "dir-doctor-a", "dir-colleague", "ANALYZED", 4),
+        ("other-override", "dir-colleague", "dir-doctor-a", "ANALYZED", 5),
+        ("done-other", "dir-colleague", None, "LOCKED", 10),
+        ("done-mine", "dir-doctor-a", None, "REVIEWED", 9),
+        ("done-approved", "dir-doctor-a", None, "APPROVED", 8),
+        ("done-signed", "dir-colleague", None, "SIGNED_PRELIM", 7),
+    ]
+    with Session(env["engine"]) as db:
+        db.add(
+            UserModel(
+                id="dir-colleague",
+                username="dir-colleague",
+                full_name="Doctor A",
+                role="DOCTOR",
+                facility_id="DIR-FAC-A",
+                is_active=True,
+            )
+        )
+        db.flush()
+        for patient_id, receiver, _, _, hour in cases:
+            db.add(
+                PatientDirectoryModel(
+                    id=patient_id,
+                    facility_id="DIR-FAC-A",
+                    display_name=f"Priority {patient_id}",
+                    received_by_id=receiver,
+                    created_at=datetime(2026, 11, 14, hour),
+                    birth_year=1990,
+                    birth_date="1990-01-01",
+                    phone="0900000000",
+                    gender="female",
+                    national_id_hmac="synthetic-hmac",
+                )
+            )
+        db.flush()
+        for patient_id, _, assignee, status, hour in cases:
+            if status:
+                db.add(
+                    StudyModel(
+                        id=f"visit-{patient_id}",
+                        patient_directory_id=patient_id,
+                        facility_id="DIR-FAC-A",
+                        study_date="2026-11-14",
+                        status=status,
+                        assignee_id=assignee,
+                        created_at=datetime(2026, 11, 14, hour),
+                    )
+                )
+        db.commit()
+    headers = {"Authorization": "Bearer " + create_access_token({"sub": doctor_id, "uid": doctor_id})}
+    pending = cases[:5]
+    expected = sorted(pending, key=lambda row: ((row[2] if row[3] else row[1]) != doctor_id, row[4])) + cases[5:]
+    if filters.get("examination_status") == "WAITING":
+        expected = expected[:5]
+    elif filters.get("examination_status") == "EXAMINED":
+        expected = expected[5:]
+    if filters.get("received_by"):
+        expected = [row for row in expected if (row[2] if row[3] else row[1])]
+    expected_ids = [row[0] for row in expected]
+
+    def listed_ids(params):
+        response = env["client"].get("/api/patient-directory", headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == len(expected_ids)
+        return [row["id"] for row in response.json()["items"]]
+
+    assert listed_ids(filters) == expected_ids
+    paged = []
+    for offset in range(0, len(expected_ids), 2):
+        paged.extend(listed_ids({**filters, "offset": offset, "limit": 2}))
+    assert paged == expected_ids
+    if not filters:
+        response = env["client"].post(
+            "/api/cases/visit-other-old/assign",
+            headers=headers,
+            json={"assignee_id": doctor_id, "expected_revision": 0},
+        )
+        assert response.status_code == 200, response.text
+        pending[0] = ("other-old", "dir-colleague", doctor_id, "ANALYZED", 1)
+        expected_ids = [
+            row[0]
+            for row in sorted(pending, key=lambda row: ((row[2] if row[3] else row[1]) != doctor_id, row[4]))
+            + cases[5:]
+        ]
+        assert listed_ids({}) == expected_ids
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {},
+        {"search": "Queue"},
+        {"search": "PID-QUEUE"},
+        {"display_name": "Queue"},
+        {"patient_code": "PID-QUEUE"},
+        {"received_by": "Doctor A"},
+        {"examination_status": "WAITING"},
+        {"examination_status": "EXAMINED"},
+    ],
+)
+def test_directory_priority_sorting_before_pagination(patient_directory_env, filters):
+    env = patient_directory_env
+    # Deliberately make names and directory dates disagree with visit admission order.
+    cases = [
+        ("waiting-first", "Zulu Queue", None, 8),
+        ("waiting-visit-a", "Yankee Queue", "ANALYZED", 9),
+        ("waiting-visit-b", "Xray Queue", "PARTIALLY_REVIEWED", 9),
+        ("waiting-no-visit", "Whiskey Queue", None, 9),
+        ("examined-new", "Bravo Queue", "LOCKED", 12),
+        ("examined-old", "Alpha Queue", "REVIEWED", 10),
+    ]
+    with Session(env["engine"]) as db:
+        for patient_id, name, status, hour in cases:
+            db.add(
+                PatientDirectoryModel(
+                    id=patient_id,
+                    facility_id="DIR-FAC-A",
+                    patient_code=f"PID-QUEUE-{patient_id}",
+                    display_name=name,
+                    received_by_id="dir-doctor-a",
+                    created_at=datetime(2026, 11, 14, 1 if status else hour),
+                )
+            )
+        db.add_all(
+            [
+                PatientDirectoryModel(
+                    id="queue-inactive",
+                    facility_id="DIR-FAC-A",
+                    is_active=False,
+                    display_name="Queue inactive",
+                    created_at=datetime(2026, 11, 14),
+                ),
+                PatientDirectoryModel(
+                    id="queue-other-facility",
+                    facility_id="DIR-FAC-B",
+                    display_name="Queue other",
+                    created_at=datetime(2026, 11, 14),
+                ),
+            ]
+        )
+        db.flush()
+        for patient_id, _, status, hour in cases:
+            if status:
+                db.add(
+                    StudyModel(
+                        id=f"visit-{patient_id}",
+                        patient_directory_id=patient_id,
+                        facility_id="DIR-FAC-A",
+                        study_date="2026-11-14",
+                        assignee_id="dir-doctor-a",
+                        status=status,
+                        created_at=datetime(2026, 11, 14, hour),
+                    )
+                )
+        db.add_all(
+            [
+                # An older completed visit must not classify the latest waiting visit as examined.
+                StudyModel(
+                    id="old-completed",
+                    patient_directory_id="waiting-visit-a",
+                    facility_id="DIR-FAC-A",
+                    study_date="2026-11-13",
+                    status="APPROVED",
+                    created_at=datetime(2026, 11, 13),
+                ),
+                # A newer visit in another facility must not affect status or admission time.
+                StudyModel(
+                    id="foreign-completed",
+                    patient_directory_id="waiting-first",
+                    facility_id="DIR-FAC-B",
+                    study_date="2026-11-15",
+                    status="SIGNED_PRELIM",
+                    created_at=datetime(2026, 11, 15),
+                ),
+            ]
+        )
+        db.commit()
+    expected = [row[0] for row in cases]
+    if filters.get("examination_status") == "WAITING":
+        expected = expected[:4]
+    elif filters.get("examination_status") == "EXAMINED":
+        expected = expected[4:]
+    headers = {"Authorization": "Bearer " + env["token_a"]}
+    full = env["client"].get("/api/patient-directory", headers=headers, params=filters)
+    assert full.status_code == 200, full.text
+    assert full.json()["total"] == len(expected)
+    assert [row["id"] for row in full.json()["items"]] == expected
+    paged_ids = []
+    for offset in range(0, len(expected), 2):
+        response = env["client"].get(
+            "/api/patient-directory", headers=headers, params={**filters, "limit": 2, "offset": offset}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == len(expected)
+        paged_ids.extend(row["id"] for row in response.json()["items"])
+    assert paged_ids == expected
+    assert len(set(paged_ids)) == len(expected)
+
+
+def test_directory_priority_ties_use_patient_code_then_id(patient_directory_env):
+    env = patient_directory_env
+    with Session(env["engine"]) as db:
+        for patient_id, code in [("tie-z", None), ("tie-b", "PID-TIE-B"), ("tie-a", "PID-TIE-A"), ("tie-y", None)]:
+            db.add(
+                PatientDirectoryModel(
+                    id=patient_id,
+                    patient_code=code,
+                    facility_id="DIR-FAC-A",
+                    display_name="Synthetic Queue tie",
+                    created_at=datetime(2026, 11, 14, 8),
+                )
+            )
+        db.commit()
+    ids = []
+    for offset in (0, 2):
+        response = env["client"].get(
+            "/api/patient-directory",
+            headers={"Authorization": "Bearer " + env["token_a"]},
+            params={"limit": 2, "offset": offset},
+        )
+        assert response.status_code == 200, response.text
+        ids.extend(row["id"] for row in response.json()["items"])
+    assert ids == ["tie-a", "tie-b", "tie-y", "tie-z"]
+
+
+def test_directory_column_filters_before_pagination(patient_directory_env):
+    from datetime import datetime
+
+    env = patient_directory_env
+    headers = {"Authorization": "Bearer " + env["token_a"]}
+    with Session(env["engine"]) as db:
+        for index in range(3):
+            db.add(
+                PatientDirectoryModel(
+                    id=f"filter-{index}",
+                    facility_id="DIR-FAC-A",
+                    patient_code=f"PID-FILTER-{index}",
+                    display_name=f"Synthetic Filter {index}",
+                    birth_year=1990 + index,
+                    birth_date=f"{1990 + index}-05-02",
+                    phone=f"090000000{index}",
+                    received_by_id="dir-doctor-a",
+                    created_at=datetime(2026, 11, 14, 18),
+                )
+            )
+        db.flush()
+        db.add_all(
+            [
+                StudyModel(
+                    id="filter-old",
+                    patient_directory_id="filter-2",
+                    facility_id="DIR-FAC-A",
+                    study_date="2026-11-13",
+                    status="APPROVED",
+                    created_at=datetime(2026, 11, 13),
+                ),
+                StudyModel(
+                    id="filter-new",
+                    patient_directory_id="filter-2",
+                    facility_id="DIR-FAC-A",
+                    study_date="2026-11-14",
+                    assignee_id="dir-doctor-a",
+                    created_at=datetime(2026, 11, 14, 18),
+                ),
+            ]
+        )
+        db.commit()
+        visit_no = db.get(StudyModel, "filter-new").visit_no
+        old_visit_no = db.get(StudyModel, "filter-old").visit_no
+    filters = {
+        "patient_code": "FILTER-2",
+        "display_name": "Filter 2",
+        "birth_year": 1992,
+        "birth_date": "1992-05-02",
+        "phone": "000002",
+        "received_by": "Doctor A",
+        "received_date": "2026-11-15",
+        "examination_status": "WAITING",
+        "visit_no": visit_no,
+    }
+    for key, value in filters.items():
+        response = env["client"].get("/api/patient-directory", headers=headers, params={key: value, "limit": 1})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        if key in {"received_by", "received_date", "examination_status"}:
+            assert data["total"] == 3
+        else:
+            assert data["total"] == 1
+            assert data["items"][0]["id"] == "filter-2"
+    combined = env["client"].get("/api/patient-directory", headers=headers, params=filters).json()
+    assert combined["total"] == 1
+    assert combined["items"][0]["id"] == "filter-2"
+    for params in ({"visit_no": old_visit_no}, {"examination_status": "EXAMINED"}):
+        assert env["client"].get("/api/patient-directory", headers=headers, params=params).json()["total"] == 0
+
+
+def _patient_payload(overrides):
+    birth_date = overrides.get("birth_date", f"{overrides.get('birth_year', 1990)}-01-01")
+    return {
+        "birth_year": int(birth_date[:4]) if birth_date else 1990,
+        "birth_date": birth_date,
+        "national_id": "000000000001",
+        "phone": "0900000000",
+        "gender": "female",
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize("field", ["display_name", "birth_year", "birth_date", "national_id", "phone", "gender"])
+@pytest.mark.parametrize("empty", [None, "omit"])
+def test_directory_requires_all_patient_demographics(patient_directory_env, field, empty):
+    env = patient_directory_env
+    payload = {
+        "display_name": "Synthetic Required Patient",
+        "birth_year": 2004,
+        "birth_date": "2004-05-06",
+        "national_id": "000000000001",
+        "phone": "0900000000",
+        "gender": "female",
+    }
+    if empty == "omit":
+        payload.pop(field)
+    else:
+        payload[field] = empty
+    response = env["client"].post(
+        "/api/patient-directory",
+        headers={"Authorization": "Bearer " + env["token_a"]},
+        json=payload,
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize(
+    "status", [None, "PENDING", "ANALYZED", "PARTIALLY_REVIEWED", "REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"]
+)
+def test_patient_directory_examination_status(patient_directory_env, status):
+    env = patient_directory_env
+    headers = {"Authorization": "Bearer " + env["token_a"]}
+    created = env["client"].post(
+        "/api/patient-directory", headers=headers, json=_patient_payload({"display_name": "Synthetic status patient"})
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["examination_status"] == "WAITING"
+    patient_id = created.json()["id"]
+    if status:
+        with Session(env["engine"]) as db:
+            db.add(
+                StudyModel(
+                    id="directory-status-visit",
+                    patient_directory_id=patient_id,
+                    facility_id="DIR-FAC-A",
+                    study_date="2026-11-14",
+                    status=status,
+                )
+            )
+            db.commit()
+    expected = "EXAMINED" if status in {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"} else "WAITING"
+    listed = env["client"].get("/api/patient-directory", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["examination_status"] == expected
+    if status:
+        assert listed.json()["items"][0]["study_id"] == "directory-status-visit"
+    detail = env["client"].get(f"/api/patient-directory/{patient_id}", headers=headers)
+    assert detail.json()["examination_status"] == expected
+
+
+def test_directory_updates_preserve_required_details_and_stored_cccd(patient_directory_env):
+    env = patient_directory_env
+    headers = {"Authorization": "Bearer " + env["token_a"]}
+    created = env["client"].post(
+        "/api/patient-directory", headers=headers, json=_patient_payload({"display_name": "Synthetic Required Update"})
+    )
+    assert created.status_code == 201, created.text
+    path = "/api/patient-directory/" + created.json()["id"]
+    for field in ("birth_year", "birth_date", "phone", "gender", "national_id"):
+        response = env["client"].put(
+            path,
+            headers=headers,
+            json={"display_name": "Synthetic Required Update", "expected_version": 1, field: None},
+        )
+        assert response.status_code == 422, response.text
+    updated = env["client"].put(
+        path, headers=headers, json={"display_name": "Synthetic Renamed Patient", "expected_version": 1}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["has_national_id"] is True
+    assert updated.json()["birth_year"] == created.json()["birth_year"]
 
 
 def test_intake_can_select_an_active_facility_doctor(patient_directory_env):
@@ -43,7 +451,7 @@ def test_intake_can_select_an_active_facility_doctor(patient_directory_env):
     created = env["client"].post(
         "/api/patient-directory",
         headers=headers,
-        json={"display_name": "Synthetic selection", "responsible_doctor_id": "dir-colleague"},
+        json=_patient_payload({"display_name": "Synthetic selection", "responsible_doctor_id": "dir-colleague"}),
     )
     assert created.status_code == 201, created.text
     assert created.json()["received_by"] == "Colleague"
@@ -59,14 +467,86 @@ def test_intake_can_select_an_active_facility_doctor(patient_directory_env):
         )
         db.commit()
     listed = env["client"].get("/api/patient-directory", headers=headers).json()
-    assert listed["items"][0]["received_by"] == "Colleague"
+    assert listed["items"][0]["received_by"] == "Doctor A"
+    patient = created.json()
+    updated = env["client"].put(
+        f"/api/patient-directory/{patient['id']}",
+        headers=headers,
+        json={
+            "display_name": patient["display_name"],
+            "expected_version": patient["version"],
+            "responsible_doctor_id": "dir-doctor-a",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["responsible_doctor_id"] == "dir-doctor-a"
+    assert updated.json()["received_by"] == "Doctor A"
+    listed = env["client"].get("/api/patient-directory", headers=headers).json()
+    assert listed["items"][0]["responsible_doctor_id"] == "dir-doctor-a"
+    for doctor_id in ("dir-doctor-b", "dir-inactive", "missing", None):
+        rejected_update = env["client"].put(
+            f"/api/patient-directory/{patient['id']}",
+            headers=headers,
+            json={
+                "display_name": patient["display_name"],
+                "expected_version": updated.json()["version"],
+                "responsible_doctor_id": doctor_id,
+            },
+        )
+        assert rejected_update.status_code == 422, rejected_update.text
+    preserved = env["client"].get(f"/api/patient-directory/{patient['id']}", headers=headers).json()
+    assert preserved["responsible_doctor_id"] == "dir-doctor-a"
+    assert preserved["version"] == updated.json()["version"]
     for doctor_id in ("dir-doctor-b", "dir-inactive", "missing"):
         rejected = env["client"].post(
             "/api/patient-directory",
             headers=headers,
-            json={"display_name": "Synthetic invalid", "responsible_doctor_id": doctor_id},
+            json=_patient_payload({"display_name": "Synthetic invalid", "responsible_doctor_id": doctor_id}),
         )
         assert rejected.status_code == 422, rejected.text
+
+
+@pytest.mark.parametrize("status", ["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED", "ANALYZED"])
+def test_directory_edit_blocked_after_examination(patient_directory_env, status):
+    env = patient_directory_env
+    headers = {"Authorization": "Bearer " + env["token_a"]}
+    patient = (
+        env["client"]
+        .post(
+            "/api/patient-directory",
+            headers=headers,
+            json=_patient_payload({"display_name": "Synthetic edit lock"}),
+        )
+        .json()
+    )
+    with Session(env["engine"]) as db:
+        db.add(
+            StudyModel(
+                id="edit-lock-visit",
+                patient_directory_id=patient["id"],
+                facility_id="DIR-FAC-A",
+                study_date="2026-11-15",
+                assignee_id="dir-doctor-a",
+                status=status,
+            )
+        )
+        db.commit()
+    response = env["client"].put(
+        f"/api/patient-directory/{patient['id']}",
+        headers=headers,
+        json={
+            "display_name": "Synthetic changed",
+            "responsible_doctor_id": "dir-doctor-a",
+            "expected_version": patient["version"],
+        },
+    )
+    if status == "ANALYZED":
+        assert response.status_code == 200, response.text
+    else:
+        assert response.status_code == 403, response.text
+        preserved = env["client"].get(f"/api/patient-directory/{patient['id']}", headers=headers).json()
+        assert preserved["display_name"] == patient["display_name"]
+        assert preserved["version"] == patient["version"]
 
 
 @pytest.fixture
@@ -136,7 +616,7 @@ def test_patient_directory_is_facility_scoped_and_uses_optimistic_versions(patie
     created = client.post(
         "/api/patient-directory",
         headers=headers_a,
-        json={"display_name": "Synthetic Patient Alpha", "birth_year": 1988},
+        json=_patient_payload({"display_name": "Synthetic Patient Alpha", "birth_year": 1988}),
     )
     benh_nhan = created.json()
     listed_a = client.get("/api/patient-directory", headers=headers_a)
@@ -191,12 +671,14 @@ def test_patient_directory_rejects_raw_identifier_fields_and_unassigned_users(pa
     invalid = client.post(
         "/api/patient-directory",
         headers=headers_a,
-        json={"display_name": "Synthetic Patient", "source_patient_id": "REAL-PID-MUST-NOT-BE-STORED"},
+        json=_patient_payload(
+            {"display_name": "Synthetic Patient", "source_patient_id": "REAL-PID-MUST-NOT-BE-STORED"}
+        ),
     )
     denied = client.post(
         "/api/patient-directory",
         headers=headers_unassigned,
-        json={"display_name": "Unassigned User Record"},
+        json=_patient_payload({"display_name": "Unassigned User Record"}),
     )
 
     assert invalid.status_code == 422
@@ -211,7 +693,7 @@ def test_patient_directory_search_and_pagination_are_facility_scoped(patient_dir
         phan_hoi = client.post(
             "/api/patient-directory",
             headers=headers_a,
-            json={"display_name": name},
+            json=_patient_payload({"display_name": name}),
         )
         assert phan_hoi.status_code == 201, phan_hoi.text
 
@@ -236,7 +718,7 @@ def test_case_links_facility_directory_record_and_rejects_cross_facility_referen
     phan_hoi_benh_nhan = client.post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Directory Linked Patient", "birth_year": 1990},
+        json=_patient_payload({"display_name": "Directory Linked Patient", "birth_year": 1990}),
     )
     ma_benh_nhan = phan_hoi_benh_nhan.json()["id"]
 
@@ -282,7 +764,7 @@ def test_concurrent_patient_directory_updates_do_not_overwrite_each_other(patien
     created = client.post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Concurrent Original", "birth_year": 1991},
+        json=_patient_payload({"display_name": "Concurrent Original", "birth_year": 1991}),
     )
     ma_benh_nhan = created.json()["id"]
     select_barrier = Barrier(2)
@@ -326,7 +808,7 @@ def test_patient_directory_patient_code_generation_and_search(patient_directory_
     res_auto = client.post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Nguyen Van Tu Dong", "birth_year": 1990},
+        json=_patient_payload({"display_name": "Nguyen Van Tu Dong", "birth_year": 1990}),
     )
     assert res_auto.status_code == 201
     auto_data = res_auto.json()
@@ -337,7 +819,7 @@ def test_patient_directory_patient_code_generation_and_search(patient_directory_
     res_his = client.post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Tran Thi HIS", "birth_year": 1985, "patient_code": "BN-2026-999"},
+        json=_patient_payload({"display_name": "Tran Thi HIS", "birth_year": 1985, "patient_code": "BN-2026-999"}),
     )
     assert res_his.status_code == 201
     his_data = res_his.json()
@@ -358,13 +840,15 @@ def test_directory_demographics_roundtrip_and_identifier_privacy(patient_directo
     env = patient_directory_env
     client = env["client"]
     headers = {"Authorization": f"Bearer {env['token_a']}"}
-    payload = {
-        "display_name": "Synthetic Demographics",
-        "birth_date": "1997-06-28",
-        "nationality": "VN",
-        "phone": "0900000000",
-        "national_id": "000000000001",
-    }
+    payload = _patient_payload(
+        {
+            "display_name": "Synthetic Demographics",
+            "birth_date": "1997-06-28",
+            "nationality": "VN",
+            "phone": "0900000000",
+            "national_id": "000000000001",
+        }
+    )
     result = client.post("/api/patient-directory", headers=headers, json=payload)
     assert result.status_code == 201, result.text
     row = result.json()
@@ -381,10 +865,10 @@ def test_directory_demographics_roundtrip_and_identifier_privacy(patient_directo
     updated = client.put(
         "/api/patient-directory/" + row["id"],
         headers=headers,
-        json={"display_name": payload["display_name"], "phone": None, "expected_version": 1},
+        json={"display_name": payload["display_name"], "phone": "0900000001", "expected_version": 1},
     )
     assert updated.status_code == 200, updated.text
-    assert updated.json()["phone"] is None
+    assert updated.json()["phone"] == "0900000001"
     assert updated.json()["has_national_id"] is True
     contradictory = client.put(
         "/api/patient-directory/" + row["id"],
@@ -418,7 +902,7 @@ def test_directory_rejects_invalid_demographics(patient_directory_env, extra):
     result = env["client"].post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Synthetic Invalid", **extra},
+        json=_patient_payload({"display_name": "Synthetic Invalid", **extra}),
     )
     assert result.status_code == 422, result.text
 
@@ -465,7 +949,11 @@ def test_directory_lists_latest_visit_and_assigned_doctor(patient_directory_env)
     headers = {"Authorization": f"Bearer {env['token_a']}"}
     patient = (
         env["client"]
-        .post("/api/patient-directory", headers=headers, json={"display_name": "Synthetic Visit Patient"})
+        .post(
+            "/api/patient-directory",
+            headers=headers,
+            json=_patient_payload({"display_name": "Synthetic Visit Patient"}),
+        )
         .json()
     )
     from datetime import datetime
@@ -511,7 +999,7 @@ def test_directory_cccd_without_secret_fails_closed(patient_directory_env, monke
     response = env["client"].post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={"display_name": "Synthetic Missing Key", "national_id": "000000000001"},
+        json=_patient_payload({"display_name": "Synthetic Missing Key", "national_id": "000000000001"}),
     )
     assert response.status_code == 503
     with Session(env["engine"]) as db:
@@ -523,12 +1011,14 @@ def test_directory_validation_does_not_echo_cccd(patient_directory_env):
     response = env["client"].post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json={
-            "display_name": "Synthetic Validation",
-            "national_id": "000000000001",
-            "birth_date": "1997-06-28",
-            "birth_year": 1998,
-        },
+        json=_patient_payload(
+            {
+                "display_name": "Synthetic Validation",
+                "national_id": "000000000001",
+                "birth_date": "1997-06-28",
+                "birth_year": 1998,
+            }
+        ),
     )
     assert response.status_code == 422
     assert "000000000001" not in response.text
@@ -558,7 +1048,9 @@ def test_directory_records_dual_role_receiver(patient_directory_env):
         )
         db.commit()
     headers = {"Authorization": "Bearer " + create_access_token({"sub": "dir-dual", "uid": "dir-dual"})}
-    created = env["client"].post("/api/patient-directory", headers=headers, json={"display_name": "Synthetic Dual"})
+    created = env["client"].post(
+        "/api/patient-directory", headers=headers, json=_patient_payload({"display_name": "Synthetic Dual"})
+    )
     assert created.status_code == 201, created.text
     assert created.json()["received_by"] == "Dual Role"
     listed = env["client"].get("/api/patient-directory", headers=headers).json()["items"]
@@ -584,7 +1076,7 @@ def test_patient_creation_records_doctor_and_visit_is_assigned_immediately(patie
             db.commit()
     headers = {"Authorization": f"Bearer {env['token_a']}"}
     created = env["client"].post(
-        "/api/patient-directory", headers=headers, json={"display_name": "Synthetic Assigned Patient"}
+        "/api/patient-directory", headers=headers, json=_patient_payload({"display_name": "Synthetic Assigned Patient"})
     )
     assert created.status_code == 201, created.text
     patient = created.json()
@@ -614,7 +1106,9 @@ def test_case_detail_carries_persisted_report_demographics(patient_directory_env
         .post(
             "/api/patient-directory",
             headers=headers,
-            json={"display_name": "Synthetic Report Patient", "birth_date": "1990-02-03", "gender": "female"},
+            json=_patient_payload(
+                {"display_name": "Synthetic Report Patient", "birth_date": "1990-02-03", "gender": "female"}
+            ),
         )
         .json()
     )
@@ -623,11 +1117,14 @@ def test_case_detail_carries_persisted_report_demographics(patient_directory_env
         .post(
             "/api/patient-directory",
             headers=headers,
-            json={"display_name": "Synthetic Year Patient", "birth_year": 1985, "gender": "unknown"},
+            json=_patient_payload({"display_name": "Synthetic Year Patient", "birth_year": 1985, "gender": "female"}),
         )
         .json()
     )
     with Session(env["engine"]) as db:
+        legacy = db.get(PatientDirectoryModel, year_only["id"])
+        legacy.birth_date = None
+        legacy.gender = "unknown"
         db.add_all(
             [
                 StudyModel(

@@ -1,0 +1,111 @@
+{
+  "title": "PCOS-labelled Ultrasound Image Classifier Candidate",
+  "model_architecture": "ResNet34 (Pretrained ImageNet -> 2-class)",
+  "task": "source-labelled image classification; not a clinical PCOS diagnosis",
+  "candidate_only": true,
+  "research_use_only": true,
+  "source_patient_identity_verified": false,
+  "split_manifest": "E:\\UNet-Vinmec-KhoaLuan\\ai_training\\splits\\pcos_classification_verified_20261118\\manifest.json",
+  "classes": [
+    "Normal",
+    "PCOS"
+  ],
+  "dataset_counts": {
+    "train": 1738,
+    "val": 358,
+    "test": 393
+  },
+  "epochs": 10,
+  "best_epoch": 2,
+  "best_val_f1": 1.0,
+  "test_metrics": {
+    "accuracy": 0.9770992366412213,
+    "f1_score": 0.9763779527559056,
+    "auc_roc": 0.9966055140961857
+  },
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\pcos_classifier_verified_20261118\\pcos_resnet34_best.pth",
+  "best_checkpoint_sha256": "0e823078d7f77e712f79c175b330e68e49477414c4ac1d110b0fd3420abc1f1f",
+  "training_time_seconds": 513.4,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.04797326279481031,
+      "val_loss": 0.025311471081374253,
+      "val_acc": 0.9832402234636871,
+      "val_f1": 0.9853658536585366,
+      "val_auc": 0.9998410932782457
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.024484183427817916,
+      "val_loss": 0.0036401368551710416,
+      "val_acc": 1.0,
+      "val_f1": 1.0,
+      "val_auc": 1.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.010870749019436141,
+      "val_loss": 0.003424427847577412,
+      "val_acc": 1.0,
+      "val_f1": 1.0,
+      "val_auc": 1.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.015281704224276552,
+      "val_loss": 0.07669280060445485,
+      "val_acc": 0.9692737430167597,
+      "val_f1": 0.9721518987341772,
+      "val_auc": 0.9999682186556491
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.010379423005193997,
+      "val_loss": 0.0060879742745387575,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975308641975309,
+      "val_auc": 1.0
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.0074334719446338205,
+      "val_loss": 0.00810298607045653,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975308641975309,
+      "val_auc": 0.9999682186556491
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.004149268972202137,
+      "val_loss": 0.003814530308832416,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975308641975309,
+      "val_auc": 1.0
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.0019296704636922227,
+      "val_loss": 0.008529858873494642,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975429975429976,
+      "val_auc": 0.9999682186556491
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.0008570697606346835,
+      "val_loss": 0.0063670514581961315,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975429975429976,
+      "val_auc": 0.9999682186556491
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.0021418916845388192,
+      "val_loss": 0.00631589075459013,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975429975429976,
+      "val_auc": 0.9999682186556491
+    }
+  ]
+}

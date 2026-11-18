@@ -1,6 +1,6 @@
 """
 CLI tool for auditing and preparing external ovarian ultrasound datasets:
-- MMOTU (Multi-Modality Ovarian Tumor Ultrasound)
+- VINMEC (Ovarian Tumor Ultrasound: 2D B-mode & CEUS)
 - OvaTUS (Bệnh viện Phụ sản TW / Sigmlab)
 - ShaunSpinelli/OTU_2D
 - HananSaadat/ovarian_ultrasound_dataset
@@ -23,7 +23,9 @@ if str(ROOT) not in sys.path:
 import cv2  # noqa: E402
 
 from ai_training.external_dataset_adapters import SUPPORTED_EXTERNAL_DATASETS  # noqa: E402
-from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8  # noqa: E402
+from ai_training.vinmec_label_schema import DANH_SACH_LOP_VINMEC_8  # noqa: E402
+
+DANH_SACH_LOP_8 = DANH_SACH_LOP_VINMEC_8
 
 
 def tinh_sha256(duong_dan_tep: Path) -> str:
@@ -57,14 +59,14 @@ def tai_danh_sach_nhan_nhom_toan_cuc(labels_files: Path | list[Path] | None) -> 
                 class_id = int(raw_class_id)
             except ValueError as exc:
                 raise ValueError(f"Invalid class ID at {duong_dan_nhan}:{line_number}: {raw_class_id}") from exc
-            if not 0 <= class_id < len(DANH_SACH_LOP_MMOTU_8):
-                raise ValueError(f"MMOTU class ID out of range at {duong_dan_nhan}:{line_number}: {class_id}")
+            if not 0 <= class_id < len(DANH_SACH_LOP_8):
+                raise ValueError(f"VINMEC class ID out of range at {duong_dan_nhan}:{line_number}: {class_id}")
             key = filename.casefold()
             if key in danh_sach_nhan:
                 raise ValueError(f"Duplicate global category label for {filename}")
             danh_sach_nhan[key] = {
                 "global_category_id": class_id,
-                "global_category": DANH_SACH_LOP_MMOTU_8[class_id],
+                "global_category": DANH_SACH_LOP_8[class_id],
                 "global_category_label_file": duong_dan_nhan.name,
             }
     return danh_sach_nhan
@@ -78,12 +80,14 @@ def scan_external_dataset_directory(
     duong_dan_manifest_dau_ra: Path = None,
 ) -> dict:
     if khoa_tap_du_lieu not in SUPPORTED_EXTERNAL_DATASETS:
-        raise ValueError(f"Unknown dataset_key: {khoa_tap_du_lieu}. Supported: {list(SUPPORTED_EXTERNAL_DATASETS.keys())}")
+        raise ValueError(
+            f"Unknown dataset_key: {khoa_tap_du_lieu}. Supported: {list(SUPPORTED_EXTERNAL_DATASETS.keys())}"
+        )
 
     config = SUPPORTED_EXTERNAL_DATASETS[khoa_tap_du_lieu]
     labels_by_name = tai_danh_sach_nhan_nhom_toan_cuc(labels_csv)
-    if labels_by_name and khoa_tap_du_lieu != "mmotu":
-        raise ValueError("The configured global category label schema is specific to MMOTU")
+    if labels_by_name and khoa_tap_du_lieu not in ("vinmec", "mmotu"):
+        raise ValueError("The configured global category label schema is specific to VINMEC / MMOTU")
     valid_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
     danh_sach_tep_anh = sorted([f for f in images_dir.glob("**/*") if f.suffix.lower() in valid_extensions])
@@ -118,7 +122,7 @@ def scan_external_dataset_directory(
 
         if masks_dir and config.has_pixel_masks:
             # Prefer an explicitly binary mask when a source provides both
-            # semantic-color and binarized variants (as local MMOTU does).
+            # semantic-color and binarized variants (as local VINMEC does).
             mat_na_ung_vien = next(
                 (
                     mask_index[name.casefold()]
@@ -150,7 +154,7 @@ def scan_external_dataset_directory(
         }
         global_label = labels_by_name.get(img_path.name.casefold())
         if labels_by_name and global_label is None:
-            raise ValueError(f"No global category label found for MMOTU image: {img_path.name}")
+            raise ValueError(f"No global category label found for VINMEC image: {img_path.name}")
         if global_label:
             record.update(global_label)
         danh_sach_ban_ghi.append(record)
@@ -173,10 +177,9 @@ def scan_external_dataset_directory(
     }
     if labels_by_name:
         summary["label_type"] = "image-level global category annotation"
-        summary["class_id_to_name"] = {str(index): name for index, name in enumerate(DANH_SACH_LOP_MMOTU_8)}
+        summary["class_id_to_name"] = {str(index): name for index, name in enumerate(DANH_SACH_LOP_8)}
         summary["global_category_counts"] = {
-            name: sum(record.get("global_category") == name for record in danh_sach_ban_ghi)
-            for name in DANH_SACH_LOP_MMOTU_8
+            name: sum(record.get("global_category") == name for record in danh_sach_ban_ghi) for name in DANH_SACH_LOP_8
         }
         summary["patient_identity_available"] = False
         summary["patient_level_independence_verified"] = False
@@ -192,16 +195,20 @@ def scan_external_dataset_directory(
 
 def main():
     parser = argparse.ArgumentParser(description="Prepare and register external ovarian ultrasound datasets.")
-    parser.add_argument("--dataset", required=True, choices=list(SUPPORTED_EXTERNAL_DATASETS.keys()), help="Dataset identifier")
+    parser.add_argument(
+        "--dataset", required=True, choices=list(SUPPORTED_EXTERNAL_DATASETS.keys()), help="Dataset identifier"
+    )
     parser.add_argument("--images-dir", required=True, type=Path, help="Directory containing ultrasound images")
-    parser.add_argument("--masks-dir", type=Path, default=None, help="Directory containing segmentation masks (if available)")
+    parser.add_argument(
+        "--masks-dir", type=Path, default=None, help="Directory containing segmentation masks (if available)"
+    )
     parser.add_argument(
         "--labels-file",
         dest="labels_files",
         type=Path,
         action="append",
         default=None,
-        help="Optional MMOTU '<filename> <class_id>' label file; may be provided more than once",
+        help="Optional VINMEC '<filename> <class_id>' label file; may be provided more than once",
     )
     parser.add_argument("--output-manifest", type=Path, default=None, help="Path to write output manifest JSON")
 

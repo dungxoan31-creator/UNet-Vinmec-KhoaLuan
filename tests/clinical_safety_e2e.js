@@ -109,6 +109,7 @@ async function main() {
     const adminAnalyticsPromise = adminPage.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'GET' && new URL(phanHoi.url()).pathname === '/api/admin/analytics/summary');
     await login(adminPage, server, null, { username: 'admin' });
+    await adminPage.evaluate(() => { location.hash = '#preferences'; });
     const adminContext = adminPage.locator('#activeContext');
     assert.equal(await adminContext.inputValue(), 'doctor', 'Dual-role admin must default to doctor context.');
     await adminContext.selectOption('admin');
@@ -305,7 +306,7 @@ async function main() {
       'single-sided intake remains blocked until the missing-side state is explicit');
     await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
     await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
-    assert.match(await page.locator('#intakeHint').textContent(), /khảo sát một bên/i);
+    assert.match(await page.locator('#intakeHint').textContent(), /khám một bên/i);
     checks.push('GAP-01 one-sided intake requires and accepts an explicit unobserved-side status');
 
     let createCaseRequests = 0, releaseCreateCase, notifyCreateCase;
@@ -465,6 +466,8 @@ async function main() {
       if (failSave) return json(route, { detail: 'Synthetic save failure' }, 503);
       const payload = route.request().postDataJSON();
       fixture.review_revision++;
+      // Mirror persist_review_batch: only a completed save of every image marks the case reviewed.
+      fixture.status = payload.review_status === 'DRAFT' ? 'PARTIALLY_REVIEWED' : 'REVIEWED';
       fixture.images.forEach(anh => {
         const body = payload.reviews.find(row => row.image_id === anh.image_id);
         anh.review = { ...body, review_id: 'saved-' + anh.image_id, doctor_id: 'synthetic-doctor' };
@@ -573,10 +576,11 @@ async function main() {
     await page.evaluate(() => { location.hash = '#dashboard'; });
     await page.locator('#dashData .metrics').waitFor();
     await page.evaluate(() => { location.hash = '#report/safety-study?print=1&revision=1'; });
-    const staleRevisionBlock = page.locator('#reportData .banner.warning');
+    const staleRevisionBlock = page.locator('#reportData .banner.warning[data-report-state="revision-conflict"]');
     await staleRevisionBlock.waitFor();
-    assert.match(await staleRevisionBlock.locator('.report-error-description').innerText(),
-      /Phiên bản rà soát đã thay đổi/);
+    assert.match(await staleRevisionBlock.innerText(), /Phiên bản yêu cầu: 1; máy chủ: 2/);
+    assert.equal(await page.locator('[data-action="print"]').isDisabled(), true,
+      'A stale revision must leave print disabled.');
     assert.equal(await page.evaluate(() => window.__printCalls), 1);
     assert.equal(batchCalls, 2);
     assert.ok(reportReads >= 2);

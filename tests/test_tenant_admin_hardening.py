@@ -22,6 +22,7 @@ from backend.db.database import (
     UIEventModel,
     UserModel,
 )
+from backend.services.ground_truth_service import dieu_kien_ground_truth_chinh_thuc
 
 
 @pytest.fixture
@@ -122,7 +123,6 @@ def test_hitl_session_detail_tenant_forbidden(tenant_hardening_env):
 
     study_a = StudyModel(
         id=f"study-a-{tenant_hardening_env['prefix']}",
-        study_code=f"ST-A-{tenant_hardening_env['prefix']}",
         study_date="2026-11-01",
         facility_id=fac_a.id,
         status="PENDING",
@@ -181,8 +181,12 @@ def test_facility_admin_cannot_trigger_or_list_global_backups(tenant_hardening_e
     from backend.services.backup_service import BackupService
 
     calls = []
-    monkeypatch.setattr(BackupService, "__init__", lambda self, *args, **kwargs: setattr(self, "backup_dir", str(tmp_path)))
-    monkeypatch.setattr(BackupService, "tao_sao_luu", lambda self, **kwargs: calls.append("create") or {"status": "SUCCESS"})
+    monkeypatch.setattr(
+        BackupService, "__init__", lambda self, *args, **kwargs: setattr(self, "backup_dir", str(tmp_path))
+    )
+    monkeypatch.setattr(
+        BackupService, "tao_sao_luu", lambda self, **kwargs: calls.append("create") or {"status": "SUCCESS"}
+    )
     monkeypatch.setattr(BackupService, "list_backups", lambda self: calls.append("list") or [])
     headers = {"Authorization": f"Bearer {tenant_hardening_env['token_admin_a']}"}
 
@@ -233,7 +237,8 @@ def test_admin_metadata_requires_and_uses_the_authorized_facility(tenant_hardeni
     global_b = client.get(f"/api/admin/metadata?facility_id={facility_b.id}", headers=headers_global)
     facility_a_default = client.get("/api/admin/metadata", headers=headers_a)
     facility_a_cross_scope = client.get(
-        f"/api/admin/metadata?facility_id={facility_b.id}", headers=headers_a,
+        f"/api/admin/metadata?facility_id={facility_b.id}",
+        headers=headers_a,
     )
 
     assert missing_scope.status_code == 422
@@ -245,7 +250,9 @@ def test_admin_metadata_requires_and_uses_the_authorized_facility(tenant_hardeni
 
 
 def test_global_backup_endpoint_writes_only_to_explicit_temp_storage(
-    tenant_hardening_env, monkeypatch, tmp_path,
+    tenant_hardening_env,
+    monkeypatch,
+    tmp_path,
 ):
     source_db = tmp_path / "synthetic-source.sqlite3"
     with sqlite3.connect(source_db) as connection:
@@ -258,7 +265,8 @@ def test_global_backup_endpoint_writes_only_to_explicit_temp_storage(
     headers = {"Authorization": f"Bearer {tenant_hardening_env['token_admin_global']}"}
 
     created = tenant_hardening_env["client"].post(
-        "/api/admin/backups/create?include_images=true", headers=headers,
+        "/api/admin/backups/create?include_images=true",
+        headers=headers,
     )
     listed = tenant_hardening_env["client"].get("/api/admin/backups/list", headers=headers)
 
@@ -270,7 +278,9 @@ def test_global_backup_endpoint_writes_only_to_explicit_temp_storage(
 
 
 def test_backup_archive_is_removed_when_audit_commit_fails(
-    tenant_hardening_env, monkeypatch, tmp_path,
+    tenant_hardening_env,
+    monkeypatch,
+    tmp_path,
 ):
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
@@ -307,8 +317,8 @@ def test_ui_events_batch_cross_facility_rejected_entirely(tenant_hardening_env):
     token_doc_a = tenant_hardening_env["token_doc_a"]
 
     prefix = tenant_hardening_env["prefix"]
-    study_a = StudyModel(id=f"case-a-{prefix}", study_code=f"CASE-A-{prefix}", study_date="2026-11-01", facility_id=fac_a.id, status="PENDING")
-    study_b = StudyModel(id=f"case-b-{prefix}", study_code=f"CASE-B-{prefix}", study_date="2026-11-01", facility_id=fac_b.id, status="PENDING")
+    study_a = StudyModel(id=f"case-a-{prefix}", study_date="2026-11-01", facility_id=fac_a.id, status="PENDING")
+    study_b = StudyModel(id=f"case-b-{prefix}", study_date="2026-11-01", facility_id=fac_b.id, status="PENDING")
     db.add_all([study_a, study_b])
     db.commit()
 
@@ -351,8 +361,8 @@ def test_admin_audit_logs_facility_filtering(tenant_hardening_env):
     token_admin_global = tenant_hardening_env["token_admin_global"]
     prefix = tenant_hardening_env["prefix"]
 
-    study_a = StudyModel(id=f"study-log-a-{prefix}", study_code=f"ST-LA-{prefix}", study_date="2026-11-01", facility_id=fac_a.id, status="PENDING")
-    study_b = StudyModel(id=f"study-log-b-{prefix}", study_code=f"ST-LB-{prefix}", study_date="2026-11-01", facility_id=fac_b.id, status="PENDING")
+    study_a = StudyModel(id=f"study-log-a-{prefix}", study_date="2026-11-01", facility_id=fac_a.id, status="PENDING")
+    study_b = StudyModel(id=f"study-log-b-{prefix}", study_date="2026-11-01", facility_id=fac_b.id, status="PENDING")
     db.add_all([study_a, study_b])
     db.commit()
 
@@ -437,8 +447,7 @@ def test_admin_cases_offset_limit_consistency(tenant_hardening_env):
     for i in range(15):
         st = StudyModel(
             id=f"study-pg-{prefix}-{i:02d}",
-            study_code=f"ST-PG-{prefix}-{i:02d}",
-            study_date="2026-11-01",
+            study_date="2026-12-31",
             facility_id=tenant_hardening_env["fac_a"].id,
             status="PENDING",
             created_at=datetime.now(UTC),
@@ -449,7 +458,7 @@ def test_admin_cases_offset_limit_consistency(tenant_hardening_env):
 
     # 1. offset=5 & limit=5
     resp = client.get(
-        f"/api/admin/cases?search=ST-PG-{prefix}&offset=5&limit=5",
+        "/api/admin/cases?date=2026-12-31&offset=5&limit=5",
         headers={"Authorization": f"Bearer {token_admin_global}"},
     )
     assert resp.status_code == 200, resp.text
@@ -459,7 +468,7 @@ def test_admin_cases_offset_limit_consistency(tenant_hardening_env):
 
     # 2. offset=10 without limit should use default limit/page_size and skip 10
     resp_offset_only = client.get(
-        f"/api/admin/cases?search=ST-PG-{prefix}&offset=10",
+        "/api/admin/cases?date=2026-12-31&offset=10",
         headers={"Authorization": f"Bearer {token_admin_global}"},
     )
     assert resp_offset_only.status_code == 200, resp_offset_only.text
@@ -469,7 +478,7 @@ def test_admin_cases_offset_limit_consistency(tenant_hardening_env):
 
     # 3. page=2, page_size=6 without offset/limit
     resp_page = client.get(
-        f"/api/admin/cases?search=ST-PG-{prefix}&page=2&page_size=6",
+        "/api/admin/cases?date=2026-12-31&page=2&page_size=6",
         headers={"Authorization": f"Bearer {token_admin_global}"},
     )
     assert resp_page.status_code == 200, resp_page.text
@@ -539,7 +548,6 @@ def test_facility_admin_productivity_excludes_other_facilities(tenant_hardening_
     env["db"].add(unassigned_doctor)
     study = StudyModel(
         id=f"study-review-b-{prefix}",
-        study_code=f"ST-REVIEW-B-{prefix}",
         study_date="2026-11-01",
         facility_id=env["fac_b"].id,
         status="REVIEWED",
@@ -583,14 +591,12 @@ def test_admin_dataset_export_scopes_aggregate_counts_by_facility(tenant_hardeni
     db = env["db"]
     study_a = StudyModel(
         id=f"dataset-study-a-{prefix}",
-        study_code=f"DATASET-A-{prefix}",
         study_date="2026-11-10",
         status="REVIEWED",
         facility_id=env["fac_a"].id,
     )
     study_b = StudyModel(
         id=f"dataset-study-b-{prefix}",
-        study_code=f"DATASET-B-{prefix}",
         study_date="2026-11-10",
         status="REVIEWED",
         facility_id=env["fac_b"].id,
@@ -621,6 +627,8 @@ def test_admin_dataset_export_scopes_aggregate_counts_by_facility(tenant_hardeni
                 doctor_action="ACCEPTED_RAW",
                 verified_mask_rle={"counts": [1, 1]},
                 is_official_ground_truth=True,
+                ground_truth_confirmed_by=env["doc_a"].id,
+                ground_truth_mask_sha256="0" * 64,
             ),
             ReviewModel(
                 id=f"dataset-review-b-{prefix}",
@@ -629,6 +637,8 @@ def test_admin_dataset_export_scopes_aggregate_counts_by_facility(tenant_hardeni
                 doctor_action="ACCEPTED_RAW",
                 verified_mask_rle={"counts": [1, 1]},
                 is_official_ground_truth=True,
+                ground_truth_confirmed_by=env["doc_b"].id,
+                ground_truth_mask_sha256="0" * 64,
             ),
         ]
     )
@@ -641,14 +651,12 @@ def test_admin_dataset_export_scopes_aggregate_counts_by_facility(tenant_hardeni
         .join(StudyModel, ImageModel.study_id == StudyModel.id)
         .filter(
             StudyModel.facility_id == env["fac_a"].id,
-            ReviewModel.is_official_ground_truth.is_(True),
+            dieu_kien_ground_truth_chinh_thuc(),
         )
         .count()
     )
     all_studies = db.query(StudyModel).count()
-    all_official_reviews = (
-        db.query(ReviewModel).filter(ReviewModel.is_official_ground_truth.is_(True)).count()
-    )
+    all_official_reviews = db.query(ReviewModel).filter(dieu_kien_ground_truth_chinh_thuc()).count()
     aggregate_keys = {
         "dataset_name",
         "export_date",

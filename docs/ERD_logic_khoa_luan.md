@@ -1,6 +1,6 @@
 # SƠ ĐỒ THỰC THỂ QUAN HỆ (ERD) & CƠ SỞ DỮ LIỆU LOGIC KHÓA LUẬN TỐT NGHIỆP
 
-> **Dự án:** Trạm làm việc AI phân đoạn u buồng trứng & CDSS (UNet-Vinmec-KhoaLuan)
+> **Dự án:** Hệ thống làm việc AI phân đoạn u buồng trứng & CDSS (UNet-Vinmec-KhoaLuan)
 > **Đơn vị:** Viện Công nghệ thông tin & Kinh tế số — Đại học Kinh tế Quốc dân (NEU)
 > **Tiêu chuẩn y khoa:** O-RADS US v2022, IOTA Simple Rules / ADNEX, ISUOG
 > **Quy tắc an toàn:** Hệ thống nghiên cứu RUO (Research Use Only), Human-in-the-Loop, Strict 2-Actor (`DOCTOR`, `ADMIN`).
@@ -9,10 +9,10 @@
 
 ## 1. TỔNG QUAN THIẾT KẾ DỮ LIỆU & KIẾN TRÚC 2 LỚP
 
-Cơ sở dữ liệu của trạm làm việc được thiết kế theo mô hình **2 lớp phân tách chặt chẽ**:
+Cơ sở dữ liệu của hệ thống được thiết kế theo mô hình **2 lớp phân tách chặt chẽ**:
 
 1. **Lớp thực thể nghiệp vụ cốt lõi (9 Core Business Entities):** Là các thực thể mang ý nghĩa nghiệp vụ lâm sàng, được sử dụng trong báo cáo khóa luận, thuyết minh đề tài và hiển thị trên sơ đồ ERD chính của luận văn.
-2. **Lớp hạ tầng & đảm bảo an toàn kỹ thuật (Technical & Safety Tables):** Là các bảng phụ trợ chuyên biệt phục vụ cơ chế xử lý đồng thời (concurrency lease), bảo đảm tính bất biến lũy thừa (idempotency batches), theo dõi tương tác tinh vi (HITL sessions/events), xác thực OTP an toàn và cơ chế outbox dọn dẹp tệp.
+2. **Lớp hạ tầng & đảm bảo an toàn kỹ thuật (Technical & Safety Tables):** Là các bảng phụ trợ chuyên biệt phục vụ cơ chế xử lý đồng thời (concurrency lease), bảo đảm tính bất biến lũy thừa (idempotency batches), theo dõi tương tác tinh vi (HITL sessions/events), xác thực Google SSO có giới hạn tần suất và cơ chế outbox dọn dẹp tệp.
 
 ---
 
@@ -54,7 +54,7 @@ erDiagram
     NGUOI_DUNG {
         string ma_dinh_danh PK "UUID người dùng"
         string ten_dang_nhap UK "Tên đăng nhập hệ thống"
-        string email UK "Email nhận mã xác thực OTP"
+        string email UK "Email tài khoản Google (SSO)"
         string ho_va_ten "Họ và tên bác sĩ / quản trị viên"
         string vai_tro "DOCTOR hoặc ADMIN"
         boolean kich_hoat "Trạng thái hoạt động"
@@ -64,7 +64,7 @@ erDiagram
         string ma_dinh_danh PK "UUID hồ sơ bệnh nhân"
         string ma_benh_nhan_an_danh UK "PID ẩn danh hiển thị (VD: P-839201)"
         string ma_bam_hmac_pid_nguon UK "HMAC-SHA256 danh tính thật"
-        string ten_hien_thi "Tên hiển thị / Danh bạ tiếp nhận"
+        string ten_hien_thi "Tên hiển thị / Danh sách tiếp nhận"
         string nam_sinh "Năm sinh bệnh nhân"
         string nhom_tuoi "Khoảng tuổi (20-29, 30-39...)"
         string tinh_trang_man_kinh "PRE / POST menopausal"
@@ -75,8 +75,8 @@ erDiagram
         string ma_benh_nhan FK "Tham chiếu BENH_NHAN"
         string ma_ca_kham_code UK "Mã ca khám (VD: CASE-20261111-001)"
         string ngay_kham "Ngày thực hiện siêu âm"
-        string trang_thai "PENDING / IN_PROGRESS / REVIEWED"
-        string ben_buong_trung "LEFT / RIGHT / BILATERAL"
+        string trang_thai "PENDING / ANALYZED / PARTIALLY_REVIEWED / REVIEWED / SIGNED_PRELIM / APPROVED / LOCKED"
+        string ben_buong_trung "LEFT / RIGHT / BOTH / UNKNOWN"
         string ma_bac_si_phu_trach FK "Tham chiếu NGUOI_DUNG (Bác sĩ)"
     }
 
@@ -99,7 +99,7 @@ erDiagram
         float diem_tin_cay "Độ tin cậy tổn thương [0.0 - 1.0]"
         json mat_na_rle_du_doan "Mặt nạ nhị phân nén Run-Length Encoding"
         json so_do_du_doan "D1, D2, diện tích do AI tự tính"
-        blob ban_do_bat_dinh_png "Uncertainty Map (Bảo lưu MC Dropout)"
+        blob ban_do_bat_dinh_png "Bản đồ entropy bất định (RUO, chưa hiệu chỉnh)"
         integer thoi_gian_suy_luan_ms "Thời gian tính toán mạng nơ-ron (ms)"
     }
 
@@ -108,7 +108,7 @@ erDiagram
         string ma_anh FK "Tham chiếu ANH_SIEU_AM"
         string ma_du_doan FK "Tham chiếu gợi ý DU_DOAN_AI"
         string ma_bac_si FK "Tham chiếu Bác sĩ phê duyệt"
-        string thao_tac_bac_si "CONFIRMED / EDITED / REJECTED"
+        string thao_tac_bac_si "ACCEPTED_RAW / MODIFIED / REJECTED_ALL"
         json mat_na_rle_hieu_chinh "Mặt nạ sau khi bác sĩ dùng cọ/tẩy"
         float duong_kinh_lon_nhat_mm "Kích thước D1 chính thức (mm)"
         float duong_kinh_vuong_goc_mm "Kích thước D2 trực giao chính thức (mm)"
@@ -157,10 +157,10 @@ erDiagram
 
 ### 3.1. `NGUOI_DUNG` (Quản lý tài khoản Bác sĩ & Quản trị viên)
 - **Tên vật lý:** `users` (kèm bảng phân quyền chi tiết `user_role_grants`).
-- **Ý nghĩa:** Quản lý tài khoản người dùng trạm làm việc, đảm bảo nguyên tắc an toàn **Strict 2-Actor (`DOCTOR`, `ADMIN`)**.
-- **Cơ chế xác thực:** Email OTP an toàn không cần mật khẩu cố định (`email_verification_challenges`, `auth_rate_limits`) hoặc Google SSO (`users.google_subject`, `pending_google_identity_links`).
+- **Ý nghĩa:** Quản lý tài khoản người dùng hệ thống, đảm bảo nguyên tắc an toàn **Strict 2-Actor (`DOCTOR`, `ADMIN`)**.
+- **Cơ chế xác thực:** Chỉ đăng nhập Google SSO (`users.google_subject`); liên kết tài khoản Google mới phải được quản trị viên duyệt (`pending_google_identity_links`); số lần thử đăng nhập bị giới hạn theo cửa sổ thời gian (`auth_rate_limits`). Hệ thống không có đăng nhập mật khẩu hay mã OTP qua email.
 
-### 3.2. `BENH_NHAN` (Hồ sơ bệnh nhân ẩn danh & danh bạ tiếp nhận)
+### 3.2. `BENH_NHAN` (Hồ sơ bệnh nhân ẩn danh & danh sách tiếp nhận)
 - **Tên vật lý:** Tích hợp logic giữa 2 bảng:
   1. `patients`: Chứa mã định danh ẩn danh y tế (`anonymized_pid`), mã băm bí mật `source_pid_hmac` (HMAC-SHA256 với secret key được quản lý tách biệt), khoảng tuổi (`age_bucket`), tình trạng mãn kinh (`menopausal_status`).
   2. `patient_directory`: Chứa thông tin tiếp nhận hành chính (`patient_code`, `display_name`).
@@ -168,26 +168,27 @@ erDiagram
 
 ### 3.3. `CA_KHAM_SIEU_AM` (Hồ sơ ca khám siêu âm buồng trứng)
 - **Tên vật lý:** `studies`.
-- **Ý nghĩa:** Đại diện cho một phiên làm việc siêu âm buồng trứng. Quản lý trạng thái xử lý (`PENDING`, `IN_PROGRESS`, `REVIEWED`), vị trí buồng trứng khảo sát (`LEFT`, `RIGHT`, `BILATERAL`), mã ca khám, số phiếu khám (`visit_no`), và phân công bác sĩ phụ trách (`assignee_id`).
+- **Ý nghĩa.** Một bản ghi `studies` đại diện đồng thời cho một lượt khám và một ca siêu âm. Mỗi ca có một số Visit (`visit_no`) cấp tuần tự qua `visit_number_sequences`, một bác sĩ phụ trách tại một thời điểm và có thể có nhiều ảnh. Trạng thái ca đi từ `PENDING` đến `LOCKED` theo quy trình rà soát. Mã `VIS-*` đã cấp được giữ để tra cứu qua API cũ.
 
 ### 3.4. `ANH_SIEU_AM` (Tệp hình ảnh siêu âm và siêu dữ liệu)
 - **Tên vật lý:** `images`.
 - **Ý nghĩa:** Lưu trữ thông tin từng tệp ảnh siêu âm thuộc ca khám. Mỗi ca khám có thể chứa một hoặc nhiều ảnh siêu âm.
-- **Thuộc tính kỹ thuật:** Chứa đường dẫn tệp (`raw_path`), mã băm `source_content_sha256` chống trùng lặp dữ liệu, độ phân giải ảnh gốc, hệ số khoảng cách điểm ảnh vật lý (`pixel_spacing_mm` dùng để quy đổi pixel sang mm phục vụ đo kích thước u), và kết quả đánh giá chất lượng ảnh tự động (`quality_status`).
+- **Thuộc tính kỹ thuật:** Chứa đường dẫn tệp (`raw_path`), mã băm `source_content_sha256` — SHA-256 của nội dung tệp gốc lúc tải lên (trước khi lọc thông tin bệnh nhân khỏi DICOM), là khóa duy nhất để chống tải trùng trong một ca (`uq_study_source_content_sha256`; cột `file_hash` cũ đã được gộp vào và xóa), độ phân giải ảnh gốc, hệ số khoảng cách điểm ảnh vật lý (`pixel_spacing_mm` dùng để quy đổi pixel sang mm phục vụ đo kích thước u), và kết quả đánh giá chất lượng ảnh tự động (`quality_status`).
 
 ### 3.5. `DU_DOAN_AI` (Kết quả phân đoạn tự động U-Net++ ResNet34 scSE)
 - **Tên vật lý:** `predictions`.
 - **Ý nghĩa:** Lưu trữ kết quả suy luận từ mô hình mạng nơ-ron học sâu.
 - **Cấu trúc dữ liệu:**
-  - `predicted_mask_rle`: Mặt nạ tổn thương nhị phân $\{0, 1\}$ được nén theo định dạng Run-Length Encoding (RLE) để tối ưu dung lượng lưu trữ CSDL.
+  - `raw_mask_rle`: Mặt nạ tổn thương nhị phân $\{0, 1\}$ được nén theo định dạng Run-Length Encoding (RLE) để tối ưu dung lượng lưu trữ CSDL.
   - `measurements`: Tự động tính toán các kích thước gợi ý gồm đường kính lớn nhất $D_1$, đường kính trực giao $D_2$, diện tích tổn thương và tọa độ bounding box.
-  - `uncertainty_map_png`: Bản đồ bất định (Uncertainty Map) dạng ảnh PNG (được dự phòng cho kỹ thuật Monte Carlo Dropout).
+  - `uncertainty_map_png`: Bản đồ bất định dạng PNG, sinh ngay khi suy luận từ entropy nhị phân của xác suất từng pixel (`InferenceEngine.encode_uncertainty_heatmap_png`); chưa hiệu chỉnh, chỉ dùng cho mục đích nghiên cứu (RUO). Có thể `NULL` với các dự đoán cũ hoặc dữ liệu seed.
   - `confidence_score` & `inference_time_ms`: Điểm độ tin cậy và thời gian phản hồi suy luận (chuẩn benchmark $< 1.5$ giây).
 
 ### 3.6. `DANH_GIA_BAC_SI` (Bản duyệt và hiệu chỉnh Human-in-the-Loop)
 - **Tên vật lý:** `reviews`.
-- **Ý nghĩa:** Trọng tâm của quy trình Human-in-the-Loop. Bác sĩ chuyên khoa xem xét gợi ý của AI, thực hiện xác nhận (`CONFIRMED`), dùng cọ/tẩy hiệu chỉnh bờ u (`EDITED`), hoặc bác bỏ hoàn toàn (`REJECTED`).
+- **Ý nghĩa:** Trọng tâm của quy trình Human-in-the-Loop. Bác sĩ chuyên khoa xem xét gợi ý của AI, thực hiện chấp nhận nguyên trạng (`ACCEPTED_RAW`), dùng cọ/tẩy hiệu chỉnh bờ u (`MODIFIED`), hoặc bác bỏ toàn bộ (`REJECTED_ALL`) — đúng miền giá trị của ràng buộc `ck_reviews_doctor_action`.
 - **Giá trị chuẩn:** Chứa mặt nạ phân đoạn chính thức đã xác thực (`verified_mask_rle`), các số đo kích thước chính thức ($D_1, D_2, \text{diện tích}$), loại mô học tổn thương dự kiến (`lesion_type`), và ghi chú lâm sàng.
+- **Ground truth chính thức:** Một bản duyệt thông thường luôn có `is_official_ground_truth = False`. Chỉ bác sĩ được phân công duyệt ca mới xác nhận được, và chỉ cho phiên bản mask mới nhất, đã chốt (không phải bản nháp, không bị loại khỏi phân tích) của ảnh (`POST /api/cases/{study_id}/images/{image_id}/reviews/{review_id}/ground-truth-confirmation`). Khi xác nhận, hệ thống lưu người xác nhận (`ground_truth_confirmed_by`), thời điểm (`ground_truth_confirmed_at`), mã băm mask (`ground_truth_mask_sha256`) và ghi audit `GROUND_TRUTH_CONFIRMED`. Sửa mask tạo bản duyệt mới với `False`, phải xác nhận lại. Thống kê chính thức chỉ đếm ground truth đã xác nhận, là phiên bản mới nhất, và không thuộc ca seed/demo (`studies.is_demo`).
 
 ### 3.7. `SU_KIEN_CALIPER_VUNG` (Hiệu chỉnh thước đo Caliper D1/D2 từng vùng tổn thương)
 - **Tên vật lý:** `region_caliper_events`.
@@ -197,6 +198,7 @@ erDiagram
 ### 3.8. `DANH_GIA_CDSS_VUNG` (Đánh giá phân tầng nguy cơ O-RADS / IOTA)
 - **Tên vật lý:** `region_cdss_assessments`.
 - **Ý nghĩa:** Hệ thống hỗ trợ quyết định lâm sàng (Clinical Decision Support System).
+- **Hiện trạng triển khai:** Kết quả CDSS hiện được tính động trong `backend/services/cdss_engine.py` và lưu kèm bản duyệt trong `reviews.hitl_feedback`. Bảng `region_cdss_assessments` là lược đồ snapshot bất biến cho từng vùng (khóa theo `assessment_revision`), đã có trong CSDL nhưng chưa có luồng ghi.
 - **Quy tắc y khoa tích hợp:**
   - Phân tầng nguy cơ ác tính theo chuẩn **O-RADS v2022** (O-RADS 1 đến O-RADS 5).
   - Tiêu chuẩn **IOTA Simple Rules** và mô hình **IOTA ADNEX**.
@@ -218,9 +220,14 @@ Bên cạnh 9 thực thể nghiệp vụ cốt lõi, hệ thống duy trì các 
 | **Bảo đảm Lũy thừa (Idempotency)** | `review_batches`, `region_assignment_batches` | Nhóm các thao tác gửi duyệt và phân vùng tổn thương thành lô duy nhất kèm `idempotency_key`. Chống lặp dữ liệu khi mạng chập chờn hoặc bác sĩ bấm đúp chuột. |
 | **Telemetry thao tác giao diện** | `ui_events` | Telemetry vi mô tần suất cao (ví dụ mở ca, stroke, đổi bên, sửa trường, in); trường thời gian như `t_ms` dùng tổng hợp KPI tốc độ/thao tác giao diện. |
 | **Chuỗi sự kiện HITL** | `hitl_sessions`, `hitl_events` | Sự kiện gắn với `session_id`/`task_id`, thứ tự `seq`, thời lượng phiên và `payload_hash`; phục vụ nghiên cứu luồng Human-in-the-Loop theo thứ tự. |
-| **Bảo mật & Xác thực OTP** | `email_verification_challenges`, `auth_rate_limits`, `pending_google_identity_links` | Lưu trữ thử thách xác thực email qua mã OTP 6 chữ số kèm thời gian hết hạn; kiểm soát tốc độ thử (Rate Limiting) chống tấn công Brute-force; quản lý liên kết tài khoản Google SSO. |
+| **Bảo mật & Xác thực Google SSO** | `auth_rate_limits`, `pending_google_identity_links` | Kiểm soát tốc độ thử đăng nhập (Rate Limiting) chống tấn công Brute-force; hàng chờ quản trị viên duyệt liên kết tài khoản Google SSO. |
+| **Phân quyền đa vai trò** | `user_role_grants` | Cấp vai trò `DOCTOR` / `ADMIN` cho từng tài khoản (một người có thể giữ cả hai); `users.role` chỉ còn là vai trò mặc định. |
+| **Lượt khám & Số Visit** | `studies`, `visit_number_sequences` | `studies` lưu lượt khám. `visit_number_sequences` cấp số Visit 6 chữ số trong cùng giao dịch tạo ca. |
+| **Bản nháp mặt nạ** | `manual_mask_drafts` | Lưu bản nháp mặt nạ bác sĩ vẽ tay theo `revision`, bất biến sau khi ghi; cho phép khôi phục khi đóng tab giữa chừng. |
 | **Dọn dẹp Tệp An toàn (Outbox Pattern)** | `pending_file_deletions` | Cơ chế Outbox lưu danh sách tệp ảnh/mask cần xóa trên đĩa cứng; tiến trình nền sẽ xử lý không đồng bộ, tránh nghẽn I/O và bảo đảm tính toàn vẹn ACID của giao dịch CSDL. |
-| **Tổ chức & Hạ tầng** | `facilities`, `notifications`, `active_learning_queue`, `model_registrations`, `retraining_jobs` | Quản lý đa cơ sở y tế (tenant isolation); thông báo nội bộ hệ thống; hàng đợi học chủ động (Active Learning) và nhật ký huấn luyện lại mô hình AI. |
+| **Tổ chức & Hạ tầng** | `facilities`, `notifications`, `active_learning_queue` | Mỗi cơ sở quản lý danh mục khoa trong `facilities.config.departments`. API kiểm tra khoa của người dùng theo `users.facility_id`. Hệ thống ghi thông báo khi phân công ca và lưu hàng đợi học chủ động trong cùng giao dịch với bản duyệt. |
+
+Các bảng của tính năng đã khai tử (`correction_requests` — luồng hiệu chỉnh cho kỹ thuật viên; `email_verification_challenges` — đăng ký bằng OTP email) được tự động xóa khi khởi động nếu không còn dữ liệu (`_drop_retired_schema` trong `backend/db/database.py`); bảng còn dữ liệu được giữ nguyên.
 
 ---
 
@@ -234,11 +241,11 @@ Bên cạnh 9 thực thể nghiệp vụ cốt lõi, hệ thống duy trì các 
    - Trong CSDL: Mặt nạ phân đoạn nhị phân được lưu trữ dưới dạng chuỗi Run-Length Encoding (RLE) nén hoặc JSON để tiết kiệm dung lượng đĩa (giảm $> 95\%$ so với lưu ảnh thô).
    - Trên Frontend Canvas: Trình duyệt giải mã chuỗi RLE thành đối tượng `ImageData` và vẽ trực tiếp lên thẻ `<canvas>` độ phân giải $512\times 512$, cho phép bác sĩ dùng công cụ Cọ (Brush) và Tẩy (Eraser) chỉnh sửa từng pixel mượt mà.
 
-3. **Bảo lưu trường `uncertainty_map_png`:**
-   Cột lưu ảnh bản đồ bất định được bảo lưu cho hướng nghiên cứu mở rộng trong tương lai (kỹ thuật ước lượng bất định Monte Carlo Dropout). Giao diện trạm làm việc tự động ẩn panel bất định khi trường này mang giá trị `NULL`, không phát sinh lỗi.
+3. **Trường `uncertainty_map_png`:**
+   Bản đồ bất định được sinh từ entropy nhị phân của xác suất từng pixel ngay khi suy luận (chưa hiệu chỉnh, RUO). Giao diện tự động ẩn lớp bất định khi trường này mang giá trị `NULL` (dự đoán cũ hoặc dữ liệu seed), không phát sinh lỗi. Ước lượng bất định bằng Monte Carlo Dropout là hướng mở rộng, chưa triển khai.
 
 4. **Đồng bộ hóa vị trí buồng trứng (`ovary_side` vs `laterality`):**
-   Hệ thống kiểm tra sự nhất quán giữa bên buồng trứng được khám ở cấp độ ca (`studies.ovary_side`: 'LEFT', 'RIGHT', 'BILATERAL') và bên buồng trứng gắn với từng ảnh siêu âm (`images.laterality`: 'L', 'R'). Mọi trường hợp lệch pha được tầng service ghi cảnh báo và xử lý đồng bộ.
+   Hệ thống kiểm tra sự nhất quán giữa bên buồng trứng được khám ở cấp độ ca (`studies.ovary_side`: 'LEFT', 'RIGHT', 'BOTH', 'UNKNOWN') và bên buồng trứng gắn với từng ảnh siêu âm (`images.laterality`: 'L', 'R'). Mọi trường hợp lệch pha được tầng service ghi cảnh báo và xử lý đồng bộ.
 
 5. **Chốt chặn an toàn Nghiên cứu (RUO - Research Use Only Gate):**
    Endpoint `POST /api/generate-report` hiện trả **HTTP 501 Not Implemented**. Kết quả phân đoạn và đánh giá CDSS được trình bày trong phạm vi bản thảo nghiên cứu (Research Draft Preview) kèm cảnh báo RUO; đây không phải xác nhận tuân thủ quy định đạo đức hoặc phê duyệt lâm sàng.

@@ -12,7 +12,13 @@ from typing import Any
 import cv2
 import numpy as np
 
-from evaluation.protocol import kiem_toan_danh_sach_dau_vao, tai_danh_sach_ca_benh, tai_quy_trinh, chuan_hoa_tham_chieu, resolve_dataset_path
+from evaluation.protocol import (
+    chuan_hoa_tham_chieu,
+    kiem_toan_danh_sach_dau_vao,
+    resolve_dataset_path,
+    tai_danh_sach_ca_benh,
+    tai_quy_trinh,
+)
 from evaluation.segmentation_metrics import aggregate_metrics, cham_diem_danh_sach_mat_na
 
 
@@ -50,7 +56,9 @@ def _save_histogram_png(values: list[float], duong_dan_dau_ra: Path, title: str 
     cv2.line(img, (margin_x, h - margin_y), (w - margin_x, h - margin_y), (0, 0, 0), 2)
     cv2.line(img, (margin_x, margin_y), (margin_x, h - margin_y), (0, 0, 0), 2)
 
-    cv2.putText(img, f"{title} (N={len(values)})", (margin_x, margin_y - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2)
+    cv2.putText(
+        img, f"{title} (N={len(values)})", (margin_x, margin_y - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2
+    )
     cv2.putText(img, "0.0", (margin_x - 10, h - margin_y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0), 1)
     cv2.putText(img, "1.0", (w - margin_x - 15, h - margin_y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 0), 1)
 
@@ -59,11 +67,7 @@ def _save_histogram_png(values: list[float], duong_dan_dau_ra: Path, title: str 
 
 
 def dong_bang_quy_trinh(
-    duong_dan_quy_trinh: Path,
-    duong_dan_manifest: Path,
-    output: Path,
-    prior_test_access: bool = False,
-    notes: str = ""
+    duong_dan_quy_trinh: Path, duong_dan_manifest: Path, output: Path, prior_test_access: bool = False, notes: str = ""
 ) -> dict[str, Any]:
     """Freeze and lock protocol and manifest hashes prior to evaluation."""
     output = output.resolve()
@@ -78,7 +82,7 @@ def dong_bang_quy_trinh(
         "manifest_sha256": manifest_sha,
         "checkpoint_sha256": proto["model"].get("checkpoint_sha256"),
         "prior_test_access": bool(prior_test_access),
-        "notes": notes
+        "notes": notes,
     }
     lock_file = output / "protocol_lock.json"
     lock_file.write_text(json.dumps(lock_data, indent=2), encoding="utf-8")
@@ -92,7 +96,7 @@ def danh_gia_chay(
     output: Path,
     loai_chay: str,
     engine: Any | None = None,
-    duong_dan_khoa_chan: Path | None = None
+    duong_dan_khoa_chan: Path | None = None,
 ) -> dict[str, Any]:
     """Execute complete reproducible native-space segmentation evaluation."""
     root = root.resolve()
@@ -192,7 +196,7 @@ def danh_gia_chay(
         "protocol_sha256": protocol_sha,
         "manifest_sha256": manifest_sha,
         "checkpoint_sha256": protocol["model"].get("checkpoint_sha256"),
-        "counts": audit["counts"]
+        "counts": audit["counts"],
     }
     (output / "run_manifest.json").write_text(json.dumps(run_manifest, indent=2), encoding="utf-8")
 
@@ -212,18 +216,21 @@ def danh_gia_chay(
         lwriter = csv.writer(lf)
         if not ledger_exists:
             lwriter.writerow(["timestamp", "run_id", "run_kind", "manifest_path", "status", "operator"])
-        lwriter.writerow([
-            datetime.datetime.now(datetime.UTC).isoformat(),
-            output.name,
-            loai_chay,
-            str(duong_dan_manifest).replace("\\", "/"),
-            "STARTED",
-            "evaluator_agent"
-        ])
+        lwriter.writerow(
+            [
+                datetime.datetime.now(datetime.UTC).isoformat(),
+                output.name,
+                loai_chay,
+                str(duong_dan_manifest).replace("\\", "/"),
+                "STARTED",
+                "evaluator_agent",
+            ]
+        )
 
     # Initialize Engine & Preprocessor
     if engine is None:
         from backend.services.inference_engine import InferenceEngine
+
         cp_path = root / protocol["model"]["checkpoint_path"]
         if not cp_path.is_file():
             raise FileNotFoundError(f"Checkpoint not found: {cp_path}")
@@ -234,13 +241,14 @@ def danh_gia_chay(
             raise ValueError(f"Checkpoint SHA256 mismatch: expected {expected_cp_sha}, got {calc_cp_sha}")
 
         engine = InferenceEngine(
-            model_weights_path=str(cp_path),
+            duong_dan_trong_so_mo_hinh=str(cp_path),
             architecture=protocol["model"]["architecture"],
             threshold=protocol["inference"]["threshold"],
-            device=protocol["inference"]["device"]
+            device=protocol["inference"]["device"],
         )
 
     from backend.services.preprocessor import UltrasoundPreprocessor
+
     preprocessor = UltrasoundPreprocessor(target_size=tuple(protocol["preprocess"]["target_size"]))
 
     per_image_rows: list[dict[str, Any]] = []
@@ -296,7 +304,7 @@ def danh_gia_chay(
                 "over_fraction": scores["over_fraction"],
                 "gt_empty": scores["gt_empty"],
                 "pred_empty": scores["pred_empty"],
-                "prediction_sha256": pred_sha
+                "prediction_sha256": pred_sha,
             }
             per_image_rows.append(row_dict)
 
@@ -335,20 +343,24 @@ def danh_gia_chay(
         for cid, items in case_groups.items():
             valid_dices = [item["dice"] for item in items if item["dice"] is not None]
             valid_ious = [item["iou"] for item in items if item["iou"] is not None]
-            per_case_rows.append({
-                "source_case_id": cid,
-                "patient_id": items[0].get("patient_id", ""),
-                "n_images": len(items),
-                "mean_dice": float(np.mean(valid_dices)) if valid_dices else None,
-                "mean_iou": float(np.mean(valid_ious)) if valid_ious else None
-            })
+            per_case_rows.append(
+                {
+                    "source_case_id": cid,
+                    "patient_id": items[0].get("patient_id", ""),
+                    "n_images": len(items),
+                    "mean_dice": float(np.mean(valid_dices)) if valid_dices else None,
+                    "mean_iou": float(np.mean(valid_ious)) if valid_ious else None,
+                }
+            )
         with open(per_case_csv, "w", encoding="utf-8", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=["source_case_id", "patient_id", "n_images", "mean_dice", "mean_iou"])
             writer.writeheader()
             writer.writerows(per_case_rows)
 
         # Statistical Aggregation
-        summary = aggregate_metrics(per_image_rows, hat_giong_khoi_dong=protocol["evaluation"].get("bootstrap_seed", 42))
+        summary = aggregate_metrics(
+            per_image_rows, hat_giong_khoi_dong=protocol["evaluation"].get("bootstrap_seed", 42)
+        )
         summary["schema_version"] = 1
         summary["run_id"] = output.name
         summary["run_kind"] = loai_chay
@@ -356,7 +368,7 @@ def danh_gia_chay(
         summary["counts"] = {
             "total_samples": len(per_image_rows),
             "nonempty_gt_samples": sum(1 for r in per_image_rows if not r["gt_empty"]),
-            "empty_gt_samples": sum(1 for r in per_image_rows if r["gt_empty"])
+            "empty_gt_samples": sum(1 for r in per_image_rows if r["gt_empty"]),
         }
         summary["protocol_sha256"] = protocol_sha
         summary["manifest_sha256"] = manifest_sha
@@ -375,14 +387,16 @@ def danh_gia_chay(
 
         with open(ledger_path, "a", encoding="utf-8", newline="") as lf:
             lwriter = csv.writer(lf)
-            lwriter.writerow([
-                datetime.datetime.now(datetime.UTC).isoformat(),
-                output.name,
-                loai_chay,
-                str(duong_dan_manifest).replace("\\", "/"),
-                "COMPLETED",
-                "evaluator_agent"
-            ])
+            lwriter.writerow(
+                [
+                    datetime.datetime.now(datetime.UTC).isoformat(),
+                    output.name,
+                    loai_chay,
+                    str(duong_dan_manifest).replace("\\", "/"),
+                    "COMPLETED",
+                    "evaluator_agent",
+                ]
+            )
 
         log("Evaluation run completed successfully.")
         log_fp.close()
@@ -396,14 +410,16 @@ def danh_gia_chay(
         (output / "run_manifest.json").write_text(json.dumps(run_manifest, indent=2), encoding="utf-8")
         with open(ledger_path, "a", encoding="utf-8", newline="") as lf:
             lwriter = csv.writer(lf)
-            lwriter.writerow([
-                datetime.datetime.now(datetime.UTC).isoformat(),
-                output.name,
-                loai_chay,
-                str(duong_dan_manifest).replace("\\", "/"),
-                "FAILED",
-                "evaluator_agent"
-            ])
+            lwriter.writerow(
+                [
+                    datetime.datetime.now(datetime.UTC).isoformat(),
+                    output.name,
+                    loai_chay,
+                    str(duong_dan_manifest).replace("\\", "/"),
+                    "FAILED",
+                    "evaluator_agent",
+                ]
+            )
         log_fp.close()
         raise
 
@@ -413,10 +429,21 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("."), help="Repo root directory")
     parser.add_argument("--protocol", type=Path, required=True, help="Path to protocol JSON")
     parser.add_argument("--manifest", type=Path, required=True, help="Path to manifest CSV")
-    parser.add_argument("--output", type=Path, required=True, help="Output directory for immutable run artifacts or lock")
-    parser.add_argument("--freeze", action="store_true", help="Freeze protocol and write protocol_lock.json to output directory")
-    parser.add_argument("--prior-test-access", action="store_true", help="Whether the frozen cohort has prior test access")
-    parser.add_argument("--run-kind", type=str, default=None, choices=["validation_dry_run", "retrospective_test_replay", "independent_test"])
+    parser.add_argument(
+        "--output", type=Path, required=True, help="Output directory for immutable run artifacts or lock"
+    )
+    parser.add_argument(
+        "--freeze", action="store_true", help="Freeze protocol and write protocol_lock.json to output directory"
+    )
+    parser.add_argument(
+        "--prior-test-access", action="store_true", help="Whether the frozen cohort has prior test access"
+    )
+    parser.add_argument(
+        "--run-kind",
+        type=str,
+        default=None,
+        choices=["validation_dry_run", "retrospective_test_replay", "independent_test"],
+    )
     parser.add_argument("--lock", type=Path, default=None, help="Optional lock file for freeze verification")
 
     args = parser.parse_args()
@@ -426,7 +453,7 @@ def main():
             duong_dan_quy_trinh=args.protocol,
             duong_dan_manifest=args.manifest,
             output=args.output,
-            prior_test_access=args.prior_test_access
+            prior_test_access=args.prior_test_access,
         )
         print(f"Protocol frozen. Lock written to {args.output / 'protocol_lock.json'}")
         return
@@ -440,7 +467,7 @@ def main():
         duong_dan_manifest=args.manifest,
         output=args.output,
         loai_chay=args.run_kind,
-        duong_dan_khoa_chan=args.lock
+        duong_dan_khoa_chan=args.lock,
     )
     print(f"Run {args.run_kind} completed. Primary Dice Mean: {summary['primary']['dice']['mean']}")
 

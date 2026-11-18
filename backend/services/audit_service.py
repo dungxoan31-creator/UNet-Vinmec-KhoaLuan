@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from backend.db.database import AuditLogModel, UserModel
 
 
-def record_clinical_access(
+def ghi_nhan_truy_cap_lam_sang(
     db: Session,
     user: UserModel,
     *,
@@ -35,3 +35,7 @@ def record_clinical_access(
         )
     )
     db.commit()
+
+
+# Backward compatibility alias
+record_clinical_access = ghi_nhan_truy_cap_lam_sang

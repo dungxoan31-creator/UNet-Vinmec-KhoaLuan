@@ -74,7 +74,6 @@ def test_create_case_without_patient_id(r2_client_env):
     payload = {
         "study_date": "2026-10-31",
         "active_ovary_side": "RIGHT",
-        "study_code": f"STUDY-ANON-{r2_client_env['prefix']}",
     }
 
     resp = client.post("/api/cases", headers=headers, json=payload)
@@ -96,7 +95,8 @@ def test_create_case_without_patient_id(r2_client_env):
     detail = detail_resp.json()
     assert detail["patient_id"] is None
     assert detail["patient_age"] is None
-    assert detail["study_code"] == f"STUDY-ANON-{r2_client_env['prefix']}"
+    assert detail["visit_no"] == data["visit_no"]
+    assert "study_code" not in detail
 
 
 def test_create_case_with_null_patient_id(r2_client_env):
@@ -223,9 +223,8 @@ def test_legacy_patient_search_uses_post_body_not_get_query(r2_client_env):
     db = r2_client_env["db"]
     headers = r2_client_env["headers"]
     source_sentinel = f"RAW-LEGACY-SEARCH-{uuid.uuid4().hex}"
-    study_code = f"LEGACY-SEARCH-STUDY-{r2_client_env['prefix']}"
     idempotency_key = str(uuid.uuid4())
-    create_payload = {"study_date": "2026-11-07", "study_code": study_code}
+    create_payload = {"study_date": "2026-11-07"}
 
     phan_hoi_ca_benh = client.post(
         "/api/cases",
@@ -249,7 +248,7 @@ def test_legacy_patient_search_uses_post_body_not_get_query(r2_client_env):
 
     get_response = client.get("/api/cases", headers=headers, params={"search": source_sentinel})
     post_response = client.post("/api/cases/search", headers=headers, json={"search": source_sentinel})
-    metadata_search = client.get("/api/cases", headers=headers, params={"search": study_code})
+    metadata_search = client.get("/api/cases", headers=headers, params={"search": study.visit_no})
     replay_response = client.post(
         "/api/cases",
         headers={**headers, "Idempotency-Key": idempotency_key},
@@ -272,9 +271,7 @@ def test_list_and_search_cases_with_anonymous_study(r2_client_env):
     client = r2_client_env["client"]
     headers = {**r2_client_env["headers"], "Idempotency-Key": str(uuid.uuid4())}
 
-    anon_code = f"CODE-ANON-{r2_client_env['prefix']}"
     payload = {
-        "study_code": anon_code,
         "study_date": "2026-10-31",
         "active_ovary_side": "RIGHT",
     }
@@ -297,7 +294,7 @@ def test_list_and_search_cases_with_anonymous_study(r2_client_env):
     search_resp = client.post(
         "/api/cases/search",
         headers=r2_client_env["headers"],
-        json={"search": anon_code},
+        json={"search": create_resp.json()["visit_no"]},
     )
     assert search_resp.status_code == 200
     search_items = search_resp.json()

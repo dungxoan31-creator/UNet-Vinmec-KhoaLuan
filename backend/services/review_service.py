@@ -27,7 +27,6 @@ from sqlalchemy.orm import Session
 from backend.db.database import (
     ActiveLearningQueueModel,
     AuditLogModel,
-    CorrectionRequestModel,
     HITLEventModel,
     HITLSessionModel,
     ImageModel,
@@ -39,7 +38,7 @@ from backend.db.database import (
 )
 from backend.schemas.schemas import BatchReviewRequest, DoctorReviewRequest
 from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
-from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
+from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
 from backend.services.image_service import decode_ultrasound_image, lay_hieu_chuan_anh
 from backend.services.review_validation import validate_review_mask
 from backend.services.source_measurements import measure_source_mask
@@ -48,9 +47,7 @@ from backend.services.user_roles import co_vai_tro
 _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG = {"SIGNED_PRELIM", "APPROVED", "LOCKED"}
 
 _GOC_DU_AN = Path(__file__).resolve().parents[2]
-_LEGACY_ACTIVE_LEARNING_QUEUE_PATH = (
-    _GOC_DU_AN / "metadata" / "active_learning_queue.jsonl"
-)
+_LEGACY_ACTIVE_LEARNING_QUEUE_PATH = _GOC_DU_AN / "metadata" / "active_learning_queue.jsonl"
 
 
 def _resolve_active_learning_queue_path(
@@ -145,7 +142,8 @@ class LegacyActiveLearningCleanupTransaction:
         self.result = LegacyActiveLearningCleanupResult(
             removed_count=(
                 sum(update["removed"] for update in self._updates if update.get("applied"))
-                if not rollback_complete else 0
+                if not rollback_complete
+                else 0
             ),
             complete=False,
         )
@@ -245,12 +243,12 @@ def _review_diagnosis_overrides(db: Session, yeu_cau_ban_xem_xet: DoctorReviewRe
     previous_values = {
         "lesion_type": clinical_value(previous.lesion_type, lesion_type=True) if previous else None,
         "orads": clinical_value(
-            previous_feedback.get("orads") or previous_feedback.get("orads_score")
-            if previous else None
+            previous_feedback.get("orads") or previous_feedback.get("orads_score") if previous else None
         ),
         "morphology_description": clinical_value(
             previous_feedback.get("morphologyDesc") or previous_feedback.get("morphology_description")
-            if previous else None
+            if previous
+            else None
         ),
     }
     changed = {
@@ -363,15 +361,17 @@ def prepare_legacy_active_learning_cleanup(
                     },
                 )
             elif removed:
-                updates.append({
-                    "queue_path": queue_path,
-                    "original_bytes": original_bytes,
-                    "replacement_bytes": b"".join(kept_lines),
-                    "removed": removed,
-                    "replacement_path": None,
-                    "backup_path": None,
-                    "applied": False,
-                })
+                updates.append(
+                    {
+                        "queue_path": queue_path,
+                        "original_bytes": original_bytes,
+                        "replacement_bytes": b"".join(kept_lines),
+                        "removed": removed,
+                        "replacement_path": None,
+                        "backup_path": None,
+                        "applied": False,
+                    }
+                )
 
         if cleanup_complete:
             for update in updates:
@@ -443,7 +443,6 @@ def _active_learning_queue_file_exists(duong_dan_hang_doi: Path) -> bool:
     return True
 
 
-
 def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
     reviews_data = []
     for r in request.reviews:
@@ -457,20 +456,25 @@ def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
             fb["morphology_description"] = morph_desc
             fb["morphologyDesc"] = morph_desc
 
-        reviews_data.append({
-            "image_id": r.image_id,
-            "prediction_id": r.prediction_id,
-            "doctor_action": r.doctor_action,
-            "verified_mask_rle": r.verified_mask_rle,
-            "manual_calipers": [item.model_dump() for item in r.manual_calipers],
-            "clinical_notes": r.clinical_notes,
-            "lesion_type": r.lesion_type,
-            "orads": orads_val,
-            "morphology_description": morph_desc,
-            "time_spent_seconds": r.time_spent_seconds,
-            "clinician_overrides": getattr(r, "clinician_overrides", None),
-            "hitl_feedback": fb if fb else None,
-        })
+        reviews_data.append(
+            {
+                "image_id": r.image_id,
+                "prediction_id": r.prediction_id,
+                "doctor_action": r.doctor_action,
+                "verified_mask_rle": r.verified_mask_rle,
+                "manual_calipers": [item.model_dump() for item in r.manual_calipers],
+                "clinical_notes": r.clinical_notes,
+                "lesion_type": r.lesion_type,
+                "orads": orads_val,
+                "morphology_description": morph_desc,
+                "time_spent_seconds": r.time_spent_seconds,
+                "clinician_overrides": getattr(r, "clinician_overrides", None),
+                "hitl_feedback": fb if fb else None,
+            }
+        )
+        # Preserve hashes for pre-existing completed AI requests across upgrades.
+        if r.disposition != "INCLUDED" or r.exclusion_reason:
+            reviews_data[-1].update(disposition=r.disposition, exclusion_reason=r.exclusion_reason)
     reviews_data.sort(key=lambda x: x["image_id"])
     canonical = {
         "study_id": request.study_id,
@@ -478,6 +482,8 @@ def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
         "hitl_session_id": getattr(request, "hitl_session_id", None),
         "reviews": reviews_data,
     }
+    if request.review_status != "COMPLETED":
+        canonical["review_status"] = request.review_status
     raw = json.dumps(canonical, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -512,7 +518,7 @@ def _do_dong_thuan_mat_na(mat_na_du_doan, mat_na_xac_minh) -> dict[str, Any]:
     return {"dice": round(dice, 4), "changed_pixels": int((du_doan != xac_minh).sum())}
 
 
-def persist_single_review(
+def luu_danh_gia_don(
     db: Session,
     review_req: DoctorReviewRequest,
     user: UserModel,
@@ -538,6 +544,7 @@ def persist_single_review(
         expected_revision=review_req.expected_revision,
         request_id=review_req.request_id,
         reviews=[review_req],
+        review_status=review_req.review_status,
         lease_token=review_req.lease_token,
         page_instance_id=review_req.page_instance_id,
     )
@@ -561,7 +568,11 @@ def persist_single_review(
     }
 
 
-def persist_review_batch(
+# Backward compatibility alias
+persist_single_review = luu_danh_gia_don
+
+
+def luu_lo_danh_gia(
     db: Session,
     request: BatchReviewRequest,
     user: UserModel,
@@ -583,12 +594,16 @@ def persist_review_batch(
             raise HTTPException(status_code=409, detail="Request ID đã được sử dụng bởi người dùng khác.")
         if existing_batch.request_hash != current_hash:
             raise HTTPException(status_code=409, detail="Request ID đã tồn tại với nội dung khác.")
+        existing_study = db.get(StudyModel, existing_batch.study_id)
+        if existing_study is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
+        require_case_edit_access(db, user, existing_study, allow_finalized=True)
         return existing_batch.response_json
 
     # 2. Study Existence Check
     study = db.query(StudyModel).filter(StudyModel.id == request.study_id).first()
     if not study:
-        raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
     yeu_cau_truy_cap_doc_ca_benh(db, user, study)
     if study.status in _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG:
         raise HTTPException(status_code=409, detail="Ca đã ký hoặc khóa, không thể thay đổi rà soát.")
@@ -616,7 +631,7 @@ def persist_review_batch(
         if not hitl_sess:
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
         if hitl_sess.study_id != request.study_id:
-            raise HTTPException(status_code=422, detail="Phiên HITL không thuộc ca khảo sát.")
+            raise HTTPException(status_code=422, detail="Phiên HITL không thuộc ca khám.")
         if hitl_sess.actor_id != user.username and not co_vai_tro(user, "ADMIN"):
             raise HTTPException(status_code=403, detail="Chỉ người tạo phiên HITL mới có quyền liên kết rà soát.")
 
@@ -636,18 +651,22 @@ def persist_review_batch(
     study_images = {img.id: img for img in study.images}
     for r in request.reviews:
         if r.image_id not in study_images:
-            raise HTTPException(status_code=422, detail="Ảnh không thuộc ca khảo sát.")
+            raise HTTPException(status_code=422, detail="Ảnh không thuộc ca khám.")
 
+    # Drafts preserve incomplete observations; completion validates the whole study.
+    is_draft = request.review_status == "DRAFT"
     # 5. Laterality Guard
-    if study.ovary_side == "UNKNOWN" and len(request.reviews) > 1:
+    if not is_draft and study.ovary_side == "UNKNOWN" and len(request.reviews) > 1:
         study_lateralities = {img.laterality for img in study.images}
         if None in study_lateralities or len(study_lateralities) > 1:
-            raise HTTPException(status_code=422, detail="Không thể xác nhận hai bên cho ca có vị trí buồng trứng không xác định.")
+            raise HTTPException(
+                status_code=422, detail="Không thể xác nhận hai bên cho ca có vị trí buồng trứng không xác định."
+            )
 
-    if not cho_phep_mot_phan and set(danh_sach_ma_anh) != set(study_images):
-        raise HTTPException(status_code=422, detail="Cần rà soát từng ảnh của ca trước khi xác nhận toàn bộ khảo sát.")
+    if not is_draft and not cho_phep_mot_phan and set(danh_sach_ma_anh) != set(study_images):
+        raise HTTPException(status_code=422, detail="Cần rà soát từng ảnh của ca trước khi xác nhận toàn bộ ca khám.")
 
-    if study.ovary_side == "BOTH" and not cho_phep_mot_phan:
+    if study.ovary_side == "BOTH" and not cho_phep_mot_phan and not is_draft:
         reviewed_lateralities = {study_images[r.image_id].laterality for r in request.reviews}
         if not {"L", "R"}.issubset(reviewed_lateralities):
             raise HTTPException(status_code=422, detail="Ca hai bên yêu cầu rà soát đầy đủ cả hai ảnh (trái và phải).")
@@ -656,27 +675,37 @@ def persist_review_batch(
     engine_inst = engine_suy_luan
     validated_items = []
     for r in request.reviews:
-        pred = db.query(PredictionModel).filter(PredictionModel.id == r.prediction_id).first()
-        if not pred:
+        if r.study_id is not None and r.study_id != request.study_id:
+            raise HTTPException(status_code=422, detail="Ca trong rà soát không khớp yêu cầu.")
+        # The batch status is authoritative; reject only an explicit per-image contradiction.
+        if "review_status" in r.model_fields_set and r.review_status != request.review_status:
+            raise HTTPException(status_code=422, detail="Trạng thái rà soát từng ảnh không khớp trạng thái lô.")
+        if not is_draft and r.disposition == "EXCLUDED" and not (r.exclusion_reason or "").strip():
+            raise HTTPException(status_code=422, detail="Ảnh bị loại cần có lý do do bác sĩ ghi nhận.")
+        pred = db.get(PredictionModel, r.prediction_id) if r.prediction_id else None
+        if r.prediction_id and not pred:
             raise HTTPException(status_code=404, detail=f"Không tìm thấy bản dự đoán {r.prediction_id}.")
-        if pred.image_id != r.image_id:
+        if pred is not None and pred.image_id != r.image_id:
             raise HTTPException(status_code=422, detail="Dự đoán không thuộc ảnh tương ứng.")
 
         verified_mask = engine_inst.rle_to_mask(r.verified_mask_rle)
-        mat_na_du_doan = engine_inst.rle_to_mask(pred.raw_mask_rle)
-        validate_review_mask(r.doctor_action, verified_mask, mat_na_du_doan)
-        mask_agreement = (
-            _do_dong_thuan_mat_na(mat_na_du_doan, verified_mask) if verified_mask.shape == mat_na_du_doan.shape else None
-        )
+        mask_agreement = None
+        if pred is not None:
+            mat_na_du_doan = engine_inst.rle_to_mask(pred.raw_mask_rle)
+            validate_review_mask(r.doctor_action, verified_mask, mat_na_du_doan)
+            if verified_mask.shape == mat_na_du_doan.shape:
+                mask_agreement = _do_dong_thuan_mat_na(mat_na_du_doan, verified_mask)
+        elif r.doctor_action == "ACCEPTED_RAW" or (r.doctor_action == "REJECTED_ALL" and verified_mask.any()):
+            raise HTTPException(
+                status_code=422,
+                detail="Rà soát thủ công dùng hành động MODIFIED và nguồn MANUAL; không chấp nhận AI khi chưa có dự đoán.",
+            )
 
         img_rec = study_images[r.image_id]
         chieu_rong_nguon = img_rec.width or 512
         chieu_cao_nguon = img_rec.height or 512
         for caliper in r.manual_calipers:
-            if any(
-                x >= chieu_rong_nguon or y >= chieu_cao_nguon
-                for x, y in caliper.points
-            ):
+            if any(x >= chieu_rong_nguon or y >= chieu_cao_nguon for x, y in caliper.points):
                 raise HTTPException(status_code=422, detail="Caliper points must lie within the source image.")
         validated_items.append((r, img_rec, pred, mask_agreement))
 
@@ -687,7 +716,11 @@ def persist_review_batch(
 
         for r, img_rec, pred, mask_agreement in validated_items:
             hieu_chuan = lay_hieu_chuan_anh(img_rec)
-            decoded = decode_ultrasound_image(img_rec.raw_path) if (img_rec.raw_path and os.path.isfile(img_rec.raw_path)) else None
+            decoded = (
+                decode_ultrasound_image(img_rec.raw_path)
+                if (img_rec.raw_path and os.path.isfile(img_rec.raw_path))
+                else None
+            )
             if decoded is not None:
                 meas = measure_source_mask(
                     decoded,
@@ -700,6 +733,16 @@ def persist_review_batch(
                 meas = {"max_diameter_mm": None, "ortho_diameter_mm": None, "total_area_cm2": None}
 
             feedback = r.hitl_feedback.model_dump() if r.hitl_feedback is not None else {}
+            feedback.update(
+                {
+                    "result_source": "AI_ASSISTED" if pred is not None else "MANUAL",
+                    "review_source": "AI_ASSISTED" if pred is not None else "MANUAL",
+                    "review_status": request.review_status,
+                    "disposition": r.disposition,
+                    "exclusion_reason": r.exclusion_reason,
+                    "review_revision": request.expected_revision + 1,
+                }
+            )
             # Snapshot only server-derived measurement context with the reviewed mask.
             # Older reviews lacking this field remain explicitly unknown.
             feedback["measurement_context"] = {
@@ -747,10 +790,16 @@ def persist_review_batch(
                 doctor_id=user.username,
                 doctor_action=r.doctor_action,
                 verified_mask_rle=r.verified_mask_rle,
-                max_diameter_mm=(manual_measurements.get("D1", {}).get("diameter_mm")
-                                 if "D1" in manual_measurements else meas["max_diameter_mm"]),
-                ortho_diameter_mm=(manual_measurements.get("D2", {}).get("diameter_mm")
-                                   if "D2" in manual_measurements else meas["ortho_diameter_mm"]),
+                max_diameter_mm=(
+                    manual_measurements.get("D1", {}).get("diameter_mm")
+                    if "D1" in manual_measurements
+                    else meas["max_diameter_mm"]
+                ),
+                ortho_diameter_mm=(
+                    manual_measurements.get("D2", {}).get("diameter_mm")
+                    if "D2" in manual_measurements
+                    else meas["ortho_diameter_mm"]
+                ),
                 total_area_cm2=meas["total_area_cm2"],
                 lesion_type=r.lesion_type,
                 clinical_notes=r.clinical_notes,
@@ -764,7 +813,7 @@ def persist_review_batch(
             # before inserting its child while keeping both in the same transaction.
             db.flush()
             has_diag_override = bool(clinician_overrides)
-            if r.doctor_action == "MODIFIED" or has_diag_override:
+            if not is_draft and r.disposition == "INCLUDED" and (r.doctor_action == "MODIFIED" or has_diag_override):
                 db.add(
                     ActiveLearningQueueModel(
                         review_id=ma_ban_xem_xet,
@@ -777,6 +826,7 @@ def persist_review_batch(
                             "image_id": r.image_id,
                             "prediction_id": r.prediction_id,
                             "doctor_action": r.doctor_action,
+                            "result_source": feedback["result_source"],
                             "lesion_type": r.lesion_type,
                             "clinician_overrides": clinician_overrides,
                             "verified_mask_rle": r.verified_mask_rle,
@@ -810,36 +860,54 @@ def persist_review_batch(
             )
             db.add(audit)
 
-            review_summaries.append({
-                "review_id": ma_ban_xem_xet,
-                "image_id": r.image_id,
-                "prediction_id": r.prediction_id,
-                "doctor_action": r.doctor_action,
-                "reviewed_at": now_utc.isoformat(),
-            })
+            review_summaries.append(
+                {
+                    "review_id": ma_ban_xem_xet,
+                    "image_id": r.image_id,
+                    "prediction_id": r.prediction_id,
+                    "doctor_action": r.doctor_action,
+                    "reviewed_at": now_utc.isoformat(),
+                    "result_source": feedback["result_source"],
+                    "review_status": request.review_status,
+                    "disposition": r.disposition,
+                    "exclusion_reason": r.exclusion_reason,
+                }
+            )
 
         new_revision = request.expected_revision + 1
 
         submitted_ids = {r.image_id for r in request.reviews}
-        reviewed_ids = {img.id for img in study.images if img.reviews} | submitted_ids
+        reviewed_ids = {
+            img.id
+            for img in study.images
+            if img.reviews
+            and (
+                max(img.reviews, key=lambda item: (item.created_at.replace(tzinfo=UTC), item.id)).hitl_feedback or {}
+            ).get("review_status", "COMPLETED")
+            == "COMPLETED"
+        } | (submitted_ids if not is_draft else set())
+        if is_draft:
+            reviewed_ids -= submitted_ids
         all_images_reviewed = bool(study_images) and set(study_images).issubset(reviewed_ids)
-        reviewed_lateralities = {
-            img.laterality for img in study.images if img.id in reviewed_ids
-        }
+        reviewed_lateralities = {img.laterality for img in study.images if img.id in reviewed_ids}
         sides_complete = study.ovary_side != "BOTH" or {"L", "R"}.issubset(reviewed_lateralities)
-        new_status = "REVIEWED" if all_images_reviewed and sides_complete else "PARTIALLY_REVIEWED"
+        new_status = "REVIEWED" if not is_draft and all_images_reviewed and sides_complete else "PARTIALLY_REVIEWED"
 
         # Atomic conditional update claiming the expected revision
-        rows_updated = db.query(StudyModel).filter(
-            StudyModel.id == study.id,
-            StudyModel.review_revision == request.expected_revision,
-            StudyModel.status.notin_(_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG),
-        ).update(
-            {
-                StudyModel.review_revision: new_revision,
-                StudyModel.status: new_status,
-            },
-            synchronize_session=False,
+        rows_updated = (
+            db.query(StudyModel)
+            .filter(
+                StudyModel.id == study.id,
+                StudyModel.review_revision == request.expected_revision,
+                StudyModel.status.notin_(_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG),
+            )
+            .update(
+                {
+                    StudyModel.review_revision: new_revision,
+                    StudyModel.status: new_status,
+                },
+                synchronize_session=False,
+            )
         )
 
         if rows_updated == 0:
@@ -901,10 +969,13 @@ def persist_review_batch(
                     elapsed_ms=0.0,
                     session_elapsed_ms=0.0,
                     payload_hash=hashlib.sha256(
-                        json.dumps({
-                            "batch_request_id": req_id_str,
-                            "review_revision": new_revision,
-                        }, sort_keys=True).encode("utf-8")
+                        json.dumps(
+                            {
+                                "batch_request_id": req_id_str,
+                                "review_revision": new_revision,
+                            },
+                            sort_keys=True,
+                        ).encode("utf-8")
                     ).hexdigest(),
                     payload={
                         "batch_request_id": req_id_str,
@@ -914,19 +985,6 @@ def persist_review_batch(
                     received_at=now_utc,
                 )
                 db.add(ev)
-
-        if all_images_reviewed and new_status == "REVIEWED":
-            db.query(CorrectionRequestModel).filter(
-                CorrectionRequestModel.study_id == study.id,
-                CorrectionRequestModel.doctor_id == user.id,
-                CorrectionRequestModel.status == "SUBMITTED",
-            ).update(
-                {
-                    CorrectionRequestModel.status: "DOCTOR_REVIEWED",
-                    CorrectionRequestModel.updated_at: now_utc,
-                },
-                synchronize_session=False,
-            )
 
         db.commit()
         return response_data
@@ -942,3 +1000,7 @@ def persist_review_batch(
     except Exception:
         db.rollback()
         raise
+
+
+# Backward compatibility alias
+persist_review_batch = luu_lo_danh_gia

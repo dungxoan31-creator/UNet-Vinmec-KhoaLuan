@@ -1,0 +1,146 @@
+[
+  {
+    "step": 10,
+    "loss": 0.19926464557647705,
+    "dice": 0.8330458465728552,
+    "iou": 0.7138633888283803,
+    "predicted_region_count": 15,
+    "reference_region_count": 12
+  },
+  {
+    "step": 20,
+    "loss": 0.10835118591785431,
+    "dice": 0.881585746470722,
+    "iou": 0.7882461652189984,
+    "predicted_region_count": 13,
+    "reference_region_count": 12
+  },
+  {
+    "step": 30,
+    "loss": 0.07982352375984192,
+    "dice": 0.9180475359205049,
+    "iou": 0.8485100467898675,
+    "predicted_region_count": 14,
+    "reference_region_count": 12
+  },
+  {
+    "step": 40,
+    "loss": 0.05456816405057907,
+    "dice": 0.9389308847989831,
+    "iou": 0.8848913528324731,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 50,
+    "loss": 0.039693791419267654,
+    "dice": 0.9492665493507993,
+    "iou": 0.9034323107961306,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 60,
+    "loss": 0.029556646943092346,
+    "dice": 0.9598153623445704,
+    "iou": 0.9227355678968582,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 70,
+    "loss": 0.02184983156621456,
+    "dice": 0.9650767026592585,
+    "iou": 0.9325103658783647,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 80,
+    "loss": 0.018522145226597786,
+    "dice": 0.9684988593577734,
+    "iou": 0.9389217531594515,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 90,
+    "loss": 0.018529579043388367,
+    "dice": 0.9673153350692065,
+    "iou": 0.9366996217901931,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 100,
+    "loss": 0.013444998301565647,
+    "dice": 0.9702093619838358,
+    "iou": 0.9421423405566122,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 110,
+    "loss": 0.010607220232486725,
+    "dice": 0.9692849065482921,
+    "iou": 0.940400419772941,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 120,
+    "loss": 0.011344247497618198,
+    "dice": 0.9702340975025445,
+    "iou": 0.9421889918373385,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 130,
+    "loss": 0.008753960952162743,
+    "dice": 0.9695500161419947,
+    "iou": 0.9408996373720137,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 140,
+    "loss": 0.008413237519562244,
+    "dice": 0.9704747888316163,
+    "iou": 0.9426430536171596,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 150,
+    "loss": 0.013187184929847717,
+    "dice": 0.9695277556732431,
+    "iou": 0.940857709667541,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 160,
+    "loss": 0.009083691984415054,
+    "dice": 0.9681201955715255,
+    "iou": 0.9382102367123434,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 170,
+    "loss": 0.009662973694503307,
+    "dice": 0.9697023862722317,
+    "iou": 0.9411866759195003,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  {
+    "step": 180,
+    "loss": 0.008969306945800781,
+    "dice": 0.9702364969534235,
+    "iou": 0.9421935173299102,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  }
+]

@@ -1,0 +1,687 @@
+image_path,label,label_name,source
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1877_jpg.rf.46e981213a4603cd28a141f398c861c0.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1939_jpg.rf.c6ed6723c6ab1d5cb6d25a171e6e4e00.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_781_jpg.rf.c07159b98980d652c9ba201fbf914db3.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1260_jpg.rf.575eb9f18a578a358ab21e47ae6949ba.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1903_jpg.rf.975eeb1d67608f402103f35d1f253f37.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2440_jpg.rf.f1b4fac93f8479f2f13c045a0b6a58f8.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2172_jpg.rf.553fd41c9db9438c1559222dbe3cee08.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_28_jpg.rf.99c207b33e66dd9554b6e6c6888649f9.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1257_jpg.rf.4fb6d3dcd79f771a2235003865c791a1.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img3_jpg.rf.4ee8a144d11ff534739da324e9bc8676.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1141_jpg.rf.b4ae69742bdbed359a940f30a86a1f16.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1916_jpg.rf.4c3c2edb2c02b8f022c07e2dca24cce3.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_1_jpg.rf.b64cac45c68d8d02c52d92ac33200544.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1305_jpg.rf.690323c89a0054d2914b253355a098ee.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2742_jpg.rf.0aa0fd683ac29c8a29b782841d7dbaaf.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9749_jpg.rf.3eb5f57aed94a5634c6584d32e716f36.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9750_jpg.rf.a1ddaaa5ab2df2e708a34df9448ef776.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9347_jpg.rf.e1345c68ee5a4d1b0e00988433aeba54.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9712_jpg.rf.63b247946c5175a8c83253d8eb0e7717.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_7_jpg.rf.076a91804d06f170a4b110e0579a6f9e.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9733_jpg.rf.c3aa8a7f2ef7ef2f906c040225b1475a.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_30_jpg.rf.81f44de99d8b8ae031850c0cd40f027d.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2380_jpg.rf.a6a542d3a867a03b696f95505e2fde21.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9128_jpg.rf.11020ccfef502aa5ffd539a20cb51029.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9275_jpg.rf.f56145c3ef1db020d2b4585d511f1ebd.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_31_jpg.rf.8472fa714ff583353b369c91fc4fcbfd.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9599_jpg.rf.ac354bfd505943c49a02982bd089e508.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9832_jpg.rf.f8e33cdc0dc64651a590b4bc19ade227.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_9_jpg.rf.19a983838c98e6b3dd2205aa9c2b90c5.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_936_jpg.rf.cd206a411a514b33706144653e34b667.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9186_jpg.rf.fad3259b4c8c4917289fa5070eec0340.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7789_jpg.rf.8fbfcce8596b863a719d18f56740e0ef.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1845_jpg.rf.99e5a45d12cbfd12db22d25ea9b2ffb1.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9088_jpg.rf.100308b3a2a2718e0dce69cee343c142.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9808_jpg.rf.aa577f15a6d9f988d823d5c047483627.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9582_jpg.rf.f8135a0015edb77f7279df5658881f67.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_931_jpg.rf.570ca25fa9bb6de5fa5ee939afcfe859.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9389_jpg.rf.0b80682bd5735243a288382f9fee30c1.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9038_jpg.rf.4cf1801eb619f7e4b006f0cf0457799a.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9617_jpg.rf.732f60791f059b91fbeb1076079234e7.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9507_jpg.rf.f18b43b74d21a6f24ae992a93b67a629.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_90_jpg.rf.d30d1623e5a3ba5c333bad21640046dd.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9121_jpg.rf.951fa5a28f7e02bb38a7d2a0efbb0d77.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9439_jpg.rf.2b5ae67c98920dd2ef7f35296c8c9313.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9566_jpg.rf.0eb43a9707d33f81ba7e9ed407be9fd0.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_38_jpg.rf.134936cce35889497dc544510c940510.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9528_jpg.rf.460b2a0c93b244160faf593724f56234.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8989_jpg.rf.8bb7f70856b6da19e519ee54f39c62b0.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8908_jpg.rf.d78c61d397e34d6f75f423111d21f619.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9512_jpg.rf.745421a2e675cbaca9d494993fc4a4a3.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8825_jpg.rf.12a79ac130654fe511099a44e81ef3cb.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1812_jpg.rf.3645e783d815e59d75fc5fac6e621d51.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7765_jpg.rf.40e8510b88cd4c82477689e286bd86b1.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8829_jpg.rf.1f85f5dc500f9b78f6685a77eb60fe2a.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_657_jpg.rf.6d21f1d34d438502772c3e9028f4cce0.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img1_jpg.rf.aaa44c406084fddc7409e68bc22d300b.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9422_jpg.rf.2d6da727beb44e0f916964c9a3c7ba3d.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6447_jpg.rf.acd87e38b4e12f39a08684beeeb53b54.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6390_jpg.rf.9fd030ef6aeb8dd9d7022bf711b5d82f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8837_jpg.rf.a9a5cad9d6efea831d30df271fbebd92.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_37_jpg.rf.6850e170ada11a362cf643ce9d08823f.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1706_jpg.rf.13c12929883619116fe1563875a0aa5e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3865_jpg.rf.70553b7058e7f24cd37febcfea3bdd07.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3799_jpg.rf.6e264d4b89c44cea0a9de3d3b7f9b761.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6323_jpg.rf.25e7fdcc7624a685f2e36f25859d3c6e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9632_jpg.rf.b5f7ae923665e5a5e643bb2fa1d04a82.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3352_jpg.rf.479b4d601f606e9d5d685ff67476ac82.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_869_jpg.rf.e600edf892f56610167b154780f5c4f4.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9931_jpg.rf.372355a360b409a5914ba21c584d8759.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8289_jpg.rf.513f4e2fa3ed1e44deb6fdf4379e6da6.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8368_jpg.rf.b8d6ed21f376ca0ff2a202b754a759f2.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1023_jpg.rf.e746e0312f576f051b6f2abb8d701b1a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_819_jpg.rf.1a210829d3744eb6d058490c8d900541.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_840_jpg.rf.738d5a582e2a9c33af8f25ebdbdd021b.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_833_jpg.rf.756978b011854ce854cacf1c903de1ce.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2284_jpg.rf.03c5bbaba1565c98d940d64607b236eb.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8156_jpg.rf.69e2f22335f6639dfa3a9e6c7ae1d098.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7806_jpg.rf.1854f873935ecb40d367237017a70c1f.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8970_jpg.rf.d02d94d49737f177124448d93b9c14d3.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3358_jpg.rf.2287ba43694896734db4d7f3aaf8b35c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8259_jpg.rf.b6cc36b7639cfd2c95fc88e9f4338a81.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8590_jpg.rf.ddb3706697789a2a311c6bbcc9545874.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9181_jpg.rf.568d1c73a55c9fc22f5024ed512979a7.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8973_jpg.rf.8ee0424dd464cb5e11855420cc7e7a18.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8398_jpg.rf.9c61a0c29fe3c405eeb2a149c6f9cc1f.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9050_jpg.rf.b7e58e907ba279a410381afc71177ee7.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8250_jpg.rf.7b4a71e6c280840f1235e24d26c64c99.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9407_jpg.rf.e575613950668f9ae4fc121755a5d4e0.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7996_jpg.rf.7a70a4ac31d6b5b9eb4811e76791f4b2.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_54_jpg.rf.4942e85f4aeaff1920e4c20197073401.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7918_jpg.rf.32500d6c574c5c5a77e1fb3873786732.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9647_jpg.rf.5fef0260d1d58ab6d8adbad062e0a54d.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9818_jpg.rf.5f71497e34713c1b8b04ab59bc7a3975.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9105_jpg.rf.e11e8e05b938f71c03eee61701786eb1.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9914_jpg.rf.97b79ab9cafd8acf4fd4aea247309de9.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7992_jpg.rf.f0f4ee74e732e2b6311a58ae2ed5f552.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9072_jpg.rf.d10879f4a57cb4b3110a9dd272121e4c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img2_jpg.rf.238f159caaa419943640924c739fa569.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8529_jpg.rf.8de7405754c6ecd3fcf2148c718469a4.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7915_jpg.rf.a27c4b28cc11b680f0ab972b22525e87.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8004_jpg.rf.9ac4e425284b0c91f52e45c32effadd0.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2799_jpg.rf.88d07f0819caebc73f975d281fb3c365.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7808_jpg.rf.2bb22760d4047b28c7b36c555d037c0e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1033_jpg.rf.c49d9f60145ba4fed82ab813331e5f32.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9541_jpg.rf.a2a5f81bf41ea0ecaf4f297ec8bfdf37.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7964_jpg.rf.fd665e3bc00302e790e80ced96a74022.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/normal_8_jpg.rf.8caade09a147378166a60ffa6d2dac5f.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9708_jpg.rf.5394ae03280d002e5873f7012ea73161.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9828_jpg.rf.352cb1500f4eeb8db3466935ea5986db.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9599_jpg.rf.f438d1bc1206b140ba28fad1055a5512.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9218_jpg.rf.d2e24842f2f885ad3ea71e8dabff43b4.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7643_jpg.rf.779aaf5d48316526533e582b32783770.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/pco_10_jpg.rf.6a50eb5df4a119094dbde08d96e5590f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9950_jpg.rf.683b682833dbebf510e35b93993d58de.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_851_jpg.rf.f64ae54d1f4f161634a67bc8c03766f9.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9693_jpg.rf.02cf9b281f6e1dd93593e97204488c06.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7769_jpg.rf.b1e6f3fb546a0a35f5d3115d6a5e6a50.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8533_jpg.rf.ec37cda0c373859db321dcde4379d294.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9357_jpg.rf.0994697b8e8186d308a17cc06630deec.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7747_jpg.rf.d7e5b3b2678c30351540bbd341704c14.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_808_jpg.rf.c256cc41567d39884aacccc0cc21b50d.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9988_jpg.rf.18c68a5717c8cc1641d07ad8e9bd10dd.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9949_jpg.rf.fe3476e8ce1f3f7ab298ade3e7f514fe.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7426_jpg.rf.aab2bd80a8d8de906b2731c6d56631fd.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7670_jpg.rf.9c2deb9ad456859d22a505c1bf1d45a6.jpg,0,Normal,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_9744_jpg.rf.ebe12b67d4731b48f7416665f61f0d96.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8781_jpg.rf.aa904fd0e43a79b0ecee8c73560dabb2.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8849_jpg.rf.0c19db6c05bf3a907542a16b66e58334.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8789_jpg.rf.a55a82495fe5a2888aa177758f60aa87.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8668_jpg.rf.22eaaca5b6742aaaa53fc30e3f6fbedd.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7368_jpg.rf.d214b15d768139ae42ba3f3beda99301.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7375_jpg.rf.6bb64adcd7e715169f870faeb30a6907.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8403_jpg.rf.a9ea89703fbf9f3ebea81f9b62f0fa95.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8299_jpg.rf.7fe0923bd5761c2b6c92d62dcb3037e6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7138_jpg.rf.47a60a1e46057dba1ae1d17f95eecf1e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8887_jpg.rf.fb75a883768a2671e96d2ea3a7c85e93.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8634_jpg.rf.cb2adf2fbb9f4953f79f15b0ca5ab32a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8809_jpg.rf.d6f4e060869ae4945556b7ee951d1b90.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8270_jpg.rf.05c7d4349b0d58ad302b5eb9051cb7ec.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8837_jpg.rf.b420272c4f8341427415cf7e23962194.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6218_jpg.rf.f942ac5dea7364048a2d0ca761775aa6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_795_jpg.rf.9fdca4e6ac6856391068f4899a7d9f0c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6028_jpg.rf.777503fa837140e075118441f96950d6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_866_jpg.rf.a67151e2ee3ff9552aa5c38f0fc2e840.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8394_jpg.rf.7dd2d347aa221baf9183ddbd41dfd41f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_698_jpg.rf.74e9a0fb0d41016934973cf98696ada8.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8386_jpg.rf.7f58f33fea393b1c5d58a1163bef1a74.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7552_jpg.rf.fdf7d0c47b822136f011cab99f1d576c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_60_jpg.rf.985e9b0fc6afb9a6a0ee69c0d3ecce16.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8107_jpg.rf.c0382ed4994587f355f8c5d103de21a2.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7002_jpg.rf.1800fca8c08b8c089f21a33a4137d940.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_722_jpg.rf.d938eebf66a2ec5af60c12d5838cf1b6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5965_jpg.rf.05c51278b816615ee39722302cc0681a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6995_jpg.rf.4306a40a00a1646cac20fb69958f4dfe.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7530_jpg.rf.f685323f4c7d50d1ab3ae65e275bba8e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5985_jpg.rf.084613a24c3ef0f58f61c522164b6932.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5990_jpg.rf.ad2ec1072fba8489de413670f6bad45e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_625_jpg.rf.c515d956a6959072f0fbb41a42e4b26a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5841_jpg.rf.822d2b11162f6876cdcb5768cd1dd050.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7480_jpg.rf.36fadc632e27806000e93163bb929d91.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5740_jpg.rf.affd48f107463cf2431a0bb42591b4df.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_74_jpg.rf.ba1e73b01c6db1c8a5c0f6603e3e4b1a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7663_jpg.rf.90523d843b1390b9ac55dfdc6443fedc.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6777_jpg.rf.e9d45ea7c7173913ec345807dfc92688.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8106_jpg.rf.fa290668bf5ed04cc0e225b55f4915fe.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5784_jpg.rf.088407577e4441702e6ab2e9bf0f140b.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_8205_jpg.rf.11286f417143dcc81c6b0a6f6a7d4025.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5544_jpg.rf.3d6150826ae6020acc5d85f23682ab25.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7630_jpg.rf.2c75285da6a24c5ed777edcd70c92eb5.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6744_jpg.rf.c75842a140373d2a5b602ae786900d5b.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_571_jpg.rf.fe9b438912225265a519d821b68645b3.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5794_jpg.rf.f749bef9ae4fad70f3b63240182d18b0.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7430_jpg.rf.808d64d902ab7b0ea61073a860b78de3.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6118_jpg.rf.0d6adec0f8ef6f7f3b92341a1fd9d6a7.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6872_jpg.rf.5236676dc325e0413e42d06eeb72c397.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5829_jpg.rf.40dc93cbdaa75cad6f927bf4c95ea4c6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5513_jpg.rf.37ac0d700189fc36eae0c08bde192982.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6525_jpg.rf.cc055f660ba7d4131129e16778480574.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6544_jpg.rf.4adeb764672105c604572d7c70845c6f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6733_jpg.rf.0627034aa63c83e393ce76b50731c191.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4528_jpg.rf.a54a917acca9d30d01f91de20800e120.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4879_jpg.rf.0cef5f1d749d1feac746eba641c4eaee.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_6061_jpg.rf.4d4b8cd379f351c1c45046206c579b67.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5299_jpg.rf.e10958344ad192bca5f99da1846befa6.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4296_jpg.rf.1b1138b50d54d3d078dd5ec33d634839.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4257_jpg.rf.8ca860222ca1d10a5e6343cdd34b5eba.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5327_jpg.rf.c3fb273c7a3de0f68c4a6cae49e4bab9.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5125_jpg.rf.7e7978fbdb289001afe5f3a347dbab50.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5932_jpg.rf.355ea753a35f67b9f06ffd5e7c6d7326.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7091_jpg.rf.8de7cd6764e6e119c985c4a5fa5f6b6e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5883_jpg.rf.6d978b887032e08eda6a7e1c898d8540.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5440_jpg.rf.ab745577ab57d2febb8f9bead82caa41.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4067_jpg.rf.db31b2579359f9222ceca973f3686073.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4214_jpg.rf.fc1cddd29a135fea4259218f19ae72e4.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5863_jpg.rf.8f46ab1cb181a827b638ab5fa0eaa94b.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3250_jpg.rf.7fef7e64ce58deaf8ead096bc42a0884.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2839_jpg.rf.772a9f9d9f6df6c55694c716033a7f58.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3088_jpg.rf.9659d24d3e9fcaff70f8d1f53eb9bcde.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3241_jpg.rf.1864df8d48d15514dee148e5d059b432.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3696_jpg.rf.b9f6e520c8a721a88a36a3cb08390a7f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2829_jpg.rf.b907ee4bc76ce178d2ed206ded6c466f.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3259_jpg.rf.04d243349213a2fa256f37857f7a65b9.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3244_jpg.rf.24ca15cf587313b08f2315f4a3b64142.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3750_jpg.rf.ed212c6827406179e97ca310613d4e4e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5951_jpg.rf.734906356137dcc200f18a276271d284.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3647_jpg.rf.fe4530c31b4c84c7262d62747bc60568.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_5518_jpg.rf.dc43e931558e726089c7ce7efe581aed.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_372_jpg.rf.33d9e8fcd5f6baaaf0e99f15a2669cae.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3526_jpg.rf.b2f1f60096d51da05aa2bb87d26ead4b.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2508_jpg.rf.edfab569d788fc6d7307dcb4b53662bc.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2515_jpg.rf.0bbfd14945dc24b01ca17a3846e3b138.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_769_jpg.rf.6c5b36da31fc619d41d623972465ae8e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2743_jpg.rf.806f0a6eaa99b3f5ab8a523ae05865b7.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_1889_jpg.rf.6cf2535ef9b840918aeccf409a81550c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3648_jpg.rf.5f81b72514a722acb6c706e9eaff114a.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_4288_jpg.rf.4b163030151fea179842cd20b37d5c24.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_3295_jpg.rf.ade934b040d09de6b10fd79d4791c3de.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_7757_jpg.rf.69062413e02c1612432c53ad7d16e7fb.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_2546_jpg.rf.906b1b7a08daf146c22b3e8e4780d88c.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS DETECTION.v1i.multiclass/valid/img_0_245_jpg.rf.e9b3981d8f7e46b0f7a76701b1d0c15e.jpg,1,PCOS,pcos_detection_multiclass
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4120_jpg.rf.68ac2b981a80cf26413edb357002317c.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4228_jpg.rf.c91d04a6dd9ff631bcd8182d3a05d731.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_424_jpg.rf.d35e2324595373c7910d1020183113d9.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4254_jpg.rf.fc560bc6adc30f82e9b748711e1967c0.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_431_jpg.rf.6e7f76a5a02ebff29a90bdfc7a9ec597.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4369_jpg.rf.f6b34361cb1a0a11d3f3cb3b66e7ee80.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4378_jpg.rf.5c34813ec9b8dffd76a0a8cc35873c32.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4381_jpg.rf.c9b5ccc80382dfb775995453b48269b2.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4390_jpg.rf.1e9df6161b53fab96120b1ada3127f5d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4401_jpg.rf.91d981d778d14f6c50e8651283120b4e.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4408_jpg.rf.b20997b9616e4d6d9b684885ea10c97d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4428_jpg.rf.ba3cebcd159a70b83f7818aa004868ae.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4443_jpg.rf.1ab73896535dd0b26f474e61ab9d369a.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4446_jpg.rf.1802eae28a75ff03fc16216a1340d935.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4449_jpg.rf.c94fa7ebed868debc51e3102f458919d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_444_jpg.rf.6e6d4c3adc12b0ff888fcd2026782f55.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_445_jpg.rf.3a8a1f7025465ac67074f96764426ad3.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4462_jpg.rf.ae4399af23f2cf3838d9db2139019550.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4466_jpg.rf.64bbb1e398575e6963cd6f06fb8e8650.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4481_jpg.rf.d4aed0a4ac1bd10d4c7b051e12127ef8.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4564_jpg.rf.84cb9c89eea42a7591f096c6ef624b3a.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4579_jpg.rf.5025af44c26dea12848f47c45c557acf.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4606_jpg.rf.6960352b21b7cf9d333fb524331bd656.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_460_jpg.rf.fa070ff76bdd97e7f906cb36126608d7.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_4613_jpg.rf.8ae4a66783c337a423dab05b4055428b.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_464_jpg.rf.cdfc31d344f865e76a08da36f516160d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_469_jpg.rf.777740753d30816aa88a3e0917c5d8f7.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_47_jpg.rf.477d6f64fdd900bf76abf96d754fa88c.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_529_jpg.rf.77014b85b50309e20fdba1c7b04215de.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5432_jpg.rf.fdf601482596e19492d1f5d52a2197c5.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5444_jpg.rf.0361515f9d0faaf77d3deed9b2f20427.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5455_jpg.rf.364119d36bb577442ffc6eb2b29fdea9.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5479_jpg.rf.d203151603103d0ce1049606c5ddbb0f.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5480_jpg.rf.e79c35cc0e39a6d63a71cfdb208eacec.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5491_jpg.rf.67941dccb8b85a924f46c95b6d3031e3.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5492_jpg.rf.63a6ec75adec191aa4067939373a25bd.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5493_jpg.rf.9114eaf070cddc7fd6e603e33576f5f4.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5495_jpg.rf.8b21ab15fadb2013c0b0f434ccf2dd15.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5500_jpg.rf.e967f2695506762a86e14c10b7388885.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5512_jpg.rf.f8e4394904e10c0ee3a3fd5725c36f5e.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5520_jpg.rf.23203618ab684e0d8b0760dfc67b3fcf.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5523_jpg.rf.8946ccb843e4eb979b0377a3c9043d8c.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5538_jpg.rf.6cc88f6444b5cfbeef3c132e46f3ff9e.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5554_jpg.rf.4ebb8a73810d18d807d4f5272e8ec238.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5566_jpg.rf.07af6dc4366c8535bf22ec35276bfa23.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5572_jpg.rf.5a8d085f629219580550845da46491e2.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5573_jpg.rf.570d3390b24cbfb584e508690e0b8d30.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5578_jpg.rf.41e72258b6ef073a6d222c49cdb81aac.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5581_jpg.rf.f99efb8e520bddc6e163f773826e523d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5594_jpg.rf.054dc52e439b6c26a794aa94fd8bfcec.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5614_jpg.rf.ab66857498c8a73ed0e09de0c4b33bf2.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5622_jpg.rf.f794393c9f90cc35dd04a5fdebba80f1.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5634_jpg.rf.efa4c6a5d80de39699916a4c809f0bcd.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5636_jpg.rf.d490f682f4a4ba8ac11d9974bb7e2d90.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5638_jpg.rf.d774ff14c7fe67f73a2c65088ec93f22.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5649_jpg.rf.a4c2c0de776b7c9edbaeb6021e796159.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5651_jpg.rf.eb1c51ef3e9546da103859638a52b4cb.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5656_jpg.rf.e14dff198ecc1e4c8d026b7b4408194b.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5678_jpg.rf.34621bd1997965319cbe8bd4fe6b6071.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5684_jpg.rf.443eb9598fabffa468399fa29150c3a8.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5694_jpg.rf.a0f5af081618a94a61a5055bfe355d28.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_56_jpg.rf.054ea8e9ef1199f2713bb5020ba2b68c.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5708_jpg.rf.b9411335ca327076c270f1497a0f0ba8.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_570_jpg.rf.b408659e0a9efff6c0b96050775d0504.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5718_jpg.rf.36a8f58b8b1b78b42d08ce8d52580eed.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5724_jpg.rf.9af961688f589287783eb7ae2bbaea0f.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5736_jpg.rf.0a57598e07bd922d87baede28ff4d0a6.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5745_jpg.rf.1ac599e9192d2cd11d86243389b2f5a0.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5757_jpg.rf.cd86c860a76633a8664842dd12f3536d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5762_jpg.rf.fa36fb8a6c936950b70d4cead3debfe6.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5763_jpg.rf.2ede2711646f389cea5a6aab281d7b04.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5773_jpg.rf.a57768a3596ef1f722c09a1ffc1699fe.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5774_jpg.rf.5729aba8e6808b2565333ea0d4df9208.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_5808_jpg.rf.5a95d83233f4f457c14259e417527cc2.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_608_jpg.rf.3744f6eea98c2ef5919386b5c4e52bcf.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_672_jpg.rf.af6b05fee85cb89ec36266780247cab3.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_676_jpg.rf.0a66606fd17a95963cd276665d99864d.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_794_jpg.rf.f63840fb39d25d2cea02164f98a7f892.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_795_jpg.rf.c66e8fe097da7e7b56daeba24845c7c7.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_801_jpg.rf.8981b4e1dc538130e1122c793d8b1492.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_814_jpg.rf.b02e9aa60a119633abcf905536142094.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_84_jpg.rf.9c831cb8ceb494ff5c9ce00b776038c7.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_851_jpg.rf.3b275bf28ba0249615d7f4e20cc679fe.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_869_jpg.rf.632040f4e481b19b8a2a51f4c863b32a.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/Normal/img_0_966_jpg.rf.c680baeec496cdbd929eb6dfe6742d77.jpg,0,Normal,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8239_jpg.rf.7023f159717868093abe1ec583cc8a4f.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8240_jpg.rf.567a67018944f8d578ec0f90290a85d6.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8270_jpg.rf.384417ed5c8076b8b0127bfb16497783.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8280_jpg.rf.8801707cb77ee915e678a659e7573815.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8290_jpg.rf.ce34535bf4600f925e22557a8b72b766.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8299_jpg.rf.718328b0b16e055719f2da4917849d75.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8304_jpg.rf.8586c3f65a2922d5bd2d09ff839df216.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8332_jpg.rf.61bf9ff0bbf4acb92c078b43e47a4075.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8381_jpg.rf.fd2e5aa8d3a5f445156bcf205eb93be4.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8382_jpg.rf.6867e3e5b94696854c48013126d8608f.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8386_jpg.rf.7e19593ebb525d230aac6e830d0676c3.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8394_jpg.rf.303e39137a4cf36a23e6a65d9170062c.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8395_jpg.rf.53c5124551d083ed690fd00c40a8e214.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8403_jpg.rf.e5f39d09893cc779468a98b2023b15bf.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8428_jpg.rf.16d20d54ab784edb1b913150581cb0bf.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8429_jpg.rf.5325f3a8c62a2708e568d457cefb9a85.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8431_jpg.rf.afa6d22d01cd91838a1db259daddbddf.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8449_jpg.rf.d0d9ac9baab22b1d9bfcd6f0b889a5d6.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8459_jpg.rf.e8853df17a9bbd71e682d2f314214c2c.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8469_jpg.rf.8790abdacbe4df63fe3438a98bce2aeb.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8472_jpg.rf.28d0c2708a32ffac086d008dbf7bdffe.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8488_jpg.rf.66f6d7dedf4d7e1d0b3215660971fe4c.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8508_jpg.rf.9101e315adce3230a28d1c4d0fb7c1f0.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8541_jpg.rf.e6e1166a102be1bbe5656c896f9a02d0.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8558_jpg.rf.77f6f72b42e002b1f24ead18dd3b781f.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8575_jpg.rf.4df40b4d31e50faca440041e178c3b32.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8591_jpg.rf.402c19d0bde1db5277df90f35db2c789.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8608_jpg.rf.38a81fffc49ad168300c7431d66cef97.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8610_jpg.rf.2ba435357888f1548aa73c27ae661384.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8620_jpg.rf.f17abfc1c2e64ae04c9016aabda8048c.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8634_jpg.rf.580e097f01437862c04fa0adec244c36.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8655_jpg.rf.55d892f56f46e5038848d4b5b2e59bbc.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8668_jpg.rf.d45bd51c0819fd068f1e744823c24a75.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8689_jpg.rf.cf5e427f92041e12fcbad483cabc9b07.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8701_jpg.rf.e7ba19a74015fbb960194168cda4999a.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8718_jpg.rf.eed41b618a141c1d3a5a27b57031cba6.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8731_jpg.rf.5c2334f13201a8d1f9607d57b308a342.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8749_jpg.rf.f9b8874d8ec5ebc1428685d496b94020.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8761_jpg.rf.0b101d06948c02365eb5f34b50c53d14.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8765_jpg.rf.8452dd2a518ad2f2491c3fd9dd972969.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8781_jpg.rf.04bde9eb180de31502d18988b43d24e5.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8788_jpg.rf.cf01238c8d0cbe9b8d1147fdf17657c0.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8789_jpg.rf.79b9bd6fbdd8cdc80e8fb4cf02930bc2.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8792_jpg.rf.6da8b1287997fafb3eed400990408d43.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8793_jpg.rf.7670d505a2bcaefa65262f8e57377125.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8807_jpg.rf.212617552e64d4e1915db93b08e9107c.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8808_jpg.rf.a895570d19f2f28ccd19bce9e898bc55.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8809_jpg.rf.19792b477f8afba8a7611e996a44c98d.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8837_jpg.rf.0d42e31e56d6dac06699c48abe531bea.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8849_jpg.rf.308440007e387e6db2d03e3af72fd176.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8860_jpg.rf.e06f793004825ccae41e985f037a36a4.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8865_jpg.rf.3bd3e34841574138e8530021556caff2.jpg,1,PCOS,pcos_image_classification_folder
+dataset/PCOS image classification.v1i.folder/valid/PCOS/img_0_8865_jpg.rf.fb6377806d6dd3574d678fb8113bb071.jpg,1,PCOS,pcos_image_classification_folder
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3965_jpg.rf.8e883604854db0056ef662ee17628112.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8240_jpg.rf.7f32fb7d01035b91627cff6a59058242.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/291_jpg.rf.7f0236ddd37f76b442e8fd700fd0b088.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1808_jpg.rf.e8b88b9f7612eb0417b02e61508a09cb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4104_jpg.rf.92c400568340e744cbba4fae0d9106b8.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1753_jpg.rf.6f8e430e2d786e5e3fd76ff9f9050a3b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/157_jpg.rf.e50f8998b8bd68e5650786284e1d0ec8.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7693_jpg.rf.37829043aa13d70698d5cd0b658cdd9e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/82_jpg.rf.1fd00a73d4d32cb0e9da2808accc7486.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/294_jpg.rf.77133ec2a92bb03121a7bb60c9432476.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/255_jpg.rf.7534e0d3c7153189625721907af7a29c.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_236_jpg.rf.e13a75c8033b3f02fb49152eb60ed373.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9708_jpg.rf.f771e76b126fd2c539d69d49d710de00.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5552_jpg.rf.6eff024aa6741e3115c3d6586b9c14d7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/766_jpg.rf.8ef6af18d397a75b9c4f4e865e74c9b6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/347_jpg.rf.ffc2fb8cf4d45d57b26261e58816a44d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7230_jpg.rf.4498995907f8fc9fdea4e5b41bf065eb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/2_jpg.rf.1769b7b079f51b4d516631414ccbcbc4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/151_jpg.rf.9cad46a4b91dc4edb2ffdbe050fa414b.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6872_jpg.rf.665b317374eae86d8f5f24e96bca85a5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/701_jpg.rf.d50656c8e9a15f90229f800e1cc31fa1.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/59_jpg.rf.b8bf1c4b31ea305080b3b79dc7241cf9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/105_jpg.rf.25d067aba12951fa4af681519d21139a.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7454_jpg.rf.7ec54cdc73454e41d4b851a23afcae40.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/515_jpg.rf.1a66dbe70093d7ca217a4e4ccedcdecd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3352_jpg.rf.cd04e977ff5b22deba62eef7078e32f4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3900_jpg.rf.3cbf16123be0d05a96e313ee83331011.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/260_jpg.rf.bb66456b59a5d6559bcf347460740283.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/662_jpg.rf.95c00414165f31589c8defc84602c4b0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/774_jpg.rf.b77cc578f06ec579114f01b3153399cc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4883_jpg.rf.2c3265271ea8012d99ae460dfb9f4404.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3515_jpg.rf.4e7f571095a95cb58e2e6e8064490584.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8184_jpg.rf.ff3d4aac20c804c0631490c4230ef08e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/261_jpg.rf.8334dac06c8ff16b8e0e97e6ac2c6df3.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3103_jpg.rf.002404bfb7089f4384a7bbff8af55e1e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7239_jpg.rf.a495774acff0fb42ed585a617bc216e2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7944_jpg.rf.edf51e7db11e3c6913a963ff588b80d2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/217_jpg.rf.a6f95b8b5c5df84f03f80b28b6e9c5b5.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/546_jpg.rf.3deb9b6cedb4edd21f594f2eab3656d3.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/256_jpg.rf.18d4f8138ca35f6d8740b531acaa3660.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5078_jpg.rf.f6329d137186f904edce7fd80b7b66e7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8386_jpg.rf.f5c5d987d65ad095c94eb128858738f2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/726_jpg.rf.c6e39578cf400805efeff75feb0f700f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/17_jpg.rf.3fc352a322c9092dd65fc837b098a7ea.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/651_jpg.rf.e669345e2ea0522d9a188b7cc554c997.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/758_jpg.rf.dd8835e3e295d2004f226b27767ac8a0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/733_jpg.rf.168fde3732f2391baaa949206f0ad1d3.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6646_jpg.rf.d7dc145e9e08dfd05e5d390899cb80ab.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/330_jpg.rf.f64940069e71e50956147eef56227acc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/491_jpg.rf.25a95043a49bc1eb3fa6d7474ba0b83c.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9275_jpg.rf.a4295491e3fed646e2b8e44acd7819dc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/268_jpg.rf.f7cc45a1a82e0b12074a8d4867ae2acf.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3254_jpg.rf.b15abee174bb7e89a7d0dce42bb032bc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/229_jpg.rf.e46bec9f2be1452545e236bd80203e85.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/185_jpg.rf.dfe2acd2b588cf3c8cc554d57b8c4a0c.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/338_jpg.rf.f77e339168def9ead7bc0509311630ce.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6976_jpg.rf.06d36ec7755a5f56ffe1dcd8324b215e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1656_jpg.rf.8a4f4ff62eebfbc48dd8b8991ea3bfe0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8299_jpg.rf.722712d8fc64ceb15b51b1d9de12afbb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7321_jpg.rf.20f59740f68f6b24b9669b9840d1c8b3.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_571_jpg.rf.a28df5da0cd50906fb6c12c45200f10d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/348_jpg.rf.86cf3cfee5a79472f43250154e122660.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3471_jpg.rf.0de84b323da7690ff64d30e65af7c9cd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/592_jpg.rf.4c9b3eb15c020b16ae409fac583e5f11.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7378_jpg.rf.85f4614c3a5cfd197bb2717f0c03e27d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3626_jpg.rf.bc75c39d14a2a6d5af39c1b428b05a9c.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6114_jpg.rf.00ecc699218bf20fddb3137be5ee8ad5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/pco_5_jpg.rf.78f9b06958dc48d350eff1ba4748a219.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img3_jpg.rf.51ba01097f85d3dee5223a96f7855362.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5957_jpg.rf.902df45320e8797adb000678264cff3d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3776_jpg.rf.3ac42d841cca93ebe524f165f99fc791.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7194_jpg.rf.4f7748dea390b8468b89d49439db5677.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/pco_10_jpg.rf.aa641454df09bf3a370d779b9b9c47e7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3933_jpg.rf.19cdcc12b1d02df24356cf8a5b7c8aab.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/543_jpg.rf.a390c80b37f444e6f9a35408d9817987.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/509_jpg.rf.ed6005766d272f0c519522e6a007a6dd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/336_jpg.rf.d6d18b79feb375866e6478526fc3a73e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/769_jpg.rf.2712593fc3cc8d9520c7a88b883986a4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/686_jpg.rf.a93af6d1aa2845fe439b87303fee0a39.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/145_jpg.rf.494871b7155703da07a82adaf3d9a3d7.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7385_jpg.rf.cdb1eb473e58af84482a3c79620bad6e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/215_jpg.rf.4dbc978a47bf326a6bdb8dfb78b7f89a.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/702_jpg.rf.104a14c145962134ae65f8da55b1a82b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/752_jpg.rf.7fe48877369b633383a8991217a8ed30.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/526_jpg.rf.5c2d427e0ea0d9d4364dd47602744acb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4909_jpg.rf.3f0e78b5e072f6d85668e8ebdd83a4b0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5900_jpg.rf.523fbc4080557480aac74d29665916b9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/208_jpg.rf.3d120dc7f8a544853e7a613101acf6bd.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8270_jpg.rf.23b83500ba707c10ec89ae0a18195b2c.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3945_jpg.rf.9a8441ce625e9f456233f38a4f3566d4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/768_jpg.rf.00abe041f16748df725d3cd55c490acd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/249_jpg.rf.0d084f48d6ecca45ab0821406e4e781d.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/699_jpg.rf.8579d6a8423a028eeba3000499b84d72.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/194_jpg.rf.a528f3aa4146ce018590da8067a0fbe0.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/735_jpg.rf.d1d523adc3427c412e803233e1516aa7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/26_jpg.rf.c2e6f0356e55d1997b60ed3ca472a513.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3754_jpg.rf.541d452c88e837307bd2c80e20c34015.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/18_jpg.rf.826d509e53eb3c4929ba22b01c3409fd.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1539-1-_jpg.rf.625e39f60467544fded5e7b4f8cc7647.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7861_jpg.rf.002c40f3edf3abf337a8e2403942fb9e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/397_jpg.rf.f1686aed2122190b712677ff117593f4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/270_jpg.rf.7519adaefa5d12eb6abcc5f744493c0f.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/167_jpg.rf.6dbebc68d9b310fa04b0453e3315e193.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/403_jpg.rf.64fdda63d01976a98304fb5f330544ed.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2723_jpg.rf.64db70a77c20d0fbe69f2c15d849f648.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3775_jpg.rf.4a281c8f81b78d5ca1dda10ce16971aa.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/460_jpg.rf.8b982ee4a9e11e6d9ae59f312df923c9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2507_jpg.rf.f724670c2eb7aadc0bada1372486cdc7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/720_jpg.rf.a073a35af2fd5de27bcd0dfdaf5e65b4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/819_jpg.rf.ae16888f7714b6e220fe3ab090944528.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/484_jpg.rf.61ecaf8fea5a3c1d87ed7d9f329b754e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/462_jpg.rf.cbb78cf6e9b77dbd57ca882039156892.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/762_jpg.rf.755c12ac888ef3d369c4e7e0a1ea7e2a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7176_jpg.rf.da283382a154d2832ca5ff6040936208.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/451_jpg.rf.eb96a15fbb92f3ff7b0ca2ffc6d1c0c2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/117_jpg.rf.5f0985b8213de03323ba05e39d552dd6.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_209_jpg.rf.fd0a5bc107b528df5d78a2856c3e9757.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/148_jpg.rf.83db75c4043a0904dab73da23c67b5a9.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3088_jpg.rf.407850b8dde837d0139a080de5ad81d4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/149_jpg.rf.941a9acc5cf275c86ea05f31776c5f54.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_357_jpg.rf.b4c95082ac6ae0c105f61e1724bd9309.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/357_jpg.rf.010bf7a235a069102b43da280d25b57b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_769_jpg.rf.3bd3e19f3f2fe1d291e72149ecf01f19.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/274_jpg.rf.a3b16d390a3b0437f0a2045c3c6865ab.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/450_jpg.rf.4c08b6cb0e52b8b5a93f9f3471f190bb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/741_jpg.rf.42ee02782f5ac165e4bef6041404f51b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3544_jpg.rf.fb8f480b7711c128c4674f289ff0955d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/657_jpg.rf.03e51a59b549aa43b50cfbcae302c1a9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/644_jpg.rf.045e3854843e472341eb1a08fd4e0297.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_366_jpg.rf.6389ef2174f7b19f7b6c9237f89d6b78.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/557_jpg.rf.c52133129c42319d88c99df39019e19d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6891_jpg.rf.e7e5312f9a19197e7ce004e46c3073e0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3233_jpg.rf.316d46d433db46cdb201338a8897f349.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7999_jpg.rf.79d5658aa6d6c9cc49e27ff7bf008114.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3288_jpg.rf.313efa68cff75221f12c9b66677ca801.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/259_jpg.rf.f336fac97913a699bec1e50c9eaea9af.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7526_jpg.rf.e3d0710d73132da45715e3c77c31ed78.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7356_jpg.rf.a7ffb4e925bda8c7ce0a41f9939160dc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/520_jpg.rf.9ad2a70be3d736303fd7ec11f1ea8c83.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5970_jpg.rf.6eba3892645143d34d2b73ff772d9f82.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/736_jpg.rf.ebee1a899b85737a2da92bb13a585a4f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/245_jpg.rf.bca5deeb0f884d7755d1d401f767bdeb.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6547_jpg.rf.d3bba4b2c4a79620aacd4c4350143b33.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/775_jpg.rf.ffff3427a6117511bbdb863d1199016d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3968_jpg.rf.6fa2f66c860cee1a631c939cb0a794e5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5811_jpg.rf.d71c790d1512adc549eb2811f317cd47.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/600_jpg.rf.ca75c741af957903d5a42eb29c2bf055.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/140_jpg.rf.71b1264e87d383b0ae02b0c1503c3379.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/210_jpg.rf.1d0a8865f9e1429ced025e0e44aa4790.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2502_jpg.rf.468c582c067e2436f2e579a5df57027c.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/690_jpg.rf.915e8c6b46bd9678ee0d13df5db0eca4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9853_jpg.rf.7e033ba2cd913556a0d36d66fd6f7587.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/89_jpg.rf.c0c33c97461682866f6c3526fff37b8f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6403_jpg.rf.e7873fd843abb4c73e77f585d47b8d64.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/642_jpg.rf.8b8920a51dee1d34e8c275bf6e98ccad.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5564_jpg.rf.2916da321915908712c327f20b94fa40.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7765_jpg.rf.22e5b899b55986554509780297433277.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5794_jpg.rf.955116f76c899648613879133ce0cedb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2557_jpg.rf.764b80b92c25a78bf912f7390fae0008.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9207_jpg.rf.6fde6eebe6ef808c991d78e66f7dd656.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9255_jpg.rf.de46840b5b340fc5da012ce2e364eb19.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/683_jpg.rf.4d999bdedcb3228c67cc2b64ab086fbe.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/195_jpg.rf.170e7841b82e1664acca50af55c10e1c.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/369_jpg.rf.9511af7ec8eb8837867c9742f78d600f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9950_jpg.rf.bf6c8ce749c83660767868228b76b2ce.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/731_jpg.rf.230f38e4127b113169eeaa6244c00765.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/694_jpg.rf.5ea033adde65d389d7ae65efb80b3ed6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/13_jpg.rf.67afa9e16f971c1dcdae109b19c2dc0b.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/668_jpg.rf.bac5d01dd03d891a1885c195b45f94a2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9998_jpg.rf.97e55072c171d5ee722805d727564abd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/522_jpg.rf.8d64de39f72be189b08a86be11495f17.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/597_jpg.rf.185a3ec0d705dbd606b4aa97320ea24b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_698_jpg.rf.afe6e24f8e8556ab920da00e7390a877.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/170_jpg.rf.9c628a47c4b05cd51cd8492a879f61ab.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5836_jpg.rf.9032df5b4fb2073611fba4a1da9ceddd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7002_jpg.rf.36d90d5201030bfe08e72988a91587e6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3078_jpg.rf.a6ca8cc6ed9f807cce449c1e97efea84.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_497_jpg.rf.36ddcec11205fd9cadc1e03fa01d67ce.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5964_jpg.rf.1f3164f88e0f9e8d35bfa304aec9cc91.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/458_jpg.rf.4cde19c0066f17f99a063814b812f8f7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6504_jpg.rf.505cb75ec53fafedc637a5198f4311e5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/52_jpg.rf.31c1e1ca2a873195598f0b01b60f2f16.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/223_jpg.rf.f4ce0616279970173db9a11c5bad3dd8.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2132_jpg.rf.38e143e311f9826ae4a54649653e8455.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7482_jpg.rf.3d7567f876951a35b109f462f222adaf.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2546_jpg.rf.667be5b3fbf2ae16f7eb6f800d79677d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2357_jpg.rf.52dfd169051d1a52f79da852e2343169.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_688_jpg.rf.acb3e1fe4708f98ea5a5395892741b40.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/765_jpg.rf.f85320d7dbc385f1abecc0a41dc6fd10.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/399_jpg.rf.80a3d6cca50f92ab91284ef025014762.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/380_jpg.rf.a45f5696fd76af42b924b655a8496f87.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/88_jpg.rf.1d276992b51d1b9c565954f61197c206.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/626_jpg.rf.86f3b4924dae94487a2d680b0800719b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3138_jpg.rf.2b0bdf3cc1dba4dd70535ff9cccdd339.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7416_jpg.rf.d26c73a241c6a42c5833d601fab9edb8.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/604_jpg.rf.7014bb75729e6d312dd3fb16bd1af7b8.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/303_jpg.rf.a6f7c4f7742cbe295c35f822d4b8d185.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/569_jpg.rf.9d12bbcf7c22597ed9c4e63d35835f28.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/173_jpg.rf.43c26e745f3dfd5973de1366d731068a.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/29_jpg.rf.25748067a0d4a878e747bc600d2e051b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/421_jpg.rf.f74def8ad65e76bc1d7993429f98baf9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/64_jpg.rf.5005ff9f5822165436cad1daaf3d0f48.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/47_jpg.rf.88d44ce1f140d867452fd73aef6a93ba.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/481_jpg.rf.d66119f64002bfbbd31e16819be407ba.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6028_jpg.rf.486859ca333d238cbc86401d7330e2c1.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_60_jpg.rf.18e691f556d80cb17c78ae83a7e33c7b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/360_jpg.rf.1f0a415152a00e467dc935d41844371d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2930_jpg.rf.ab7ffeab8b27b676fccfd6f4d03b34b5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5915_jpg.rf.1927ba59cf87d1f3f7fc7a5e29a225ff.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7757_jpg.rf.feb0b6696cee03ac5d41731d38a43d93.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/531_jpg.rf.f930c6223092c21cc8a7d54974fdd610.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3286_jpg.rf.e89cfa78b7773c026b63f999420bd0d6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/241_jpg.rf.ac89ec649f0c7346f8e23f1d2c8624ef.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/35_jpg.rf.14cf8413f4ddf6832eb1750991454588.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3943_jpg.rf.5e0e5c829ce6e800d8b68bdf02030857.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3940_jpg.rf.15f86eeddd53552680f0cffc2ed9839e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3358_jpg.rf.768331a8e745102bc15e8a00b353cd98.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/530_jpg.rf.a7cf92f8d7d0c15f7dc7454d14b93168.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/272_jpg.rf.979585c7bcf0cf5f57c4379023d94afb.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/724_jpg.rf.7b13b27b58e137cba0444f37eadbe3aa.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7831_jpg.rf.c587cc9bc14197bfc91ffe53f80f1f13.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8395_jpg.rf.3348f4dc75915529481d1816ee7322c6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_74_jpg.rf.b80ec9fd28c0d245d6412ba5ee8f48e6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5990_jpg.rf.aa06ec39b6c654b9ac2df0b23a9bb33b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2720_jpg.rf.297e70ccf13be1b868c63c95de20c7ec.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3250_jpg.rf.8696e2a788e9cf782d56dc6b20c04d27.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/563_jpg.rf.5b208503e8d336bf830e6dc055c39621.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/750_jpg.rf.e275f2a693f3ffb466eb9e08e36025e3.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_492_jpg.rf.aa687a53d898bcd98feaae5bc1983ab2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/721_jpg.rf.a0874e5cf523bf5ecdd358bf5b1bf50f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/102_jpg.rf.8e7cd664fed2fdd23d7a8b579c738b90.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8792_jpg.rf.0439fc0b7a12a8a973150724467d498f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_372_jpg.rf.0ee58804c5539904a0637f47df347434.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/573_jpg.rf.3035fe7b20298e5ba16524d7e2388cf8.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1939_jpg.rf.7fab4fa20018e026a4430afd1a3227fe.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_367_jpg.rf.02f83004ac59691cbf1a17034f330dbb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6218_jpg.rf.04de96a11016732504d65eb39bb90502.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1959_jpg.rf.cf8dadfbbab386ee4d42f24618dcc6fa.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6819_jpg.rf.9f4fbfe7577102f66804c3bed7fa6d18.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9693_jpg.rf.96dbab58d0f92441f0a50a72ed6ab3e9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6171_jpg.rf.231cc3837266903d8a4e75bda2a29031.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5673_jpg.rf.81a3dc897ad7f6a039a5071f641f9708.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2799_jpg.rf.bf1d9b2c7fab9bed19215762ab26c8cc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/222_jpg.rf.3887b1d3efa51e7cf65170abdca27524.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/544_jpg.rf.af26866ff7d66b6d67768a27d5481e8a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/693_jpg.rf.10b608970c06bbe08dbce7b92a4b945d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/757_jpg.rf.93e0c2a22849b66a07507b61cb5da6f7.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/315_jpg.rf.169858ef86302fd2d1c71ce7b5a472bd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/833_jpg.rf.b4211f225aaf43b5f49611fa827662de.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/675_jpg.rf.2e0610113f39ffb366b19df604b507a4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/709_jpg.rf.7c0aab309c22a995ff99d682498d0934.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4454_jpg.rf.300de339ab74332c5540b0d9880174ee.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/329_jpg.rf.a10610ee101bae5d54c6f15d58483ed5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/495_jpg.rf.3eeeb3a01113d9e522ece68f85bed798.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/695_jpg.rf.740a8df2199179389f609a935593ca63.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9546_jpg.rf.e05e9d3c0fe6d4c84a02b85c0695cb50.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/420_jpg.rf.3044402485a6b249374d729622ba56f0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/41_jpg.rf.1a3e29d980a01857bc419cbd7d2208e3.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/101_jpg.rf.832985f3cd48271eee602302fef8e933.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8403_jpg.rf.0bbb3b3cf7a6d84ae04b867f077f669d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6409_jpg.rf.dede85b75d750019e2cdc901595a36c6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9277_jpg.rf.27f89d2db3a6476688329430f5de343c.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3982_jpg.rf.916b15d34218682587ea9a01163ea68b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_948_jpg.rf.6d1b63eb1ff875b351d2455144860821.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8608_jpg.rf.7be357d0f17cdbe90ba0f3c552112bfd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/137_jpg.rf.48a954a81f838049e923b65a330f4806.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/318_jpg.rf.9ba0b7958455080819ccd62dcfa13a0e.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8866_jpg.rf.afbe95723d4f18f9a507d53ae325839b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/312_jpg.rf.0b123724220112633f183c6d317587fd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/572_jpg.rf.af5018165215b0f628bdf8f0446c4b18.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2839_jpg.rf.dadf8627b206b9907b5697d8f8260f66.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/74_jpg.rf.f9ddd694e6200349a3ede42d520b994d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/578_jpg.rf.4c1430ff726bf4c6eaf5b42220417ad4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/94_jpg.rf.a4af218dff21ccd2d9dcf715338068ff.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9786_jpg.rf.248fe819b9a2873c9743340f41002793.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/696_jpg.rf.f5ca0f4917dd4fc9cc51816195db4204.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7079_jpg.rf.7e006a5d4f6a9c338e1c36a15f500789.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/345_jpg.rf.b5198f6ef6526a4ab9c3ae40c11e5ff4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/209_jpg.rf.a0a5c485cafd12d883538ad2869cefd8.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/503_jpg.rf.ec17b35eff594c1222806d24c72408c2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/79_jpg.rf.27cc67795a35436a08ddc33ac9c092a0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7663_jpg.rf.398dd104a4a05a3eb79ce2364947183f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9357_jpg.rf.daa225e86295e15ee17dfd334336f091.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/510_jpg.rf.bdea1d264f998c49124fa8f255ba329a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3363_jpg.rf.cc27a2d7cff91837d6f2966a10293a47.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_625_jpg.rf.b20b7959d6bdb770c147a2dc01d02620.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6414_jpg.rf.57410f713235483c93f630248c66eb46.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1410-1-_jpg.rf.07eec432cb3b5eba287e35212541a5d6.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/361_jpg.rf.d677fe0b5519622883369e7113be08fd.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1324_jpg.rf.475f56f35a93c811429b62e5108fee2a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/591_jpg.rf.4dd1a06c8cccc7f6f935a49031287e78.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8973_jpg.rf.7d32a8b883898b8b92fa396aa9aaeedb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8946_jpg.rf.8e7d6bb9be2157a2c830fe55baae8d85.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4217_jpg.rf.5fdb8345c4b39a7e8e371c1fce828d6f.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8718_jpg.rf.9373c0f1e2f6cff1edd610360215ac89.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/716_jpg.rf.10894ecf2c103e6b2c471df31763aeca.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_5965_jpg.rf.4476ffe7f597eed351c2ffefb6cf427b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/243_jpg.rf.17021d2e0a218777f59ae1ea49168271.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1669_jpg.rf.df7638e90ff3cb6d50a3cc21866b6fb1.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9407_jpg.rf.fb71440ac6d41a271a9088869dec5fe9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/384_jpg.rf.cb85c061fdf9a8de5fd625e72272574a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/313_jpg.rf.acae8a711aa52bf285a15e171b7bbae2.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7501_jpg.rf.4e938614a5f47591926d7994bba5b557.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/34_jpg.rf.be9b2cbccdb2835ba25a4b479fc7163a.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8731_jpg.rf.b3188ed5446d2356c6668f9d146909bc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4067_jpg.rf.353b00ee907e85759d618cc58a2e22a5.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_9011_jpg.rf.6cacfe51c01f8dd7e020b827dedfd91b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/183_jpg.rf.bea36248b2c122d50f3fbd78f8b17b82.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/381_jpg.rf.a6db59ec6a54481635bc0613519b6427.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_8086_jpg.rf.e0f4e876f4d11e145ad1aa6f7ed33706.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/37_jpg.rf.b5c7c1fbfbe2692cfadaf0f2014b7671.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4207_jpg.rf.5219e852aee4ccc5c7871fb2f678938d.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2743_jpg.rf.10fbd0c71365ad9544e5addbd97327fc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/782_jpg.rf.d635aaba8f7fec09626f0ae6976a18a0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/525_jpg.rf.5d0e7b0318ef8c5888fd85523dca8d0b.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_182_jpg.rf.698abdc0441b0871b93fb4fc108a7bb0.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_4014_jpg.rf.ce64ba55ed7c7055bcbe99957af41045.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_7480_jpg.rf.0bf6ebf30ea1d72f3480a237ca21e8e4.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_1141_jpg.rf.742e9fa3c223c36c03367d87223410cb.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_6995_jpg.rf.018259bef21dbcb338d47ef03d2e9342.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/225_jpg.rf.fabad3ec43ab890f352b9c106a4e2246.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/599_jpg.rf.76477ce35ceab6c94dfdbf12cb698d39.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_2543_jpg.rf.5f75d448ae1dcc0b109d514647798795.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/767_jpg.rf.081103250170a9fa77fcadc0b2ac0b96.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/387_jpg.rf.dcdeacdcbbe0d38c49516217341128d9.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/img_0_3137_jpg.rf.e04a17dd67ef422b89ceafcc4d3e60dc.jpg,0,Normal,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/163_jpg.rf.b29a49874a1c6d0537c7031c90b7738e.jpg,1,PCOS,pcos_over_segmentasyon_multiclass
+dataset/pcos-over-segmentasyon.v4i.multiclass/valid/717_jpg.rf.358ca4366dbe70f7af9da145969e536d.jpg,0,Normal,pcos_over_segmentasyon_multiclass

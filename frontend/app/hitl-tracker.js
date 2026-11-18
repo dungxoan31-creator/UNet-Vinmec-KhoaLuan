@@ -1,6 +1,6 @@
 import { cookieSessionHeaders } from "./api.js";
 
-let defaultRequest = null;
+let yeuCauMacDinh = null;
 const OUTBOX_STORAGE_KEY = "ova.hitl.outbox.v1";
 
 function getSessionStorage() {
@@ -37,7 +37,7 @@ const SAFE_EDIT_TOOLS = new Set([
 const SAFE_SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SAFE_MODEL_VERSION = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,99}$/;
 
-function addCandidateProvenance(result, payload) {
+function themNguonGocUngVien(result, payload) {
   if (payload.tool !== "candidate_apply") return;
   const hasFlatProvenance = payload.candidate_algorithm !== undefined;
   const parameters = payload.candidate_parameters || (hasFlatProvenance ? {
@@ -84,7 +84,7 @@ function addCandidateProvenance(result, payload) {
     result.candidate_checkpoint_sha256 = provenance.checkpoint_sha256.toLowerCase();
 }
 
-function sanitizeEventPayload(eventType, payload) {
+function lamSachPayloadSuKien(eventType, payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
 
   if (eventType === "SAVE_FAILED" || eventType === "INFERENCE_FAILED") {
@@ -100,7 +100,7 @@ function sanitizeEventPayload(eventType, payload) {
     if (SAFE_EDIT_TOOLS.has(payload.tool)) result.tool = payload.tool;
     if (Number.isInteger(payload.changed_pixels) && payload.changed_pixels >= 0 && payload.changed_pixels <= 512 * 512)
       result.changed_pixels = payload.changed_pixels;
-    addCandidateProvenance(result, payload);
+    themNguonGocUngVien(result, payload);
     return Object.keys(result).length ? result : undefined;
   }
 
@@ -115,15 +115,15 @@ function sanitizeEventPayload(eventType, payload) {
   return undefined;
 }
 
-async function getDefaultRequest() {
-  if (!defaultRequest) {
+async function layYeuCauMacDinh() {
+  if (!yeuCauMacDinh) {
     const mod = await import("./api.js");
-    defaultRequest = mod.request;
+    yeuCauMacDinh = mod.request;
   }
-  return defaultRequest;
+  return yeuCauMacDinh;
 }
 
-function generateUUID() {
+function sinhUuid() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
   }
@@ -143,7 +143,7 @@ export function createTracker({
   storage = getSessionStorage(),
 } = {}) {
   const activeRequest = request || (async (...args) => {
-    const fn = await getDefaultRequest();
+    const fn = await layYeuCauMacDinh();
     return fn(...args);
   });
   let sessionId = null;
@@ -198,7 +198,7 @@ export function createTracker({
           banGhi.events.every(isStoredEvent)
         ) {
           const events = banGhi.events.map((event) => {
-            const payload = sanitizeEventPayload(event.event_type, event.payload);
+            const payload = lamSachPayloadSuKien(event.event_type, event.payload);
             if (JSON.stringify(payload) !== JSON.stringify(event.payload)) sanitized = true;
             const safeEvent = { ...event };
             if (payload === undefined) delete safeEvent.payload;
@@ -303,7 +303,7 @@ export function createTracker({
   }
 
   function startTask(maAnh, maDuDoan = null) {
-    const taskId = generateUUID();
+    const taskId = sinhUuid();
     const taskStartTime = now();
     const task = {
       taskId,
@@ -362,7 +362,7 @@ export function createTracker({
     }
 
     const event = {
-      event_id: generateUUID(),
+      event_id: sinhUuid(),
       task_id: task.taskId,
       image_id: maAnh,
       prediction_id: task.predictionId,
@@ -371,7 +371,7 @@ export function createTracker({
       client_utc: utc(),
       elapsed_ms: Number(elapsedMs.toFixed(2)),
       session_elapsed_ms: Number(sessionElapsedMs.toFixed(2)),
-      payload: sanitizeEventPayload(eventType, payload),
+      payload: lamSachPayloadSuKien(eventType, payload),
     };
 
     task.events.push(event);
@@ -624,29 +624,29 @@ export function createTracker({
 
 export const tracker = createTracker();
 
-let uiQueue = [];
+let hangDoiGiaoDien = [];
 let uiFlushTimer = null;
 
-export function trackUIEvent(maCaBenh, event, payload = {}) {
-  uiQueue.push({
+export function theoDoiSuKienGiaoDien(maCaBenh, event, payload = {}) {
+  hangDoiGiaoDien.push({
     case_id: maCaBenh || null,
     event,
     t_ms: Date.now(),
     payload: payload || {},
   });
-  if (uiQueue.length >= 25) {
+  if (hangDoiGiaoDien.length >= 25) {
     flushUIEvents();
   } else if (!uiFlushTimer) {
     uiFlushTimer = setTimeout(flushUIEvents, 5000);
   }
 }
 
-export function clearUIEvents() {
+export function xoaSachDanhSachSuKienGiaoDien() {
   if (uiFlushTimer) {
     clearTimeout(uiFlushTimer);
     uiFlushTimer = null;
   }
-  uiQueue = [];
+  hangDoiGiaoDien = [];
 }
 
 export async function flushUIEvents() {
@@ -654,30 +654,30 @@ export async function flushUIEvents() {
     clearTimeout(uiFlushTimer);
     uiFlushTimer = null;
   }
-  if (!uiQueue.length) return;
+  if (!hangDoiGiaoDien.length) return;
   try {
     const stateMod = await import("./state.js");
     if (stateMod.role?.() !== "BS") {
-      uiQueue = [];
+      hangDoiGiaoDien = [];
       return;
     }
   } catch {}
-  const batch = uiQueue.splice(0, uiQueue.length);
+  const batch = hangDoiGiaoDien.splice(0, hangDoiGiaoDien.length);
   try {
-    const activeRequest = defaultRequest || (await import("./api.js")).request;
+    const activeRequest = yeuCauMacDinh || (await import("./api.js")).request;
     await activeRequest("/api/hitl/events", {
       method: "POST",
       body: { events: batch },
     });
   } catch {
-    uiQueue = [...batch.slice(-50), ...uiQueue].slice(0, 100);
+    hangDoiGiaoDien = [...batch.slice(-50), ...hangDoiGiaoDien].slice(0, 100);
   }
 }
 
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
-    if (!uiQueue.length) return;
-    const batch = uiQueue.splice(0, uiQueue.length);
+    if (!hangDoiGiaoDien.length) return;
+    const batch = hangDoiGiaoDien.splice(0, hangDoiGiaoDien.length);
     try {
       const payload = JSON.stringify({ events: batch });
       fetch("/api/hitl/events", {

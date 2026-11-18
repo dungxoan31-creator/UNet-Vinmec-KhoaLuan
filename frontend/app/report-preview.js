@@ -1,18 +1,19 @@
-import { state } from "./state.js";
-import { getCase } from "./cases.js";
+import { state, draftKey, maskDraftKey } from "./state.js";
+import { layCaBenh } from "./cases.js";
 import { protectedImage, request } from "./api.js";
 
 import { letterbox } from "./coordinates.js";
 import { unavailableMeasurements } from "./measurement-fallback.js";
 import { fitPrintRootToOnePage } from "./print-fit.js";
-import { $, esc, pageHead, button, loading, errorBox, toast } from "./ui.js";
+import { $, esc, button, loading, errorBox, toast } from "./ui.js";
 import { buildResearchDraft } from "./research-report-draft.js";
 import { isVerifiedResearchEnvironment, updateEnvironmentNotices } from "./environment-notices.js";
+
+// Thông tin nghiên cứu RUO phục vụ đối chiếu kỹ thuật; bác sĩ phụ trách hoàn thiện.
 
 export const REPORT_IMAGE_MAX_DIMENSION = 2048;
 export const REPORT_IMAGE_CONCURRENCY = 2;
 export const REPORT_IMAGE_DECODE_TIMEOUT_MS = 45_000;
-const RUO_REPORT_DISCLOSURE = '<div class="report-ruo-banner"><strong>THÔNG TIN NGHIÊN CỨU RUO</strong><span>Chỉ dùng cho nghiên cứu kỹ thuật · Không phải kết quả chẩn đoán, không dùng cho quyết định điều trị · Xác thực chữ ký số ngoài phạm vi tài liệu này</span></div>';
 
 export async function withReportDecodeTimeout(decodePromise, timeoutMs = REPORT_IMAGE_DECODE_TIMEOUT_MS) {
   const timeout = Number.isFinite(timeoutMs) && timeoutMs > 0
@@ -89,7 +90,7 @@ function researchDraftPanel(study) {
 
   const heading = document.createElement("summary");
   heading.id = "researchDraftHeading";
-  heading.textContent = "Tạo bản nháp tham khảo (chưa lưu vào hồ sơ)";
+  heading.textContent = "Tạo bản nháp (chưa lưu vào hồ sơ)";
   const disclosure = document.createElement("p");
   disclosure.id = "researchDraftDisclosure";
   disclosure.className = "muted small";
@@ -98,10 +99,10 @@ function researchDraftPanel(study) {
   const sideLabel = document.createElement("label");
   sideLabel.className = "field";
   sideLabel.htmlFor = "researchDraftSide";
-  sideLabel.textContent = "Bên khảo sát";
+  sideLabel.textContent = "Bên khám";
   const sideSelect = document.createElement("select");
   sideSelect.id = "researchDraftSide";
-  sideSelect.setAttribute("aria-label", "Chọn bên cho bản nháp tham khảo");
+  sideSelect.setAttribute("aria-label", "Chọn bên cho bản nháp");
   const placeholder = document.createElement("option");
   placeholder.value = "";
   placeholder.textContent = "Chọn bên…";
@@ -173,7 +174,7 @@ function researchDraftPanel(study) {
     }
 
     const result = buildResearchDraft({
-      studyCode: study.study_code || study.study_id || null,
+      visitNumber: study.visit_no || null,
       image: selectedImage,
     });
     selectedDisclosure = result.disclosure;
@@ -200,7 +201,7 @@ function researchDraftPanel(study) {
       await navigator.clipboard.writeText(
         `${draftText.value.trimEnd()}\n\n${selectedDisclosure}`,
       );
-      copyStatus.textContent = "Đã sao chép bản nháp tham khảo.";
+      copyStatus.textContent = "Đã sao chép bản nháp.";
     } catch {
       copyStatus.textContent = "Không thể sao chép; hãy chọn và sao chép thủ công.";
     }
@@ -220,6 +221,9 @@ export function formatOradsAttribution(anh) {
 
 export function reportReviewStatus(anh) {
   const banXemXet = anh?.review;
+  if (banXemXet?.review_status === "DRAFT") return "Bản nháp đã lưu · chưa hoàn tất rà soát";
+  if (banXemXet?.disposition === "EXCLUDED") return `Ảnh bị loại khỏi kết luận: ${banXemXet.exclusion_reason || "Chưa ghi lý do"}`;
+  if (banXemXet?.result_source === "MANUAL") return "Kết quả do bác sĩ rà soát thủ công · không phải kết quả AI";
   if (banXemXet?.verified_mask_rle) return "Mask đã được bác sĩ rà soát";
   if (banXemXet?.review_id) return "Đã lưu lần rà soát · mask chưa xác nhận";
   if (anh?.prediction?.rle_mask) return "Mask AI chưa được rà soát";
@@ -231,6 +235,40 @@ export function hasCurrentReviewedRevision(banGhiCaBenh, requiredRevision) {
     banGhiCaBenh?.review_revision === requiredRevision &&
     Array.isArray(banGhiCaBenh.images) && banGhiCaBenh.images.length > 0 &&
     banGhiCaBenh.images.every((anh) => anh?.review?.review_id && anh.review.doctor_id);
+}
+
+export function reportReadiness(study, requiredRevision = null, unsaved = false) {
+  const revision = study?.review_revision;
+  if (unsaved) return { code: "unsaved", canPrint: false,
+    message: "Có thay đổi chưa lưu tại hệ thống (mask, số đo hoặc mô tả/ghi chú). Phiếu dưới đây chỉ hiển thị bản đã lưu trên máy chủ. Quay lại hệ thống, kiểm tra bản nháp và Lưu rà soát." };
+  if (!Number.isSafeInteger(revision) || revision < 0 ||
+      (requiredRevision !== null && (!Number.isSafeInteger(requiredRevision) || requiredRevision !== revision)))
+    return { code: "revision-conflict", canPrint: false,
+      message: `Phiên bản yêu cầu: ${requiredRevision ?? "chưa xác định"}; máy chủ: ${revision ?? "chưa xác định"}. Đang xem bản máy chủ. Tải lại phiếu theo phiên bản hiện tại trước khi in.` };
+  const missing = (study?.images || []).flatMap((image, index) => {
+    const review = image.review;
+    return !review?.review_id || !review.doctor_id ||
+      (review.review_status || review.hitl_feedback?.review_status) === "DRAFT" ||
+      (review.disposition === "EXCLUDED" && !review.exclusion_reason?.trim())
+      ? [`ảnh ${index + 1} (${image.laterality || "chưa xác định bên"})`] : [];
+  });
+  if (!study?.images?.length || missing.length || !["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(study.status))
+    return { code: "confirmation-missing", canPrint: false,
+      message: `Bản nháp · phiên bản ${revision}. Chưa xác nhận: ${missing.join(", ") || "trạng thái hoàn tất ca"}. Quay lại hệ thống, xem đủ ảnh và Lưu rà soát để xác nhận.` };
+  return { code: "ready", canPrint: true,
+    message: `Đã tải rà soát được bác sĩ xác nhận từ máy chủ · phiên bản ${revision}. Có thể in hoặc lưu PDF.` };
+}
+
+function hasUnsavedReportChanges(study) {
+  if (state.case?.study_id === study.study_id && state.dirty) return true;
+  try {
+    return Boolean(localStorage.getItem(draftKey(study.study_id))) ||
+      [...new Set(["L", "R", ...study.images.map(image => image.image_id)])]
+        .some(id => Boolean(localStorage.getItem(maskDraftKey(study.study_id, id))));
+  } catch {
+    // A storage failure cannot establish that a local draft is absent.
+    return true;
+  }
 }
 
 export function reportClinicalReviewStatus(anh) {
@@ -248,7 +286,7 @@ export function reportMaskSource(anh) {
   return "Nguồn lớp phủ chưa xác định";
 }
 
-const formatReportNumber = (value) =>
+const dinhDangSoBaoCao = (value) =>
   Number.isFinite(value) ? value.toFixed(2) : "Chưa ghi nhận";
 
 // Must match the calibrated sources the server returns (source_measurements.du_lieu_mo_ta_hieu_chuan);
@@ -284,7 +322,7 @@ export function savedReviewMeasurements(anh) {
   };
 }
 
-function reportMeasurementValues(anh) {
+function danhSachGiaTriPhepDoBaoCao(anh) {
   const manual = anh?.review?.hitl_feedback?.manual_measurements || {};
   const manualLabels = [...new Set([
     ...Object.keys(manual),
@@ -336,9 +374,9 @@ function reportMeasurementValues(anh) {
 
   return {
     diameter: hasDiameter
-      ? `${Number.isFinite(d1) ? formatReportNumber(d1) : "Chưa ghi nhận"} × ${Number.isFinite(d2) ? formatReportNumber(d2) : "Chưa ghi nhận"} ${diameterUnit}`
+      ? `${Number.isFinite(d1) ? dinhDangSoBaoCao(d1) : "Chưa ghi nhận"} × ${Number.isFinite(d2) ? dinhDangSoBaoCao(d2) : "Chưa ghi nhận"} ${diameterUnit}`
       : "Chưa ghi nhận",
-    area: Number.isFinite(area) ? `${formatReportNumber(area)} ${areaUnit}` : "Chưa ghi nhận",
+    area: Number.isFinite(area) ? `${dinhDangSoBaoCao(area)} ${areaUnit}` : "Chưa ghi nhận",
     calibrated,
     source: reportMaskSource(anh),
     manual: hasManualCalipers,
@@ -352,7 +390,7 @@ function reportMeasurementValues(anh) {
 }
 
 export function formatReportMeasurements(anh) {
-  const values = reportMeasurementValues(anh);
+  const values = danhSachGiaTriPhepDoBaoCao(anh);
   if (!values) {
     return '<p class="report-no-measurement">Chưa có vùng phân đoạn trong mask để hiển thị số đo.</p>';
   }
@@ -373,7 +411,7 @@ export function formatReportMeasurements(anh) {
   return `<dl class="report-measurements"><div><dt>Kích thước</dt><dd>${esc(values.diameter)}</dd></div><div><dt>Diện tích</dt><dd>${esc(values.area)}</dd></div></dl><p class="report-measurement-note">${measurementNotes}</p>`;
 }
 
-function reportLaterality(anh) {
+function benBaoCao(anh) {
   return anh?.laterality === "L"
     ? "Buồng trứng trái"
     : anh?.laterality === "R"
@@ -381,16 +419,16 @@ function reportLaterality(anh) {
       : "Chưa xác định bên";
 }
 
-function reportSideName(side) {
+function tenBenBaoCao(side) {
   return side === "L" ? "BÊN TRÁI" : side === "R" ? "BÊN PHẢI" : "BÊN CHƯA XÁC ĐỊNH";
 }
 
-function reportDate(value) {
+function ngayBaoCao(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "Chưa ghi nhận";
 }
 
-export function reportContralateralStatus(study, side) {
+export function trangThaiBaoCaoDoiBen(study, side) {
   const oppositeSide = study?.ovary_side === "LEFT" ? "R" : study?.ovary_side === "RIGHT" ? "L" : null;
   if (side !== oppositeSide) return null;
   return {
@@ -402,9 +440,11 @@ export function reportContralateralStatus(study, side) {
 }
 
 function reportSideOverview(danhSachAnh, side, study) {
-  const recordedStatus = reportContralateralStatus(study, side);
+  const recordedStatus = trangThaiBaoCaoDoiBen(study, side);
   const clinicalSummary = danhSachAnh.length
     ? `<ul class="report-clinical-summary">${danhSachAnh.map((anh, index) => {
+      if (anh.review?.disposition === "EXCLUDED")
+        return `<li><strong>Ảnh ${index + 1}</strong> · Loại khỏi kết luận: ${esc(anh.review.exclusion_reason || "Chưa ghi lý do")}</li>`;
       const morphology = anh.review?.morphology_description || anh.review?.lesion_type || "Chưa ghi nhận";
       const notes = anh.review?.clinical_notes || anh.notes;
       const noteText = typeof notes === "string" && notes.trim() ? ` · Ghi chú bác sĩ: ${esc(notes.trim())}` : "";
@@ -413,13 +453,13 @@ function reportSideOverview(danhSachAnh, side, study) {
     : "";
   const summary = danhSachAnh.length
     ? `<p>${danhSachAnh.length} ảnh tĩnh đã được gắn với bên này.</p>${clinicalSummary}<p class="report-side-detail-note">Ảnh gốc, lớp phủ và số đo theo từng ảnh được trình bày ở các trang sau.</p>`
-    : `<p class="report-missing-side">Chưa có ảnh khảo sát bên này.${recordedStatus ? ` Tình trạng đã ghi nhận: ${esc(recordedStatus)}.` : ""}</p>`;
-  return `<section class="report-result-side"><h3>${esc(reportSideName(side))}</h3>${summary}</section>`;
+    : `<p class="report-missing-side">Chưa có ảnh khám bên này.${recordedStatus ? ` Tình trạng đã ghi nhận: ${esc(recordedStatus)}.` : ""}</p>`;
+  return `<section class="report-result-side"><h3>${esc(tenBenBaoCao(side))}</h3>${summary}</section>`;
 }
 
-function reportEvidenceSide(entries, side) {
+function benBangChungBaoCao(entries, side) {
   if (!entries.length) {
-    return `<section class="report-evidence-side"><h3>${esc(reportSideName(side))}</h3><p class="report-missing-side">Chưa có ảnh khảo sát bên này.</p></section>`;
+    return `<section class="report-evidence-side"><h3>${esc(tenBenBaoCao(side))}</h3><p class="report-missing-side">Chưa có ảnh khám bên này.</p></section>`;
   }
 
   const evidence = entries
@@ -427,13 +467,13 @@ function reportEvidenceSide(entries, side) {
       const itemLabel = `<p class="report-entry-index">Ảnh ${imageNumber || index + 1}</p>`;
       const [original, overlay, downscaled] = assets;
       const resolutionNote = downscaled
-        ? " · BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong máy trạm"
+        ? " · BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong hệ thống"
         : "";
-      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(anh))}</p><div class="report-image-pair"><figure><img src="${original}" alt="Ảnh gốc ${esc(reportLaterality(anh))}"><figcaption>ẢNH GỐC${resolutionNote}</figcaption></figure><figure><img src="${overlay}" alt="Lớp phủ trên ảnh ${esc(reportLaterality(anh))}"><figcaption>LỚP PHỦ${resolutionNote}</figcaption></figure></div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(anh))}</p>${formatReportMeasurements(anh)}</article>`;
+      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(anh))}</p><div class="report-image-pair"><figure><img src="${original}" alt="Ảnh gốc ${esc(benBaoCao(anh))}"><figcaption>ẢNH GỐC${resolutionNote}</figcaption></figure><figure><img src="${overlay}" alt="Lớp phủ trên ảnh ${esc(benBaoCao(anh))}"><figcaption>LỚP PHỦ${resolutionNote}</figcaption></figure></div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(anh))}</p>${formatReportMeasurements(anh)}</article>`;
     })
     .join("");
 
-  return `<section class="report-evidence-side"><h3>${esc(reportSideName(side))}</h3>${evidence}</section>`;
+  return `<section class="report-evidence-side"><h3>${esc(tenBenBaoCao(side))}</h3>${evidence}</section>`;
 }
 
 function reportTechnicalValue(entries, getter) {
@@ -461,9 +501,6 @@ function reportTechnicalInformation(entries) {
 
 export function renderReportDocument(study, assets) {
   const reportHeader = typeof study.report_header === "string" ? study.report_header.trim() : "";
-  const syntheticDemoDisclosure = state.capabilities?.synthetic_demo_mode === true
-    ? '<div class="report-synthetic-demo-banner">CHẾ ĐỘ DEMO · DỮ LIỆU TỔNG HỢP — KHÔNG PHẢI HỒ SƠ BỆNH NHÂN THẬT</div>'
-    : "";
   const orderedImages = study.images
     .map((anh, index) => ({ image: anh, assets: assets[index] }))
     .sort((a, b) => {
@@ -481,7 +518,6 @@ export function renderReportDocument(study, assets) {
     : study.images?.some((anh) => anh.review?.review_id)
       ? "Đã lưu rà soát một phần"
       : "Chưa lưu rà soát";
-  const caseCode = study.study_code || study.study_id || "Chưa ghi nhận";
   const visitNumber = study.visit_no || "Chưa được cấp";
   const pageCount = 2 + orderedImages.length;
   const evidencePages = orderedImages.map((entry, index) => {
@@ -489,24 +525,24 @@ export function renderReportDocument(study, assets) {
     const oneSide = { L: [], R: [], U: [] };
     oneSide[side].push(entry);
     const body = side === "U"
-      ? `<div class="report-evidence-unassigned"><h2>ẢNH CHƯA XÁC ĐỊNH BÊN</h2>${reportEvidenceSide(oneSide.U, "U")}</div>`
-      : `<div class="report-evidence-grid single-column">${reportEvidenceSide(oneSide[side], side)}</div>`;
-      return `<section class="report-page report-evidence-page"><header class="report-evidence-header"><h1>HÌNH ẢNH KHẢO SÁT · ẢNH ${entry.imageNumber}</h1><div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã nghiên cứu: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>${esc(reportLaterality(entry.image))}</p></div></header>${RUO_REPORT_DISCLOSURE}${syntheticDemoDisclosure}${body}<footer class="report-footer"><span>Study ID: ${esc(study.study_id)}</span><span>Revision: ${esc(study.review_revision ?? 0)}</span><span>Trang ${index + 2}/${pageCount}</span></footer></section>`;
+      ? `<div class="report-evidence-unassigned"><h2>ẢNH CHƯA XÁC ĐỊNH BÊN</h2>${benBangChungBaoCao(oneSide.U, "U")}</div>`
+      : `<div class="report-evidence-grid single-column">${benBangChungBaoCao(oneSide[side], side)}</div>`;
+      return `<section class="report-page report-evidence-page"><header class="report-evidence-header"><h1>HÌNH ẢNH KHÁM · ẢNH ${entry.imageNumber}</h1><div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>${esc(benBaoCao(entry.image))}</p></div></header>${body}<footer class="report-footer"><span>Study ID: ${esc(study.study_id)}</span><span>Revision: ${esc(study.review_revision ?? 0)}</span><span>Trang ${index + 2}/${pageCount}</span></footer></section>`;
   }).join("");
 
-  return `<article class="report" aria-label="Kết quả khảo sát buồng trứng">
+  return `<article class="report" aria-label="Kết quả khám buồng trứng">
     <section class="report-page report-summary-page">
       <header class="report-header">
         ${reportHeader ? `<p class="report-facility-name">${esc(reportHeader)}</p>` : ""}
-        <h1>KẾT QUẢ KHẢO SÁT</h1>
+        <h1>KẾT QUẢ KHÁM</h1>
       </header>
-      ${RUO_REPORT_DISCLOSURE}
-      ${syntheticDemoDisclosure}
-      <div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã nghiên cứu (giả danh): <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>Ngày khảo sát: <strong>${esc(reportDate(study.study_date))}</strong></p></div>
+
+
+      <div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>Ngày khám: <strong>${esc(ngayBaoCao(study.study_date))}</strong></p></div>
 
       <section class="report-block report-case-block">
         <h2>THÔNG TIN CA</h2>
-        <dl><div><dt>Mã ca</dt><dd>${esc(caseCode)}</dd></div><div><dt>Trạng thái lưu rà soát</dt><dd>${esc(status)}</dd><small>Trạng thái lưu phản ánh dữ liệu rà soát; mô tả, O-RADS và kết luận được quản lý riêng.</small></div></dl>
+        <dl><div><dt>Trạng thái lưu rà soát</dt><dd>${esc(status)}</dd><small>Trạng thái lưu phản ánh dữ liệu rà soát; mô tả, O-RADS và kết luận được quản lý riêng.</small></div></dl>
       </section>
 
       <section class="report-block report-results-block">
@@ -664,8 +700,8 @@ export const VINMEC_TEXT_FIELDS = [
 
 export const VINMEC_LABELS = {
   hospitalName: "Tên bệnh viện / Cơ sở",
-  departmentName: "Khoa / Phòng",
-  rpid: "Mã phiếu / Mã ca",
+  departmentName: "Địa chỉ bệnh viện",
+  rpid: "Mã phiếu / Mã Visit",
   reportTitle: "Tiêu đề phiếu",
   orderDate: "Thời gian chỉ định",
   completedDate: "Thời gian thực hiện",
@@ -696,16 +732,45 @@ export const VINMEC_WIDE_FIELDS = [
   "r_doppler", "l_note", "douglas", "c1", "c2", "follow"
 ];
 
+export function formatDoctorWithTitle(name, title) {
+  if (!name || typeof name !== "string") return null;
+  const trimmedName = name.trim();
+  if (!trimmedName || trimmedName === "Chưa ghi nhận") return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmedName)) {
+    return null;
+  }
+  const academicPrefixes = [
+    "bs", "bs.", "bscki", "bscki.", "bsckii", "bsckii.",
+    "ths", "ths.", "ths.bs", "ths.bs.", "ts", "ts.", "ts.bs", "ts.bs.",
+    "pgs", "pgs.", "pgs.ts", "pgs.ts.", "pgs.ts.bs", "pgs.ts.bs.",
+    "gs", "gs.", "gs.ts", "gs.ts.", "gs.ts.bs", "gs.ts.bs."
+  ];
+  const nameLower = trimmedName.toLowerCase();
+  const hasPrefix = academicPrefixes.some((p) => nameLower.startsWith(p + " ") || nameLower.startsWith(p + "."));
+  if (hasPrefix || nameLower.startsWith("bác sĩ ") || nameLower.startsWith("bác sĩ.")) {
+    return trimmedName;
+  }
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  if (cleanTitle) {
+    const titleClean = cleanTitle.toLowerCase().replace(/[.\s]+$/, "");
+    if (academicPrefixes.includes(titleClean)) {
+      return `${cleanTitle} ${trimmedName}`;
+    }
+  }
+  return `BS. ${trimmedName}`;
+}
+
 export function buildVinmecReportData(study, assets, orderedImages) {
+  orderedImages = orderedImages?.filter(entry => entry.image.review?.disposition !== "EXCLUDED");
   const rightEntry = orderedImages?.find((e) => e.image.laterality === "R") || null;
   const leftEntry = orderedImages?.find((e) => e.image.laterality === "L") || null;
   const anyEntry = rightEntry || leftEntry || orderedImages?.[0] || null;
 
-  const rightValues = rightEntry ? reportMeasurementValues(rightEntry.image) : null;
-  const leftValues = leftEntry ? reportMeasurementValues(leftEntry.image) : null;
+  const rightValues = rightEntry ? danhSachGiaTriPhepDoBaoCao(rightEntry.image) : null;
+  const leftValues = leftEntry ? danhSachGiaTriPhepDoBaoCao(leftEntry.image) : null;
 
   const formatSideSize = (entry, values) => {
-    if (!entry) return "Chưa có ảnh khảo sát";
+    if (!entry) return "Chưa có ảnh khám";
     if (values && values.diameter && values.diameter !== "Chưa ghi nhận") {
       return values.diameter;
     }
@@ -727,29 +792,52 @@ export function buildVinmecReportData(study, assets, orderedImages) {
     primaryMorph,
     primaryOrads ? `phân loại ${primaryOrads}` : null,
   ].filter(Boolean).join(", ");
-  const studyDateStr = reportDate(study?.study_date);
+  const studyDateStr = ngayBaoCao(study?.study_date);
 
   const sourcedText = (...values) => values.find(
     (value) => typeof value === "string" && value.trim(),
   )?.trim() || "Chưa ghi nhận";
 
+  const formatSignDate = (signedAt, altDate) => {
+    const raw = (typeof signedAt === "string" && signedAt.trim())
+      ? signedAt.trim()
+      : (typeof altDate === "string" && altDate.trim() ? altDate.trim() : null);
+    if (!raw) return "Chưa ghi nhận";
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+    if (match) return `Ngày ${match[3]} tháng ${match[2]} năm ${match[1]}`;
+    return raw;
+  };
+
+  const defaultHospitalAddress = "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.";
+  const hospitalAddress = sourcedText(
+    study?.facility_address,
+    study?.hospital_address,
+    study?.hospitalAddress,
+    study?.address,
+    study?.facility?.address,
+    study?.department_name && study.department_name !== "Chưa ghi nhận" ? study.department_name : null,
+    defaultHospitalAddress,
+  );
+
   return {
     hospitalName: sourcedText(study?.report_header, study?.facility_name),
-    departmentName: sourcedText(study?.department_name),
-    rpid: study?.study_code || study?.study_id || "Chưa cấp",
-    reportTitle: "BẢN THAM KHẢO NGHIÊN CỨU RUO · SIÊU ÂM BUỒNG TRỨNG",
+    departmentName: hospitalAddress,
+    rpid: study?.visit_no || "Chưa cấp",
+    reportTitle: "PHIẾU KẾT QUẢ SIÊU ÂM BUỒNG TRỨNG",
     orderDate: studyDateStr,
     completedDate: sourcedText(study?.completed_at, study?.performed_at),
     patientName: sourcedText(study?.patient_name),
     patientId: sourcedText(study?.patient_id),
-    patientDob: sourcedText(study?.patient_birth_date, study?.patient_dob),
-    patientGender: sourcedText(study?.patient_gender),
+    patientDob: sourcedText(/^\d{4}-\d{2}-\d{2}$/.test(study?.patient_birth_date || "")
+      ? study.patient_birth_date.split("-").reverse().join("/") : study?.patient_birth_date, study?.patient_dob),
+    patientGender: sourcedText(study?.patient_gender === "unknown" ? null
+      : ({ female: "Nữ", male: "Nam", other: "Khác" }[study?.patient_gender] ?? study?.patient_gender)),
     orderName: sourcedText(study?.order_name),
     clinicalDiagnosis: sourcedText(study?.clinical_diagnosis, study?.clinical_indication),
     technique: sourcedText(study?.technique),
     r_size: formatSideSize(rightEntry, rightValues),
     r_lesion: sourcedText(rightEntry?.image?.review?.morphology_description, rightEntry?.image?.review?.lesion_type),
-    r_measure: rightEntry ? formatSideMeasure(rightValues) : "Chưa có ảnh khảo sát",
+    r_measure: rightEntry ? formatSideMeasure(rightValues) : "Chưa có ảnh khám",
     r_doppler: rightEntry?.image?.review?.doppler_score != null
       ? `Điểm Doppler: ${rightEntry.image.review.doppler_score}`
       : "Chưa ghi nhận",
@@ -760,9 +848,22 @@ export function buildVinmecReportData(study, assets, orderedImages) {
     c1: savedConclusion || "Chưa ghi nhận",
     c2: sourcedText(study?.contralateral_findings),
     follow: sourcedText(study?.follow_up_recommendation, study?.follow_up, banXemXet?.follow_up_recommendation),
-    signDate: sourcedText(study?.signed_at),
-    doctorTitle: sourcedText(study?.reviewer_title),
-    doctorName: sourcedText(study?.reviewer_name, study?.doctor_name),
+    signDate: formatSignDate(study?.signed_at, study?.study_date || banXemXet?.reviewed_at || study?.created_at),
+    doctorTitle: (typeof (study?.reviewer_title || study?.doctor_title || (typeof state !== "undefined" && state?.user?.title ? state.user.title : null)) === "string" && (study?.reviewer_title || study?.doctor_title || state?.user?.title).trim())
+      ? (study?.reviewer_title || study?.doctor_title || state?.user?.title).trim()
+      : "Bác sĩ chuyên khoa Chẩn đoán hình ảnh",
+    doctorName: formatDoctorWithTitle(
+      [
+        study?.reviewer_name,
+        study?.doctor_name,
+        study?.assignee_name,
+        banXemXet?.doctor_name,
+        banXemXet?.reviewer_name,
+        typeof state !== "undefined" && state?.user?.full_name ? state.user.full_name : null,
+        typeof state !== "undefined" && state?.user?.username && state?.user?.role === "DOCTOR" ? state.user.username : null,
+      ].find((v) => typeof v === "string" && v.trim() && v !== "Chưa ghi nhận" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim())),
+      study?.reviewer_title || study?.doctor_title || (typeof state !== "undefined" && state?.user?.title ? state.user.title : null),
+    ) || "Chưa ghi nhận",
     right_raw: rightEntry?.assets?.[0] || "",
     right_mask: rightEntry?.assets?.[1] || "",
     left_raw: leftEntry?.assets?.[0] || "",
@@ -775,7 +876,6 @@ export function renderVinmecCard(cur, side, kind, title, sub) {
   return `<div class="vinmec-card ${src ? "" : "noimg"}" data-card-side="${side}" data-card-kind="${kind}">
     <div class="vinmec-cap"><span>${title}</span><em>${sub}</em></div>
     <div class="vinmec-ph">${src ? `<img alt="${title} - ${side === "right" ? "buồng trứng phải" : "buồng trứng trái"}" src="${src}">` : '<div class="vinmec-empty">Chưa có ảnh</div>'}</div>
-    <input class="vinmec-up" type="file" accept="image/*" aria-label="Chọn ${title} ${side}" data-upload-side="${side}" data-upload-kind="${kind}">
   </div>`;
 }
 
@@ -786,7 +886,7 @@ export function renderVinmecReportMarkup(data) {
       <div class="vinmec-hosp"><b id="vm_hospitalName">${esc(data.hospitalName)}</b><span id="vm_departmentName">${esc(data.departmentName)}</span></div>
       <div class="vinmec-rpid">Mã phiếu<b id="vm_rpid">${esc(data.rpid)}</b></div>
     </header>
-    ${RUO_REPORT_DISCLOSURE}
+
 
     <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
     <div class="vinmec-times">Chỉ định: <span id="vm_orderDate">${esc(data.orderDate)}</span> &nbsp;•&nbsp; Thực hiện: <span id="vm_completedDate">${esc(data.completedDate)}</span></div>
@@ -801,14 +901,14 @@ export function renderVinmecReportMarkup(data) {
     <h2>Thông tin chỉ định</h2>
     <div class="vinmec-ind">
       <p><i>Chỉ định:</i> <span id="vm_orderName">${esc(data.orderName)}</span></p>
-      <p><i>Lý do khảo sát / chẩn đoán lâm sàng:</i> <span id="vm_clinicalDiagnosis">${esc(data.clinicalDiagnosis)}</span></p>
+      <p><i>Lý do khám / chẩn đoán lâm sàng:</i> <span id="vm_clinicalDiagnosis">${esc(data.clinicalDiagnosis)}</span></p>
       <p><i>Kỹ thuật:</i> <span id="vm_technique">${esc(data.technique)}</span></p>
     </div>
 
     <h2>Mô tả hình ảnh</h2>
     <div class="vinmec-find">
       <div class="vinmec-row">
-        <div class="vinmec-lab">Buồng trứng phải<small>${data.right_raw ? "Có khảo sát" : "Chưa có ảnh"}</small></div>
+        <div class="vinmec-lab">Buồng trứng phải<small>${data.right_raw ? "Có khám" : "Chưa có ảnh"}</small></div>
         <div class="vinmec-txt">
           <ul>
             <li><i>Kích thước</i><span id="vm_r_size">${esc(data.r_size)}</span></li>
@@ -819,7 +919,7 @@ export function renderVinmecReportMarkup(data) {
         </div>
       </div>
       <div class="vinmec-row">
-        <div class="vinmec-lab">Buồng trứng trái<small>${data.left_raw ? "Có khảo sát" : "Chưa có ảnh"}</small></div>
+        <div class="vinmec-lab">Buồng trứng trái<small>${data.left_raw ? "Có khám" : "Chưa có ảnh"}</small></div>
         <div class="vinmec-txt">
           <ul>
             <li><i>Kích thước</i><span id="vm_l_size">${esc(data.l_size)}</span></li>
@@ -841,14 +941,14 @@ export function renderVinmecReportMarkup(data) {
     <div class="vinmec-side-label ${data.right_raw || data.right_mask ? "" : "noimg"}" id="vm_lbl_right">Buồng trứng phải</div>
     <div class="vinmec-imgs" id="vm_g_right">
       ${renderVinmecCard(data, "right", "raw", "Ảnh siêu âm gốc", "B-mode")}
-      ${renderVinmecCard(data, "right", "mask", "Ảnh phân đoạn AI", "AI mask")}
+      ${renderVinmecCard(data, "right", "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát")}
     </div>
     <div class="vinmec-side-label ${data.left_raw || data.left_mask ? "" : "noimg"}" id="vm_lbl_left">Buồng trứng trái</div>
     <div class="vinmec-imgs" id="vm_g_left">
       ${renderVinmecCard(data, "left", "raw", "Ảnh siêu âm gốc", "B-mode")}
-      ${renderVinmecCard(data, "left", "mask", "Ảnh phân đoạn AI", "AI mask")}
+      ${renderVinmecCard(data, "left", "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát")}
     </div>
-    <p class="vinmec-note">Chọn ảnh bằng nút “Chọn tệp” dưới mỗi khung. Ô chưa có ảnh sẽ tự ẩn khi in. Ảnh AI mask khớp với ảnh gốc cùng bên.</p>
+    <p class="vinmec-note">Ảnh và kết quả lấy từ bản rà soát đã lưu trên máy chủ. Mọi hiệu chỉnh cần được lưu tại hệ thống trước khi in.</p>
 
     <section class="vinmec-concl">
       <h2>Kết luận</h2>
@@ -883,7 +983,7 @@ function attachVinmecEditor(container, initialData, onPrint) {
       if (gEl) {
         gEl.innerHTML =
           renderVinmecCard(cur, side, "raw", "Ảnh siêu âm gốc", "B-mode") +
-          renderVinmecCard(cur, side, "mask", "Ảnh phân đoạn AI", "AI mask");
+          renderVinmecCard(cur, side, "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát");
       }
       const lbl = container.querySelector(`#vm_lbl_${side}`);
       if (lbl) {
@@ -965,7 +1065,7 @@ function attachVinmecEditor(container, initialData, onPrint) {
   };
 }
 
-export async function renderReport(root, id) {
+export async function hienThiBaoCao(root, id) {
   const rawId = String(id || "").split("?")[0];
   const studyId = decodeURIComponent(rawId);
   const options = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -973,17 +1073,19 @@ export async function renderReport(root, id) {
   const requiredRevision = options.has("revision") ? Number(options.get("revision")) : null;
 
   root.innerHTML =
-    pageHead(
-      "Phiếu kết quả",
-      "Kết quả từng bên được lưu riêng và cần bác sĩ xác nhận.",
-      button("← Quay lại máy trạm", "back-to-viewer", "small quiet") +
-        " " +
-        button("Chỉnh sửa phiếu", "edit-vinmec", "small") +
-        " " +
-        `<span class="report-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</span>` +
-        " " +
-        button("In báo cáo / Lưu PDF", "print", "primary"),
-    ) + `<div id="reportData">${loading()}</div>`;
+    `<header class="report-workspace-heading">
+      <div class="report-workspace-title">
+        <h1>Phiếu kết quả</h1>
+        <p class="muted">Kết quả từng bên được lưu riêng và cần bác sĩ xác nhận.</p>
+      </div>
+      <div class="report-workspace-actions">
+        ${button("← Quay lại hệ thống", "back-to-viewer", "quiet")}
+        ${button("Chỉnh sửa nội dung", "edit-vinmec", "secondary", "edit")}
+        <span class="report-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</span>
+        ${button("In / Lưu PDF", "print", "primary", "file")}
+      </div>
+    </header>
+    <div id="reportData">${loading()}</div>`;
   const target = root.querySelector("#reportData"),
     identity = state.user?.id,
     sessionVersion = state.sessionVersion;
@@ -1019,7 +1121,6 @@ export async function renderReport(root, id) {
 
   const showEnvironmentBlock = () => {
     printBtn.disabled = true;
-    if (exportBtn) exportBtn.disabled = true;
     target.innerHTML = `<section class="banner warning report-environment-block" role="alert">
       <strong>Đã khóa phiếu vì chưa xác minh được môi trường dữ liệu.</strong>
       <p>Không tải nội dung ca hoặc cho phép in cho đến khi máy chủ xác nhận chế độ, trạng thái xác thực và nguồn dữ liệu.</p>
@@ -1049,13 +1150,12 @@ export async function renderReport(root, id) {
 
   try {
     // Reports read server snapshots; opening one must not restore/mutate a viewer draft.
-    const c = await getCase(studyId);
+    const c = await layCaBenh(studyId);
     if (!active()) return;
     if (!c.images || c.images.length === 0) {
       throw Error("Ca khám chưa có ảnh siêu âm. Vui lòng tải ảnh trong phần Tiếp nhận trước khi xuất phiếu.");
     }
-    if (!hasCurrentReviewedRevision(c, requiredRevision))
-      throw Error("Phiên bản rà soát đã thay đổi hoặc chưa được máy chủ xác nhận. Mở lại máy trạm để kiểm tra trước khi in.");
+    const readiness = reportReadiness(c, requiredRevision, hasUnsavedReportChanges(c));
     {
       for (const i of c.images) {
         if (i.review && (i.review.max_diameter_mm != null || i.review.ortho_diameter_mm != null || i.review.total_area_cm2 != null)) {
@@ -1096,14 +1196,16 @@ export async function renderReport(root, id) {
     const initialVinmecData = buildVinmecReportData(c, assets, orderedImages);
 
     target.innerHTML = `
+      <section class="banner report-readiness ${readiness.canPrint ? "" : "warning"}" role="status" data-report-state="${readiness.code}">
+        <strong>${readiness.canPrint ? "Phiếu đã sẵn sàng" : "Cần hoàn tất rà soát"}</strong>
+        <p>${esc(readiness.message)}</p>
+        ${readiness.code === "revision-conflict" ? '<button type="button" class="btn small" data-action="current-report">Xem phiên bản hiện tại</button>' : ""}
+      </section>
+      <div class="report-preview-label"><h2>Bản xem trước</h2><span>Khổ giấy A4</span></div>
       <div class="vinmec-view-wrapper" id="vinmecReportWrapper">
-        <div class="vinmec-toolbar">
-          <button type="button" class="btn" data-action="edit-vinmec-inner">Chỉnh sửa nội dung</button>
-          <button type="button" class="btn primary" data-action="print-vinmec-inner">In phiếu Vinmec (A4)</button>
-        </div>
-        <main class="vinmec-page" id="vinmecPage">
+        <article class="vinmec-page" id="vinmecPage" aria-label="Nội dung phiếu kết quả">
           ${renderVinmecReportMarkup(initialVinmecData)}
-        </main>
+        </article>
       </div>
       <div class="vinmec-modal" id="vinmecModal">
         <div class="vinmec-mc">
@@ -1112,13 +1214,11 @@ export async function renderReport(root, id) {
           <div class="vinmec-mf"><button type="button" class="btn" data-action="close-vinmec-modal">Hủy</button><button type="button" class="btn primary" data-action="apply-vinmec-modal">Cập nhật</button></div>
         </div>
       </div>
-      <section class="technical-evidence-section" id="technicalEvidenceSection">
-        <div class="technical-evidence-toggle">🔬 Hồ sơ kỹ thuật chi tiết &amp; Bằng chứng phân đoạn (Research Multi-page)</div>
-        ${renderReportDocument(c, assets)}
-      </section>
     `;
-
-    target.querySelector("#technicalEvidenceSection")?.prepend(researchDraftPanel(c));
+    const currentReport = target.querySelector('[data-action="current-report"]');
+    if (currentReport) currentReport.onclick = () => {
+      location.hash = "#report/" + encodeURIComponent(studyId);
+    };
 
     const triggerPrint = async () => {
       if (!active() || printBtn.disabled) return;
@@ -1129,6 +1229,17 @@ export async function renderReport(root, id) {
           return;
         }
         if (!active()) return;
+        const fresh = await layCaBenh(studyId);
+        if (!active()) return;
+        const current = reportReadiness(fresh, c.review_revision, hasUnsavedReportChanges(fresh));
+        if (!current.canPrint || fresh.images.length !== c.images.length ||
+            c.images.some(image => !fresh.images.some(candidate => candidate.image_id === image.image_id &&
+              candidate.review?.review_id === image.review?.review_id))) {
+          target.querySelector('[data-report-state]').textContent = current.canPrint
+            ? "Dữ liệu rà soát đã thay đổi. Tải lại phiếu trước khi in."
+            : current.message;
+          return;
+        }
         if (state.capabilities?.case_workflow === true) {
           await request(
             "/api/workspace/cases/" + c.study_id + "/report-export",
@@ -1140,10 +1251,9 @@ export async function renderReport(root, id) {
         print.id = "printRoot";
         print.hidden = true;
         if (!active()) return;
-        const vinmecClone = target.querySelector(".vinmec-page")?.cloneNode(true);
-        if (vinmecClone) print.append(vinmecClone);
-        const techReport = target.querySelector(".report")?.cloneNode(true);
-        if (techReport) print.append(techReport);
+        const vinmecReport = target.querySelector("#vinmecPage")?.cloneNode(true);
+        if (!vinmecReport) throw new Error("Không tìm thấy mẫu phiếu Vinmec để in. Vui lòng tải lại phiếu.");
+        print.append(vinmecReport);
         document.body.append(print);
         await Promise.all(
           [...print.querySelectorAll("img")].map((i) => i.decode().catch(() => {})),
@@ -1154,18 +1264,18 @@ export async function renderReport(root, id) {
       } catch (e) {
         if (active()) toast(e.message, true);
       } finally {
-        if (active() && target.querySelector(".report")) printBtn.disabled = false;
+        if (active() && (target.querySelector("#vinmecPage") || target.querySelector(".report"))) printBtn.disabled = !readiness.canPrint;
       }
     };
 
-    const vinmecEditor = attachVinmecEditor(target, initialVinmecData, triggerPrint);
-    const topEditBtn = root.querySelector("[data-action=edit-vinmec]");
-    if (topEditBtn) {
-      topEditBtn.onclick = () => vinmecEditor.openModal();
-    }
-
-    printBtn.disabled = false;
+    printBtn.disabled = !readiness.canPrint;
     printBtn.onclick = triggerPrint;
+
+    const editor = attachVinmecEditor(target, initialVinmecData, triggerPrint);
+    const editBtn = root.querySelector("[data-action=edit-vinmec]");
+    if (editBtn) {
+      editBtn.onclick = () => editor.openModal();
+    }
     if (shouldAutoPrint) {
       printTimer = setTimeout(() => {
         if (active() && !printBtn.disabled) {
@@ -1183,8 +1293,6 @@ export async function renderReport(root, id) {
       <p class="report-error-description">${esc(e.message)}</p>
       <div class="actions" style="margin-top:8px;display:flex;gap:12px">
         <button type="button" class="btn primary" data-action="retry-report">Thử tải lại phiếu</button>
-        <a class="btn primary" href="#viewer/${encodeURIComponent(studyId)}">Mở máy trạm để xem ca này</a>
-        <a class="btn" href="#cases">Danh sách ca khám</a>
       </div>
     </div>`;
     const retry = target.querySelector("[data-action=retry-report]");

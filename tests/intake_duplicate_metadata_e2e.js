@@ -32,7 +32,7 @@ function addPngTextChunk(nguon, targetSize, nhan) {
   return Buffer.concat([nguon.subarray(0, -12), chunk, nguon.subarray(-12)]);
 }
 
-async function selectFiles(page, side, payloads, name, lastModified) {
+async function chonDanhSachTep(page, side, payloads, name, lastModified) {
   await page.locator(`[data-file=${side}]`).evaluate((input, selection) => {
     const transfer = new DataTransfer();
     for (const encoded of selection.payloads) {
@@ -94,7 +94,14 @@ async function main() {
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="anonymous-study"]').click();
+      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('#modal form').waitFor();
+      await page.locator('#modal [name="display_name"]').fill('Bệnh nhân trùng metadata');
+      await page.locator('#modal [name="birth_date"]').fill('1992-02-02');
+      await page.locator('#modal [name="gender"]').selectOption('female');
+      await page.locator('#modal [name="phone"]').fill('0912345678');
+      await page.locator('#modal [name="national_id"]').fill('001234567890');
+      await page.locator('#modal button[type="submit"]').click();
     }
     let delayMetadataResponses = false;
     let activeMetadataRequests = 0;
@@ -112,7 +119,7 @@ async function main() {
       } finally { activeMetadataRequests--; }
     });
 
-    await selectFiles(page, 'L', payloads, 'same-name.png', 1700000000000);
+    await chonDanhSachTep(page, 'L', payloads, 'same-name.png', 1700000000000);
 
     await page.waitForTimeout(750);
     const selectedCount = await page.locator('#files-L .intake-file-item').count();
@@ -122,7 +129,7 @@ async function main() {
       pageErrors: errors }));
     assert.equal(await page.locator('[data-confirm-file]').count(), 2);
 
-    await selectFiles(page, 'L', [payloads[0]], 'renamed-copy.png', 1700000000001);
+    await chonDanhSachTep(page, 'L', [payloads[0]], 'renamed-copy.png', 1700000000001);
     await page.waitForTimeout(500);
     assert.equal(await page.locator('#files-L .intake-file-item').count(), 2,
       'identical bytes must be rejected even when filename and lastModified differ');
@@ -153,7 +160,7 @@ async function main() {
       'rejecting a duplicate upload must preserve the already recorded unavailable-side status');
     assert.equal(await page.locator('[data-unavailable=R]').isChecked(), true);
     assert.equal(await page.locator('#files-R .intake-file-item').count(), 0);
-    await selectFiles(page, 'R', [payloads[1]], 'new-right-content.png', 1700000000003);
+    await chonDanhSachTep(page, 'R', [payloads[1]], 'new-right-content.png', 1700000000003);
     await page.waitForTimeout(500);
     assert.equal(await page.locator('#files-R .intake-file-item').count(), 1);
     assert.equal(await page.locator('[data-unavailable=R]').isChecked(), false,
@@ -168,7 +175,7 @@ async function main() {
     delayMetadataResponses = true;
     maxMetadataRequests = activeMetadataRequests;
     const metadataBatchStarted = Date.now();
-    await selectFiles(page, 'L', batch, 'batch.png', 1700000000010);
+    await chonDanhSachTep(page, 'L', batch, 'batch.png', 1700000000010);
     const metadataBatchDeadline = Date.now() + 10000;
     while ((metadataRequestCount < initialMetadataRequestCount + batch.length || activeMetadataRequests > 0) &&
       Date.now() < metadataBatchDeadline)

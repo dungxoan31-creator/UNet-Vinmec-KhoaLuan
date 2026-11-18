@@ -72,7 +72,7 @@ def create_hitl_session(
 ):
     study = db.query(StudyModel).filter(StudyModel.id == req.study_id).first()
     if not study:
-        raise HTTPException(status_code=404, detail="Không tìm thấy ca khảo sát.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         req.study_id,
@@ -165,7 +165,7 @@ def append_hitl_events(
         raise HTTPException(status_code=403, detail="Chỉ người tạo phiên mới có thể ghi nhận sự kiện.")
 
     if not sess.study:
-        raise HTTPException(status_code=404, detail="Ca khảo sát của phiên HITL này đã bị xóa hoặc không tồn tại.")
+        raise HTTPException(status_code=404, detail="Ca khám của phiên HITL này đã bị xóa hoặc không tồn tại.")
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
         sess.study_id,
@@ -190,7 +190,7 @@ def append_hitl_events(
     for event in batch.events:
         # Check image membership
         if event.image_id not in study_img_ids:
-            raise HTTPException(status_code=422, detail=f"Ảnh {event.image_id} không thuộc ca khảo sát của phiên này.")
+            raise HTTPException(status_code=422, detail=f"Ảnh {event.image_id} không thuộc ca khám của phiên này.")
 
         # Check prediction membership if provided
         if event.prediction_id:
@@ -265,11 +265,7 @@ def append_hitl_events(
             write_claimed = True
             # Read the quota only after acquiring the session write lock. A count
             # captured before the lock can be stale after another append commits.
-            existing_count = (
-                db.query(HITLEventModel)
-                .filter(HITLEventModel.session_id == session_id)
-                .count()
-            )
+            existing_count = db.query(HITLEventModel).filter(HITLEventModel.session_id == session_id).count()
 
         # Check (session_id, task_id, seq) uniqueness against DB
         existing_seq = (
@@ -321,10 +317,7 @@ def append_hitl_events(
             if batch_rec:
                 # Query all distinct task_ids currently flushed in session
                 all_tasks = (
-                    db.query(HITLEventModel.task_id)
-                    .filter(HITLEventModel.session_id == session_id)
-                    .distinct()
-                    .all()
+                    db.query(HITLEventModel.task_id).filter(HITLEventModel.session_id == session_id).distinct().all()
                 )
                 task_ids = {t[0] for t in all_tasks}
 
@@ -419,7 +412,7 @@ def get_hitl_session(
         raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
 
     if not sess.study:
-        raise HTTPException(status_code=404, detail="Ca khảo sát của phiên HITL này đã bị xóa hoặc không tồn tại.")
+        raise HTTPException(status_code=404, detail="Ca khám của phiên HITL này đã bị xóa hoặc không tồn tại.")
 
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, sess.study)
 

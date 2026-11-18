@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   analyticsShare,
-  renderAggregateBar,
   renderExecutiveMetrics,
-  startAdminReportsAutoRefresh,
 } from '../frontend/app/admin-reports.js';
+import {
+  renderBarList,
+  renderColumnChart,
+  renderDonutChart,
+  renderLollipop,
+  renderStackedBar,
+  renderTableView,
+  renderTrendChart,
+} from '../frontend/app/admin-charts.js';
 
 test('admin metrics show N/A for missing measurements and preserve measured zero with denominators', () => {
   const empty = renderExecutiveMetrics({
@@ -19,8 +26,10 @@ test('admin metrics show N/A for missing measurements and preserve measured zero
     avg_review_seconds: null,
     review_duration_count: 0,
   });
-  assert.equal((empty.match(/Chưa có số liệu/g) || []).length, 5);
-  assert.match(empty, /0 ảnh có điểm IQA/);
+  // Completion rate, IQA average and review time; AI agreement moved to chart 4.
+  assert.equal((empty.match(/Chưa có số liệu/g) || []).length, 3);
+  assert.match(empty, /0\/0 lượt suy luận có điểm · 0 ảnh/);
+  assert.doesNotMatch(empty, /null|undefined|NaN/);
   assert.match(empty, /0 lượt có thời lượng ghi nhận/);
 
   const measuredZero = renderExecutiveMetrics({
@@ -31,13 +40,15 @@ test('admin metrics show N/A for missing measurements and preserve measured zero
     avg_iqa_score: 0,
     iqa_pass_rate_pct: 0,
     iqa_scored_count: 1,
+    total_predictions: 1,
+    total_images: 1,
     avg_review_seconds: 0,
     review_duration_count: 1,
   });
   assert.equal((measuredZero.match(/Chưa có số liệu/g) || []).length, 0);
   assert.match(measuredZero, /0%/);
   assert.match(measuredZero, /0 hoàn thành \(0%\)/);
-  assert.match(measuredZero, /1 ảnh có điểm IQA/);
+  assert.match(measuredZero, /1\/1 lượt suy luận có điểm · 1 ảnh/);
   assert.match(measuredZero, /0s/);
   assert.match(measuredZero, /1 lượt có thời lượng ghi nhận/);
 });
@@ -48,67 +59,34 @@ test('analytics shares distinguish an empty denominator from a measured zero', (
   assert.equal(analyticsShare(1, 4), 25);
 });
 
-test('admin charts render aggregate bars without case-level drilldown controls', () => {
-  const markup = renderAggregateBar({
-    value: 'O-RADS 2', label: 'Lành tính cao (<1%)',
-    count: 4, percentage: 100, color: '#0284c7',
-  });
-  assert.match(markup, /<div/);
-  assert.match(markup, /O-RADS 2/);
-  assert.match(markup, /4 ca/);
-  assert.doesNotMatch(markup, /<button|data-orads|aria-pressed|Lọc danh sách ca/);
-
-  const noData = renderAggregateBar({
-    value: 'Nang đơn giản', label: '',
-    count: 0, percentage: null, color: '#10b981',
-  });
-  assert.match(noData, /Chưa có tỷ lệ/);
-  assert.doesNotMatch(noData, /<button|data-lesion/);
+test('admin charts show values without case-level drilldown controls', () => {
+  const columns = renderColumnChart([
+    { key: 'O-RADS 2', tick: '2', label: 'Lành tính cao (<1%)', count: 3, tone: 'o2' },
+    { key: 'O-RADS 3', tick: '3', label: '', count: 1, tone: 'o3' },
+  ], 'ca', 'Mức O-RADS');
+  assert.match(columns, /<svg/);
+  assert.match(columns, /O-RADS 2 – Lành tính cao \(&lt;1%\): 3 ca \(75%\)/);
+  const markup = [
+    columns,
+    renderBarList([{ key: 'Nang đơn giản', count: 2, tone: 's1' }], 'ca'),
+    renderTrendChart([{ date: '01/11', total: 2, completed: 1 }, { date: '02/11', total: 0, completed: 0 }]),
+    renderDonutChart([{ key: 'Chấp thuận', count: 3, tone: 'good' }, { key: 'Từ chối', count: 1, tone: 'crit' }], 4, 'đồng thuận', 'lượt'),
+    renderStackedBar([{ key: 'Điểm < 0,5', count: 1, tone: 'q1' }, { key: 'Điểm ≥ 0,8', count: 3, tone: 'q3' }], 'lượt'),
+    renderLollipop([{ key: 'BS A', count: 3 }], 4, 'lượt'),
+  ].join('');
+  assert.match(markup, /75%/);
+  assert.doesNotMatch(markup, /<button|data-orads|data-lesion|aria-pressed|NaN|undefined|null/);
 });
 
-test('admin reports refresh on a short interval, pause while hidden, and stop after leaving the page', async () => {
-  const scheduled = [];
-  const cleared = [];
-  const timers = {
-    setInterval(callback, milliseconds) {
-      scheduled.push({ callback, milliseconds });
-      return 7;
-    },
-    clearInterval(id) {
-      cleared.push(id);
-    },
-  };
-  let connected = true;
-  let visible = false;
-  let refreshCount = 0;
-  let finishRefresh;
-  const refresh = () => {
-    refreshCount += 1;
-    return new Promise((resolve) => { finishRefresh = resolve; });
-  };
-
-  startAdminReportsAutoRefresh(refresh, {
-    isConnected: () => connected,
-    isVisible: () => visible,
-  }, timers);
-
-  assert.equal(scheduled[0].milliseconds, 5000);
-  await scheduled[0].callback();
-  assert.equal(refreshCount, 0);
-
-  visible = true;
-  const firstRefresh = scheduled[0].callback();
-  await scheduled[0].callback();
-  assert.equal(refreshCount, 1);
-  finishRefresh();
-  await firstRefresh;
-
-  const nextRefresh = scheduled[0].callback();
-  assert.equal(refreshCount, 2);
-  finishRefresh();
-  await nextRefresh;
-
-  connected = false;
-  await scheduled[0].callback();
-  assert.deepEqual(cleared, [7]);
+test('empty charts say so instead of drawing zero-height marks', () => {
+  for (const markup of [
+    renderColumnChart([{ key: 'O-RADS 1', tick: '1', count: 0, tone: 'o1' }], 'ca', 'Mức'),
+    renderBarList([], 'ca'),
+    renderTrendChart([{ date: '01/11', total: 0, completed: 0 }]),
+    renderDonutChart([{ key: 'Chấp thuận', count: 0, tone: 'good' }], 0, 'đồng thuận', 'lượt'),
+    renderStackedBar([{ key: 'Điểm ≥ 0,8', count: 0, tone: 'q3' }], 'lượt'),
+    renderLollipop([], 0, 'lượt'),
+  ]) assert.match(markup, /Chưa có dữ liệu/);
+  assert.equal(renderTableView(['A'], []), '');
+  assert.match(renderTableView(['Mức', 'Số ca'], [['<b>', 2]]), /&lt;b&gt;/);
 });

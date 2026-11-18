@@ -15,11 +15,14 @@ DANH_SACH_VAI_TRO_CHUAN_TAC = frozenset({"ADMIN", "DOCTOR"})
 
 
 @dataclass(frozen=True)
-class RoleMigrationReport:
+class BaoCaoChuyenDoiVaiTro:
     unmapped_users: tuple[str, ...]
 
 
-def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "Quản trị viên") -> UserModel:
+RoleMigrationReport = BaoCaoChuyenDoiVaiTro
+
+
+def khoi_tao_quan_tri_vien_cau_hinh(db: Session, admin_email: str, full_name: str = "Quản trị viên") -> UserModel:
     """Create or reconcile the one explicitly configured global ADMIN+DOCTOR user."""
     email = (admin_email or "").strip().casefold()
     if email.count("@") != 1 or not all(email.split("@", 1)):
@@ -76,11 +79,10 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
         nguoi_dung.email = email
         nguoi_dung.role = "ADMIN"
         nguoi_dung.is_global_admin = True
-        nguoi_dung.facility_id = None
         if not nguoi_dung.full_name.strip():
             nguoi_dung.full_name = (full_name or "Quản trị viên").strip() or "Quản trị viên"
 
-    existing_roles = set(roles_for(nguoi_dung))
+    existing_roles = set(danh_sach_vai_tro_cho(nguoi_dung))
     for vai_tro in ("ADMIN", "DOCTOR"):
         if vai_tro not in existing_roles:
             db.add(UserRoleGrantModel(user_id=nguoi_dung.id, role=vai_tro))
@@ -88,7 +90,11 @@ def bootstrap_configured_admin(db: Session, admin_email: str, full_name: str = "
     return nguoi_dung
 
 
-def roles_for(user: UserModel) -> tuple[str, ...]:
+# Backward compatibility alias
+bootstrap_configured_admin = khoi_tao_quan_tri_vien_cau_hinh
+
+
+def danh_sach_vai_tro_cho(user: UserModel) -> tuple[str, ...]:
     """Return the user's persisted canonical grants in a stable order."""
     grants = getattr(user, "role_grants", None)
     if grants:
@@ -99,12 +105,16 @@ def roles_for(user: UserModel) -> tuple[str, ...]:
     return ()
 
 
+# Backward compatibility alias
+roles_for = danh_sach_vai_tro_cho
+
+
 def co_vai_tro(user: UserModel, role: str) -> bool:
     """Check a role grant without treating a display alias as authority."""
-    return role in DANH_SACH_VAI_TRO_CHUAN_TAC and role in roles_for(user)
+    return role in DANH_SACH_VAI_TRO_CHUAN_TAC and role in danh_sach_vai_tro_cho(user)
 
 
-def migrate_auth_roles(bind) -> RoleMigrationReport:
+def chuyen_doi_vai_tro_xac_thuc(bind) -> BaoCaoChuyenDoiVaiTro:
     """Backfill canonical legacy roles atomically and leave all other roles untouched."""
     with Session(bind=bind) as db:
         dialect_name = db.get_bind().dialect.name
@@ -160,4 +170,8 @@ def migrate_auth_roles(bind) -> RoleMigrationReport:
             pass
         db.commit()
 
-    return RoleMigrationReport(unmapped_users=tuple(unmapped_user_ids))
+    return BaoCaoChuyenDoiVaiTro(unmapped_users=tuple(unmapped_user_ids))
+
+
+# Backward compatibility alias
+migrate_auth_roles = chuyen_doi_vai_tro_xac_thuc

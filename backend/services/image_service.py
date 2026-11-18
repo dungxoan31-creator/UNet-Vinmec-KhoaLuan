@@ -48,9 +48,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
                     return None
         except Exception:
             return None
-        anh = cv2_imread_unicode(
-            file_path, cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR
-        )
+        anh = cv2_imread_unicode(file_path, cv2.IMREAD_GRAYSCALE if grayscale else cv2.IMREAD_COLOR)
         if anh is None or not is_within_decoded_image_limit(anh.shape[1], anh.shape[0]):
             return None
         return anh
@@ -61,9 +59,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
         dicom = pydicom.dcmread(file_path)
         if not la_dicom_sieu_am_khung_don(dicom):
             return None
-        if not is_within_decoded_image_limit(
-            getattr(dicom, "Columns", None), getattr(dicom, "Rows", None)
-        ):
+        if not is_within_decoded_image_limit(getattr(dicom, "Columns", None), getattr(dicom, "Rows", None)):
             return None
         rows, columns = int(dicom.Rows), int(dicom.Columns)
         samples_per_pixel = _integer_dicom_value(getattr(dicom, "SamplesPerPixel", None))
@@ -82,9 +78,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
         bits_allocated = _integer_dicom_value(getattr(dicom, "BitsAllocated", None))
         bits_stored = _integer_dicom_value(getattr(dicom, "BitsStored", None))
         high_bit = _integer_dicom_value(getattr(dicom, "HighBit", None))
-        pixel_representation = _integer_dicom_value(
-            getattr(dicom, "PixelRepresentation", None)
-        )
+        pixel_representation = _integer_dicom_value(getattr(dicom, "PixelRepresentation", None))
         allowed_bits = (8, 16) if photometric == "PALETTE COLOR" else (8,)
         if (
             bits_allocated not in allowed_bits
@@ -95,9 +89,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
             return None
 
         if samples_per_pixel == 3:
-            planar_configuration = _integer_dicom_value(
-                getattr(dicom, "PlanarConfiguration", None)
-            )
+            planar_configuration = _integer_dicom_value(getattr(dicom, "PlanarConfiguration", None))
             if planar_configuration not in (0, 1):
                 return None
             if photometric == "YBR_FULL_422" and planar_configuration != 0:
@@ -119,9 +111,7 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
             return None
         if not is_within_decoded_image_limit(anh.shape[1], anh.shape[0]):
             return None
-        if photometric in ("YBR_FULL", "YBR_FULL_422") and not hasattr(
-            dicom, "pixel_array_options"
-        ):
+        if photometric in ("YBR_FULL", "YBR_FULL_422") and not hasattr(dicom, "pixel_array_options"):
             try:
                 from pydicom.pixels import convert_color_space
             except ImportError:
@@ -154,6 +144,10 @@ def decode_ultrasound_image(file_path: str, grayscale: bool = False):
         return anh
     except Exception:
         return None
+
+
+# Vietnamese alias
+giai_ma_anh_sieu_am = decode_ultrasound_image
 
 
 def trich_xuat_khoang_cach_hieu_chuan_dicom(file_path: str) -> float | None:
@@ -241,6 +235,7 @@ def lay_hieu_chuan_anh(image_record) -> dict:
         else None
     )
     return du_lieu_mo_ta_hieu_chuan(
-        getattr(image_record, "pixel_spacing_mm", None), dicom_spacing,
+        getattr(image_record, "pixel_spacing_mm", None),
+        dicom_spacing,
         getattr(image_record, "calibration_source", None),
     )

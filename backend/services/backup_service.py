@@ -23,20 +23,36 @@ class BackupService:
         project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
         if db_path:
-            self.db_path = os.path.abspath(db_path) if os.path.isabs(db_path) else os.path.abspath(os.path.join(project_root, db_path))
+            self.db_path = (
+                os.path.abspath(db_path)
+                if os.path.isabs(db_path)
+                else os.path.abspath(os.path.join(project_root, db_path))
+            )
         elif os.environ.get("APP_DB_PATH"):
             env_db = os.environ.get("APP_DB_PATH")
-            self.db_path = os.path.abspath(env_db) if os.path.isabs(env_db) else os.path.abspath(os.path.join(project_root, env_db))
+            self.db_path = (
+                os.path.abspath(env_db)
+                if os.path.isabs(env_db)
+                else os.path.abspath(os.path.join(project_root, env_db))
+            )
         else:
             self.db_path = DB_PATH
 
         if data_dir:
-            self.data_dir = os.path.abspath(data_dir) if os.path.isabs(data_dir) else os.path.abspath(os.path.join(project_root, data_dir))
+            self.data_dir = (
+                os.path.abspath(data_dir)
+                if os.path.isabs(data_dir)
+                else os.path.abspath(os.path.join(project_root, data_dir))
+            )
         elif os.environ.get("APP_DATA_DIR"):
             env_data = os.environ.get("APP_DATA_DIR")
-            self.data_dir = os.path.abspath(env_data) if os.path.isabs(env_data) else os.path.abspath(os.path.join(project_root, env_data))
+            self.data_dir = (
+                os.path.abspath(env_data)
+                if os.path.isabs(env_data)
+                else os.path.abspath(os.path.join(project_root, env_data))
+            )
         else:
-            self.data_dir = os.path.abspath(os.path.join(project_root, "data"))
+            self.data_dir = os.path.abspath(os.path.join(project_root, "data", "demo_workspace"))
 
         configured_backup_dir = backup_dir or os.environ.get("APP_BACKUP_DIR")
         if configured_backup_dir:

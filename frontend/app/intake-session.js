@@ -1,5 +1,5 @@
 // A request belongs to one account, intake instance, side and exact file selection.
-export function createIntakeSession(currentIdentity) {
+export function taoPhienTiepNhan(currentIdentity) {
   const identity = currentIdentity();
   const slots = new Map();
   let disposed = false;
@@ -27,7 +27,9 @@ export function createIntakeSession(currentIdentity) {
   };
 }
 
-export function planBilateralDrop(danhSachTep, suggest) {
+export const createIntakeSession = taoPhienTiepNhan;
+
+export function keHoachThaHaiBen(danhSachTep, suggest) {
   const hints = danhSachTep.map(tep => suggest(tep.name));
   const distinct = hints.length === 2 && hints.includes("L") && hints.includes("R");
   return danhSachTep.map((tep, index) => ({
@@ -37,7 +39,9 @@ export function planBilateralDrop(danhSachTep, suggest) {
   }));
 }
 
-export function intakeSidesReady(danhSachTep, confirmed, unavailableStatus) {
+export const planBilateralDrop = keHoachThaHaiBen;
+
+export function cacBenTiepNhanSanSang(danhSachTep, confirmed, unavailableStatus) {
   const sides = ["L", "R"];
   const imageSides = sides.filter((side) => Boolean(danhSachTep?.[side]));
   if (imageSides.length === 0) return false;
@@ -46,3 +50,5 @@ export function intakeSidesReady(danhSachTep, confirmed, unavailableStatus) {
     return ["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(unavailableStatus?.[side]);
   });
 }
+
+export const intakeSidesReady = cacBenTiepNhanSanSang;

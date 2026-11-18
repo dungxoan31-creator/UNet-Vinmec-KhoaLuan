@@ -2,10 +2,9 @@ import {
   state,
   role,
   activeContext,
-  availableContexts,
-  contextLabel,
+  nhanNguCanh,
   can,
-  setActiveContext,
+  datNguCanhDangHoatDong,
   preferences,
 } from "./state.js";
 import { BRAND_NAME, BRAND_CLASS, BRAND_LOGO_SRC, BRAND_ALT } from "./branding.js";
@@ -14,23 +13,24 @@ import { $, $$, esc, icon, button, modal, toast } from "./ui.js";
 import { renderAuth, bindAuth, logout } from "./auth.js?v=20261113-google-button";
 import {
   renderDashboard,
-  renderCases,
+  hienThiDanhSachCaBenh,
   renderCaseDetail,
   getCasesPage,
 } from "./cases.js";
 import { renderIntake } from "./intake.js?v=20261104-directory";
+import { hienThiDanhSachBenhNhan } from "./patients.js";
 import { renderViewer } from "./viewer.js";
 import { renderEvaluation } from "./evaluation.js";
-import { renderAdmin } from "./admin.js";
+import { hienThiQuanTriVien } from "./admin.js";
+import { renderAdminNavigation } from "./admin-navigation.js";
 import { renderNotifications } from "./notifications.js";
-import { renderReport } from "./report-preview.js";
+import { hienThiBaoCao } from "./report-preview.js";
 import { renderPersonal } from "./personal.js";
-import { nextCase } from "./workflow.js";
 import { showOnboardingPrompt } from "./onboarding.js";
-import { patientRecordLabel } from "./patient-labels.js";
+import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 import { showCapabilitiesModal } from "./capabilities-modal.js";
+import { needsClinicalFacility, renderClinicalFacility, clinicalFacilityHeader, bindClinicalFacilityHeader } from "./clinical-facility.js";
 const routes = {
-  dashboard: "grid",
   intake: "upload",
   cases: "list",
   admin: "settings",
@@ -83,30 +83,29 @@ function bindNoticeStackLayout() {
   syncNoticeStackHeight();
 }
 export function applyTheme(route) {
+  // Viewer styles are dark-only (body.viewer-mode); a light token set there leaves dark text on a dark panel.
   document.documentElement.dataset.theme =
-    state.preferences.theme === "system"
-      ? route === "viewer"
-        ? "dark"
-        : "light"
-      : state.preferences.theme;
+    route === "viewer"
+      ? "dark"
+      : state.preferences.theme === "system"
+        ? "light"
+        : state.preferences.theme;
 }
-function shell(route) {
+function shell(route, section) {
   const language = state.preferences.language;
-  const contexts = availableContexts();
   document.body.classList.remove("nav-open");
+  const isPureAdmin = activeContext() === "admin" && !can("cases");
   const navLinks = Object.entries(routes)
     .filter(
       ([key]) => can(key) && !["preferences", "profile"].includes(key),
     )
     .map(
       ([key, ico]) =>
-        `<a href="#${key}" title="${esc(t(key, language))}" class="${route === key ? "active" : ""}"${route === key ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(t(key, language))}</span></a>`,
+        key === "admin"
+          ? renderAdminNavigation(route === "admin" ? section : null)
+          : `<a href="#${key}" title="${esc(t(key, language))}" class="${route === key ? "active" : ""}"${route === key ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(t(key, language))}</span></a>`,
     )
     .join("");
-  const nhanVaiTro = `${contextLabel() || "Người dùng"} · ${role() || ""}`.trim();
-  const contextSwitcher = contexts.length > 1
-    ? `<label class="top-context-switch"><span>Đang làm việc</span><select id="activeContext" aria-label="Đang làm việc"><option value="doctor">Bác sĩ</option><option value="admin">Quản trị</option></select></label>`
-    : "";
   $("#app").innerHTML = `
     <header class="topbar">
       <button class="icon-btn" id="collapseNav" type="button" aria-label="Thu gọn điều hướng" aria-expanded="true" aria-controls="primaryNav" title="Điều hướng">${icon("menu")}</button>
@@ -114,25 +113,26 @@ function shell(route) {
         <img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async">
         <span class="brand-product">Siêu âm<small>Buồng trứng</small></span>
       </a>
-      ${can("cases") ? `<button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã ca <kbd>Ctrl K</kbd></button>` : ""}
-      ${contextSwitcher}
+      ${can("cases") ? `<button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã Visit <kbd>Ctrl K</kbd></button>` : ""}
       <span class="spacer"></span>
-      ${activeContext() === "doctor" ? '<a class="btn quiet next-label" href="#cases">Ca tiếp theo</a>' : ""}
+      ${clinicalFacilityHeader()}
       <button class="icon-btn" id="themeToggle" type="button" aria-label="Chuyển giao diện sáng tối">${icon("sun")}</button>
       ${can("notifications") ? `<a class="icon-btn" href="#notifications" aria-label="Thông báo">${icon("bell")}</a>` : ""}
       <button class="btn quiet account-menu" id="accountMenu" type="button" aria-label="Mở tài khoản của ${esc(state.user.full_name || state.user.email || state.user.username)}" aria-haspopup="dialog"><span class="avatar" aria-hidden="true">${esc((state.user.full_name || state.user.email || state.user.username).slice(0, 1))}</span><span class="account-name">${esc(state.user.full_name || state.user.email || state.user.username)}</span></button>
     </header>
     <button class="nav-scrim" id="navScrim" type="button" aria-label="Đóng điều hướng" hidden></button>
     <nav class="sidebar" id="primaryNav" aria-label="Điều hướng chính">
-      <p class="nav-label">Công việc</p>
       ${navLinks}
       <div class="nav-bottom">
         <a href="#preferences" aria-label="${esc(t("preferences", language))}" title="${esc(t("preferences", language))}">${icon("settings")}<span>${esc(t("preferences", language))}</span></a>
-        <p class="nav-label">${nhanVaiTro}</p>
       </div>
     </nav>
     <main class="main" id="main" tabindex="-1"><div id="globalBanners"></div><div id="page"></div></main>`;
   const navToggle = $("#collapseNav");
+  void bindClinicalFacilityHeader($(".topbar"), () => {
+    if (location.hash === "#dashboard") void navigate();
+    else location.hash = "#dashboard";
+  });
   const navScrim = $("#navScrim");
   const primaryNav = $("#primaryNav");
   const mobileNav = window.matchMedia("(max-width: 800px)");
@@ -174,7 +174,7 @@ function shell(route) {
       !document.body.classList.contains("nav-open") ||
       event.key !== "Tab"
     ) return;
-    const focusable = [...primaryNav.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    const focusable = [...primaryNav.querySelectorAll("a[href]")]
       .filter((element) => element.getClientRects().length > 0);
     if (!focusable.length) {
       event.preventDefault();
@@ -205,6 +205,19 @@ function shell(route) {
     applyTheme(route);
   };
   $("#quickSearch")?.addEventListener("click", quickSearch);
+  $("#accountMenu").onclick = () => {
+    const d = modal(
+      "Tài khoản",
+      `<p>${esc(state.user.email || state.user.username)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
+    );
+    $("#profileLink").onclick = () => d.close();
+    $("[data-action=logout]").onclick = () => {
+      d.close();
+      logout();
+    };
+  };
+}
+function bindContextSwitcher() {
   const contextSelect = $("#activeContext");
   if (contextSelect) {
     contextSelect.value = activeContext();
@@ -218,7 +231,7 @@ function shell(route) {
         return;
       }
       const applyContext = () => {
-        if (!setActiveContext(nextContext)) {
+        if (!datNguCanhDangHoatDong(nextContext)) {
           restoreSelection();
           toast("Ngữ cảnh này không còn được cấp cho tài khoản.", true);
           return;
@@ -240,27 +253,12 @@ function shell(route) {
       }, { once: true });
     };
   }
-  $(".next-label")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    nextCase();
-  });
-  $("#accountMenu").onclick = () => {
-    const d = modal(
-      "Tài khoản",
-      `<p>${esc(state.user.email || state.user.username)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
-    );
-    $("#profileLink").onclick = () => d.close();
-    $("[data-action=logout]").onclick = () => {
-      d.close();
-      logout();
-    };
-  };
 }
 export async function quickSearch() {
   if (!can("cases")) return;
   modal(
     "Tìm nhanh",
-    '<input id="quickQuery" type="search" class="wide" placeholder="Mã ca, tên hồ sơ hoặc mã nghiên cứu" aria-label="Từ khóa"><div id="quickResults" style="margin-top:16px"></div>',
+    '<input id="quickQuery" type="search" class="wide" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Từ khóa"><div id="quickResults" style="margin-top:16px"></div>',
   );
   const query = $("#quickQuery");
   if (!query) return;
@@ -288,7 +286,7 @@ export async function quickSearch() {
         $("#quickResults").innerHTML = rows
           .map(
             (c) =>
-              `<a class="list-row" href="#case/${c.study_id}">${esc(c.study_code)} · ${esc(patientRecordLabel(c))}</a>`,
+              `<a class="list-row" href="#case/${c.study_id}">${esc(c.visit_no || "Chưa cấp")} · ${esc(nhanBanGhiBenhNhan(c))}</a>`,
           )
           .join("") || "<p>Không có kết quả.</p>";
         $$("#quickResults a").forEach(
@@ -348,7 +346,7 @@ export async function navigate() {
     bindAuth(authRoutes.includes(route) ? route : "login");
     return;
   }
-  shell(route);
+  shell(route, id);
   const root = $("#page");
   if (
     ["403", "404", "maintenance"].includes(route) ||
@@ -369,18 +367,24 @@ export async function navigate() {
   }
   try {
     let cleanup;
-    if (route === "dashboard") cleanup = await renderDashboard(root);
-    else if (route === "cases") cleanup = await renderCases(root);
-    else if (route === "intake") cleanup = renderIntake(root);
+    if (needsClinicalFacility(route)) cleanup = await renderClinicalFacility(root, () => void navigate());
+    else if (route === "dashboard") cleanup = await renderDashboard(root);
+    else if (route === "cases") cleanup = await hienThiDanhSachCaBenh(root);
+    else if (route === "intake") cleanup = id
+      ? await hienThiDanhSachBenhNhan(root, null, { directoryId: decodeURIComponent(id) })
+      : renderIntake(root);
     else if (route === "viewer") cleanup = await renderViewer(root, id);
     else if (route === "case") cleanup = await renderCaseDetail(root, id);
-    else if (route === "report") cleanup = await renderReport(root, id);
+    else if (route === "report") cleanup = await hienThiBaoCao(root, id);
     else if (route === "evaluation") cleanup = await renderEvaluation(root);
-    else if (route === "admin") cleanup = await renderAdmin(root, id);
+    else if (route === "admin") cleanup = await hienThiQuanTriVien(root, id);
     else if (route === "notifications")
       cleanup = await renderNotifications(root);
-    else cleanup = renderPersonal(root, route);
-    if (gen === generation && route === "dashboard") showOnboardingPrompt();
+    else {
+      cleanup = renderPersonal(root, route);
+      bindContextSwitcher();
+    }
+    if (gen === generation && route === "dashboard" && !needsClinicalFacility(route)) showOnboardingPrompt();
     if (gen === generation && triggerCapabilities) {
       setTimeout(() => showCapabilitiesModal(), 50);
     }
@@ -455,3 +459,8 @@ export function bindGlobal() {
     }
   });
 }
+
+export const apDungGiaoDien = applyTheme;
+export const timKiemNhanh = quickSearch;
+export const dieuHuong = navigate;
+export const ganSuKienToanCuc = bindGlobal;

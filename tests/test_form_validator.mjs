@@ -19,6 +19,9 @@ test("validatePid enforces 9 digits and unicity", () => {
   assert.equal(validatePid("1234567890", { existingPids: [] }).valid, false);
   assert.equal(validatePid("100000005", { existingPids: ["100000001"] }).valid, true);
   assert.equal(validatePid("", { existingPids: [] }).valid, false);
+  assert.equal(validatePid("PID-2610-8A12", { existingPids: [] }).valid, true);
+  assert.equal(validatePid("PID-2611-0001", { existingPids: ["PID-2611-0001"] }).valid, false);
+  assert.equal(validatePid("PID-2611-0001", { existingPids: ["PID-2611-0001"], currentPid: "PID-2611-0001" }).valid, true);
 });
 
 test("validateFullName checks length and presence", () => {

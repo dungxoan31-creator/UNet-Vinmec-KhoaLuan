@@ -57,7 +57,7 @@ def test_get_automatic_calibration_fallback():
     blank = np.zeros((200, 200), dtype=np.uint8)
     calib = get_automatic_calibration("unknown.png", blank)
     assert calib["calibrated"] is False
-    assert calib["pixel_spacing_mm"] == 0.1
+    assert calib["pixel_spacing_mm"] is None
     assert calib["source"] == "default_uncalibrated"
 
 
@@ -110,4 +110,3 @@ def test_extract_intake_metadata_api(monkeypatch):
     assert data["metadata"]["laterality"]["value"] == "L"
     assert "calibration" in data
     assert data["calibration"]["calibrated"] is False
-

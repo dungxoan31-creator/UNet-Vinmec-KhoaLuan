@@ -1,12 +1,13 @@
 import hashlib
 import hmac
 import logging
+import math
 import os
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, desc, func, or_
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +38,7 @@ from backend.schemas.schemas import (
     TokenResponse,
     UserProfile,
 )
+from backend.services.facility_service import is_global_admin
 from backend.services.google_identity import GoogleIdentityError, xac_minh_token_ma_google
 from backend.services.user_roles import roles_for
 
@@ -145,9 +147,7 @@ def google_callback(
 
         if not _is_google_managed_email(identity.email, identity.hosted_domain):
             existing_pending = (
-                db.query(PendingGoogleIdentityLinkModel)
-                .filter_by(google_subject=identity.subject)
-                .first()
+                db.query(PendingGoogleIdentityLinkModel).filter_by(google_subject=identity.subject).first()
             )
             if existing_pending is None:
                 db.add(
@@ -159,7 +159,10 @@ def google_callback(
                     )
                 )
                 db.commit()
-            elif existing_pending.user_id != nguoi_dung.id or existing_pending.email.casefold() != identity.email.casefold():
+            elif (
+                existing_pending.user_id != nguoi_dung.id
+                or existing_pending.email.casefold() != identity.email.casefold()
+            ):
                 return _google_sign_in_failure()
             return _google_sign_in_failure()
 
@@ -170,9 +173,7 @@ def google_callback(
         return _google_sign_in_failure()
 
     try:
-        db.query(AuthRateLimitModel).filter_by(subject_key=auth_subject_key).delete(
-            synchronize_session=False
-        )
+        db.query(AuthRateLimitModel).filter_by(subject_key=auth_subject_key).delete(synchronize_session=False)
         db.add(
             AuditLogModel(
                 entity_name="auth",
@@ -198,6 +199,7 @@ def google_callback(
     redirect = RedirectResponse(url="/", status_code=303, headers={"Cache-Control": "no-store"})
     _session_response(nguoi_dung, token, request, redirect, force_cookie=True)
     return redirect
+
 
 __all__ = [
     "ACCESS_TOKEN_EXPIRE_MINUTES",
@@ -243,11 +245,7 @@ def _reserve_auth_attempt(
         )
 
     ban_ghi = db.get(AuthRateLimitModel, subject_key)
-    if (
-        ban_ghi is not None
-        and ban_ghi.window_started_at > expired_before
-        and ban_ghi.attempt_count >= max_attempts
-    ):
+    if ban_ghi is not None and ban_ghi.window_started_at > expired_before and ban_ghi.attempt_count >= max_attempts:
         raise HTTPException(
             status_code=429,
             detail="Quá nhiều yêu cầu. Vui lòng thử lại sau.",
@@ -275,9 +273,9 @@ def _reserve_auth_attempt(
             AuthRateLimitModel.attempt_count < max_attempts,
         ),
     )
-    db.query(AuthRateLimitModel).filter(
-        AuthRateLimitModel.window_started_at <= expired_before
-    ).delete(synchronize_session=False)
+    db.query(AuthRateLimitModel).filter(AuthRateLimitModel.window_started_at <= expired_before).delete(
+        synchronize_session=False
+    )
     result = db.execute(statement)
     if result.rowcount == 0:
         raise HTTPException(
@@ -324,20 +322,108 @@ def _reserve_public_auth_attempt(request: Request, db: Session) -> None:
         ) from exc
 
 
-
-
-@router.get("/api/auth/users", response_model=list[UserProfile])
+@router.get("/api/auth/users")
 def get_system_users(
+    page: int | None = Query(None, ge=1, le=1_000_000),
+    page_size: int = Query(25, ge=1, le=500),
+    q: str | None = None,
+    department: str | None = None,
+    facility_id: str | None = None,
+    role: str | None = None,
+    status: str | None = None,
+    sort_by: str | None = None,
+    sort_order: str = "asc",
     current_user: UserModel = Depends(require_admin),
     db: Session = Depends(lay_db),
 ):
-    is_global = getattr(current_user, "is_global_admin", False) and not current_user.facility_id
+    is_global = is_global_admin(current_user)
     query = db.query(UserModel)
     if not is_global:
         if not current_user.facility_id:
-            raise HTTPException(status_code=403, detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.")
-        query = query.filter(UserModel.facility_id == current_user.facility_id)
-    return [UserProfile.model_validate(user, from_attributes=True) for user in query.all()]
+            raise HTTPException(
+                status_code=403,
+                detail="Cơ sở y tế do quản trị viên gán cho tài khoản. Bạn không thể tự chọn tại đây. Vui lòng liên hệ quản trị viên toàn hệ thống để được gán cơ sở.",
+            )
+        query = query.filter(UserModel.facility_id == current_user.facility_id, UserModel.is_global_admin.is_(False))
+
+    # Backward compatibility: if no pagination or search/filtering params are provided, return full list
+    is_paginated = page is not None or bool(q or department or facility_id or role or status or sort_by)
+    if not is_paginated:
+        return [UserProfile.model_validate(user, from_attributes=True) for user in query.all()]
+
+    # Filter by search query (name, email, or username)
+    if q and q.strip():
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                UserModel.email.ilike(search_fmt),
+                UserModel.full_name.ilike(search_fmt),
+                UserModel.username.ilike(search_fmt),
+            )
+        )
+
+    # Filter by department
+    if department and department.strip():
+        query = query.filter(UserModel.department == department.strip())
+
+    # Filter by facility
+    if facility_id and facility_id.strip():
+        if is_global:
+            query = query.filter(UserModel.facility_id == facility_id.strip())
+
+    # Filter by role
+    if role and role.strip():
+        query = query.filter(UserModel.role == role.strip())
+
+    # Filter by account status
+    if status and status.strip():
+        st_norm = status.strip().upper()
+        if st_norm in ("ACTIVE", "ĐANG HOẠT ĐỘNG"):
+            query = query.filter(UserModel.is_active.is_(True), UserModel.email_verified.is_(True))
+        elif st_norm in ("LOCKED", "ĐÃ KHÓA"):
+            query = query.filter(UserModel.is_active.is_(False))
+        elif st_norm in ("UNVERIFIED", "CHƯA XÁC MINH EMAIL"):
+            query = query.filter(UserModel.email_verified.is_(False), UserModel.is_active.is_(True))
+        elif st_norm in ("PENDING_GOOGLE", "CHỜ DUYỆT GOOGLE"):
+            pending_subq = db.query(PendingGoogleIdentityLinkModel.user_id).filter(
+                PendingGoogleIdentityLinkModel.status == "PENDING"
+            )
+            query = query.filter(UserModel.id.in_(pending_subq))
+
+    # Sort users
+    sort_col = UserModel.created_at
+    if sort_by == "full_name":
+        sort_col = UserModel.full_name
+    elif sort_by == "email":
+        sort_col = UserModel.email
+    elif sort_by == "department":
+        sort_col = UserModel.department
+    elif sort_by == "facility_id":
+        sort_col = UserModel.facility_id
+    elif sort_by == "status":
+        sort_col = UserModel.is_active
+    elif sort_by == "role":
+        sort_col = UserModel.role
+
+    if sort_order.lower() == "desc":
+        query = query.order_by(desc(sort_col), desc(UserModel.id))
+    else:
+        query = query.order_by(sort_col.asc(), UserModel.id.asc())
+
+    total = query.count()
+    current_page = max(1, page or 1)
+    effective_limit = max(1, min(page_size, 500))
+    offset = (current_page - 1) * effective_limit
+    users_page = query.offset(offset).limit(effective_limit).all()
+    total_pages = max(1, math.ceil(total / effective_limit))
+
+    return {
+        "items": [UserProfile.model_validate(user, from_attributes=True) for user in users_page],
+        "total": total,
+        "page": current_page,
+        "page_size": effective_limit,
+        "total_pages": total_pages,
+    }
 
 
 @router.get("/api/auth/current-user", response_model=UserProfile)
@@ -359,11 +445,13 @@ def logout(response: Response, user: UserModel = Depends(get_current_user), db: 
 @router.post("/api/auth/refresh")
 def refresh_token(request: Request, response: Response, user: UserModel = Depends(get_current_user)):
     """Renew clinical session JWT token."""
-    token = create_access_token({
-        "sub": user.username,
-        "uid": user.id,
-        "token_version": getattr(user, "token_version", 1) or 1,
-    })
+    token = create_access_token(
+        {
+            "sub": user.username,
+            "uid": user.id,
+            "token_version": getattr(user, "token_version", 1) or 1,
+        }
+    )
     cookie_mode = is_cookie_session_request(request)
     if cookie_mode:
         response.headers["Cache-Control"] = "no-store"
@@ -373,3 +461,12 @@ def refresh_token(request: Request, response: Response, user: UserModel = Depend
         "token_type": "cookie" if cookie_mode else "bearer",
         "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     }
+
+
+# Backward compatibility aliases
+cau_hinh_dang_nhap_google = google_login_config
+phan_hoi_xac_thuc_google = google_callback
+lay_danh_sach_nguoi_dung_he_thong = get_system_users
+lay_ho_so_nguoi_dung_hien_tai = get_current_user_profile
+dang_xuat = logout
+lam_moi_token = refresh_token

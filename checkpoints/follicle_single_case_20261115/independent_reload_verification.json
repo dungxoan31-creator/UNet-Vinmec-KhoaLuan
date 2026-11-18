@@ -1,0 +1,13 @@
+{
+  "verification": "fresh InferenceEngine; checkpoint checksum verified; model forward from source image",
+  "evaluation_scope": "TRAINING_IMAGE_ONLY",
+  "metrics": {
+    "dice": 0.971631748505744,
+    "iou": 0.9448286127988957,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  "source_measurement_count": 12,
+  "saved_mask_matches_reloaded_prediction": true,
+  "checkpoint_sha256": "0636578eb7370e754ec6e73ef5713f304e6658edc24580f52bf25f75a2a7b03b"
+}

@@ -1,0 +1,37 @@
+{
+  "task": "pcos_image_classification",
+  "tasks": {
+    "label": {
+      "label_field": "label",
+      "class_names": ["Normal", "PCOS"],
+      "unknown_value": -1
+    }
+  },
+  "patient_level_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "exact_duplicate_groups": 0,
+  "quarantined_cross_split_or_conflicting_label_groups": 0,
+  "splits": {
+    "train": {
+      "total": 1738,
+      "source_counts": {
+        "pcos_detection_multiclass": 780,
+        "pcos_image_classification_folder": 958
+      }
+    },
+    "val": {
+      "total": 358,
+      "source_counts": {
+        "pcos_detection_multiclass": 220,
+        "pcos_image_classification_folder": 138
+      }
+    },
+    "test": {
+      "total": 393,
+      "source_counts": {
+        "pcos_detection_multiclass": 126,
+        "pcos_image_classification_folder": 267
+      }
+    }
+  }
+}

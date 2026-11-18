@@ -1,7 +1,6 @@
 import { state, hasRole } from "./state.js";
-import { request, protectedImage } from "./api.js";
+import { protectedImage } from "./api.js";
 import { getCasesPage } from "./cases.js";
-import { patientRecordLabel } from "./patient-labels.js";
 
 import {
   $,
@@ -15,7 +14,23 @@ import {
   errorBox,
   toast,
 } from "./ui.js";
-import { statusLabels } from "./i18n.js";
+import { danhSachNhanTrangThai } from "./i18n.js";
+
+export function formatStudyDate(value) {
+  if (!value) return "—";
+  // Unzoned study values are local wall time; date-only records have no known time.
+  const local = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(value);
+  if (local) {
+    const [, year, month, day, hour, minute] = local;
+    return `${day}/${month}/${year}${hour ? ` ${hour}:${minute}` : ""}`;
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(date).replace(",", "");
+}
 
 export async function renderWorklist(root) {
   const isDoctor = hasRole("DOCTOR"),
@@ -37,17 +52,16 @@ export async function renderWorklist(root) {
   root.innerHTML =
     pageHead(
       "Danh sách ca",
-      "Theo dõi danh sách ca khảo sát và tiếp tục rà soát đã lưu.",
+      "Danh sách ca khám tại cơ sở. Ca của bác sĩ khác chỉ được xem.",
       isDoctor ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : "",
     ) +
-    `<p class="muted">Danh sách ca khảo sát trong phạm vi tài khoản.</p>
-        <div class="filters"><input id="caseSearch" type="search" placeholder="Mã ca, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Mọi trạng thái</option>${Object.entries(
-          statusLabels,
+    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Mọi trạng thái</option>${Object.entries(
+          danhSachNhanTrangThai,
         )
           .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
             "",
-          )}</select><input id="caseDate" type="date" aria-label="Ngày khảo sát">${button("Lưu bộ lọc", "save-filter")}${button("Làm mới", "refresh-cases")}</div>
+          )}</select><input id="caseDate" type="date" aria-label="Ngày khám">${button("Lưu bộ lọc", "save-filter")}${button("Làm mới", "refresh-cases")}</div>
         <div class="actions bulk-actions"><span class="muted small" data-export-status="disabled">Xuất dữ liệu đang bị khóa trên máy chủ.</span><label class="small"><input id="autoRefresh" type="checkbox" checked> Tự làm mới mỗi phút</label></div>
         <div class="worklist-view-switch" role="group" aria-label="Cách hiển thị danh sách ca"><button class="btn small" id="caseTableView" type="button" aria-pressed="true">Dạng bảng</button><button class="btn small" id="caseGridView" type="button" aria-pressed="false">Dạng lưới</button></div>
         <div class="panel" id="caseResults">${loading()}</div>`;
@@ -59,8 +73,8 @@ export async function renderWorklist(root) {
   });
   const thumbnail = (c, side) => {
     const i = c.images?.find((v) => v.laterality === side);
-    const alt = `Ảnh ${side === "L" ? "trái" : "phải"} của ${c.study_code || c.study_id}`;
-    return `<span class="case-thumb"><span>${side === "L" ? "T" : "P"}</span>${i ? `<span class="case-thumb-placeholder" data-thumb="${esc(i.image_id)}" data-thumb-alt="${esc(alt)}" aria-hidden="true"></span>` : '<span aria-label="Chưa có ảnh">—</span>'}</span>`;
+    const alt = `Ảnh ${side === "L" ? "trái" : "phải"} của ${c.visit_no || "Chưa cấp"}`;
+    return `<span class="case-thumb"><span>${side === "L" ? "T" : "P"}</span>${i ? `<span class="case-thumb-placeholder" data-thumb="${esc(i.image_id)}" data-thumb-alt="${esc(alt)}" aria-hidden="true"></span>` : '<span class="case-thumb-placeholder is-missing" role="img" aria-label="Chưa có ảnh">—</span>'}</span>`;
   };
   const loadThumbnail = (maAnh) => {
     let pending = thumbnailUrls.get(maAnh);
@@ -81,27 +95,29 @@ export async function renderWorklist(root) {
     return pending;
   };
   const renderTable = () =>
-    `<div class="table-wrap"><table><thead><tr>${[
-      ["study_code", "Mã ca"],
-      ["images", "Trái / Phải"],
+    `<div class="table-wrap"><table class="case-results-table"><colgroup><col class="case-visit-col"><col><col><col class="case-images-col"><col class="case-status-col"><col class="case-date-col"><col class="case-action-col"></colgroup><thead><tr>${[
+      ["visit_no", "Mã Visit"],
+      ["patient", "Tên bệnh nhân"],
+      ["physician", "Bác sĩ phụ trách"],
+      ["images", "Ảnh siêu âm"],
       ["status", "Trạng thái"],
-      ["study_date", "Ngày khảo sát"],
+      ["study_date", "Ngày khám"],
     ]
       .map(
         ([key, nhan]) =>
-          `<th>${key === "images" ? nhan : `<button class="sort-button" data-sort="${key}">${nhan}${sort === key ? (direction === "asc" ? " ↑" : " ↓") : ""}</button>`}</th>`,
+          `<th scope="col"${["visit_no", "status", "study_date"].includes(key) ? ` aria-sort="${sort === key ? (direction === "asc" ? "ascending" : "descending") : "none"}"` : ""}>${["visit_no", "status", "study_date"].includes(key) ? `<button type="button" class="sort-button" data-sort="${key}">${nhan}${sort === key ? (direction === "asc" ? " ↑" : " ↓") : ""}</button>` : nhan}</th>`,
       )
-      .join("")}<th></th></tr></thead><tbody>${rows
+      .join("")}<th scope="col">Thao tác</th></tr></thead><tbody>${rows
       .map(
         (c) =>
-          `<tr><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small><small>Visit No ${esc(c.visit_no || "Chưa cấp")}</small></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.status)}</td><td>${esc(c.study_date || "—")}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`,
+          `<tr><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a></td><td><span class="case-name" title="${esc(c.patient_name || "—")}">${esc(c.patient_name || "—")}</span></td><td><span class="case-name" title="${esc(c.assigned_physician_name || "Chưa phân công")}">${esc(c.assigned_physician_name || "Chưa phân công")}</span></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.status)}</td><td>${esc(formatStudyDate(c.study_date))}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.visit_no || "Chưa cấp")}">Mở ca</a></td></tr>`,
       )
       .join("")}</tbody></table></div>`;
   const renderGrid = () =>
     `<div class="worklist-grid" role="list">${rows
       .map((c) => {
         const openRoute = "viewer";
-        return `<article class="worklist-grid-card" data-worklist-card="${esc(c.study_id)}" role="listitem"><div class="worklist-grid-card-head">${badge(c.status)}</div><a class="worklist-grid-open" href="#${openRoute}/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.study_code || c.study_id)}"><div class="case-thumbs worklist-grid-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div><strong>${esc(c.study_code || c.study_id)}</strong><small>${esc(patientRecordLabel(c))}</small><small>Visit No ${esc(c.visit_no || "Chưa cấp")}</small></a><dl class="worklist-grid-meta"><div><dt>Ngày khảo sát</dt><dd>${esc(c.study_date || "—")}</dd></div></dl></article>`;
+        return `<article class="worklist-grid-card" data-worklist-card="${esc(c.study_id)}" role="listitem"><div class="worklist-grid-card-head"><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a>${badge(c.status)}</div><dl class="worklist-grid-meta"><div><dt>Tên bệnh nhân</dt><dd>${esc(c.patient_name || "—")}</dd></div><div><dt>Bác sĩ phụ trách</dt><dd>${esc(c.assigned_physician_name || "Chưa phân công")}</dd></div><div><dt>Ngày khám</dt><dd>${esc(formatStudyDate(c.study_date))}</dd></div></dl><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div><a class="btn small" href="#${openRoute}/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.visit_no || "Chưa cấp")}">Mở ca</a></article>`;
       })
       .join("")}</div>`;
   const syncViewButtons = () => {

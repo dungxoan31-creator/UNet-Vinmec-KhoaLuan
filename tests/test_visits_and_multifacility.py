@@ -17,7 +17,6 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
-    VisitModel,
 )
 from backend.services.patient_identity import get_or_create_patient
 
@@ -105,21 +104,27 @@ def auth_client():
 def test_create_and_get_visit(auth_client):
     client = auth_client["client"]
     token = auth_client["token_a"]
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid.uuid4())}
 
     # 1. Create visit
     resp = client.post(
         "/api/v1/visits",
         json={"status": "ACTIVE"},
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["visit_code"].startswith("VIS-")
-    assert len(data["visit_code"].split("-")) == 3
+    assert len(data["visit_code"]) == 6 and data["visit_code"].isdigit()
+    assert len(data["studies"]) == 1
+    assert data["studies"][0]["id"] == data["id"]
+    assert data["studies"][0]["status"] == "PENDING"
     visit_code = data["visit_code"]
     assert data["status"] == "ACTIVE"
     assert data["is_locked"] is False
     assert data["facility_id"] == auth_client["fac_a"].id
+    retried = client.post("/api/v1/visits", json={"status": "ACTIVE"}, headers=headers)
+    assert retried.status_code == 201
+    assert retried.json()["id"] == data["id"]
 
     # 2. Retrieve visit
     resp_get = client.get(
@@ -134,9 +139,7 @@ def test_create_and_get_visit(auth_client):
         f"/api/v1/visits/{visit_code}/lock",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert resp_lock.status_code == 200
-    assert resp_lock.json()["is_locked"] is True
-    assert resp_lock.json()["status"] == "LOCKED"
+    assert resp_lock.status_code == 422
 
 
 def test_tenant_isolation_between_facilities(auth_client):
@@ -169,7 +172,7 @@ def test_tenant_isolation_between_facilities(auth_client):
     assert resp_lock_cross.status_code == 403
 
 
-def test_global_admin_is_blocked_from_clinical_visit_data(auth_client):
+def test_global_admin_can_read_clinical_visit_data(auth_client):
     client = auth_client["client"]
     token_a = auth_client["token_a"]
     token_admin = auth_client["token_admin"]
@@ -188,7 +191,7 @@ def test_global_admin_is_blocked_from_clinical_visit_data(auth_client):
         f"/api/v1/visits/{visit_code}",
         headers={"Authorization": f"Bearer {token_admin}"},
     )
-    assert resp_admin.status_code == 403
+    assert resp_admin.status_code == 200
 
 
 def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client):
@@ -223,14 +226,14 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
         "foreign": foreign_patient,
     }
     danh_sach_luot_kham = {
-        label: VisitModel(
+        label: StudyModel(
             id=str(uuid.uuid4()),
-            visit_code=f"VIS-{label}-{suffix}",
+            legacy_visit_code=f"VIS-{label}-{suffix}",
+            study_date="2026-11-18",
             facility_id=facility_a.id,
             patient_id=patient.id,
             patient=patient,
-            status="ACTIVE",
-            is_locked=False,
+            status="PENDING",
         )
         for label, patient in danh_sach_benh_nhan.items()
     }
@@ -242,12 +245,15 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
     listed_by_code = {item["visit_code"]: item for item in listed.json()["items"]}
     details = {}
     for label, luot_kham in danh_sach_luot_kham.items():
-        detail = client.get(f"/api/v1/visits/{luot_kham.visit_code}", headers=headers)
+        detail = client.get(f"/api/v1/visits/{luot_kham.legacy_visit_code}", headers=headers)
         details[label] = detail
         assert detail.status_code == 200, detail.text
         expected_id = verified_patient.anonymized_pid if label == "verified" else None
         assert detail.json()["patient_id"] == expected_id
-        assert listed_by_code[luot_kham.visit_code]["patient_id"] == expected_id
+        assert listed_by_code[luot_kham.legacy_visit_code]["patient_id"] == expected_id
+        by_number = client.get(f"/api/v1/visits/{luot_kham.visit_no}", headers=headers)
+        assert by_number.status_code == 200
+        assert by_number.json()["id"] == detail.json()["id"]
 
     assert ma_nguon_tho not in listed.text
     assert all(ma_nguon_tho not in response.text for response in details.values())
@@ -286,7 +292,7 @@ def test_facility_creation_and_listing(auth_client):
     assert "FAC-C" in codes
 
 
-def test_visit_access_hides_studies_assigned_to_another_doctor(auth_client):
+def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):
     client = auth_client["client"]
     db = auth_client["db"]
     headers = {"Authorization": f"Bearer {auth_client['token_a']}"}
@@ -304,24 +310,16 @@ def test_visit_access_hides_studies_assigned_to_another_doctor(auth_client):
     )
     db.add(other_doctor)
     db.flush()
-    study = StudyModel(
-        id=str(uuid.uuid4()),
-        study_code=f"ASSIGNED-{auth_client['prefix']}",
-        study_date="2026-11-04",
-        facility_id=auth_client["fac_a"].id,
-        assignee_id=other_doctor.id,
-        visit_id=luot_kham["id"],
-        status="PENDING",
-    )
-    db.add(study)
+    study = db.get(StudyModel, luot_kham["id"])
+    study.assignee_id = other_doctor.id
     db.commit()
 
     listed = client.get("/api/v1/visits", headers=headers)
     assert listed.status_code == 200, listed.text
-    assert luot_kham["visit_code"] not in {item["visit_code"] for item in listed.json()["items"]}
+    assert luot_kham["visit_code"] in {item["visit_code"] for item in listed.json()["items"]}
 
     detail = client.get(f"/api/v1/visits/{luot_kham['visit_code']}", headers=headers)
-    assert detail.status_code == 403
+    assert detail.status_code == 200
 
     locked = client.post(f"/api/v1/visits/{luot_kham['visit_code']}/lock", headers=headers)
     assert locked.status_code == 403

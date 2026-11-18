@@ -13,7 +13,7 @@ import {
   download,
   toast,
 } from "./ui.js";
-export async function renderAudit(target) {
+export async function hienThiKiemToan(target) {
   target.innerHTML = `<div class="banner info">Nhật ký chỉ đọc. Giao diện không có thao tác sửa hoặc xóa sự kiện.</div><div class="filters"><input name="q" type="search" aria-label="Tìm nhật ký" placeholder="Người dùng, hành vi, mã ca"><input name="actor" placeholder="Người thực hiện" aria-label="Người thực hiện"><select name="action" aria-label="Hành vi"><option value="">Mọi hành vi</option>${["LOGIN", "LOGIN_FAILED", "UPLOAD_IMAGE", "INFERENCE_RUN", "MASK_EDIT", "SIGN_PRELIM", "APPROVE", "REJECT", "LOCK", "UNLOCK", "EXPORT_REPORT", "ROLE_CHANGE"].map((v) => `<option>${v}</option>`).join("")}</select><label class="small">Từ <input name="from" type="date"></label><label class="small">Đến <input name="to" type="date"></label>${button("Xuất kết quả", "audit-export")}</div><section class="panel" id="auditRows">${loading()}</section>`;
   let page = 1,
     total = 0,

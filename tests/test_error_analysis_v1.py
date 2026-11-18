@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from evaluation.error_analysis import xep_hang_danh_sach_ca_benh, hien_thi_ca_benh
+from evaluation.error_analysis import hien_thi_ca_benh, xep_hang_danh_sach_ca_benh
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,7 +36,7 @@ def test_groups_and_difference_colors(tmp_path):
         mat_na_nhan_chuan=gt,
         mat_na_du_doan=pred,
         duong_dan_dau_ra=out_panel,
-        ma_mau="test_sample"
+        ma_mau="test_sample",
     )
 
     assert out_panel.exists()
@@ -49,9 +49,36 @@ def test_groups_and_difference_colors(tmp_path):
 
 def test_median_ranking_and_ties():
     rows = [
-        {"sample_id": "s1", "dice": 0.1, "fp_area_px": 10, "fn_area_px": 50, "under_fraction": 0.8, "over_fraction": 0.1, "hd95_px": 10.0, "gt_empty": False},
-        {"sample_id": "s2", "dice": 0.5, "fp_area_px": 5, "fn_area_px": 5, "under_fraction": 0.5, "over_fraction": 0.5, "hd95_px": 5.0, "gt_empty": False},
-        {"sample_id": "s3", "dice": 0.9, "fp_area_px": 1, "fn_area_px": 1, "under_fraction": 0.1, "over_fraction": 0.1, "hd95_px": 1.0, "gt_empty": False},
+        {
+            "sample_id": "s1",
+            "dice": 0.1,
+            "fp_area_px": 10,
+            "fn_area_px": 50,
+            "under_fraction": 0.8,
+            "over_fraction": 0.1,
+            "hd95_px": 10.0,
+            "gt_empty": False,
+        },
+        {
+            "sample_id": "s2",
+            "dice": 0.5,
+            "fp_area_px": 5,
+            "fn_area_px": 5,
+            "under_fraction": 0.5,
+            "over_fraction": 0.5,
+            "hd95_px": 5.0,
+            "gt_empty": False,
+        },
+        {
+            "sample_id": "s3",
+            "dice": 0.9,
+            "fp_area_px": 1,
+            "fn_area_px": 1,
+            "under_fraction": 0.1,
+            "over_fraction": 0.1,
+            "hd95_px": 1.0,
+            "gt_empty": False,
+        },
     ]
     groups = xep_hang_danh_sach_ca_benh(rows, k=1)
     assert groups["best"] == ["s3"]
@@ -75,20 +102,23 @@ def test_shape_mismatch_is_not_resized(tmp_path):
             mat_na_nhan_chuan=mismatched_gt,
             mat_na_du_doan=pred,
             duong_dan_dau_ra=tmp_path / "fail.png",
-            ma_mau="mismatch"
+            ma_mau="mismatch",
         )
 
 
 def test_html_escapes_annotation():
     from evaluation.error_analysis import _sinh_bao_cao_html
-    annotations = [{
-        "sample_id": "s1",
-        "groups": "worst",
-        "observed_error": "FN at <border> & 'edge'",
-        "hypothesis": "Hypothesis with <tags>",
-        "reviewer_role": "Tester",
-        "suggested_action": "Check <threshold>"
-    }]
+
+    annotations = [
+        {
+            "sample_id": "s1",
+            "groups": "worst",
+            "observed_error": "FN at <border> & 'edge'",
+            "hypothesis": "Hypothesis with <tags>",
+            "reviewer_role": "Tester",
+            "suggested_action": "Check <threshold>",
+        }
+    ]
     html = _sinh_bao_cao_html(annotations, thu_muc_bang=Path("panels"))
     assert "<border>" not in html
     assert "&lt;border&gt;" in html
@@ -98,8 +128,26 @@ def test_html_escapes_annotation():
 def test_small_cohort_does_not_invent_cases():
     # Only 2 rows, asking for top 5 -> returns 2 cases, does not invent cases
     rows = [
-        {"sample_id": "s1", "dice": 0.2, "fp_area_px": 0, "fn_area_px": 10, "under_fraction": 0.5, "over_fraction": 0.0, "hd95_px": 4.0, "gt_empty": False},
-        {"sample_id": "s2", "dice": 0.8, "fp_area_px": 5, "fn_area_px": 0, "under_fraction": 0.0, "over_fraction": 0.5, "hd95_px": 2.0, "gt_empty": False},
+        {
+            "sample_id": "s1",
+            "dice": 0.2,
+            "fp_area_px": 0,
+            "fn_area_px": 10,
+            "under_fraction": 0.5,
+            "over_fraction": 0.0,
+            "hd95_px": 4.0,
+            "gt_empty": False,
+        },
+        {
+            "sample_id": "s2",
+            "dice": 0.8,
+            "fp_area_px": 5,
+            "fn_area_px": 0,
+            "under_fraction": 0.0,
+            "over_fraction": 0.5,
+            "hd95_px": 2.0,
+            "gt_empty": False,
+        },
     ]
     groups = xep_hang_danh_sach_ca_benh(rows, k=5)
     assert len(groups["best"]) == 2

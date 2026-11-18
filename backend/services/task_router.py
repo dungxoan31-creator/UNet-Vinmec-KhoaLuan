@@ -21,7 +21,7 @@ class TaskStatus(StrEnum):
 
 class TaskType(StrEnum):
     LESION_SEGMENTATION = "LESION_SEGMENTATION"
-    CALIPER_CDSS = "CALIPER_CDSS"
+    CALIPER_MEASUREMENT = "CALIPER_MEASUREMENT"
     LESION_MORPHOLOGY_8CLASS = "LESION_MORPHOLOGY_8CLASS"
     PCOS_PCOM_ANALYSIS = "PCOS_PCOM_ANALYSIS"
     FOLLICLE_DETECTION_COUNTING = "FOLLICLE_DETECTION_COUNTING"
@@ -58,8 +58,8 @@ SYSTEM_CAPABILITIES: list[NangLucTacVu] = [
         ),
         model_architecture="U-Net++ ResNet34 scSE (candidate; blocked from serving)",
         model_checkpoint="checkpoints/unetplusplus_resnet34_scse_overfit/unetplusplus_resnet34_scse_best.pth",
-        dataset_reference="MMOTU 2D (1,469 mẫu ảnh có mặt nạ pixel-level chuẩn)",
-        clinical_evidence="Zhao et al., 2022/2023 (arXiv:2207.06799); MMOTU official benchmark",
+        dataset_reference="VINMEC 2D (1,469 mẫu ảnh có mặt nạ pixel-level chuẩn)",
+        clinical_evidence="Zhao et al., 2022/2023 (arXiv:2207.06799); VINMEC official benchmark",
         limitations_disclaimer=(
             "Chỉ số thực nghiệm thẩm định ở mức ảnh: Dice 0.8185, IoU 0.7338, Recall 0.8533. "
             "Tính độc lập theo bệnh nhân chưa được kiểm chứng. Bản mẫu RUO nghiên cứu, không đưa ra "
@@ -71,21 +71,21 @@ SYSTEM_CAPABILITIES: list[NangLucTacVu] = [
         supported_modalities=["2D Ultrasound B-mode", "Color Doppler", "DICOM 2D (.dcm)"],
     ),
     NangLucTacVu(
-        task_id=TaskType.CALIPER_CDSS.value,
-        name="Automated Caliper & Deterministic CDSS (O-RADS / IOTA)",
-        name_vi="Đo Caliper tự động & Động cơ CDSS (O-RADS / IOTA)",
+        task_id=TaskType.CALIPER_MEASUREMENT.value,
+        name="Automated Caliper Measurement",
+        name_vi="Đo Caliper tự động",
         status=TaskStatus.RESEARCH,
         description=(
             "Tự động trích xuất trục đường kính chính d1, trực giao d2, chu vi, diện tích và quy đổi mm "
-            "từ trường DICOM PixelSpacing; hỗ trợ đối chiếu phân tầng nguy cơ O-RADS v2022 và IOTA ADNEX / Simple Rules."
+            "từ trường DICOM PixelSpacing; bác sĩ tự chọn phân tầng O-RADS v2022."
         ),
-        model_architecture="Deterministic Morphology Caliper Engine + Deterministic Rule Table",
+        model_architecture="Deterministic Morphology Caliper Engine",
         model_checkpoint=None,
-        dataset_reference="ACR O-RADS US v2022 Standard Lexicon & IOTA Consensus",
-        clinical_evidence="American College of Radiology (2022); IOTA Group (Timmerman et al., 2016)",
+        dataset_reference="ACR O-RADS US v2022 Standard Lexicon",
+        clinical_evidence="American College of Radiology (2022)",
         limitations_disclaimer=(
-            "Kích thước từ mặt nạ 2D là số đo proxy trên một bình diện quét, không ngoại suy thể tích 3D toàn khối u. "
-            "Động cơ CDSS đối chiếu một tập quy tắc nghiên cứu hỗ trợ bác sĩ rà soát, không thay thế quyết định chuyên môn."
+            "Kích thước từ mặt nạ 2D là số đo proxy trên một bình diện quét, không ngoại suy thể tích 3D toàn khối u; "
+            "bác sĩ rà soát và quyết định chuyên môn."
         ),
         is_production_ready=False,
         research_use_only=True,
@@ -98,15 +98,15 @@ SYSTEM_CAPABILITIES: list[NangLucTacVu] = [
         name_vi="Phân loại 8 nhóm hình thái tổn thương buồng trứng (Nghiên cứu)",
         status=TaskStatus.RESEARCH,
         description=(
-            "Phân loại hình thái tổn thương thành 8 nhóm bệnh lý nghiên cứu trên bộ dữ liệu MMOTU với chính sách "
+            "Phân loại hình thái tổn thương thành 8 nhóm bệnh lý nghiên cứu trên bộ dữ liệu VINMEC với chính sách "
             "từ chối suy luận (Abstain Policy) khi độ tin cậy thấp (top confidence < 0.60 hoặc khoảng cách top1-top2 < 0.15)."
         ),
         model_architecture="ResNet34 Finetuned (Input 256x256 CLAHE LAB)",
-        model_checkpoint="checkpoints/mmotu_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/mmotu_resnet34_8class_best.pth",
-        dataset_reference="MMOTU 8-class (chocolate_cyst, serous_cystadenoma, teratoma, normal_ovary, mucinous_cystadenoma, simple_cyst, dysgerminoma, thecoma)",
+        model_checkpoint="checkpoints/vinmec_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/vinmec_resnet34_8class_best.pth",
+        dataset_reference="VINMEC 8-class (chocolate_cyst, serous_cystadenoma, teratoma, normal_ovary, mucinous_cystadenoma, simple_cyst, dysgerminoma, thecoma)",
         clinical_evidence="Zhao et al., 2022/2023 (arXiv:2207.06799)",
         limitations_disclaimer=(
-            "Mô hình nghiên cứu học sâu thực nghiệm. Không đồng nhất phân loại hình thái MMOTU với phân tầng nguy cơ "
+            "Mô hình nghiên cứu học sâu thực nghiệm. Không đồng nhất phân loại hình thái VINMEC với phân tầng nguy cơ "
             "ác tính O-RADS. Không sử dụng làm kết luận giải phẫu bệnh độc lập."
         ),
         is_production_ready=False,
@@ -151,7 +151,7 @@ SYSTEM_CAPABILITIES: list[NangLucTacVu] = [
         ),
         model_architecture="U-Net++ Lesion Mask + Distance Transform & Watershed 2D Instance Separation",
         model_checkpoint="checkpoints/unetplusplus_resnet34_2026-10-06/unetplusplus_resnet34_best.pth",
-        dataset_reference="MMOTU 2D + Morphological Contour Calibration",
+        dataset_reference="VINMEC 2D + Morphological Contour Calibration",
         clinical_evidence="2023 International Evidence-based Guideline for PCOS (FNPO/FNPS Criteria); ISUOG Follicle Monitoring Consensus",
         limitations_disclaimer=(
             "Hiện tại số vùng tách từ thuật toán Watershed 2D chỉ là số đo diện tích phẳng trên một lát cắt đơn lẻ (FNPS proxy), "
@@ -234,7 +234,7 @@ class TaskRouterService:
                     "applies_to": ["PCOS_PCOM_ANALYSIS", "FOLLICLE_DETECTION_COUNTING"],
                 },
                 {
-                    "title": "MMOTU: A Multi-Modality Ovarian Tumor Ultrasound Image Dataset for Unsupervised Cross-Domain Semantic Segmentation",
+                    "title": "VINMEC: A Multi-Modality Ovarian Tumor Ultrasound Image Dataset for Unsupervised Cross-Domain Semantic Segmentation",
                     "authors": "Zhao, Q. et al.",
                     "year": 2023,
                     "source": "arXiv:2207.06799 / Zenodo",
@@ -245,7 +245,7 @@ class TaskRouterService:
                     "authors": "American College of Radiology (ACR)",
                     "year": 2022,
                     "publisher": "American College of Radiology",
-                    "applies_to": ["CALIPER_CDSS"],
+                    "applies_to": ["CALIPER_MEASUREMENT"],
                 },
                 {
                     "title": "Adnexal Torsion in Adolescents",

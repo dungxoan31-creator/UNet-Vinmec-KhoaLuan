@@ -11,16 +11,20 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
-from ai_training.train_baseline_unet import ComboLoss, tinh_batch_dice, tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh
+from ai_training.train_baseline_unet import ComboLoss, tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh, tinh_batch_dice
 from backend.models.unet import StandardUNet
 
 
-def huan_luyen_day_du(thu_muc_tap_chia: Path, thu_muc_dau_ra: Path, epochs: int = 12, kich_thuoc_batch: int = 2) -> Path:
+def huan_luyen_day_du(
+    thu_muc_tap_chia: Path, thu_muc_dau_ra: Path, epochs: int = 12, kich_thuoc_batch: int = 2
+) -> Path:
     if epochs < 1 or kich_thuoc_batch < 1:
         raise ValueError("Epochs and batch size must be positive")
 
     thu_muc_tap_chia = Path(thu_muc_tap_chia)
-    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(thu_muc_tap_chia)
+    tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest = tai_danh_sach_tap_du_lieu_huan_luyen_kiem_dinh(
+        thu_muc_tap_chia
+    )
     thu_muc_dau_ra = Path(thu_muc_dau_ra)
     thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
     train_loader = DataLoader(tap_du_lieu_huan_luyen, batch_size=kich_thuoc_batch, shuffle=True, num_workers=0)
@@ -93,8 +97,7 @@ def huan_luyen_day_du(thu_muc_tap_chia: Path, thu_muc_dau_ra: Path, epochs: int 
         lich_su.append(ban_ghi)
         duong_dan_lich_su.write_text(json.dumps(lich_su, indent=2) + "\n", encoding="utf-8")
         print(
-            f"Epoch {epoch}/{epochs}: loss={train_loss:.4f}, "
-            f"train_dice={train_dice:.4f}, val_dice={val_dice:.4f}",
+            f"Epoch {epoch}/{epochs}: loss={train_loss:.4f}, train_dice={train_dice:.4f}, val_dice={val_dice:.4f}",
             flush=True,
         )
 
@@ -119,9 +122,7 @@ def huan_luyen_day_du(thu_muc_tap_chia: Path, thu_muc_dau_ra: Path, epochs: int 
         "checkpoint_sha256": digest,
         "duration_seconds": round(time.time() - started, 2),
     }
-    (thu_muc_dau_ra / "full_unet_run_config.json").write_text(
-        json.dumps(run_config, indent=2) + "\n", encoding="utf-8"
-    )
+    (thu_muc_dau_ra / "full_unet_run_config.json").write_text(json.dumps(run_config, indent=2) + "\n", encoding="utf-8")
     print(f"Finished in {(time.time() - started) / 60:.1f} min; checkpoint={final}; sha256={digest}", flush=True)
     return final
 

@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import torch
 
-from ai_training.train_classifier_8class import TapDuLieuPhanLoaiMmotu
+from ai_training.train_classifier_8class import TapDuLieuPhanLoaiVinmec
 from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier, tensor_phan_loai
 
 
@@ -10,7 +10,7 @@ def test_classification_preprocessing_matches_training(tmp_path):
     anh = np.random.default_rng(42).integers(0, 256, (180, 320, 3), dtype=np.uint8)
     duong_dan = tmp_path / "synthetic.png"
     cv2.imwrite(str(duong_dan), anh)
-    tap_du_lieu = TapDuLieuPhanLoaiMmotu(
+    tap_du_lieu = TapDuLieuPhanLoaiVinmec(
         [{"image_path": str(duong_dan), "label": 0, "image_id": "synthetic"}], kich_thuoc_anh=256
     )
     assert torch.equal(tensor_phan_loai(anh)[0], tap_du_lieu[0]["image"])

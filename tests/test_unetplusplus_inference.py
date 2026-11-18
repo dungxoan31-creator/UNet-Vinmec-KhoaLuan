@@ -21,7 +21,7 @@ def test_unetplusplus_manifest_selects_architecture_and_grayscale_normalization(
         input_normalization={"mean": 0.449, "std": 0.226},
     )
 
-    assert engine.architecture_name == "U-Net++ (ResNet34 ImageNet)"
+    assert engine.ten_kien_truc == "U-Net++ (ResNet34 ImageNet)"
     diem_anh = torch.tensor([[[[0.449, 0.675]]]])
     torch.testing.assert_close(engine.chuan_bi_dau_vao_mo_hinh(diem_anh), torch.tensor([[[[0.0, 1.0]]]]))
 
@@ -43,7 +43,7 @@ def test_horizontal_flip_tta_unflips_and_averages_probabilities(monkeypatch):
     mo_hinh = SequentialLogitModel()
     monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: mo_hinh)
     engine = InferenceEngine(device="cpu", architecture="unetplusplus_resnet34", horizontal_flip_tta=True)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     probabilities = engine.forward_probabilities(torch.zeros((1, 1, 1, 2)))
 
@@ -68,7 +68,7 @@ def test_horizontal_flip_tta_defaults_off(monkeypatch):
     mo_hinh = CaptureModel()
     monkeypatch.setattr(smp, "UnetPlusPlus", lambda **_kwargs: mo_hinh)
     engine = InferenceEngine(device="cpu", architecture="unetplusplus_resnet34")
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
     engine.forward_probabilities(torch.zeros((1, 1, 1, 2)))
 
     assert mo_hinh.calls == 1

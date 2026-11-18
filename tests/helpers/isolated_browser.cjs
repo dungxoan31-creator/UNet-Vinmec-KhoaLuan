@@ -56,7 +56,7 @@ async function assertListenerStopped(port) {
   throw new Error('Isolated server listener may still be active; runtime data was retained.');
 }
 
-function removeRuntime(runtime) {
+function goMoiTruongChay(runtime) {
   fs.rmSync(runtime, {
     recursive: true,
     force: true,
@@ -139,7 +139,7 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
         try {
           await stopChild(child);
           await assertListenerStopped(port);
-          removeRuntime(runtime);
+          goMoiTruongChay(runtime);
         } catch (error) { cleanupErrors.push(error); }
         if (cleanupErrors.length === 1) throw cleanupErrors[0];
         if (cleanupErrors.length > 1) {
@@ -153,7 +153,7 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
     try {
       await stopChild(child);
       await assertListenerStopped(port);
-      removeRuntime(runtime);
+      goMoiTruongChay(runtime);
     } catch (cleanupError) {
       cleanupErrors.push(cleanupError);
     }

@@ -149,19 +149,19 @@ async function main() {
 
     await installGoogleIdentityStub(page, server.base, 'doctor');
     await page.goto(server.base + '/#login');
-    assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'),
-      '/static/assets/brand/vinmec-logo.png?v=20261029-vinmec-tab', 'Browser tab must use the current supplied VINMEC logo.');
-    const faviconResponse = await page.request.get(server.base + '/static/assets/brand/vinmec-logo.png?v=20261029-vinmec-tab');
+    const faviconHref = await page.locator('link[rel="icon"]').getAttribute('href');
+    assert.equal(faviconHref, '/static/assets/brand/vinmec-favicon.svg?v=20261114',
+      'Browser tab must use the current VINMEC favicon.');
+    const faviconResponse = await page.request.get(server.base + faviconHref);
     assert.equal(faviconResponse.status(), 200, 'VINMEC favicon must be served by the application.');
-    assert.match(faviconResponse.headers()['content-type'], /image\/png/i);
-    const faviconRaster = await page.evaluate(async src => {
+    assert.match(faviconResponse.headers()['content-type'], /image\/svg\+xml/i);
+    const faviconDecoded = await page.evaluate(async src => {
       const anh = new Image();
       anh.src = src;
       await anh.decode();
-      return { width: anh.naturalWidth, height: anh.naturalHeight, complete: anh.complete };
-    }, '/static/assets/brand/vinmec-logo.png?v=20261029-vinmec-tab');
-    assert.deepEqual(faviconRaster, { width: 1616, height: 973, complete: true },
-      'the supplied VINMEC logo must decode unchanged as the browser tab icon source');
+      return anh.complete && anh.naturalWidth > 0 && anh.naturalHeight > 0;
+    }, faviconHref);
+    assert.equal(faviconDecoded, true, 'the VINMEC favicon must decode as the browser tab icon');
     const loginLogo = page.locator('.auth-aside .vinmec-logo');
     await loginLogo.waitFor();
     assert.equal(await loginLogo.getAttribute('alt'), 'Vinmec International Hospital');
@@ -202,8 +202,13 @@ async function main() {
     await page.locator('[data-select="0"]').waitFor();
     await captureResponsive(page, evidenceDir, 'intake', { shell: true });
     await page.setViewportSize({ width: 1440, height: 1000 });
+    const caseCreateResponsePromise = page.waitForResponse(phanHoi =>
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases',
+    );
     await page.locator('[data-select="0"]').click();
-    await page.locator('[name=study-date]').fill('2026-10-29T09:00');
+    // The visit is created when the patient is opened; its study date is then fixed (intake.js createVisit).
+    await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent !== 'Đang cấp…');
+    assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(
@@ -214,21 +219,20 @@ async function main() {
     assert.equal(await page.locator('[name=reason]').isDisabled(), true,
       'Synthetic-only intake must not accept free-text clinical indication.');
 
-    const caseCreateResponsePromise = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases',
-    );
     const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
     );
+    // Keep an earlier failure visible instead of crashing on this pending wait when the browser closes.
+    firstInferenceResponsePromise.catch(() => {});
     await page.locator('#startSegmentationBtn').click();
     const caseCreateResponse = await caseCreateResponsePromise;
     assert.equal(caseCreateResponse.status(), 200, await caseCreateResponse.text());
-    assert.equal(caseCreateResponse.request().postDataJSON().patient_id, null);
+    assert.equal(caseCreateResponse.request().postDataJSON().patient_id ?? null, null, 'intake must not send a patient ID');
     assert.equal(caseCreateResponse.request().postDataJSON().patient_directory_id, null);
     assert.equal(caseCreateResponse.request().postDataJSON().clinical_notes, null);
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
-      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(await firstInferenceResponse.text())) {
+      firstInferenceResponse.headers()['x-model-unavailability-reason']) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
@@ -260,15 +264,19 @@ async function main() {
       });
       const evidence = {
         status: 'BLOCKED',
-        blocker: 'Inference returned HTTP 503 with a generic checkpoint-unavailable/hash-mismatch message. Independent readiness review found the checkpoint file hash matches, but the selected manifest is candidate-only and lacks the independent-test and clinician evidence required for serving.',
+        blocker: 'Inference returned HTTP 503 from the serving gate: the selected manifest is candidate-only and lacks the independent-test and clinician evidence required for serving.',
         apiStatus: firstInferenceResponse.status(),
+        unavailabilityReason: firstInferenceResponse.headers()['x-model-unavailability-reason'],
         ui: blockedUi,
         pageErrors,
         scope: 'synthetic-only disposable browser, server, and SQLite runtime; login, responsive intake, and isolated case creation executed',
       };
       assert.deepEqual(blockedUi.predictionIds, [], 'A blocked inference must not expose stale prediction IDs on the intake draft.');
-      assert.match(blockedUi.visibleError, /Phân tích AI tạm thời không khả dụng/i,
-        'The physician must receive a plain-language explanation when inference is unavailable.');
+      assert.match(blockedUi.visibleError,
+        ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(evidence.unavailabilityReason)
+          ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
+          : /Phân tích AI tạm thời không khả dụng/i,
+        `The physician must receive a plain-language explanation when inference is unavailable; saw: ${blockedUi.visibleError}`);
       assert.doesNotMatch(blockedUi.visibleError, /checkpoint|sha-256/i,
         'Internal model-loading details must not be shown as clinical workflow instructions.');
       assert.doesNotMatch(blockedUi.intakeStatus, /Sẵn sàng phân tích AI/i,
@@ -300,8 +308,9 @@ async function main() {
       await waitForAppState(page, snapshot => !snapshot.busy && snapshot.case?.images?.length === 2 &&
         snapshot.route === 'viewer',
       { timeout: 30000, message: 'manual fallback viewer reloaded the persisted case' });
-      await page.waitForFunction(async () => {
-        const { state } = await import('/static/app/state.js');
+      await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
+      await page.waitForFunction(() => {
+        const state = window.__ovaState;
         return state.case?.images?.length === 2 && state.case.images.every(anh =>
           anh.mask?.length === 262144 && anh.aiMask?.length === 262144);
       }, null, { timeout: 10000 });
@@ -342,8 +351,8 @@ async function main() {
       });
       assert.ok(manualFallbackState.studyId, 'Manual fallback must retain the isolated study reference.');
       assert.equal(manualFallbackState.patientId, null, 'The isolated fallback case must not gain a patient identity.');
-      assert.equal(manualFallbackState.manualReviewCapability, false,
-        'The test must observe the server capability that governs manual-review persistence.');
+      assert.equal(manualFallbackState.manualReviewCapability, true,
+        'The server must advertise manual-review persistence while AI is unavailable.');
       assert.deepEqual(manualFallbackState.images.map(anh => anh.side).sort(), ['L', 'R'],
         'Manual fallback must preserve the left/right image association.');
       assert.ok(manualFallbackState.images.every(anh => anh.predictionId === null &&
@@ -374,21 +383,57 @@ async function main() {
       const saveReviewButton = page.locator('[data-action="save-review"]');
       assert.equal(await saveReviewButton.isDisabled(), false,
         'The save action must be reachable after the synthetic bilateral images are reviewed.');
+      const manualSaveResponsePromise = page.waitForResponse(phanHoi =>
+        phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch',
+      { timeout: 30000 });
       await saveReviewButton.click();
-      await page.waitForFunction(() => document.body.innerText.includes('Mask vẽ tay được giữ thành bản nháp'),
-        null, { timeout: 5000 });
-      assert.deepEqual(manualReviewWrites, [],
-        'The explicit manual-review capability gate must prevent unsupported review writes.');
+      const manualSaveResponse = await manualSaveResponsePromise;
+      assert.equal(manualSaveResponse.status(), 200, await manualSaveResponse.text());
+      const savedBody = manualSaveResponse.request().postDataJSON();
+      assert.ok(savedBody.reviews.every(row => row.prediction_id === null && row.doctor_action === 'MODIFIED'),
+        'Manual review must be submitted without a prediction and never as an accepted AI result.');
+      await waitForAppState(page, snapshot => !snapshot.busy && snapshot.dirty === false,
+        { timeout: 15000, message: 'manual review save settled clean' });
+      // Reload from the server: persistence is proven by the stored record, not browser state.
+      const persisted = await page.evaluate(async (studyId) => {
+        const { request } = await import('/static/app/api.js');
+        const study = await request('/api/cases/' + studyId);
+        return {
+          status: study.status,
+          revision: study.review_revision,
+          images: study.images.map(anh => ({
+            imageId: anh.image_id,
+            side: anh.laterality,
+            predictionId: anh.review?.prediction_id ?? null,
+            resultSource: anh.review?.result_source ?? null,
+            reviewStatus: anh.review?.review_status ?? null,
+            doctorId: anh.review?.doctor_id ?? null,
+            masked: Array.isArray(anh.review?.verified_mask_rle?.counts) &&
+              anh.review.verified_mask_rle.counts.length > 1,
+          })),
+        };
+      }, manualFallbackState.studyId);
+      // Uploads also advance review_revision, so compare against what the save claimed.
+      assert.equal(persisted.revision, savedBody.expected_revision + 1,
+        'The manual save must advance the server review revision exactly once.');
+      assert.equal(persisted.status, 'REVIEWED', 'A completed manual review of both sides must mark the case reviewed.');
+      assert.ok(persisted.images.every(anh => anh.predictionId === null && anh.resultSource === 'MANUAL' &&
+        anh.reviewStatus === 'COMPLETED' && anh.doctorId),
+      'Reloaded reviews must be manual, completed, attributed, and carry no AI prediction.');
+      const persistedRight = persisted.images.find(anh => anh.side === 'R');
+      const persistedLeft = persisted.images.find(anh => anh.side === 'L');
+      assert.equal(persistedRight.masked, true, 'The brushed right-side mask must persist.');
+      assert.equal(persistedLeft.masked, false, 'The untouched left side must persist as an explicitly empty mask.');
       const manualFallbackEvidence = {
-        status: 'BLOCKED_MANUAL_REVIEW_PERSISTENCE_UNAVAILABLE',
+        status: 'MANUAL_REVIEW_PERSISTED',
         blocker: evidence.blocker,
-        fallback: 'Viewer opened and both synthetic sides were reviewed; brush changed a local draft mask only.',
+        fallback: 'AI gated; both synthetic sides reviewed manually, right side brushed, saved and reloaded from server.',
         initialState: manualFallbackState,
         afterBrush: editedManualMask,
-        manualReviewCapability: false,
-        saveMessage: 'Mask vẽ tay được giữ thành bản nháp; the API requires prediction_id and no manual review write is available.',
+        manualReviewCapability: true,
+        saveStatus: manualSaveResponse.status(),
         reviewApiWrites: manualReviewWrites,
-        persistence: 'Blocked by the server capability gate; no review or report was saved.',
+        persisted,
         pageErrors,
         scope: 'synthetic-only disposable browser, server, and SQLite runtime; no patient data or clinical inference',
       };
@@ -397,6 +442,8 @@ async function main() {
       await page.screenshot({ path: path.join(evidenceDir, 'doctor-workflow-manual-fallback.png'), fullPage: true });
       assert.deepEqual(pageErrors, [], 'Manual fallback must not cause browser exceptions.');
       console.log(JSON.stringify(manualFallbackEvidence));
+      // Manual persistence above is verified; the AI-assisted journey below never ran.
+      process.exitCode = 77; // BLOCKED by the model serving gate: not a PASS, not a code defect.
       return;
     }
     await page.waitForFunction(() => location.hash.startsWith('#viewer/'), null, { timeout: 120000 });
@@ -515,8 +562,9 @@ async function main() {
     await page.waitForFunction(() => window.__printCalls === 1);
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
     const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
-    assert.equal(pdfPages, 4,
-      `Expected one RUO summary page, one evidence page per image, and one provenance page, got ${pdfPages}.`);
+    // Print uses the Vinmec form (#vinmecPage), styled as a one-page A4 report in report-preview.css.
+    assert.equal(pdfPages, 1,
+      `The Vinmec report must print on one A4 page; got ${pdfPages} (conclusion overflows to the next page).`);
 
     const doctorPages = ['cases', `case/${initialCase.studyId}`, 'profile', 'preferences', 'notifications', 'help'];
     for (const route of doctorPages) {

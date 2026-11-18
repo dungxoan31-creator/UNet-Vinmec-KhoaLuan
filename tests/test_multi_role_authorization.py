@@ -19,8 +19,8 @@ from backend.db.database import (
     UserRoleGrantModel,
 )
 from backend.schemas.schemas import UserProfile
-from backend.services.facility_service import kiem_tra_truy_cap_co_so, is_global_admin
-from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
+from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
+from backend.services.facility_service import is_global_admin, kiem_tra_truy_cap_co_so
 from backend.services.user_roles import roles_for
 
 
@@ -87,9 +87,11 @@ def role_engine():
     engine.dispose()
 
 
-def test_dual_role_global_admin_and_scoped_doctor(role_engine):
+@pytest.mark.parametrize("workplace", [None, "FAC-ROLE-A"])
+def test_dual_role_global_admin_and_scoped_doctor(role_engine, workplace):
     with Session(role_engine["engine"]) as db:
         admin = db.get(UserModel, role_engine["dual_admin_id"])
+        admin.facility_id = workplace
         doctor = db.get(UserModel, role_engine["scoped_doctor_id"])
         unknown = db.get(UserModel, role_engine["unknown_role_id"])
 
@@ -117,8 +119,10 @@ def test_dual_role_global_admin_and_scoped_doctor(role_engine):
         assert profile.roles == ["ADMIN", "DOCTOR"]
 
 
-def test_audit_records_effective_role_and_global_scope(role_engine):
+@pytest.mark.parametrize("workplace", [None, "FAC-ROLE-A"])
+def test_audit_records_effective_role_and_global_scope(role_engine, workplace):
     with Session(role_engine["engine"]) as db:
+        db.get(UserModel, role_engine["dual_admin_id"]).facility_id = workplace
         db.add_all(
             [
                 AuditLogModel(
@@ -161,13 +165,13 @@ def test_global_admin_dual_role_does_not_inherit_global_clinical_scope(role_engi
             assignee_id=None,
         )
 
+        yeu_cau_truy_cap_doc_ca_benh(db, admin, study)
         with pytest.raises(HTTPException) as denied:
-            yeu_cau_truy_cap_doc_ca_benh(db, admin, study)
+            require_case_edit_access(db, admin, study)
+        assert denied.value.status_code == 403
 
-        assert denied.value.status_code == 404
 
-
-def test_doctor_cannot_read_case_assigned_to_another_doctor(role_engine):
+def test_doctor_can_read_but_cannot_edit_another_physicians_case(role_engine):
     with Session(role_engine["engine"]) as db:
         doctor = db.get(UserModel, role_engine["scoped_doctor_id"])
         study = SimpleNamespace(
@@ -176,7 +180,7 @@ def test_doctor_cannot_read_case_assigned_to_another_doctor(role_engine):
             assignee_id="another-doctor-id",
         )
 
+        yeu_cau_truy_cap_doc_ca_benh(db, doctor, study)
         with pytest.raises(HTTPException) as denied:
-            yeu_cau_truy_cap_doc_ca_benh(db, doctor, study)
-
-        assert denied.value.status_code == 404
+            require_case_edit_access(db, doctor, study)
+        assert denied.value.status_code == 403

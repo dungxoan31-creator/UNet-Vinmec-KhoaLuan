@@ -29,7 +29,7 @@ from backend.app import config
 from backend.db import database
 
 assert Path(config.DATA_DIR).resolve() == Path(r"{tmp_data_dir}").resolve(), f"DATA_DIR mismatch: {{config.DATA_DIR}}"
-assert Path(config.UPLOAD_DIR).resolve() == Path(r"{tmp_data_dir / 'uploads'}").resolve(), f"UPLOAD_DIR mismatch: {{config.UPLOAD_DIR}}"
+assert Path(config.UPLOAD_DIR).resolve() == Path(r"{tmp_data_dir / "uploads"}").resolve(), f"UPLOAD_DIR mismatch: {{config.UPLOAD_DIR}}"
 assert Path(database.DB_PATH).resolve() == Path(r"{tmp_db_path}").resolve(), f"DB_PATH mismatch: {{database.DB_PATH}}"
 
 database.init_db()
@@ -60,6 +60,46 @@ print("ENV_TEST_SUCCESS")
         assert root_db.stat().st_mtime == root_db_mtime_before, "Root DB was touched by isolated runtime process!"
 
 
+def test_default_paths_point_to_single_web_database():
+    """Without env overrides, backend paths resolve to the one operational web DB (no other fallback)."""
+    web_dir = GOC_DU_AN / "data" / "demo_workspace"
+    script = f"""
+from pathlib import Path
+from backend.db import database
+from backend.app import config
+from backend.services.backup_service import BackupService
+assert Path(database.DB_PATH).resolve() == Path(r"{web_dir / "ovarian_ai.db"}").resolve(), database.DB_PATH
+assert database.DATABASE_URL.startswith("sqlite:///"), database.DATABASE_URL
+assert Path(config.DATA_DIR).resolve() == Path(r"{web_dir}").resolve(), config.DATA_DIR
+svc = BackupService(backup_dir=r"{GOC_DU_AN / "backups"}")
+assert Path(svc.db_path).resolve() == Path(database.DB_PATH).resolve(), svc.db_path
+assert Path(svc.data_dir).resolve() == Path(r"{web_dir}").resolve(), svc.data_dir
+print("DEFAULT_PATHS_OK")
+"""
+    env = {k: v for k, v in os.environ.items() if k not in {"APP_DB_PATH", "APP_DATA_DIR", "DATABASE_URL"}}
+    env["PYTHONPATH"] = str(GOC_DU_AN)
+    proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "DEFAULT_PATHS_OK" in proc.stdout
+
+
+def test_serve_launcher_has_no_secondary_database_fallback():
+    source = (GOC_DU_AN / "scripts" / "serve.py").read_text(encoding="utf-8")
+    assert "root_data" not in source
+    assert '"data", "demo_workspace"' in source
+
+
+def test_serve_launcher_startup_timeout_configuration():
+    source = (GOC_DU_AN / "scripts" / "serve.py").read_text(encoding="utf-8")
+    assert "APP_SERVER_STARTUP_TIMEOUT" in source
+    assert '"90.0"' in source
+    assert "timeout=2.0" in source
+
+    launch_source = (GOC_DU_AN / "scripts" / "launch.py").read_text(encoding="utf-8")
+    assert "APP_SERVER_STARTUP_TIMEOUT" in launch_source
+    assert '"90.0"' in launch_source
+
+
 def test_health_reports_model_ready_and_capabilities():
     """Assert /api/health reports model_ready, checkpoint_sha256, and system capabilities."""
     from backend.app.main import app
@@ -80,7 +120,7 @@ def test_health_reports_model_ready_and_capabilities():
     assert caps["research_review"] is True
     assert caps["research_export"] is False
     assert isinstance(caps["hitl_events"], bool)
-    assert caps["manual_review"] is False
+    assert caps["manual_review"] is True
     assert caps["remote_lease"] is True
     assert caps["case_leases"] is True
 
@@ -93,7 +133,7 @@ def test_health_does_not_claim_model_ready_when_unloaded(monkeypatch):
     primary = model_registry.lay_bo_chuyen_doi_chinh()
     monkeypatch.setattr(primary, "is_loaded", False)
     if hasattr(primary, "engine"):
-        monkeypatch.setattr(primary.engine, "is_model_ready", False)
+        monkeypatch.setattr(primary.engine, "la_mo_hinh_san_sang", False)
 
     client = TestClient(app)
     phan_hoi = client.get("/api/health")
@@ -102,6 +142,20 @@ def test_health_does_not_claim_model_ready_when_unloaded(monkeypatch):
 
     assert data["model_ready"] is False
     assert data["checkpoint_sha256"] is None
+
+
+def test_candidate_model_is_not_blocked_by_validation_evidence(monkeypatch):
+    """Validation evidence is no longer a serving gate; only load failure blocks AI."""
+    from backend.app import config
+    from backend.app.routers.health import health_check
+
+    primary = config.model_registry.lay_bo_chuyen_doi_chinh()
+    monkeypatch.setattr(config, "MODEL_SELECTION", {"candidate_only": True})
+    if primary.is_loaded:
+        assert config.model_unavailability_reason() is None
+    monkeypatch.setattr(primary, "is_loaded", False)
+    assert config.model_unavailability_reason() == "CHECKPOINT_UNAVAILABLE"
+    assert health_check()["model_unavailability_reason"] == "CHECKPOINT_UNAVAILABLE"
 
 
 def test_missing_secret_fails_actionably(tmp_path):
@@ -113,7 +167,17 @@ def test_missing_secret_fails_actionably(tmp_path):
     env["APP_ADMIN_PASSWORD"] = "admin-pass"
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -135,7 +199,17 @@ def test_launcher_requires_patient_id_hmac_secret(tmp_path, patient_secret):
         env["APP_PATIENT_PID_HMAC_SECRET"] = patient_secret
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -156,7 +230,17 @@ def test_check_only_fails_on_missing_checkpoint(tmp_path):
     env["CHECKPOINT_PATH"] = str(tmp_path / "non_existent.pth")
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -176,7 +260,17 @@ def test_launch_uses_configured_runtime(tmp_path):
     env.pop("APP_SYNTHETIC_DEMO_MODE", None)
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -200,7 +294,17 @@ def test_launcher_distinguishes_synthetic_mode_requested_from_runtime_validation
     env["APP_SYNTHETIC_DEMO_MODE"] = "true"
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -229,7 +333,17 @@ def test_launcher_preflight_verifies_selected_manifest_checkpoint(tmp_path):
     env["MODEL_SELECTION_MANIFEST"] = str(manifest_path)
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path / "runtime")],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path / "runtime"),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -254,7 +368,17 @@ def test_launcher_preflight_rejects_manifest_checkpoint_hash_mismatch(tmp_path):
     env["MODEL_SELECTION_MANIFEST"] = str(manifest_path)
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path / "runtime")],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path / "runtime"),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -279,7 +403,17 @@ def test_no_secrets_in_logs(tmp_path):
     env["APP_ADMIN_PASSWORD"] = admin_pass
 
     proc = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script_path), "-CheckOnly", "-RuntimeDir", str(tmp_path)],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script_path),
+            "-CheckOnly",
+            "-RuntimeDir",
+            str(tmp_path),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -320,13 +454,15 @@ def test_demo_seed_omits_retired_corrections_and_uses_supported_roles(tmp_path):
 
     with sqlite3.connect(data_dir / "ovarian_ai.db") as connection:
         roles = {row[0] for row in connection.execute("SELECT DISTINCT role FROM users")}
-        correction_count = connection.execute("SELECT COUNT(*) FROM correction_requests").fetchone()[0]
+        correction_tables = connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'correction_requests'"
+        ).fetchone()[0]
         correction_notifications = connection.execute(
             "SELECT COUNT(*) FROM notifications WHERE event_type = 'CORRECTION_REQUESTED'"
         ).fetchone()[0]
 
     assert roles <= {"DOCTOR", "ADMIN"}
-    assert correction_count == 0
+    assert correction_tables == 0
     assert correction_notifications == 0
 
 
@@ -652,4 +788,3 @@ Write-Output 'WR013_RESTORATION_PASS'
     assert "WR013_EXPECTED_PREFLIGHT_FAILURE" in output
     assert "RuntimeError: WR013 injected preflight failure" in output
     assert "WR013_RESTORATION_PASS" in output
-

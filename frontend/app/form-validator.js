@@ -9,8 +9,10 @@ export function validatePid(pid, { existingPids = [], currentPid = null } = {}) 
   if (!str) {
     return { valid: false, error: "Mã PID không được để trống." };
   }
-  if (!/^[0-9]{9}$/.test(str)) {
-    return { valid: false, error: "Mã PID bắt buộc gồm đúng 9 chữ số." };
+  const isNineDigits = /^[0-9]{9}$/.test(str);
+  const isPidFormat = /^PID-[A-Za-z0-9]+-[A-Za-z0-9]+$/.test(str);
+  if (!isNineDigits && !isPidFormat) {
+    return { valid: false, error: "Mã PID bắt buộc theo định dạng PID-{...}-{...} (hoặc 9 chữ số)." };
   }
   if (existingPids.includes(str) && str !== currentPid) {
     return { valid: false, error: "Mã PID này đã tồn tại trong danh sách." };
@@ -87,7 +89,7 @@ export function validateHometown(hometown) {
 export function validateStudyDate(dateStr) {
   const str = String(dateStr ?? "").trim();
   if (!str) {
-    return { valid: false, error: "Ngày giờ khảo sát không được để trống." };
+    return { valid: false, error: "Ngày giờ khám không được để trống." };
   }
   const timestamp = Date.parse(str);
   if (Number.isNaN(timestamp)) {

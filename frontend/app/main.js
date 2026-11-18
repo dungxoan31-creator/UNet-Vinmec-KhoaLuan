@@ -1,13 +1,13 @@
 import { applyBrandIdentity } from "./branding.js";
 applyBrandIdentity();
 import { restoreSession, sessionMonitor } from "./auth.js?v=20261113-google-button";
-import { bindGlobal, navigate } from "./navigation.js?v=20261113-menu-cleanup";
+import { bindGlobal, navigate } from "./navigation.js?v=20261114-admin-sidebar";
 import { nextCase } from "./workflow.js";
 import { currentViewer } from "./viewer.js";
 window.addEventListener("ova:next-case", (e) => nextCase(e.detail));
 import { state } from "./state.js";
 import { request } from "./api.js";
-import { updateEnvironmentNotices } from "./environment-notices.js";
+import { updateEnvironmentNotices } from "./environment-notices.js?v=20261113-environment-check-v2";
 document.querySelector(".skip-link").addEventListener("click", (e) => {
   e.preventDefault();
   document.querySelector("#main")?.focus();
@@ -20,14 +20,17 @@ window.addEventListener("online", () => {
     currentViewer()?.retryPendingReview?.();
 });
 bindGlobal();
+updateEnvironmentNotices(true);
 try {
-  const health = await request("/api/health");
+  const health = await request("/api/health", { signal: null, timeoutMs: 5000 });
   if (health?.capabilities) {
     state.capabilities = { ...state.capabilities, ...health.capabilities };
   }
   updateEnvironmentNotices();
 } catch {
-  // offline or unauthenticated fallback
+  // Keep safety gates closed, but end the pending notice on failure or timeout.
+} finally {
+  updateEnvironmentNotices();
 }
 await restoreSession();
 updateEnvironmentNotices();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { floodFill, components, cleanMask } from "../frontend/app/mask-tools.js";
+import { floodFill, components, donDepMatNa } from "../frontend/app/mask-tools.js";
 
 test("floodFill fills enclosed region without leaking", () => {
   const matNa = new Uint8Array(512 * 512);

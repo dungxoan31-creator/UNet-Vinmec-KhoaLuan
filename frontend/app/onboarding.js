@@ -52,7 +52,7 @@ export function startTour() {
             ],
             [
               "Truy vết và vận hành",
-              "Audit Trail chỉ ghi thêm. Kiểm tra sức khỏe hệ thống và bản sao lưu metadata.",
+              "Audit Trail chỉ ghi thêm. Theo dõi truy vết và kiểm toán hoạt động hệ thống.",
             ],
           ]
       : []),

@@ -1,0 +1,53 @@
+{
+  "architecture": "U-Net++ (Segmentation Models PyTorch) + ResNet34 ImageNet encoder + scSE attention",
+  "seed": 42,
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "batch_size": 2,
+  "gradient_accumulation_steps": 2,
+  "epochs_requested": 15,
+  "epochs_completed": 15,
+  "learning_rate": 0.00015,
+  "optimizer": "AdamW(weight_decay=1e-5)",
+  "scheduler": "CosineAnnealingLR(eta_min=1e-6)",
+  "loss": "0.5 BCEWithLogits + 0.5 SoftDice",
+  "loss_function": "0.5 BCEWithLogits + 0.5 SoftDice",
+  "input": "Grayscale CLAHE Letterbox 512x512, scaled to [0,1], then grayscale ImageNet normalization",
+  "gray_normalization": {
+    "mean": 0.449,
+    "std": 0.226
+  },
+  "threshold": 0.4,
+  "split_dir": "E:\\UNet-Vinmec-KhoaLuan\\ai_training\\splits\\full_cohort_overfit_2026-11-08",
+  "train_count": 1604,
+  "validation_count": 103,
+  "best_epoch": 15,
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\unetplusplus_resnet34_scse_overfit\\unetplusplus_resnet34_scse_best.pth",
+  "best_checkpoint_sha256": "85a16955b960d695063b8c9ecc3590c5c4754e4761b6193030d71884abb2979c",
+  "duration_seconds": 6153.68,
+  "train_metrics_at_best_epoch": {
+    "epoch": 15,
+    "train_loss": 0.04500210005093245,
+    "train_dice": 0.9481301878873919,
+    "val_loss": 0.05706983012626472,
+    "val_dice": 0.9360351513311701,
+    "val_iou": 0.8955978678846822,
+    "specific_samples": {
+      "91.JPG": 0.9595791101455688,
+      "1221.JPG": 0.951671302318573,
+      "531.JPG": 0.9618753790855408,
+      "1091.JPG": 0.9693183898925781,
+      "1291.JPG": 0.9882254600524902,
+      "1321.JPG": 0.9431144595146179,
+      "461.JPG": 0.9259573817253113,
+      "151.JPG": 0.9522096514701843,
+      "221.JPG": 0.9113627076148987,
+      "1331.JPG": 0.9762074947357178,
+      "1251.JPG": 0.9748840928077698,
+      "1.JPG": 0.9459575414657593,
+      "888.JPG": 0.4478569030761719
+    },
+    "is_best": true,
+    "seconds": 328.1
+  }
+}

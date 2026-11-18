@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, "..");
+const thuMucGoc = path.resolve(__dirname, "..");
 
 test("study patient_id resolution logic assigns null for empty/whitespace PID and keeps custom PID", async () => {
   const uploadModule = await import("../frontend/app/upload.js");
@@ -21,7 +21,7 @@ test("study patient_id resolution logic assigns null for empty/whitespace PID an
 });
 
 test("frontend/app/upload.js does not synthesize BN-* or UUID patient_id", () => {
-  const uploadCode = fs.readFileSync(path.join(rootDir, "frontend/app/upload.js"), "utf8");
+  const uploadCode = fs.readFileSync(path.join(thuMucGoc, "frontend/app/upload.js"), "utf8");
 
   assert.equal(
     uploadCode.includes('"BN-" +'),
@@ -40,8 +40,8 @@ test("frontend/app/upload.js does not synthesize BN-* or UUID patient_id", () =>
   );
 });
 
-test("frontend/app/intake.js has no manual PID field and labels the anonymous research path", () => {
-  const intakeCode = fs.readFileSync(path.join(rootDir, "frontend/app/intake.js"), "utf8");
+test("frontend/app/intake.js has no manual PID field and no anonymous study button", () => {
+  const intakeCode = fs.readFileSync(path.join(thuMucGoc, "frontend/app/intake.js"), "utf8");
 
   assert.equal(
     intakeCode.includes("BN-XXXX"),
@@ -50,8 +50,13 @@ test("frontend/app/intake.js has no manual PID field and labels the anonymous re
   );
   assert.equal(/name=["']pid["']/.test(intakeCode), false, "intake must not require a manual source PID field");
   assert.equal(
-    intakeCode.includes('button("Khảo sát không định danh", "anonymous-study", "primary")'),
-    true,
-    "intake should provide an explicit anonymous research-case path"
+    intakeCode.includes("anonymous-study"),
+    false,
+    "intake should not contain anonymous-study button"
+  );
+  assert.equal(
+    intakeCode.includes("Khảo sát không định danh"),
+    false,
+    "intake should not contain 'Khảo sát không định danh' text"
   );
 });

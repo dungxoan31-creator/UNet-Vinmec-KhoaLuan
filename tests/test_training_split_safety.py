@@ -7,7 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ai_training.train_baseline_unet import kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen, kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
+from ai_training.train_baseline_unet import (
+    kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen,
+    kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen,
+)
 from tests.patient_split_fixture import gan_kem_bang_chung_dinh_danh_nguon
 
 
@@ -28,14 +31,16 @@ def _write_splits(root, danh_sach_ma_benh_nhan, manifest, image_hashes=None):
             duong_dan_mat_na.parent.mkdir(parents=True, exist_ok=True)
             duong_dan_anh.write_bytes(byte_anh)
             assert cv2.imwrite(str(duong_dan_mat_na), np.zeros((24, 32), dtype=np.uint8))
-            rows.append({
-                "patient_id": ma_benh_nhan,
-                "case_id": f"{split}-{index}",
-                "image_path": str(duong_dan_anh),
-                "mask_path": str(duong_dan_mat_na),
-                "image_sha256": hashlib.sha256(byte_anh).hexdigest(),
-                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
-            })
+            rows.append(
+                {
+                    "patient_id": ma_benh_nhan,
+                    "case_id": f"{split}-{index}",
+                    "image_path": str(duong_dan_anh),
+                    "mask_path": str(duong_dan_mat_na),
+                    "image_sha256": hashlib.sha256(byte_anh).hexdigest(),
+                    "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
+                }
+            )
         pd.DataFrame(rows).to_csv(root / f"{split}.csv", index=False)
     manifest = dict(manifest)
     if manifest.get("patient_ids_verified") is True:
@@ -133,21 +138,25 @@ def test_baseline_rejects_source_image_mask_shape_mismatch_before_output(tmp_pat
         mat_na = np.zeros((12, 16) if split == "train" else anh.shape, dtype=np.uint8)
         assert cv2.imwrite(str(duong_dan_anh), anh)
         assert cv2.imwrite(str(duong_dan_mat_na), mat_na)
-        rows_by_split[split] = [{
-            "case_id": split,
-            "patient_id": f"patient-{split}",
-            "image_path": str(duong_dan_anh),
-            "mask_path": str(duong_dan_mat_na),
-            "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
+        rows_by_split[split] = [
+            {
+                "case_id": split,
+                "patient_id": f"patient-{split}",
+                "image_path": str(duong_dan_anh),
+                "mask_path": str(duong_dan_mat_na),
+                "image_sha256": hashlib.sha256(duong_dan_anh.read_bytes()).hexdigest(),
                 "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
-        }]
+            }
+        ]
         pd.DataFrame(rows_by_split[split]).to_csv(splits / f"{split}.csv", index=False)
     (splits / "manifest.json").write_text(
-        json.dumps({
-            "patient_ids_verified": True,
-            "source_patient_identity_verified": True,
-            "split_counts": {split: 1 for split in rows_by_split},
-        }),
+        json.dumps(
+            {
+                "patient_ids_verified": True,
+                "source_patient_identity_verified": True,
+                "split_counts": {split: 1 for split in rows_by_split},
+            }
+        ),
         encoding="utf-8",
     )
     gan_kem_bang_chung_dinh_danh_nguon(splits)
@@ -471,14 +480,16 @@ def test_verified_split_rejects_image_hash_metadata_mismatch(tmp_path):
         duong_dan_mat_na = tmp_path / f"{split}-mask.bin"
         duong_dan_mat_na.write_bytes(b"mask")
         pd.DataFrame(
-            [{
-                "case_id": split,
-                "patient_id": f"patient-{split}",
-                "image_path": str(shared_image),
-                "mask_path": str(duong_dan_mat_na),
-                "image_sha256": ma_bam_anh,
-                "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
-            }]
+            [
+                {
+                    "case_id": split,
+                    "patient_id": f"patient-{split}",
+                    "image_path": str(shared_image),
+                    "mask_path": str(duong_dan_mat_na),
+                    "image_sha256": ma_bam_anh,
+                    "mask_sha256": hashlib.sha256(duong_dan_mat_na.read_bytes()).hexdigest(),
+                }
+            ]
         ).to_csv(splits / f"{split}.csv", index=False)
     (splits / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     gan_kem_bang_chung_dinh_danh_nguon(splits)
@@ -566,12 +577,14 @@ def test_full_training_rejects_empty_legacy_split_before_reading_source_test(tmp
     for split in ("train", "val", "test"):
         (split_dir / f"{split}.csv").write_text("image_path,mask_path\n", encoding="utf-8")
     (split_dir / "manifest.json").write_text(
-        json.dumps({
-            "source_test_included_in_pool": True,
-            "split_level": "sample-level",
-            "source_patient_identity_verified": False,
-            "patient_level_independence_verified": False,
-        }),
+        json.dumps(
+            {
+                "source_test_included_in_pool": True,
+                "split_level": "sample-level",
+                "source_patient_identity_verified": False,
+                "patient_level_independence_verified": False,
+            }
+        ),
         encoding="utf-8",
     )
     output_dir = tmp_path / "training-output"
@@ -615,10 +628,7 @@ def test_full_training_reaches_model_build_for_image_level_split_without_patient
 
 
 def test_historical_307_manifest_does_not_claim_verified_patient_independence():
-    manifest_path = (
-        Path(__file__).resolve().parents[1]
-        / "ai_training/splits/de_cuong_split_manifest.json"
-    )
+    manifest_path = Path(__file__).resolve().parents[1] / "ai_training/splits/de_cuong_split_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     assert manifest["source_patient_identity_verified"] is False

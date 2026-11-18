@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../frontend/app/image-classification.js', import.meta.url),'utf8');
-const { classificationText, classificationNote } = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const { classificationText, classificationNote, autoAssessmentFill } = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 assert.match(classificationText(null), /chưa có kết quả/);
 assert.match(classificationText({status:'UNAVAILABLE'}), /không khả dụng/);
 const text = classificationText({status:'ABSTAIN',probabilities:{simple_cyst:.4,normal_ovary:.35,teratoma:.25}});
@@ -17,3 +17,14 @@ assert.match(note, /AI \(RUO, chưa xác nhận\)/);
 assert.equal(classificationNote(predicted, note), note);
 assert.equal(classificationNote({ ...predicted, status:'ABSTAIN' }), null);
 assert.equal(classificationNote({ ...predicted, suggested_label:'invented' }), null);
+const goiY = {suggested_iota:'Nang nhiều thùy', suggested_orads:'O-RADS 3', suggested_morphology_desc:'Nhiều vách',
+  suggested_notes:'Gợi ý AI (RUO, chưa xác nhận): U nang, kích thước 40x30 mm. O-RADS 3.\nMẫu mô tả.'};
+const empty = autoAssessmentFill(goiY, {iotaMorphology:'', morphology:'', notes:''});
+assert.equal('oradsScore' in empty.fill, false, 'bulk AI apply never fills O-RADS');
+assert.equal(empty.oradsReference, 'O-RADS 3');
+assert.doesNotMatch(empty.fill.notes, /O-RADS/, 'AI notes do not carry an O-RADS category');
+assert.match(empty.fill.notes, /^Gợi ý AI \(RUO, chưa xác nhận\)/);
+const edited = autoAssessmentFill(goiY, {iotaMorphology:'Khối u đặc', morphology:'', notes:'Bác sĩ ghi'});
+assert.deepEqual(Object.keys(edited.fill), ['morphology']);
+assert.deepEqual(edited.kept, ['iotaMorphology', 'notes'], 'physician-entered values are kept');
+console.log('PASS: AI auto-apply excludes O-RADS and never overwrites physician values');

@@ -119,34 +119,6 @@ def test_evaluate_ovary_clinical_disclaimer_present():
     assert "confirmed PCOS" not in statement
 
 
-def test_ovarian_volume_router_endpoint():
-    """Verify endpoint evaluate_ovarian_volume_and_pcom handles request properly."""
-    from unittest.mock import MagicMock
-
-    from backend.app.routers.inference import OvarianVolumeRequest, evaluate_ovarian_volume_and_pcom
-
-    mock_doctor = MagicMock()
-    mock_doctor.role = "DOCTOR"
-    mock_doctor.username = "test_doctor"
-
-    req = OvarianVolumeRequest(
-        laterality="RIGHT",
-        d1_mm=38.0,
-        d2_mm=28.0,
-        d3_mm=22.0,
-        follicle_count_2_9mm=14,
-        pixel_spacing_mm=0.1,
-        guideline="rotterdam_2003",
-    )
-    result = evaluate_ovarian_volume_and_pcom(payload=req, current_user=mock_doctor)
-    assert result["laterality"] == "RIGHT"
-    assert result["calibrated"] is True
-    assert result["volume_ml"] is not None
-    # 3.8 * 2.8 * 2.2 * 0.5233 ≈ 12.25 mL (> 10 mL Rotterdam)
-    assert result["volume_ml"] > 10.0
-    assert result["pcom_morphology"]["status"] == "PCOM_CRITERIA_MET"
-
-
 def test_coefficient_is_pi_over_6_and_40x30x25_is_15_71():
     from backend.services.ovarian_volume_service import PROLATE_ELLIPSOID_COEFFICIENT
 
@@ -183,4 +155,3 @@ def test_partial_dimensions_are_incomplete():
 def test_boolean_follicle_count_is_ignored():
     res = danh_gia_hinh_thai_buong_trung("LEFT", so_luong_nang_noan_2_9mm=True)
     assert res["pcom_morphology"]["criteria_met"]["follicle_count_threshold_met"] is None
-

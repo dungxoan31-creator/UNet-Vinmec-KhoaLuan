@@ -8,5 +8,27 @@ harness/plugins/**/*.md
 # Generated, state, and dependency trees
 .harness/state/
 node_modules/
-graphify-out/converted/
+graphify-out/
 .superpowers/
+.serena/
+.codex/
+
+# Stray copies of the repo (8 stale worktree snapshots; git marks them prunable). Grep hit each symbol ~8x.
+/UNet-Vinmec-KhoaLuan-worktrees/
+/codex-test-runtime/
+/Temp/
+
+# Historical plans/reports/audits and generated outputs (read by explicit path when a task names them)
+/plans/
+/reports/
+docs/archive/
+docs/superpowers/
+evaluation/archive/
+artifacts/audit_remediation_2026_10_28/
+tests/audit_artifacts/
+data/demo_split_output/
+data/demo_workspace/
+failures.txt
+*_failures.txt
+*.tmp.txt
+MASTER_PROMPT_DON_DEP_CSDL.md

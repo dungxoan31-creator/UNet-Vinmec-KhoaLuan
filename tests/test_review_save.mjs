@@ -99,6 +99,32 @@ const ack = body => ({ status: 'SUCCESS', study_id: body.study_id, review_revisi
   reviews: body.reviews.map(row => ({ image_id: row.image_id, prediction_id: row.prediction_id,
     doctor_action: row.doctor_action, review_id: 'review-' + row.image_id })) });
 
+test('offline server draft keeps its intent for reconnect retry', async () => {
+  navigator.onLine = false;
+  const result = await saveResearchReview({ draft: true });
+  assert.equal(result.status, 'offline');
+  assert.equal(state.pendingReview.draft, true);
+});
+
+test('manual and AI images save atomically through batch with a real server revision', async () => {
+  state.capabilities.manual_review = true;
+  state.case.images[0].prediction = null;
+  state.case.images[0].notes = 'Mô tả thủ công đã xem xét';
+  const writes = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    writes.push({ url, body });
+    return response(ack(body));
+  };
+  const result = await saveResearchReview();
+  assert.equal(result.status, 'saved');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].url, /\/api\/reviews\/batch$/);
+  assert.equal(writes[0].body.reviews[0].prediction_id, null);
+  assert.equal(writes[0].body.reviews[0].doctor_action, 'MODIFIED');
+  assert.equal(state.dirty, false);
+});
+
 test('unseen/offline gates do not POST, and failed save keeps dirty draft for idempotent retry', async () => {
   const payloads = [];
   globalThis.fetch = async (_url, options) => { payloads.push(JSON.parse(options.body)); return response({ detail: 'synthetic failure' }, 503); };
@@ -270,4 +296,26 @@ test('telemetry failure keeps its ACK retryable without repeating the committed 
   assert.equal(reviewWrites, 1,
     'Retrying telemetry must not send the already committed clinical review a second time.');
   assert.equal(flushCount, 3);
+});
+
+test('a failing HITL telemetry endpoint never blocks the clinical review save', async () => {
+  const writes = [];
+  Object.assign(tracker, {
+    getStudyId: () => 'study',
+    getSessionId: () => 'unsynced-session',
+    getWatermarks: () => [{ image_id: 'L', seq: 3 }],
+    flush: async () => { throw Error('telemetry 500'); },
+  });
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    writes.push({ url, body });
+    return response(ack(body));
+  };
+  const result = await saveResearchReview();
+  assert.equal(result.status, 'saved');
+  assert.equal(writes.length, 1);
+  assert.match(writes[0].url, /\/api\/reviews\/batch$/);
+  // An unsynced session would make the server 404 the whole batch; it must not be linked.
+  assert.equal(writes[0].body.hitl_session_id, undefined);
+  assert.equal(state.dirty, false);
 });

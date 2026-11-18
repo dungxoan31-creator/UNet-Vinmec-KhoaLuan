@@ -61,6 +61,7 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
     from sqlalchemy.orm import sessionmaker
 
     from backend.db import database
+
     legacy_engine = create_engine(
         f"sqlite:///{legacy_db_path}",
         connect_args={"check_same_thread": False, "timeout": 30},
@@ -85,10 +86,9 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
         assert "provenance_json" in pred_cols, "predictions missing provenance_json"
         cursor.execute("PRAGMA foreign_key_list(predictions);")
         prediction_fks = cursor.fetchall()
-        assert any(
-            row[2] == "images" and row[3] == "image_id" and row[4] == "id"
-            for row in prediction_fks
-        ), "legacy predictions table missing image foreign key"
+        assert any(row[2] == "images" and row[3] == "image_id" and row[4] == "id" for row in prediction_fks), (
+            "legacy predictions table missing image foreign key"
+        )
         conn.close()
 
         # Second migration pass (idempotent)
@@ -113,7 +113,6 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
         study = database.StudyModel(
             id=str(uuid.uuid4()),
             patient_id=benh_nhan.id,
-            study_code="LEGACY_STUDY",
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
@@ -144,6 +143,7 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
         db.close()
 
     from backend.app.routers.auth import create_access_token
+
     token = create_access_token({"sub": "doctor"})
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -181,7 +181,6 @@ def test_prediction_provenance_survives_restart(tmp_path):
         study = database.StudyModel(
             id=str(uuid.uuid4()),
             patient_id=benh_nhan.id,
-            study_code="PROV_STUDY",
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
@@ -230,6 +229,7 @@ def test_prediction_provenance_survives_restart(tmp_path):
         db.close()
 
     from backend.app.routers.auth import create_access_token
+
     token = create_access_token({"sub": "doctor"})
     headers = {"Authorization": f"Bearer {token}"}
 

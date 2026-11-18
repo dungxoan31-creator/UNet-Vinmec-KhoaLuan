@@ -50,10 +50,12 @@ def test_env(tmp_path, monkeypatch):
             email_verified=True,
         )
         db.add_all([nguoi_dung_quan_tri, nguoi_dung_bac_si])
-        db.add_all([
-            UserRoleGrantModel(user_id=ma_quan_tri_vien, role="ADMIN"),
-            UserRoleGrantModel(user_id=ma_bac_si, role="DOCTOR"),
-        ])
+        db.add_all(
+            [
+                UserRoleGrantModel(user_id=ma_quan_tri_vien, role="ADMIN"),
+                UserRoleGrantModel(user_id=ma_bac_si, role="DOCTOR"),
+            ]
+        )
         db.commit()
 
     def temporary_db():
@@ -68,8 +70,7 @@ def test_env(tmp_path, monkeypatch):
         + create_access_token({"sub": "admin_r3", "uid": ma_quan_tri_vien, "token_version": 1})
     }
     doctor_headers = {
-        "Authorization": "Bearer "
-        + create_access_token({"sub": "doctor_r3", "uid": ma_bac_si, "token_version": 1})
+        "Authorization": "Bearer " + create_access_token({"sub": "doctor_r3", "uid": ma_bac_si, "token_version": 1})
     }
 
     try:
@@ -134,6 +135,11 @@ def test_admin_provisioning_rejects_password_and_role_fields(test_env):
 def test_admin_creates_preprovisioned_doctor_without_password(test_env):
     client = test_env["client"]
     admin_headers = test_env["admin_headers"]
+    with Session(test_env["engine"]) as db:
+        db.get(FacilityModel, "FAC-DEFAULT-TEST").config = {
+            "departments": [{"id": "dep-ps", "name": "Khoa Phụ sản", "code": "PS"}],
+        }
+        db.commit()
 
     payload = {
         "email": "dr.new.specialist@example.test",
@@ -154,6 +160,120 @@ def test_admin_creates_preprovisioned_doctor_without_password(test_env):
         bac_si = db.get(UserModel, data["user_id"])
         assert bac_si.password_hash is None
         assert bac_si.email_verified is False
+
+
+def test_global_admin_updates_user_profile_and_facility(test_env):
+    env = test_env
+    with Session(env["engine"]) as db:
+        db.add(
+            FacilityModel(
+                id="FAC-EDIT",
+                facility_code="FAC-EDIT",
+                name="Cơ sở mới",
+                is_active=True,
+                config={"departments": [{"id": "dep-ps", "name": "Khoa Phụ sản", "code": "PS"}]},
+            )
+        )
+        db.commit()
+    response = env["client"].patch(
+        f"/api/admin/users/{env['doctor_id']}",
+        headers=env["admin_headers"],
+        json={"full_name": "Bác sĩ mới", "department": "Khoa Phụ sản", "facility_id": "FAC-EDIT"},
+    )
+    assert response.status_code == 200, response.text
+    with Session(env["engine"]) as db:
+        doctor = db.get(UserModel, env["doctor_id"])
+        assert (doctor.full_name, doctor.department, doctor.facility_id) == ("Bác sĩ mới", "Khoa Phụ sản", "FAC-EDIT")
+        assert doctor.token_version == 2
+        audit = db.query(AuditLogModel).filter_by(entity_id=doctor.id, action_type="ADMIN_USER_UPDATE").one()
+        assert audit.details["facility_id"] == "FAC-EDIT"
+
+
+@pytest.mark.parametrize("facility_id", [None, "", "UNKNOWN", "FAC-INACTIVE"])
+def test_user_facility_update_rejects_invalid_destination(test_env, facility_id):
+    env = test_env
+    with Session(env["engine"]) as db:
+        db.add(FacilityModel(id="FAC-INACTIVE", facility_code="FAC-INACTIVE", name="Inactive", is_active=False))
+        db.commit()
+    response = env["client"].patch(
+        f"/api/admin/users/{env['doctor_id']}",
+        headers=env["admin_headers"],
+        json={"department": "Should not persist", "facility_id": facility_id},
+    )
+    assert response.status_code == 422, response.text
+    with Session(env["engine"]) as db:
+        assert db.get(UserModel, env["doctor_id"]).department != "Should not persist"
+
+
+def test_global_admin_facility_affiliation_preserves_system_scope(test_env):
+    env = test_env
+    with Session(env["engine"]) as db:
+        db.add(FacilityModel(id="FAC-OTHER", facility_code="FAC-OTHER", name="Other facility", is_active=True))
+        db.get(UserModel, env["doctor_id"]).facility_id = "FAC-OTHER"
+        db.commit()
+    for facility_id in ("FAC-DEFAULT-TEST", None):
+        response = env["client"].patch(
+            f"/api/admin/users/{env['admin_id']}",
+            headers=env["admin_headers"],
+            json={"facility_id": facility_id},
+        )
+        assert response.status_code == 200, response.text
+        profile = env["client"].get("/api/auth/current-user", headers=env["admin_headers"])
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["facility_id"] == facility_id
+        assert profile.json()["is_global_admin"] is True
+        users = env["client"].get("/api/auth/users", headers=env["admin_headers"])
+        assert users.status_code == 200, users.text
+        assert {user["id"] for user in users.json()} == {env["admin_id"], env["doctor_id"]}
+        with Session(env["engine"]) as db:
+            admin = db.get(UserModel, env["admin_id"])
+            assert admin.token_version == 1
+            assert admin.is_global_admin is True
+
+
+@pytest.mark.parametrize("facility_id", ["UNKNOWN", "FAC-INACTIVE", ""])
+def test_global_admin_facility_rejects_invalid_destination(test_env, facility_id):
+    env = test_env
+    with Session(env["engine"]) as db:
+        db.add(FacilityModel(id="FAC-INACTIVE", facility_code="FAC-INACTIVE", name="Inactive", is_active=False))
+        db.commit()
+    response = env["client"].patch(
+        f"/api/admin/users/{env['admin_id']}",
+        headers=env["admin_headers"],
+        json={"facility_id": facility_id},
+    )
+    assert response.status_code == 422, response.text
+    with Session(env["engine"]) as db:
+        assert db.get(UserModel, env["admin_id"]).facility_id is None
+
+
+def test_facility_admin_cannot_manage_global_admin_at_same_workplace(test_env):
+    env = test_env
+    with Session(env["engine"]) as db:
+        db.get(UserModel, env["admin_id"]).facility_id = "FAC-DEFAULT-TEST"
+        db.add(
+            UserModel(
+                id="local-admin",
+                username="local-admin",
+                full_name="Local Admin",
+                role="ADMIN",
+                is_global_admin=False,
+                facility_id="FAC-DEFAULT-TEST",
+                is_active=True,
+                token_version=1,
+            )
+        )
+        db.commit()
+    headers = {
+        "Authorization": "Bearer "
+        + create_access_token({"sub": "local-admin", "uid": "local-admin", "token_version": 1})
+    }
+    users = env["client"].get("/api/auth/users", headers=headers)
+    assert users.status_code == 200, users.text
+    assert env["admin_id"] not in {user["id"] for user in users.json()}
+    for method, body in (("PATCH", {"full_name": "Unauthorized"}), ("DELETE", None)):
+        response = env["client"].request(method, f"/api/admin/users/{env['admin_id']}", headers=headers, json=body)
+        assert response.status_code == 404, response.text
 
 
 def test_user_update_api_fails_closed_for_role_and_facility_changes(test_env):
@@ -191,10 +311,14 @@ def test_user_update_api_fails_closed_for_role_and_facility_changes(test_env):
     with Session(env["engine"]) as db:
         bac_si = db.get(UserModel, env["doctor_id"])
         grants = db.query(UserRoleGrantModel).filter_by(user_id=bac_si.id).all()
-        role_updates = db.query(AuditLogModel).filter_by(
-            entity_id=bac_si.id,
-            action_type="ADMIN_USER_UPDATE",
-        ).count()
+        role_updates = (
+            db.query(AuditLogModel)
+            .filter_by(
+                entity_id=bac_si.id,
+                action_type="ADMIN_USER_UPDATE",
+            )
+            .count()
+        )
         assert bac_si.role == "DOCTOR"
         assert bac_si.facility_id == ma_co_so
         assert [grant.role for grant in grants] == ["DOCTOR"]
@@ -219,6 +343,23 @@ def test_admin_user_list_exposes_email_and_google_link_state_without_identity_se
     assert "google_subject" not in bac_si
 
 
+def test_doctor_cannot_change_facility(test_env):
+    with Session(test_env["engine"]) as db:
+        original_facility = db.get(UserModel, test_env["doctor_id"]).facility_id
+        db.add(FacilityModel(id="FAC-OTHER", facility_code="FAC-OTHER", name="Other facility", is_active=True))
+        db.commit()
+
+    response = test_env["client"].patch(
+        f"/api/admin/users/{test_env['doctor_id']}",
+        headers=test_env["doctor_headers"],
+        json={"facility_id": "FAC-OTHER"},
+    )
+
+    assert response.status_code == 403, response.text
+    with Session(test_env["engine"]) as db:
+        assert db.get(UserModel, test_env["doctor_id"]).facility_id == original_facility
+
+
 def test_non_admin_cannot_create_user_and_password_reset_route_is_removed(test_env):
     client = test_env["client"]
     doctor_headers = test_env["doctor_headers"]
@@ -238,10 +379,13 @@ def test_non_admin_cannot_create_user_and_password_reset_route_is_removed(test_e
     reset_path = f"/api/admin/users/{ma_bac_si}/reset-password"
     assert client.post(reset_path, headers=doctor_headers, json={}).status_code == 404
     assert client.post(reset_path, json={}).status_code == 404
-    assert client.post(
-        "/api/admin/users",
-        json={"email": "unauth@example.test", "full_name": "Test", "facility_id": "FAC-DEFAULT-TEST"},
-    ).status_code == 401
+    assert (
+        client.post(
+            "/api/admin/users",
+            json={"email": "unauth@example.test", "full_name": "Test", "facility_id": "FAC-DEFAULT-TEST"},
+        ).status_code
+        == 401
+    )
 
 
 def test_admin_create_user_email_validation_and_duplicate_protection(test_env):

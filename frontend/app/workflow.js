@@ -26,3 +26,5 @@ export async function nextCase(direction = 1) {
     toast(e.message, true);
   }
 }
+
+export const caTiepTheo = nextCase;

@@ -22,13 +22,46 @@ ENV/
 node_modules/
 
 # Local runtime databases & secrets (never commit secrets or local dev databases)
-ovarian_ai.db
+*.db
+*.sqlite
 *.sqlite3
 *.db-journal
+*.db-wal
+*.db-shm
+ovarian_ai.db
+vinmec_ai.db
+data/demo_workspace/backups/
 **/.app_jwt_secret
 **/.patient_pid_hmac_secret
 .env
 .env.local
+
+# Thesis documents and office files
+Báo cáo/
+*.docx
+*.pdf
+
+# Model checkpoint weights & nnUNet results
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.bin
+*.onnx
+checkpoints/**/*.png
+nnUNet_results/
+nnUNet_preprocessed/
+nnUNet_raw/
+
+# Dataset binary images & raw collections
+dataset/*/
+!dataset/external_manifest_vinmec.json
+
+# Local reports & evaluation audit caches
+reports/
+evaluation/ovarian_dataset_audit_*/
+plans/
+docs/superpowers/plans/
 
 # Runtime logs & temporary debug traces
 *.log
@@ -44,12 +77,28 @@ test-results/
 .taste-skill/
 .tmp-verify-*/
 scratch/
+# Stray local worktree copies and agent runtime scratch (also hides them from Glob)
+/UNet-Vinmec-KhoaLuan-worktrees/
+/codex-test-runtime/
+/Temp/
+
+# Local datasets and image batches
+ai_training/datasets/
+
+# Scratch notes & prompt drafts
+*.txt
+!requirements*.txt
+!metadata/*.txt
+MASTER_PROMPT_*.md
+=
 
 # Runtime uploads & generated reports (preserve directories via .gitkeep)
 data/uploads/*
 !data/uploads/.gitkeep
 data/reports/*
 !data/reports/.gitkeep
+data/demo_workspace/
+data/demo_split_output/
 
 # Active learning runtime queues
 /data/active_learning_queue.jsonl
@@ -60,7 +109,6 @@ data/reports/*
 # Test artifacts (preserve synthetic fixtures and release verification assets)
 artifacts/*
 !artifacts/synthetic_fixtures/
-!artifacts/audit_remediation_2026_10_28/
 !artifacts/.gitkeep
 
 # Local portable tooling and execution binaries
@@ -76,7 +124,7 @@ artifacts/*
 dataset/2d/
 dataset/3d/
 !dataset/index.csv
-!dataset/external_manifest_mmotu.json
+!dataset/external_manifest_vinmec.json
 
 # System backups and archives
 backups/*
@@ -109,6 +157,9 @@ desktop.ini
 harness/
 .worktreeinclude
 untitled.drawio
+*.lnk
+graphify-out/
+.serena/
 # >>> harness (generated runtime — never commit) >>>
 harness/state/
 harness/standards/.snapshots/

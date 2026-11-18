@@ -1,0 +1,313 @@
+{
+  "count": 12,
+  "diameters_px": [
+    66.76534764470117,
+    123.9215160859921,
+    47.17650606177894,
+    50.42478924929801,
+    103.11558290619,
+    125.88888995188802,
+    79.61272796288065,
+    60.82790574235137,
+    62.21453380035002,
+    83.78167824843898,
+    97.67488883382758,
+    100.54611869782539
+  ],
+  "items": [
+    {
+      "id": 1,
+      "center": [
+        651.9,
+        179.4
+      ],
+      "bbox": [
+        607,
+        152,
+        92,
+        57
+      ],
+      "area_px": 3501,
+      "diameter_px": 66.77,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        651.9,
+        179.4
+      ],
+      "viewer_radius": 33.4
+    },
+    {
+      "id": 2,
+      "center": [
+        278.3,
+        200.3
+      ],
+      "bbox": [
+        205,
+        140,
+        147,
+        115
+      ],
+      "area_px": 12061,
+      "diameter_px": 123.92,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        278.3,
+        200.3
+      ],
+      "viewer_radius": 62.0
+    },
+    {
+      "id": 3,
+      "center": [
+        414.9,
+        232.4
+      ],
+      "bbox": [
+        387,
+        213,
+        57,
+        40
+      ],
+      "area_px": 1748,
+      "diameter_px": 47.18,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        414.9,
+        232.4
+      ],
+      "viewer_radius": 23.6
+    },
+    {
+      "id": 4,
+      "center": [
+        212.8,
+        276.4
+      ],
+      "bbox": [
+        186,
+        253,
+        58,
+        51
+      ],
+      "area_px": 1997,
+      "diameter_px": 50.42,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        212.8,
+        276.4
+      ],
+      "viewer_radius": 25.2
+    },
+    {
+      "id": 5,
+      "center": [
+        487.3,
+        297.4
+      ],
+      "bbox": [
+        434,
+        248,
+        107,
+        100
+      ],
+      "area_px": 8351,
+      "diameter_px": 103.12,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        487.3,
+        297.4
+      ],
+      "viewer_radius": 51.6
+    },
+    {
+      "id": 6,
+      "center": [
+        669.8,
+        293.2
+      ],
+      "bbox": [
+        583,
+        235,
+        168,
+        123
+      ],
+      "area_px": 12447,
+      "diameter_px": 125.89,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        669.8,
+        293.2
+      ],
+      "viewer_radius": 62.9
+    },
+    {
+      "id": 7,
+      "center": [
+        278.4,
+        315.4
+      ],
+      "bbox": [
+        229,
+        281,
+        97,
+        67
+      ],
+      "area_px": 4978,
+      "diameter_px": 79.61,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        278.4,
+        315.4
+      ],
+      "viewer_radius": 39.8
+    },
+    {
+      "id": 8,
+      "center": [
+        589.0,
+        339.0
+      ],
+      "bbox": [
+        555,
+        310,
+        71,
+        57
+      ],
+      "area_px": 2906,
+      "diameter_px": 60.83,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        589.0,
+        339.0
+      ],
+      "viewer_radius": 30.4
+    },
+    {
+      "id": 9,
+      "center": [
+        234.3,
+        405.0
+      ],
+      "bbox": [
+        199,
+        378,
+        73,
+        54
+      ],
+      "area_px": 3040,
+      "diameter_px": 62.21,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        234.3,
+        405.0
+      ],
+      "viewer_radius": 31.1
+    },
+    {
+      "id": 10,
+      "center": [
+        540.6,
+        406.5
+      ],
+      "bbox": [
+        494,
+        366,
+        93,
+        83
+      ],
+      "area_px": 5513,
+      "diameter_px": 83.78,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        540.6,
+        406.5
+      ],
+      "viewer_radius": 41.9
+    },
+    {
+      "id": 11,
+      "center": [
+        501.4,
+        488.8
+      ],
+      "bbox": [
+        451,
+        435,
+        104,
+        106
+      ],
+      "area_px": 7493,
+      "diameter_px": 97.67,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        501.4,
+        488.8
+      ],
+      "viewer_radius": 48.8
+    },
+    {
+      "id": 12,
+      "center": [
+        398.5,
+        513.8
+      ],
+      "bbox": [
+        354,
+        454,
+        89,
+        117
+      ],
+      "area_px": 7940,
+      "diameter_px": 100.55,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        398.5,
+        513.8
+      ],
+      "viewer_radius": 50.3
+    }
+  ],
+  "analysis_status": "SUCCEEDED",
+  "region_semantics": "UNCONFIRMED",
+  "diameter_method": "equivalent_area_diameter",
+  "diameters_mm": null,
+  "count_in_range": null,
+  "specification": "SPEC-MED-FOLLICLE-SEG-01",
+  "coordinate_space": "decoded-source-image",
+  "source_dimensions": [
+    857,
+    678
+  ],
+  "calibrated": false,
+  "pixel_spacing_mm": null,
+  "overlay_alpha": 0.4,
+  "overlay_qc_status": "REQUIRES_VISUAL_REVIEW",
+  "roi_status": "REQUIRES_DOCTOR_REVIEW",
+  "ambiguity_flags": [],
+  "ambiguity_assessment": "NOT_ASSESSED",
+  "research_use_only": true,
+  "official_training_eligible": false,
+  "files": {
+    "semantic_mask": "reference_mask.png",
+    "instance_mask": "reference_instance.png",
+    "overlay": "reference_overlay.png"
+  },
+  "sha256": {
+    "semantic_mask": "20177ec49e545e8498c9887355d48d4620932f7c811dc8959bc8d90d433b5c87",
+    "instance_mask": "8f911d63e4196197aced7b6c86c5af81c36a5c2579087e7c324a3edef694eec7",
+    "overlay": "ec286a3a9080b9aa17987342e71bd4ff44ac26990a9d9ed51d59e979c32b6eb2"
+  }
+}

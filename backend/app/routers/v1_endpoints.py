@@ -1,7 +1,6 @@
 """
 Research API endpoints for the ovarian ultrasound prototype:
 - POST /api/v1/segment: Image -> Preprocessing (Letterbox 512x512) -> Manifest-selected model -> Binary Mask & RLE
-- POST /api/v1/cdss/evaluate: Explicit clinician-entered descriptors -> RUO rule probe
 - POST /api/v1/cases/confirm: Persist clinician review through the HITL workflow
 """
 
@@ -26,16 +25,14 @@ from backend.app.config import (
 )
 from backend.app.security import get_current_user, require_clinical
 from backend.core.image_utils import (
-    MAX_DECODED_IMAGE_PIXELS,
     BYTE_TAI_LEN_TOI_DA,
+    MAX_DECODED_IMAGE_PIXELS,
     is_within_decoded_image_limit,
 )
 from backend.db.database import ImageModel, PredictionModel, StudyModel, UserModel, lay_db
 from backend.schemas.schemas import (
     ApplyClinicalTemplateRequest,
     CaseConfirmRequest,
-    CDSSEvaluateRequest,
-    CDSSMultiLesionEvaluateRequest,
     SegmentAPIResponse,
     SegmentationCandidateRequest,
     SegmentationCandidateResponse,
@@ -44,8 +41,8 @@ from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_h
 from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.image_service import (
     decode_ultrasound_image,
-    lay_hieu_chuan_anh,
     kiem_tra_hop_le_khoang_cach_diem_anh,
+    lay_hieu_chuan_anh,
 )
 from backend.services.inference_engine import InferenceEngine
 from backend.services.review_service import persist_single_review
@@ -66,11 +63,7 @@ def create_segmentation_candidate_v1(
 ):
     """Return an explicit research candidate without changing clinical state."""
     study = db.query(StudyModel).filter(StudyModel.id == req.study_id).first()
-    anh = (
-        db.query(ImageModel)
-        .filter(ImageModel.id == req.image_id, ImageModel.study_id == req.study_id)
-        .first()
-    )
+    anh = db.query(ImageModel).filter(ImageModel.id == req.image_id, ImageModel.study_id == req.study_id).first()
     du_doan = (
         db.query(PredictionModel)
         .filter(
@@ -204,7 +197,7 @@ async def segment_image_v1(
             raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế.")
         if not image_id.startswith("sample_"):
             if not img_rec.study_id:
-                raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khảo sát có thể chỉnh sửa.")
+                raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khám có thể chỉnh sửa.")
             yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
                 db,
                 img_rec.study_id,
@@ -241,8 +234,7 @@ async def segment_image_v1(
     # 3. PyTorch Model Inference
     v1_scale = float(transform_params.get("scale", 1.0))
     inference_result = await run_in_threadpool(
-        model_registry.predict,
-        tensor, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=v1_scale
+        model_registry.predict, tensor, padded_gray, pixel_spacing_mm=pixel_spacing_mm, scale=v1_scale
     )
     danh_sach_phep_do = inference_result["measurements"]
     if isinstance(danh_sach_phep_do, dict):
@@ -270,41 +262,6 @@ async def segment_image_v1(
         "uncertainty": inference_result.get("uncertainty"),
         "provenance": provenance,
     }
-
-
-@router.post("/cdss/evaluate")
-def evaluate_cdss_v1(req: CDSSEvaluateRequest):
-    """
-    Research-only rule probe for explicitly entered clinician data.
-    """
-    from backend.services.cdss_engine import CDSSReasoningEngine
-
-    # Omitted request fields must not be interpreted as observed findings.
-    return CDSSReasoningEngine().danh_gia_ca_benh(
-        vision_findings=req.vision_findings if "vision_findings" in req.model_fields_set else {},
-        ngu_canh_benh_nhan=req.patient_context if "patient_context" in req.model_fields_set else {},
-        danh_sach_dau_vao_adnex=(
-            req.adnex_inputs.model_dump(exclude_unset=True)
-            if req.adnex_inputs is not None
-            else None
-        ),
-    )
-
-
-@router.post("/cdss/evaluate-multi")
-def evaluate_cdss_multi_v1(req: CDSSMultiLesionEvaluateRequest):
-    """Multi-lesion aggregation evaluated with worst-case semantics (F13)."""
-    from backend.services.cdss_engine import CDSSReasoningEngine
-
-    return CDSSReasoningEngine().evaluate_multi_lesions(
-        lesions=req.lesions,
-        ngu_canh_benh_nhan=req.patient_context,
-        danh_sach_dau_vao_adnex=(
-            req.adnex_inputs.model_dump(exclude_unset=True)
-            if req.adnex_inputs is not None
-            else None
-        ),
-    )
 
 
 @router.post(

@@ -1,0 +1,17 @@
+# Graphify index scope (gitignore syntax; merged after .gitignore, can only exclude more).
+# Keep the graph to live source, tests, and authoritative docs. Files stay on disk.
+graphify-out/
+/plans/
+/reports/
+docs/archive/
+docs/superpowers/
+evaluation/archive/
+artifacts/
+tests/audit_artifacts/
+data/
+Temp/
+.serena/
+.codex/
+codex-test-runtime/
+UNet-Vinmec-KhoaLuan-worktrees/
+MASTER_PROMPT_DON_DEP_CSDL.md

@@ -1,0 +1,27 @@
+{
+  "evaluation_scope": "TRAINING_IMAGE_ONLY",
+  "generalization_validated": false,
+  "region_semantics": "UNCONFIRMED",
+  "calibrated": false,
+  "before": {
+    "dice": 0.4846842430498258,
+    "iou": 0.31985692805394816,
+    "predicted_region_count": 4,
+    "reference_region_count": 12
+  },
+  "after": {
+    "dice": 0.9704747888316163,
+    "iou": 0.9426430536171596,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  "best_step": 140,
+  "optimizer_steps": 180,
+  "duration_seconds": 80.07,
+  "checkpoint_sha256": "894c7ad23666f00d49ed2ea51bd6794c6f47a3da6e1a87b01dd54712352cd6d4",
+  "serving_selection_unchanged": true,
+  "count_absolute_error": 0,
+  "deployment_status": "NOT_DEPLOYED",
+  "disease_classifier_changed": false,
+  "artifact_count": 12
+}

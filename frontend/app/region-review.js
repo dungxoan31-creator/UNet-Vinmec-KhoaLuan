@@ -2,7 +2,7 @@ import { esc } from "./ui.js";
 
 const MAX_COMPONENTS = 128;
 
-export function buildRegionAssignments(components, previousIds, selectedByComponent, retiredIds) {
+export function xayDungDanhSachPhanCongVung(components, previousIds, selectedByComponent, retiredIds) {
   if (!Array.isArray(components) || components.length > MAX_COMPONENTS ||
       !Array.isArray(previousIds) || !Array.isArray(retiredIds))
     throw new TypeError("Danh sách vùng không hợp lệ.");
@@ -38,7 +38,7 @@ function componentHint(index, proposals) {
   return "Chưa có liên kết hình học.";
 }
 
-export function bindRegionReview(root, { request, getContext, onSaved, onCandidates, onHighlight, onSelectRegion, signal } = {}) {
+export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCandidates, onHighlight, onSelectRegion, signal } = {}) {
   const mount = root?.querySelector?.("#regionReviewMount");
   if (!mount || typeof request !== "function" || typeof getContext !== "function")
     return { setContext() {}, destroy() {} };
@@ -231,7 +231,7 @@ export function bindRegionReview(root, { request, getContext, onSaved, onCandida
     const uniquePreviousIds = [...new Set(previousIds)].sort();
     let decisions;
     try {
-      decisions = buildRegionAssignments(snapshot.components, uniquePreviousIds, choices, retired);
+      decisions = xayDungDanhSachPhanCongVung(snapshot.components, uniquePreviousIds, choices, retired);
     } catch (validationError) {
       error = validationError.message;
       render();

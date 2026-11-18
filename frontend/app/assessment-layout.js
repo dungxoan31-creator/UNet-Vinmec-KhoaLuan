@@ -3,16 +3,18 @@ export function organizeAssessment(root) {
   const panel = root.querySelector('#clinicalPanel');
   if (!panel) return;
   const groups = [
-    ['lesionFeatures', 'Đánh giá tổn thương', ['#iotaMorphology', '.clinical-morphology-chips', '#oradsScore', '#oradsHelp', '#adnexMount']],
-    ['doctorConclusion', 'Ghi chú lâm sàng', ['#morphology', '#notes', '#localDictation']],
-    ['aiAnalysis', 'Phân tích hình ảnh AI', ['#folliclePanel', '#pcomAssessmentPanel', '#imageClassification', '#segmentationState', '#segmentationDependencyWarning', '#reviewContentWarning', '.clinical-actions']],
+    ['lesionFeatures', '', ['#iotaMorphology', '#oradsScore', '#oradsHelp', '#notes']],
+    ['doctorConclusion', 'Chi tiết & đánh giá nâng cao', ['.clinical-morphology-chips', '#morphology', '#folliclePanel', '#imageClassification']],
+    ['aiAnalysis', '', ['#segmentationDependencyWarning', '#reviewContentWarning']],
   ];
   for (const heading of panel.querySelectorAll(':scope > h3')) heading.remove();
   for (const [id, title, selectors] of groups) {
-    const group = document.createElement('section');
+    const group = document.createElement(id === 'doctorConclusion' ? 'details' : 'section');
     group.className = 'assessment-group'; group.id = id;
-    const heading = document.createElement('h3'); heading.textContent = title;
-    group.append(heading);
+    if (title) {
+      const heading = document.createElement('summary'); heading.textContent = title;
+      group.append(heading);
+    }
     for (const selector of selectors) {
       const element = panel.querySelector(selector);
       if (!element) continue;
@@ -33,7 +35,7 @@ export function organizeAssessment(root) {
   internal.setAttribute('inert', '');
   const classifierProvenance = document.createElement('p'); classifierProvenance.id = 'classificationProvenance'; classifierProvenance.className = 'small mono';
   internal.append(classifierProvenance);
-  for (const selector of ['#modelHash', '#historyList', '#researchCandidateMount', '#regionReviewMount', '#regionCaliperStatus', '#regionCaliperRetry', '.timeline', '.clinical-mask-note', '#follicleReference']) {
+  for (const selector of ['#modelHash', '#historyList', '#researchCandidateMount', '#regionReviewMount', '#regionCaliperStatus', '#regionCaliperRetry', '.timeline', '.clinical-mask-note', '#follicleReference', '#segmentationState']) {
     const element = panel.querySelector(selector);
     if (element) internal.append(element.closest('details') || element);
   }
@@ -41,6 +43,10 @@ export function organizeAssessment(root) {
   const save = root.querySelector('[data-action="save-review"]');
   if (save) {
     save.classList.remove('quiet'); save.classList.add('primary');
-    panel.querySelector('#aiAnalysis').append(save);
+    const row = document.createElement('div'); row.className = 'clinical-footer-row';
+    const menu = panel.querySelector('.clinical-mask-menu');
+    if (menu) row.append(menu);
+    row.append(save);
+    panel.querySelector('#aiAnalysis').append(row, panel.querySelector('#saveReviewHint') || '');
   }
 }

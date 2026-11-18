@@ -4,8 +4,8 @@ from fastapi import HTTPException
 from backend.services.model_service import (
     BoChuyenDoiMoHinhUngVien,
     DS2NetAdapter,
-    SoDangKyMoHinh,
     S4MAdapter,
+    SoDangKyMoHinh,
     SovaSegAdapter,
     UltraSAMAdapter,
 )
@@ -45,7 +45,7 @@ def test_registry_rejects_unknown_explicit_model_key_without_running_primary():
     primary = PrimaryAdapter()
     registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {"attention_unet": primary}
-    registry.primary_model_key = "attention_unet"
+    registry.khoa_mo_hinh_chinh = "attention_unet"
 
     with pytest.raises(ValueError, match="Unknown model key"):
         registry.predict(None, None, model_key="misspelled_candidate")
@@ -68,8 +68,9 @@ def test_registry_rejects_metadata_only_candidate_without_running_primary():
     candidate = BoChuyenDoiMoHinhUngVien(name="Research candidate", checkpoint="candidate.pth")
     registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {"attention_unet": primary, "candidate": candidate}
-    registry.primary_model_key = "attention_unet"
+    registry.khoa_mo_hinh_chinh = "attention_unet"
     from backend.services.model_service import InferenceAdmission
+
     registry._admission = InferenceAdmission()
 
     with pytest.raises(RuntimeError, match="not loaded for inference"):
@@ -114,7 +115,7 @@ def test_primary_fallback_preserves_actual_model_provenance(adapter_type):
     }
 
     class PrimaryEngine:
-        architecture_name = actual_provenance["model_name"]
+        ten_kien_truc = actual_provenance["model_name"]
 
         def run_inference(self, *_args, **_kwargs):
             return {"provenance": dict(actual_provenance)}

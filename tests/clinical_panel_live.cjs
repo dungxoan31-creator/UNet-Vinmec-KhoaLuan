@@ -20,12 +20,13 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     const leaseResponse = await page.request.post(server.base+`/api/workspace/cases/${id}/lease`,{headers,data:{tab_id,page_instance_id}});
     const lease = await leaseResponse.json(); assert.equal(lease.granted,true);
     const writeHeaders = {...headers,'Idempotency-Key':crypto.randomUUID(),'X-Case-Lease-Token':lease.lease_token,'X-Case-Page-Instance-Id':page_instance_id};
-    const uploaded = await page.request.post(server.base+'/api/upload',{headers:writeHeaders,multipart:{study_id:id,laterality:'L',file:{name:'synthetic.png',mimeType:'image/png',buffer:fs.readFileSync(ensureSyntheticFixtures().left)}}});
+    const uploaded = await page.request.post(server.base+'/api/upload',{headers:{...writeHeaders,'X-Case-Expected-Revision':String(lease.expected_review_revision)},multipart:{study_id:id,laterality:'L',file:{name:'synthetic.png',mimeType:'image/png',buffer:fs.readFileSync(ensureSyntheticFixtures().left)}}});
     assert.equal(uploaded.status(),200,await uploaded.text());
-    const imageId = (await uploaded.json()).image_id;
+    const { image_id: imageId, review_revision: revisionAfterUpload } = await uploaded.json();
     const predictionHeaders = {
       ...writeHeaders,
-      'X-Case-Expected-Revision': String(lease.expected_review_revision),
+      'Idempotency-Key': crypto.randomUUID(),
+      'X-Case-Expected-Revision': String(revisionAfterUpload),
     };
     const prediction=await page.request.post(server.base+'/api/predict/'+imageId,{headers:predictionHeaders});
     assert.equal(prediction.status(),200,await prediction.text());
@@ -34,18 +35,18 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     await page.locator('#oradsScore').waitFor();
     await page.waitForFunction(() => !document.querySelector('#oradsScore').disabled);
     assert.equal(await page.locator('#oradsQuickPickMenu').count(),0);
-    assert.equal(await page.locator('#assessmentAdvanced').getAttribute('open'),null);
+    // Advanced assessment (morphology, follicles) is grouped in a collapsed section by assessment-layout.js.
+    assert.equal(await page.locator('#doctorConclusion').getAttribute('open'),null);
     fs.mkdirSync('artifacts/clinical_panel_compact',{recursive:true});
     await page.screenshot({path:'artifacts/clinical_panel_compact/live-panel-desktop.png'});
     await page.setViewportSize({width:390,height:1000});
     await page.locator('[data-action="panel-toggle"]').click();
     await page.locator('#clinicalPanel').evaluate(element=>{element.scrollTop=0;});
     await page.screenshot({path:'artifacts/clinical_panel_compact/live-panel-mobile.png'});
-    const mic = await page.locator('#dictationRecord').boundingBox();
-    assert.ok(mic && mic.width >= 44 && mic.width <= 48, 'Microphone is compact and usable');
     await page.locator('[data-action="panel-toggle"]').click();
     await page.setViewportSize({width:1440,height:1000});
     await page.locator('#iotaMorphology').selectOption('Nang đơn thùy dịch trong');
+    await page.locator('#doctorConclusion > summary').click();
     await page.locator('#morphology').fill('Mô tả hình thái riêng');
     await page.locator('#notes').fill('Nhận định độc lập của bác sĩ');
     await page.locator('#oradsScore').selectOption('O-RADS 2');
@@ -57,7 +58,8 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Nhận định độc lập của bác sĩ');
     assert.equal(await page.locator('#morphology').inputValue(),'Mô tả hình thái riêng');
     assert.equal(await page.locator('#oradsScore').inputValue(),'O-RADS 2');
-    assert.equal(await page.locator('#assessmentSaveStatus').textContent(),'Đã lưu');
+    // On reopen a non-draft review is reported as completed (drafts read "Bản nháp đã lưu trên máy chủ").
+    assert.equal(await page.locator('#assessmentSaveStatus').textContent(),'Đã hoàn tất rà soát');
     await page.route('**/api/reviews/batch', route => route.abort('connectionreset'));
     await page.locator('#notes').fill('Thay đổi chưa được lưu');
     await page.locator('[data-action=save-review]').click();

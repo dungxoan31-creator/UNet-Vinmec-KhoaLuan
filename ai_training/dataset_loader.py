@@ -7,7 +7,10 @@ Patient identifiers are not required by or passed into the model training batch.
 import os
 from pathlib import Path
 
-import albumentations as A
+try:
+    import albumentations as A
+except Exception:
+    A = None
 import cv2
 import numpy as np
 import pandas as pd
@@ -51,17 +54,17 @@ class OvarianUltrasoundDataset(Dataset):
         seed=42,
     ):
         self.df = pd.read_csv(csv_file)
-        self.csv_dir = os.path.abspath(os.path.dirname(csv_file))
+        self.thu_muc_csv = os.path.abspath(os.path.dirname(csv_file))
         self.target_size = target_size
         self.is_train = is_train
         self.preprocessor = UltrasoundPreprocessor(target_size=target_size)
 
         # Keep spatial geometry unchanged during training.
-        if self.is_train:
+        if self.is_train and A is not None:
             self.transform = A.Compose(
                 [
-                A.HorizontalFlip(p=0.5),
-                A.RandomBrightnessContrast(brightness_limit=0.1, contrast_limit=0.1, p=0.4),
+                    A.HorizontalFlip(p=0.5),
+                    A.RandomBrightnessContrast(brightness_limit=0.1, contrast_limit=0.1, p=0.4),
                 ],
                 seed=seed,
             )
@@ -74,7 +77,7 @@ class OvarianUltrasoundDataset(Dataset):
         relocated = resolve_dataset_path(Path(__file__).resolve().parents[1], value)
         if relocated.is_file():
             return str(relocated)
-        directory = self.csv_dir
+        directory = self.thu_muc_csv
         while True:
             candidate = os.path.join(directory, value)
             if os.path.isfile(candidate):
@@ -103,8 +106,7 @@ class OvarianUltrasoundDataset(Dataset):
             raise FileNotFoundError(f"Mask not found: {duong_dan_mat_na}")
         if raw_img.ndim != 2 or mat_na_tho.ndim != 2 or raw_img.shape != mat_na_tho.shape:
             raise ValueError(
-                f"Image/mask dimensions differ for case {ma_ca_benh}: "
-                f"image {raw_img.shape}, mask {mat_na_tho.shape}"
+                f"Image/mask dimensions differ for case {ma_ca_benh}: image {raw_img.shape}, mask {mat_na_tho.shape}"
             )
         if not np.isin(np.unique(mat_na_tho), (0, 1, 255)).all():
             raise ValueError(f"Mask contains non-binary source values for case {ma_ca_benh}")
@@ -112,8 +114,12 @@ class OvarianUltrasoundDataset(Dataset):
         mat_na_tho = (mat_na_tho > 0).astype(np.uint8)
 
         # 2. Letterbox Resize (Bilinear for Image, Nearest for Mask)
-        padded_img, _ = self.preprocessor.letterbox_resize(raw_img, kich_thuoc_muc_tieu=self.target_size, la_mat_na=False)
-        mat_na_da_dem, _ = self.preprocessor.letterbox_resize(mat_na_tho, kich_thuoc_muc_tieu=self.target_size, la_mat_na=True)
+        padded_img, _ = self.preprocessor.letterbox_resize(
+            raw_img, kich_thuoc_muc_tieu=self.target_size, la_mat_na=False
+        )
+        mat_na_da_dem, _ = self.preprocessor.letterbox_resize(
+            mat_na_tho, kich_thuoc_muc_tieu=self.target_size, la_mat_na=True
+        )
 
         # 3. CLAHE Contrast Enhancement
         enhanced_img = self.preprocessor.clahe.apply(padded_img)
@@ -128,12 +134,7 @@ class OvarianUltrasoundDataset(Dataset):
         img_tensor = torch.from_numpy(enhanced_img).unsqueeze(0).float() / 255.0
         mask_tensor = torch.from_numpy(mat_na_da_dem).unsqueeze(0).float()
 
-        return {
-            "image": img_tensor,
-            "mask": mask_tensor,
-            "case_id": ma_ca_benh,
-            "image_path": img_path
-        }
+        return {"image": img_tensor, "mask": mask_tensor, "case_id": ma_ca_benh, "image_path": img_path}
 
 
 def get_train_val_dataloaders(splits_dir="ai_training/splits", batch_size=4, num_workers=0, seed=42):
@@ -143,7 +144,9 @@ def get_train_val_dataloaders(splits_dir="ai_training/splits", batch_size=4, num
     val_ds = OvarianUltrasoundDataset(val_csv, is_train=False)
 
     generator = torch.Generator().manual_seed(seed)
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, generator=generator)
+    train_loader = DataLoader(
+        train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, generator=generator
+    )
     val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers)
     return train_loader, val_loader
 

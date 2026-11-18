@@ -1,4 +1,4 @@
-"""Tests for MMOTU to nnU-Net v2 dataset conversion pipeline.
+"""Tests for VINMEC to nnU-Net v2 dataset conversion pipeline.
 
 Verifies:
 1. Structure of dataset.json against nnU-Net v2 official specifications.
@@ -18,20 +18,21 @@ import cv2
 import numpy as np
 import pytest
 
-import scripts.prepare_mmotu_for_nnunet as nnunet_prep
-from scripts.prepare_mmotu_for_nnunet import (
+import scripts.prepare_vinmec_for_nnunet as nnunet_prep
+from scripts.prepare_vinmec_for_nnunet import (
     ROOT,
+    chuan_bi_tap_du_lieu_vinmec,
     chuyen_doi_ca_benh_don,
-    sinh_json_tap_du_lieu_nnunet,
     generate_splits_final_json,
-    chuan_bi_tap_du_lieu_mmotu,
+    sinh_json_tap_du_lieu_nnunet,
 )
 
 
 @pytest.fixture
 def sample_splits() -> tuple[Path, Path]:
-    train_csv = ROOT / "ai_training/splits/mmotu_2d_official_2026-10-27/train.csv"
-    val_csv = ROOT / "ai_training/splits/mmotu_2d_official_2026-10-27/val.csv"
+    split_dir = ROOT / "ai_training/splits/vinmec_2d_official_2026-10-27"
+    train_csv = split_dir / "train.csv"
+    val_csv = split_dir / "val.csv"
     assert train_csv.exists(), f"train.csv missing at {train_csv}"
     assert val_csv.exists(), f"val.csv missing at {val_csv}"
     return train_csv, val_csv
@@ -39,13 +40,13 @@ def sample_splits() -> tuple[Path, Path]:
 
 def test_dataset_json_specification(tmp_path: Path):
     """Test that generated dataset.json satisfies all nnU-Net v2 requirements."""
-    thu_muc_tap_du_lieu = tmp_path / "Dataset101_MMOTU"
+    thu_muc_tap_du_lieu = tmp_path / "Dataset101_VINMEC"
     thu_muc_tap_du_lieu.mkdir(parents=True, exist_ok=True)
 
     dataset_json = sinh_json_tap_du_lieu_nnunet(
         output_folder=thu_muc_tap_du_lieu,
         so_luong_ca_benh_huan_luyen=1000,
-        ten_tap_du_lieu="MMOTU",
+        ten_tap_du_lieu="VINMEC",
         channel_name="US",
         file_ending=".png",
     )
@@ -111,9 +112,9 @@ def test_splits_final_json_structure(tmp_path: Path):
 def test_dry_run_manifest(sample_splits: tuple[Path, Path], tmp_path: Path):
     """Test dry-run mode without modifying filesystem."""
     train_csv, val_csv = sample_splits
-    output_dir = tmp_path / "Dataset101_MMOTU"
+    output_dir = tmp_path / "Dataset101_VINMEC"
 
-    manifest = chuan_bi_tap_du_lieu_mmotu(
+    manifest = chuan_bi_tap_du_lieu_vinmec(
         csv_huan_luyen=train_csv,
         csv_kiem_dinh=val_csv,
         thu_muc_dau_ra=output_dir,
@@ -130,17 +131,15 @@ def test_dry_run_manifest(sample_splits: tuple[Path, Path], tmp_path: Path):
     assert not output_dir.exists()
 
 
-def test_sample_dataset_conversion_and_nnunet_integrity(
-    sample_splits: tuple[Path, Path], tmp_path: Path
-):
+def test_sample_dataset_conversion_and_nnunet_integrity(sample_splits: tuple[Path, Path], tmp_path: Path):
     """Test end-to-end dataset generation on 8 sample cases and verify with nnU-Net v2."""
     pytest.importorskip("nnunetv2.experiment_planning.verify_dataset_integrity")
     from nnunetv2.experiment_planning.verify_dataset_integrity import verify_dataset_integrity
 
     train_csv, val_csv = sample_splits
-    output_dir = tmp_path / "Dataset101_MMOTU"
+    output_dir = tmp_path / "Dataset101_VINMEC"
 
-    chuan_bi_tap_du_lieu_mmotu(
+    chuan_bi_tap_du_lieu_vinmec(
         csv_huan_luyen=train_csv,
         csv_kiem_dinh=val_csv,
         thu_muc_dau_ra=output_dir,
@@ -186,9 +185,9 @@ def test_sample_dataset_conversion_and_nnunet_integrity(
 def test_val_as_test_mode(sample_splits: tuple[Path, Path], tmp_path: Path):
     """Test validation mode 'test' correctly isolates imagesTs / labelsTs."""
     train_csv, val_csv = sample_splits
-    output_dir = tmp_path / "Dataset101_MMOTU_TestMode"
+    output_dir = tmp_path / "Dataset101_VINMEC_TestMode"
 
-    manifest = chuan_bi_tap_du_lieu_mmotu(
+    manifest = chuan_bi_tap_du_lieu_vinmec(
         csv_huan_luyen=train_csv,
         csv_kiem_dinh=val_csv,
         thu_muc_dau_ra=output_dir,

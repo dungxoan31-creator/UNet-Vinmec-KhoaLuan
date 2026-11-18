@@ -130,12 +130,13 @@ export const userRoles = (nguoiDung = state.user) => {
   return Object.keys(roleLabels).filter((value) => assigned.includes(value));
 };
 export const hasRole = (name, nguoiDung = state.user) => userRoles(nguoiDung).includes(name);
-export const role = () => userRoles().map((name) => roleLabels[name]).join(" · ") || null;
+export const role = (nguoiDung = state.user) =>
+  hasRole("ADMIN", nguoiDung) ? roleLabels.ADMIN : hasRole("DOCTOR", nguoiDung) ? roleLabels.DOCTOR : null;
 const contextStorageKey = (maNguoiDung) => `ova.context.${encodeURIComponent(String(maNguoiDung))}`;
-const contextRoles = { doctor: "DOCTOR", admin: "ADMIN" };
-const contextLabels = { doctor: "Bác sĩ", admin: "Quản trị" };
+const danhSachVaiTroNguCanh = { doctor: "DOCTOR", admin: "ADMIN" };
+const danhSachNhanNguCanh = { doctor: "Bác sĩ", admin: "Quản trị" };
 export const availableContexts = (nguoiDung = state.user) =>
-  ["doctor", "admin"].filter((context) => hasRole(contextRoles[context], nguoiDung));
+  ["doctor", "admin"].filter((context) => hasRole(danhSachVaiTroNguCanh[context], nguoiDung));
 export function activeContext(nguoiDung = state.user) {
   const contexts = availableContexts(nguoiDung);
   const maNguoiDung = nguoiDung?.id == null ? null : String(nguoiDung.id);
@@ -177,8 +178,8 @@ export function activeContext(nguoiDung = state.user) {
   state.contextSelection = maNguoiDung ? { userId: maNguoiDung, context: "doctor" } : null;
   return "doctor";
 }
-export const contextLabel = (nguoiDung = state.user) => contextLabels[activeContext(nguoiDung)] || null;
-export function setActiveContext(context, nguoiDung = state.user) {
+export const nhanNguCanh = (nguoiDung = state.user) => danhSachNhanNguCanh[activeContext(nguoiDung)] || null;
+export function datNguCanhDangHoatDong(context, nguoiDung = state.user) {
   const contexts = availableContexts(nguoiDung);
   if (contexts.length < 2 || !contexts.includes(context)) return false;
   const maNguoiDung = nguoiDung?.id == null ? null : String(nguoiDung.id);
@@ -198,7 +199,7 @@ export const permissions = {
     "report",
     "notifications",
   ],
-  ADMIN: ["dashboard", "admin", "evaluation"],
+  ADMIN: ["dashboard", "admin", "evaluation", "viewer", "case", "report"],
   SHARED: ["profile", "preferences", "help"],
 };
 export const can = (route) => {
@@ -259,7 +260,7 @@ function hasUnattributedMaskDraft(banGhiCaBenh) {
   }
   return false;
 }
-function validManualCalipers(value, anh) {
+function danhSachCaliperHopLeThuCong(value, anh) {
   if (!Array.isArray(value) || value.length > 2) return false;
   const danhSachNhan = new Set();
   const chieuRong = anh.width || anh.dimensions?.[0] || 512;
@@ -388,6 +389,9 @@ export function saveDraft() {
           morphologyDesc: i.morphologyDesc || "",
           orads: i.orads || "",
           manual_calipers: i.manualCalipers || [],
+          manualReview: Boolean(i.manualReview),
+          disposition: i.disposition || "INCLUDED",
+          exclusionReason: i.exclusionReason || "",
         })),
       }),
     );
@@ -434,7 +438,7 @@ export function restoreDraft(c) {
       !c.images.some((anh) => anh.image_id === saved.image_id) ||
       ["notes", "morphology", "morphologyDesc", "orads"].some(
         (field) => saved[field] != null && typeof saved[field] !== "string",
-      ) || (saved.manual_calipers != null && !validManualCalipers(saved.manual_calipers, c.images.find((anh) => anh.image_id === saved.image_id)))
+      ) || (saved.manual_calipers != null && !danhSachCaliperHopLeThuCong(saved.manual_calipers, c.images.find((anh) => anh.image_id === saved.image_id)))
     )
       return conflict();
     savedById.set(saved.image_id, saved);
@@ -471,6 +475,9 @@ export function restoreDraft(c) {
     anh.morphologyDesc = saved.morphologyDesc || "";
     anh.orads = saved.orads || "";
     if (Array.isArray(saved.manual_calipers)) anh.manualCalipers = saved.manual_calipers;
+    anh.manualReview = saved.manualReview ?? anh.manualReview;
+    anh.disposition = saved.disposition || "INCLUDED";
+    anh.exclusionReason = saved.exclusionReason || "";
   }
   return true;
 }
@@ -501,3 +508,18 @@ export function clearDraft() {
   }
   state.dirty = false;
 }
+
+export const nhanVaiTro = roleLabels;
+export const vaiTroNguoiDung = userRoles;
+export const coVaiTro = hasRole;
+export const vaiTro = role;
+export const cacNguCanhKhaDung = availableContexts;
+export const nguCanhHoatDong = activeContext;
+export const quyenHan = permissions;
+export const datTrangThaiBan = setBusy;
+export const giuPhienBanMayChu = keepServerVersion;
+export const xoaBanThao = clearDraft;
+export const trangThaiTuDongDien = autofillState;
+export const trangThaiXem = viewState;
+export const trangThaiCaBenh = caseState;
+export const trangThai = state;

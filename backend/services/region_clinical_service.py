@@ -7,7 +7,7 @@ import math
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, update
+from sqlalchemy import and_, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,18 +16,18 @@ from backend.db.database import (
     ImageModel,
     RegionAssignmentBatchModel,
     RegionCaliperEventModel,
-    RegionCDSSAssessmentModel,
     ReviewModel,
     StudyModel,
     UserModel,
 )
-from backend.schemas.schemas import RegionCaliperWriteRequest, RegionCDSSAssessmentRequest
+from backend.schemas.schemas import RegionCaliperWriteRequest
 from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.image_service import lay_hieu_chuan_anh
 from backend.services.inference_engine import InferenceEngine
 from backend.services.lesion_reconciliation import danh_sach_ung_vien_thanh_phan_ban_xem_xet
-from backend.services.measurement_safety import is_finite_physical_value
-from backend.services.region_assignment_service import verified_previous_regions
+from backend.services.region_assignment_service import (
+    verified_previous_regions,
+)
 from backend.services.user_roles import co_vai_tro
 
 
@@ -80,13 +80,15 @@ def _ban_chup_hieu_chuan(image: ImageModel) -> dict:
     return {
         "pixel_spacing_mm": float(spacing) if spacing is not None else None,
         "calibration_source": nguon,
-        "calibration_hash": _json_hash({
-            "image_id": image.id,
-            "width": image.width,
-            "height": image.height,
-            "pixel_spacing_mm": float(spacing) if spacing is not None else None,
-            "calibration_source": nguon,
-        }),
+        "calibration_hash": _json_hash(
+            {
+                "image_id": image.id,
+                "width": image.width,
+                "height": image.height,
+                "pixel_spacing_mm": float(spacing) if spacing is not None else None,
+                "calibration_source": nguon,
+            }
+        ),
     }
 
 
@@ -120,7 +122,13 @@ def _ngu_canh_vung(
     anh = db.query(ImageModel).filter_by(id=ma_anh, study_id=ma_ca_chup).first()
     study = db.get(StudyModel, ma_ca_chup)
     assignment = db.get(RegionAssignmentBatchModel, ma_yeu_cau_phan_cong)
-    if anh is None or study is None or assignment is None or assignment.study_id != ma_ca_chup or assignment.image_id != ma_anh:
+    if (
+        anh is None
+        or study is None
+        or assignment is None
+        or assignment.study_id != ma_ca_chup
+        or assignment.image_id != ma_anh
+    ):
         raise HTTPException(404, "Không tìm thấy ảnh hoặc snapshot vùng trong ca.")
     if assignment.review_id != ma_ban_xem_xet:
         raise HTTPException(409, "Snapshot vùng không thuộc bản review được chọn.")
@@ -200,7 +208,13 @@ def _khoa_ngu_canh_vung_hien_tai(db, context, user, token_quyen_giu, page_instan
     db.expire_all()
     try:
         latest_context = _ngu_canh_vung(
-            db, study_id, ma_anh, assignment_request_id, ma_ban_xem_xet, ma_vung, mask_sha256,
+            db,
+            study_id,
+            ma_anh,
+            assignment_request_id,
+            ma_ban_xem_xet,
+            ma_vung,
+            mask_sha256,
         )
         _yeu_cau_hien_tai(latest_context)
     except HTTPException:
@@ -227,19 +241,6 @@ def _la_ban_sua_doi_caliper_moi_nhat(db: Session, event: RegionCaliperEventModel
         .first()
     )
     return latest is not None and latest.request_id == event.request_id
-
-
-def _la_ban_sua_doi_danh_gia_moi_nhat(db: Session, assessment: RegionCDSSAssessmentModel) -> bool:
-    latest = (
-        db.query(RegionCDSSAssessmentModel)
-        .filter_by(
-            assignment_request_id=assessment.assignment_request_id,
-            region_id=assessment.region_id,
-        )
-        .order_by(RegionCDSSAssessmentModel.assessment_revision.desc())
-        .first()
-    )
-    return latest is not None and latest.request_id == assessment.request_id
 
 
 def _json_su_kien_caliper(
@@ -272,7 +273,8 @@ def _json_su_kien_caliper(
         "usable_for_cdss": bool(current and event.diameter_mm is not None),
         "current": current,
         "stale_reason": (
-            context["stale_reason"] if context and not context["current"]
+            context["stale_reason"]
+            if context and not context["current"]
             else "Hiệu chuẩn ảnh đã thay đổi; không dùng số đo vật lý này cho CDSS."
             if context and not calibration_current
             else "Đã có phép đo mới hơn cho cùng đường kính; bản này chỉ còn trong lịch sử."
@@ -281,64 +283,6 @@ def _json_su_kien_caliper(
         ),
         "created_at": event.created_at.isoformat() if event.created_at else None,
     }
-
-
-def _json_danh_gia(
-    assessment: RegionCDSSAssessmentModel,
-    context: dict,
-    danh_sach_ma_caliper_moi_nhat: set[str],
-    *,
-    ban_sua_doi_moi_nhat: bool = True,
-) -> dict:
-    current = bool(
-        context["current"]
-        and ban_sua_doi_moi_nhat
-        and assessment.assignment_request_id == context["assignment"].request_id
-        and assessment.review_id == context["review_id"]
-        and (
-            assessment.source_caliper_event_id is None
-            or assessment.source_caliper_event_id in danh_sach_ma_caliper_moi_nhat
-        )
-    )
-    return {
-        "request_id": assessment.request_id,
-        "assignment_request_id": assessment.assignment_request_id,
-        "region_id": assessment.region_id,
-        "review_id": assessment.review_id,
-        "review_revision": assessment.review_revision,
-        "mask_sha256": assessment.mask_sha256,
-        "assessment_revision": assessment.assessment_revision,
-        "vision_findings": assessment.vision_findings_json,
-        "patient_context": assessment.patient_context_json,
-        "source_caliper_event_id": assessment.source_caliper_event_id,
-        "source_caliper_revision": assessment.source_caliper_revision,
-        "result": assessment.result_json,
-        "current": current,
-        "stale_reason": None if current else (
-            "Đã có assessment mới hơn; bản này chỉ còn trong lịch sử."
-            if not ban_sua_doi_moi_nhat
-            else "Dữ liệu nguồn của assessment đã đổi; không dùng kết quả này như assessment hiện hành."
-        ),
-        "created_at": assessment.created_at.isoformat() if assessment.created_at else None,
-    }
-
-
-def _latest_usable_d1_ids(db: Session, context: dict) -> set[str]:
-    events = (
-        db.query(RegionCaliperEventModel)
-        .filter_by(
-            assignment_request_id=context["assignment"].request_id,
-            region_id=context["region_id"],
-            label="D1",
-        )
-        .order_by(RegionCaliperEventModel.measurement_revision.desc())
-        .limit(100)
-        .all()
-    )
-    if not events:
-        return set()
-    latest = events[0]
-    return {latest.request_id} if _json_su_kien_caliper(latest, context)["usable_for_cdss"] else set()
 
 
 def lay_danh_sach_caliper_vung(
@@ -357,7 +301,8 @@ def lay_danh_sach_caliper_vung(
         raise HTTPException(422, "Giới hạn trang lịch sử phải từ 1 đến 100.")
     context = _ngu_canh_vung(db, ma_ca_chup, ma_anh, ma_yeu_cau_phan_cong, ma_ban_xem_xet, ma_vung, sha256_mat_na)
     query = db.query(RegionCaliperEventModel).filter_by(
-        assignment_request_id=ma_yeu_cau_phan_cong, region_id=ma_vung,
+        assignment_request_id=ma_yeu_cau_phan_cong,
+        region_id=ma_vung,
     )
     cursor_values = _giai_ma_cursor_lich_su(cursor, "calipers")
     if cursor_values is not None:
@@ -396,11 +341,11 @@ def lay_danh_sach_caliper_vung(
         )
         if latest is not None:
             latest_by_label[label] = _json_su_kien_caliper(
-                latest, context, ban_sua_doi_moi_nhat=True,
+                latest,
+                context,
+                ban_sua_doi_moi_nhat=True,
             )
-    latest_request_by_label = {
-        label: item["request_id"] for label, item in latest_by_label.items()
-    }
+    latest_request_by_label = {label: item["request_id"] for label, item in latest_by_label.items()}
     lich_su = []
     for event in events:
         item = _json_su_kien_caliper(
@@ -412,10 +357,13 @@ def lay_danh_sach_caliper_vung(
     next_cursor = None
     if history_has_more and events:
         last = events[-1]
-        next_cursor = _ma_hoa_cursor_lich_su("calipers", {
-            "label": last.label,
-            "revision": last.measurement_revision,
-        })
+        next_cursor = _ma_hoa_cursor_lich_su(
+            "calipers",
+            {
+                "label": last.label,
+                "revision": last.measurement_revision,
+            },
+        )
     return {
         "study_id": ma_ca_chup,
         "image_id": ma_anh,
@@ -451,25 +399,39 @@ def luu_caliper_vung(
         if existing.actor_id != user.id or existing.request_hash != digest:
             raise HTTPException(409, "Request ID đã được dùng với nội dung khác.")
         context = _ngu_canh_vung(
-            db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-            str(request.region_id), request.mask_sha256,
+            db,
+            ma_ca_chup,
+            ma_anh,
+            str(request.assignment_request_id),
+            str(request.review_id),
+            str(request.region_id),
+            request.mask_sha256,
         )
         return _json_su_kien_caliper(
-            existing, context, ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, existing),
+            existing,
+            context,
+            ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, existing),
         )
 
     context = _ngu_canh_vung(
-        db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-        str(request.region_id), request.mask_sha256,
+        db,
+        ma_ca_chup,
+        ma_anh,
+        str(request.assignment_request_id),
+        str(request.review_id),
+        str(request.region_id),
+        request.mask_sha256,
     )
     context = _khoa_ngu_canh_vung_hien_tai(
-        db, context, user, request.lease_token, request.page_instance_id,
+        db,
+        context,
+        user,
+        request.lease_token,
+        request.page_instance_id,
     )
     anh = context["image"]
     chieu_rong, chieu_cao = int(anh.width or 0), int(anh.height or 0)
-    if chieu_rong <= 0 or chieu_cao <= 0 or any(
-        x >= chieu_rong or y >= chieu_cao for x, y in request.points
-    ):
+    if chieu_rong <= 0 or chieu_cao <= 0 or any(x >= chieu_rong or y >= chieu_cao for x, y in request.points):
         raise HTTPException(422, "Hai đầu caliper phải nằm trong kích thước ảnh nguồn.")
 
     # Review components are stored in letterbox-512 coordinates; map the exact
@@ -480,8 +442,7 @@ def luu_caliper_vung(
     pad_x = (512 - resized_width) // 2
     pad_y = (512 - resized_height) // 2
     model_points = [
-        (pad_x + x * resized_width / chieu_rong, pad_y + y * resized_height / chieu_cao)
-        for x, y in request.points
+        (pad_x + x * resized_width / chieu_rong, pad_y + y * resized_height / chieu_cao) for x, y in request.points
     ]
     mat_na_vung = context["region_mask"]
     line_length = math.dist(*model_points)
@@ -518,7 +479,9 @@ def luu_caliper_vung(
         committed = db.get(RegionCaliperEventModel, str(request.request_id))
         if committed is not None and committed.actor_id == user.id and committed.request_hash == digest:
             return _json_su_kien_caliper(
-                committed, context, ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, committed),
+                committed,
+                context,
+                ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, committed),
             )
         raise HTTPException(409, "Phiên bản caliper đã thay đổi; tải lại phép đo trước khi sửa.")
 
@@ -546,14 +509,21 @@ def luu_caliper_vung(
         request_hash=digest,
     )
     db.add(event)
-    db.add(AuditLogModel(
-        entity_name="region_caliper",
-        entity_id=str(request.region_id),
-        action_type="SAVE",
-        actor_id=user.id,
-        details={"study_id": ma_ca_chup, "image_id": ma_anh, "label": request.label,
-                 "revision": latest_revision + 1, "request_id": str(request.request_id)},
-    ))
+    db.add(
+        AuditLogModel(
+            entity_name="region_caliper",
+            entity_id=str(request.region_id),
+            action_type="SAVE",
+            actor_id=user.id,
+            details={
+                "study_id": ma_ca_chup,
+                "image_id": ma_anh,
+                "label": request.label,
+                "revision": latest_revision + 1,
+                "request_id": str(request.request_id),
+            },
+        )
+    )
     try:
         db.commit()
     except IntegrityError as exc:
@@ -561,11 +531,18 @@ def luu_caliper_vung(
         replay = db.get(RegionCaliperEventModel, str(request.request_id))
         if replay is not None and replay.actor_id == user.id and replay.request_hash == digest:
             replay_context = _ngu_canh_vung(
-                db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-                str(request.region_id), request.mask_sha256,
+                db,
+                ma_ca_chup,
+                ma_anh,
+                str(request.assignment_request_id),
+                str(request.review_id),
+                str(request.region_id),
+                request.mask_sha256,
             )
             return _json_su_kien_caliper(
-                replay, replay_context, ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, replay),
+                replay,
+                replay_context,
+                ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, replay),
             )
         raise HTTPException(409, "Phép đo đã được cập nhật đồng thời; tải lại trước khi thử lại.") from exc
     db.refresh(event)
@@ -579,314 +556,7 @@ def luu_caliper_vung(
         request.mask_sha256,
     )
     return _json_su_kien_caliper(
-        event, response_context, ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, event),
+        event,
+        response_context,
+        ban_sua_doi_moi_nhat=_la_ban_sua_doi_caliper_moi_nhat(db, event),
     )
-
-
-def get_region_assessments(
-    db: Session,
-    ma_ca_chup: str,
-    ma_anh: str,
-    ma_yeu_cau_phan_cong: str,
-    ma_ban_xem_xet: str,
-    ma_vung: str,
-    sha256_mat_na: str,
-    *,
-    limit: int = 100,
-    cursor: str | None = None,
-) -> dict:
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
-        raise HTTPException(422, "Giới hạn trang lịch sử phải từ 1 đến 100.")
-    context = _ngu_canh_vung(db, ma_ca_chup, ma_anh, ma_yeu_cau_phan_cong, ma_ban_xem_xet, ma_vung, sha256_mat_na)
-    # Only the selected assignment can be current. Looking up its latest D1
-    # directly avoids a global history cap hiding it behind older assignments.
-    danh_sach_ma_moi_nhat = _latest_usable_d1_ids(db, context)
-    query = db.query(RegionCDSSAssessmentModel).filter_by(
-        study_id=ma_ca_chup, image_id=ma_anh, region_id=ma_vung,
-    )
-    cursor_values = _giai_ma_cursor_lich_su(cursor, "assessments")
-    if cursor_values is not None:
-        revision = cursor_values.get("revision")
-        request_id = cursor_values.get("request_id")
-        if (
-            isinstance(revision, bool) or not isinstance(revision, int) or revision < 1
-            or not isinstance(request_id, str) or not request_id or len(request_id) > 64
-        ):
-            raise HTTPException(422, "Cursor lịch sử assessment không hợp lệ.")
-        created_at = _parse_cursor_datetime(cursor_values.get("created_at"))
-        same_revision = RegionCDSSAssessmentModel.assessment_revision == revision
-        same_timestamp = RegionCDSSAssessmentModel.created_at == created_at
-        query = query.filter(or_(
-            RegionCDSSAssessmentModel.assessment_revision < revision,
-            and_(same_revision, RegionCDSSAssessmentModel.created_at < created_at),
-            and_(same_revision, same_timestamp, RegionCDSSAssessmentModel.request_id < request_id),
-        ))
-    assessments = (
-        query.order_by(
-            RegionCDSSAssessmentModel.assessment_revision.desc(),
-            RegionCDSSAssessmentModel.created_at.desc(),
-            RegionCDSSAssessmentModel.request_id.desc(),
-        )
-        .limit(limit + 1)
-        .all()
-    )
-    history_has_more = len(assessments) > limit
-    assessments = assessments[:limit]
-    latest_revision_by_assignment = dict(
-        db.query(
-            RegionCDSSAssessmentModel.assignment_request_id,
-            func.max(RegionCDSSAssessmentModel.assessment_revision),
-        )
-        .filter_by(study_id=ma_ca_chup, image_id=ma_anh, region_id=ma_vung)
-        .group_by(RegionCDSSAssessmentModel.assignment_request_id)
-        .all()
-    )
-    lich_su = [
-        _json_danh_gia(
-            row,
-            context,
-            danh_sach_ma_moi_nhat,
-            ban_sua_doi_moi_nhat=(
-                row.assessment_revision == latest_revision_by_assignment.get(row.assignment_request_id)
-            ),
-        )
-        for row in assessments
-    ]
-    latest_for_assignment = (
-        db.query(RegionCDSSAssessmentModel)
-        .filter_by(assignment_request_id=ma_yeu_cau_phan_cong, region_id=ma_vung)
-        .order_by(RegionCDSSAssessmentModel.assessment_revision.desc())
-        .first()
-    )
-    latest_revision = latest_for_assignment.assessment_revision if latest_for_assignment else 0
-    latest_candidate = (
-        _json_danh_gia(latest_for_assignment, context, danh_sach_ma_moi_nhat, ban_sua_doi_moi_nhat=True)
-        if latest_for_assignment is not None
-        else None
-    )
-    latest = latest_candidate if latest_candidate and latest_candidate["current"] else None
-    next_cursor = None
-    if history_has_more and assessments:
-        last = assessments[-1]
-        next_cursor = _ma_hoa_cursor_lich_su("assessments", {
-            "revision": last.assessment_revision,
-            "created_at": _normalize_cursor_datetime(last.created_at).isoformat(timespec="microseconds"),
-            "request_id": last.request_id,
-        })
-    return {
-        "study_id": ma_ca_chup,
-        "image_id": ma_anh,
-        "assignment_request_id": ma_yeu_cau_phan_cong,
-        "review_id": ma_ban_xem_xet,
-        "review_revision": context["review_revision"],
-        "mask_sha256": sha256_mat_na,
-        "region_id": ma_vung,
-        "current": context["current"],
-        "stale_reason": context["stale_reason"],
-        "latest_revision": latest_revision,
-        "latest": latest,
-        "history": lich_su,
-        "history_truncated": history_has_more,
-        "history_has_more": history_has_more,
-        "history_next_cursor": next_cursor,
-    }
-
-
-def luu_danh_gia_vung(
-    db: Session,
-    ma_ca_chup: str,
-    ma_anh: str,
-    request: RegionCDSSAssessmentRequest,
-    user: UserModel,
-) -> dict:
-    if not co_vai_tro(user, "DOCTOR"):
-        raise HTTPException(403, "Chỉ bác sĩ được lưu assessment RUO theo vùng.")
-    payload = request.model_dump(mode="json", exclude={"lease_token", "page_instance_id"})
-    digest = _json_hash({"study_id": ma_ca_chup, "image_id": ma_anh, **payload})
-    existing = db.get(RegionCDSSAssessmentModel, str(request.request_id))
-    if existing is not None:
-        if existing.actor_id != user.id or existing.request_hash != digest:
-            raise HTTPException(409, "Request ID đã được dùng với nội dung khác.")
-        context = _ngu_canh_vung(
-            db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-            str(request.region_id), request.mask_sha256,
-        )
-        return {
-            **_json_danh_gia(
-                existing,
-                context,
-                _latest_usable_d1_ids(db, context),
-                ban_sua_doi_moi_nhat=_la_ban_sua_doi_danh_gia_moi_nhat(db, existing),
-            ),
-            "study_id": ma_ca_chup,
-            "image_id": ma_anh,
-            "status": "SAVED_RUO",
-            "replayed": True,
-        }
-
-    context = _ngu_canh_vung(
-        db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-        str(request.region_id), request.mask_sha256,
-    )
-    context = _khoa_ngu_canh_vung_hien_tai(
-        db, context, user, request.lease_token, request.page_instance_id,
-    )
-    source_caliper = None
-    if request.source_caliper_event_id is not None:
-        source_caliper = db.get(RegionCaliperEventModel, str(request.source_caliper_event_id))
-        if (
-            source_caliper is None
-            or source_caliper.assignment_request_id != str(request.assignment_request_id)
-            or source_caliper.region_id != str(request.region_id)
-            or source_caliper.label != "D1"
-            or source_caliper.diameter_mm is None
-            or source_caliper.calibration_hash != context["calibration"]["calibration_hash"]
-        ):
-            raise HTTPException(409, "Caliper nguồn đã thay đổi hoặc không có hiệu chuẩn hợp lệ.")
-        latest_d1 = (
-            db.query(RegionCaliperEventModel)
-            .filter_by(
-                assignment_request_id=str(request.assignment_request_id),
-                region_id=str(request.region_id),
-                label="D1",
-            )
-            .order_by(RegionCaliperEventModel.measurement_revision.desc())
-            .first()
-        )
-        submitted_diameter = request.vision_findings.get("max_diameter_mm")
-        if latest_d1 is None or latest_d1.request_id != source_caliper.request_id:
-            raise HTTPException(409, "Caliper D1 mới hơn đã được lưu; tải lại và đối chiếu lại assessment.")
-        if (
-            isinstance(submitted_diameter, bool)
-            or not isinstance(submitted_diameter, (int, float))
-            or not is_finite_physical_value(submitted_diameter)
-            or not math.isclose(float(submitted_diameter), source_caliper.diameter_mm, rel_tol=0, abs_tol=0.001)
-        ):
-            raise HTTPException(422, "Đường kính trong descriptor phải khớp D1 đã chọn; bỏ nguồn caliper nếu nhập lại thủ công.")
-
-    latest = (
-        db.query(RegionCDSSAssessmentModel)
-        .filter_by(assignment_request_id=str(request.assignment_request_id), region_id=str(request.region_id))
-        .order_by(RegionCDSSAssessmentModel.assessment_revision.desc())
-        .first()
-    )
-    latest_revision = latest.assessment_revision if latest else 0
-    if request.expected_assessment_revision != latest_revision:
-        committed = db.get(RegionCDSSAssessmentModel, str(request.request_id))
-        if committed is not None and committed.actor_id == user.id and committed.request_hash == digest:
-            danh_sach_ma_nguon = set()
-            if committed.source_caliper_event_id:
-                source_d1 = (
-                    db.query(RegionCaliperEventModel)
-                    .filter_by(assignment_request_id=str(request.assignment_request_id),
-                               region_id=str(request.region_id), label="D1")
-                    .order_by(RegionCaliperEventModel.measurement_revision.desc())
-                    .first()
-                )
-                if source_d1 and source_d1.request_id == committed.source_caliper_event_id:
-                    danh_sach_ma_nguon.add(source_d1.request_id)
-            return {
-                "request_id": committed.request_id,
-                "study_id": ma_ca_chup,
-                "image_id": ma_anh,
-                "assignment_request_id": committed.assignment_request_id,
-                "region_id": committed.region_id,
-                "review_id": committed.review_id,
-                "review_revision": committed.review_revision,
-                "mask_sha256": committed.mask_sha256,
-                "assessment_revision": committed.assessment_revision,
-                "vision_findings": committed.vision_findings_json,
-                "patient_context": committed.patient_context_json,
-                "source_caliper_event_id": committed.source_caliper_event_id,
-                "source_caliper_revision": committed.source_caliper_revision,
-                "result": committed.result_json,
-                "current": _json_danh_gia(
-                    committed,
-                    context,
-                    danh_sach_ma_nguon,
-                    ban_sua_doi_moi_nhat=_la_ban_sua_doi_danh_gia_moi_nhat(db, committed),
-                )["current"],
-                "status": "SAVED_RUO",
-                "replayed": True,
-            }
-        raise HTTPException(409, "Assessment đã đổi; tải lịch sử mới nhất trước khi lưu.")
-
-    from backend.services.cdss_engine import CDSSReasoningEngine
-
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        vision_findings=request.vision_findings,
-        ngu_canh_benh_nhan=request.patient_context,
-        danh_sach_dau_vao_adnex=None,
-    )
-    danh_gia = RegionCDSSAssessmentModel(
-        request_id=str(request.request_id),
-        assignment_request_id=str(request.assignment_request_id),
-        study_id=ma_ca_chup,
-        image_id=ma_anh,
-        review_id=str(request.review_id),
-        region_id=str(request.region_id),
-        review_revision=context["review_revision"],
-        mask_sha256=request.mask_sha256,
-        assessment_revision=latest_revision + 1,
-        vision_findings_json=request.vision_findings,
-        patient_context_json=request.patient_context,
-        source_caliper_event_id=source_caliper.request_id if source_caliper else None,
-        source_caliper_revision=source_caliper.measurement_revision if source_caliper else None,
-        result_json=result,
-        actor_id=user.id,
-        request_hash=digest,
-    )
-    db.add(danh_gia)
-    db.add(AuditLogModel(
-        entity_name="region_cdss_assessment",
-        entity_id=str(request.region_id),
-        action_type="SAVE_RUO_ASSESSMENT",
-        actor_id=user.id,
-        details={"study_id": ma_ca_chup, "image_id": ma_anh, "review_id": str(request.review_id),
-                 "assessment_revision": latest_revision + 1, "request_id": str(request.request_id)},
-    ))
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        replay = db.get(RegionCDSSAssessmentModel, str(request.request_id))
-        if replay is not None and replay.actor_id == user.id and replay.request_hash == digest:
-            replay_context = _ngu_canh_vung(
-                db, ma_ca_chup, ma_anh, str(request.assignment_request_id), str(request.review_id),
-                str(request.region_id), request.mask_sha256,
-            )
-            return {
-                **_json_danh_gia(
-                    replay,
-                    replay_context,
-                    _latest_usable_d1_ids(db, replay_context),
-                    ban_sua_doi_moi_nhat=_la_ban_sua_doi_danh_gia_moi_nhat(db, replay),
-                ),
-                "study_id": ma_ca_chup,
-                "image_id": ma_anh,
-                "status": "SAVED_RUO",
-                "replayed": True,
-            }
-        raise HTTPException(409, "Assessment đã được cập nhật đồng thời; tải lại trước khi thử lại.") from exc
-
-    response_context = _ngu_canh_vung(
-        db,
-        ma_ca_chup,
-        ma_anh,
-        str(request.assignment_request_id),
-        str(request.review_id),
-        str(request.region_id),
-        request.mask_sha256,
-    )
-    return {
-        **_json_danh_gia(
-            danh_gia,
-            response_context,
-            _latest_usable_d1_ids(db, response_context),
-            ban_sua_doi_moi_nhat=_la_ban_sua_doi_danh_gia_moi_nhat(db, danh_gia),
-        ),
-        "study_id": ma_ca_chup,
-        "image_id": ma_anh,
-        "status": "SAVED_RUO",
-        "replayed": False,
-    }

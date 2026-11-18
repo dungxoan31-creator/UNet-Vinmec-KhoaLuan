@@ -1,0 +1,129 @@
+{
+  "count": 4,
+  "diameters_px": [
+    276.8302999277079,
+    321.04915646197486,
+    277.4619898884654,
+    143.12189837931615
+  ],
+  "items": [
+    {
+      "id": 1,
+      "center": [
+        643.3,
+        246.9
+      ],
+      "bbox": [
+        445,
+        121,
+        367,
+        291
+      ],
+      "area_px": 60189,
+      "diameter_px": 276.83,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        643.3,
+        246.9
+      ],
+      "viewer_radius": 138.4
+    },
+    {
+      "id": 2,
+      "center": [
+        279.0,
+        332.1
+      ],
+      "bbox": [
+        141,
+        131,
+        305,
+        430
+      ],
+      "area_px": 80953,
+      "diameter_px": 321.05,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        279.0,
+        332.1
+      ],
+      "viewer_radius": 160.5
+    },
+    {
+      "id": 3,
+      "center": [
+        515.1,
+        409.9
+      ],
+      "bbox": [
+        395,
+        238,
+        296,
+        348
+      ],
+      "area_px": 60464,
+      "diameter_px": 277.46,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        515.1,
+        409.9
+      ],
+      "viewer_radius": 138.7
+    },
+    {
+      "id": 4,
+      "center": [
+        371.5,
+        537.4
+      ],
+      "bbox": [
+        284,
+        461,
+        159,
+        142
+      ],
+      "area_px": 16088,
+      "diameter_px": 143.12,
+      "diameter_mm": null,
+      "in_pcos_range": null,
+      "viewer_center": [
+        371.5,
+        537.4
+      ],
+      "viewer_radius": 71.6
+    }
+  ],
+  "analysis_status": "SUCCEEDED",
+  "region_semantics": "UNCONFIRMED",
+  "diameter_method": "equivalent_area_diameter",
+  "diameters_mm": null,
+  "count_in_range": null,
+  "specification": "SPEC-MED-FOLLICLE-SEG-01",
+  "coordinate_space": "decoded-source-image",
+  "source_dimensions": [
+    857,
+    678
+  ],
+  "calibrated": false,
+  "pixel_spacing_mm": null,
+  "overlay_alpha": 0.4,
+  "overlay_qc_status": "REQUIRES_VISUAL_REVIEW",
+  "roi_status": "REQUIRES_DOCTOR_REVIEW",
+  "ambiguity_flags": [],
+  "ambiguity_assessment": "NOT_ASSESSED",
+  "research_use_only": true,
+  "official_training_eligible": false,
+  "files": {
+    "semantic_mask": "before_mask.png",
+    "instance_mask": "before_instance.png",
+    "overlay": "before_overlay.png"
+  },
+  "sha256": {
+    "semantic_mask": "0ac1d801976c0bf90fc741fc0241f28eb827321e236fea8e068ff0f2f141a1ac",
+    "instance_mask": "75baa3359aec3b646b2db85d803493dc8a28ef6c21d42ef1e395cd98276f74c2",
+    "overlay": "d0a18bc8316762332d662ee153f6ce7822eb9817abe27fe323c882a3b9fde1a9"
+  }
+}

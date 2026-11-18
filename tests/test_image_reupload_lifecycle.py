@@ -57,9 +57,11 @@ def image_lifecycle_env(tmp_path, monkeypatch):
                 is_active=True,
             )
         )
+        db.flush()
         db.add(
             StudyModel(
                 id="study",
+                assignee_id="test-doctor",
                 study_date="2026-11-09",
                 status="PENDING",
                 ovary_side="BOTH",
@@ -217,6 +219,27 @@ def test_existing_case_additional_upload_uses_case_revision_cas(image_lifecycle_
     assert len(list(image_lifecycle_env["upload_root"].glob("*.png"))) == 1
 
 
+@pytest.mark.parametrize("status", ["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"])
+def test_examined_case_rejects_additional_upload(image_lifecycle_env, active_case_lease, status):
+    client = image_lifecycle_env["client"]
+    engine = image_lifecycle_env["engine"]
+    with Session(engine) as db:
+        db.get(StudyModel, "study").status = "ANALYZED"
+        db.commit()
+    headers = _headers_quyen_giu(client, active_case_lease)
+    with Session(engine) as db:
+        db.get(StudyModel, "study").status = status
+        db.commit()
+
+    response = _upload(client, _png(), headers=headers, khoa_idempotency=uuid4(), ban_sua_doi_ky_vong=0)
+
+    assert response.status_code == 409, response.text
+    with Session(engine) as db:
+        assert db.get(StudyModel, "study").review_revision == 0
+        assert db.query(ImageModel).filter_by(study_id="study").count() == 0
+    assert list(image_lifecycle_env["upload_root"].iterdir()) == []
+
+
 def test_first_pending_upload_rechecks_lease_acquired_during_decode(
     image_lifecycle_env, active_case_lease, monkeypatch
 ):
@@ -247,9 +270,7 @@ def test_first_pending_upload_rechecks_lease_acquired_during_decode(
     assert list(image_lifecycle_env["upload_root"].iterdir()) == []
 
 
-def test_first_upload_serializes_with_concurrent_lease_acquisition(
-    image_lifecycle_env, monkeypatch
-):
+def test_first_upload_serializes_with_concurrent_lease_acquisition(image_lifecycle_env, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -315,9 +336,7 @@ def test_case_detail_exposes_image_quality_state_and_replacement_link(image_life
     assert image["replaces_image_id"] is None
 
 
-def test_needs_reupload_requires_reason_and_compare_and_swap_revision(
-    image_lifecycle_env, active_case_lease
-):
+def test_needs_reupload_requires_reason_and_compare_and_swap_revision(image_lifecycle_env, active_case_lease):
     client = image_lifecycle_env["client"]
     first = _upload(client, _png())
     assert first.status_code == 200, first.text
@@ -355,9 +374,7 @@ def test_needs_reupload_requires_reason_and_compare_and_swap_revision(
         assert image.quality_reason == "blurred edge"
 
 
-def test_replacement_keeps_old_image_and_replays_with_quality_history(
-    image_lifecycle_env, active_case_lease
-):
+def test_replacement_keeps_old_image_and_replays_with_quality_history(image_lifecycle_env, active_case_lease):
     client = image_lifecycle_env["client"]
     first = _upload(client, _png())
     assert first.status_code == 200, first.text
@@ -473,9 +490,7 @@ def test_concurrent_replacement_with_same_idempotency_key_replays_committed_imag
         with ThreadPoolExecutor(max_workers=2) as workers:
             responses = list(workers.map(replace_once, range(2)))
 
-        assert [response.status_code for response in responses] == [200, 200], [
-            response.text for response in responses
-        ]
+        assert [response.status_code for response in responses] == [200, 200], [response.text for response in responses]
         results = [response.json() for response in responses]
         assert len({result["image_id"] for result in results}) == 1
         assert sorted(result["idempotent_replay"] for result in results) == [False, True]
@@ -537,16 +552,14 @@ def test_legacy_images_table_migrates_quality_and_replacement_fields():
             "SELECT quality_status, quality_reason, replaces_image_id FROM images WHERE id = 'legacy-image'"
         ).fetchone() == ("PENDING_REVIEW", None, None)
         connection.execute("INSERT INTO images (id) VALUES ('new-image')")
-        assert connection.execute(
-            "SELECT quality_status FROM images WHERE id = 'new-image'"
-        ).fetchone() == ("PENDING_REVIEW",)
+        assert connection.execute("SELECT quality_status FROM images WHERE id = 'new-image'").fetchone() == (
+            "PENDING_REVIEW",
+        )
     finally:
         connection.close()
 
 
-def test_atomic_stage_rename_failure_leaves_no_file_row_or_audit(
-    image_lifecycle_env, monkeypatch
-):
+def test_atomic_stage_rename_failure_leaves_no_file_row_or_audit(image_lifecycle_env, monkeypatch):
     from backend.app.routers import inference
 
     upload_root = image_lifecycle_env["upload_root"]
@@ -567,9 +580,7 @@ def test_atomic_stage_rename_failure_leaves_no_file_row_or_audit(
     assert list(upload_root.iterdir()) == []
 
 
-def test_active_upload_rename_failure_rolls_back_case_revision(
-    image_lifecycle_env, active_case_lease, monkeypatch
-):
+def test_active_upload_rename_failure_rolls_back_case_revision(image_lifecycle_env, active_case_lease, monkeypatch):
     from backend.app.routers import inference
 
     engine = image_lifecycle_env["engine"]
@@ -584,7 +595,10 @@ def test_active_upload_rename_failure_rolls_back_case_revision(
 
     monkeypatch.setattr(inference.os, "replace", fail_atomic_rename)
     response = _upload(
-        image_lifecycle_env["client"], _png(130), headers=headers, khoa_idempotency=uuid4(),
+        image_lifecycle_env["client"],
+        _png(130),
+        headers=headers,
+        khoa_idempotency=uuid4(),
     )
 
     assert response.status_code == 500, response.text

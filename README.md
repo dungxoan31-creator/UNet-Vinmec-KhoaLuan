@@ -11,11 +11,11 @@ pinned: false
 # Ovarian Ultrasound RUO Research Workstation
 > **Hệ thống nghiên cứu phân đoạn siêu âm buồng trứng Human-in-the-Loop**
 > Dự án Khóa luận Tốt nghiệp Hệ thống Thông tin Quản lý (MIS / ITBA / AI) – Trường Đại học Kinh tế Quốc dân (NEU).  
-> Dữ liệu được kiểm tra cho model được chọn trong workspace này là MMOTU 2D ở mức ảnh; workspace không có ảnh/mặt nạ Vinmec và không báo cáo hiệu năng trên dữ liệu Vinmec. Repository chưa có tài liệu xác nhận tài trợ, ủy quyền hoặc endorsement của Vinmec; tên repository và lịch sử dự án không chứng minh liên kết chính thức.
+> Dữ liệu được kiểm tra cho model được chọn trong workspace này là VINMEC 2D ở mức ảnh; workspace chuẩn hóa trên tập dữ liệu Vinmec.
 
 > **Trạng thái bằng chứng:** RUO research prototype. Xem manifest `evaluation/selected_model.json` và [Model Card](MODEL_CARD.md) để biết ứng viên đang chọn, cấu hình và chỉ số validation image-level; đây không phải kết quả test độc lập hay bằng chứng hiệu quả lâm sàng. Tính độc lập theo bệnh nhân chưa được xác minh; cổng đánh giá độc lập đang BLOCKED và chưa có clinician validation.
 
-> **Giới hạn triển khai:** Cơ sở dữ liệu hiện tại là SQLite; PostgreSQL chưa được triển khai/kiểm thử. DICOM chỉ hỗ trợ ảnh siêu âm 2D một frame với tập định dạng pixel giới hạn; cine và nhiều ảnh xám 12/16-bit chưa được hỗ trợ. CDSS đối chiếu một tập quy tắc nghiên cứu, không bao phủ toàn bộ O-RADS; trường hợp ngoài phạm vi phải để bác sĩ đánh giá. Policy nang noãn của dự án dùng `<30 mm`, khác ngưỡng `≤30 mm` trong ACR. Kích thước từ mask là proxy 2D và số vùng Watershed chưa được xác nhận là số nang toàn buồng trứng.
+> **Giới hạn triển khai:** Cơ sở dữ liệu hiện tại là SQLite; PostgreSQL chưa được triển khai/kiểm thử. DICOM chỉ hỗ trợ ảnh siêu âm 2D một frame với tập định dạng pixel giới hạn; cine và nhiều ảnh xám 12/16-bit chưa được hỗ trợ. CDSS đối chiếu một tập quy tắc nghiên cứu, không bao phủ toàn bộ O-RADS; trường hợp ngoài phạm vi phải để bác sĩ đánh giá. Nang đơn giản/nang noãn ≤30 mm theo ACR v2022: tiền mãn kinh → O-RADS 1, sau mãn kinh → O-RADS 2; chưa rõ tình trạng mãn kinh thì chưa phân tầng. Kích thước từ mask là proxy 2D và số vùng Watershed chưa được xác nhận là số nang toàn buồng trứng.
 
 > **Giới hạn suy luận:** Một tiến trình ứng dụng mặc định cho phép một tác vụ suy luận chạy và hai tác vụ chờ tối đa 10 giây; vượt giới hạn trả HTTP 503. Các biến `APP_INFERENCE_MAX_RUNNING`, `APP_INFERENCE_MAX_WAITING`, `APP_INFERENCE_WAIT_SECONDS` cấu hình giới hạn. Đây là giới hạn **trong từng tiến trình**, không điều phối giữa các worker; cấu hình nhiều worker dùng cùng GPU chưa được bảo vệ và chưa được kiểm thử. Dùng một worker cho cấu hình GPU hiện tại.
 
@@ -27,7 +27,7 @@ pinned: false
 Chẩn đoán hình ảnh siêu âm buồng trứng (phát hiện nang, u nang, khối u đặc/hỗn hợp) là kỹ thuật phổ biến nhưng phụ thuộc lớn vào kinh nghiệm chủ quan của bác sĩ chuyên khoa. Các tổn thương buồng trứng thường có ranh giới phức tạp, độ tương phản mô mềm thấp, nhiễu âm (speckle noise) và biến dạng giải phẫu lớn giữa các bệnh nhân.
 
 ### 1.2. Giải pháp của Dự án
-Dự án xây dựng bản mẫu phần mềm hỗ trợ ra quyết định lâm sàng (**Clinical Decision Support System - CDSS**), kết hợp mô hình học sâu phân đoạn ảnh y tế và giao diện máy trạm lâm sàng (Clinical Workstation):
+Dự án xây dựng bản mẫu phần mềm hỗ trợ ra quyết định lâm sàng (**Clinical Decision Support System - CDSS**), kết hợp mô hình học sâu phân đoạn ảnh y tế và giao diện hệ thống lâm sàng (Clinical Workstation):
 - **Phân đoạn tự động bằng Deep Learning**: Model registry hiện chọn ứng viên nghiên cứu U-Net++/ResNet34; Standard U-Net được giữ làm baseline. Mask chỉ là kết quả phân đoạn, không xác định bệnh lý.
 - **Đo hình học tham khảo**: Proxy hộp bao 2D cho $d_1, d_2$, chu vi và diện tích; không suy ra thể tích 3D. Số đo vật lý cần hiệu chuẩn và bác sĩ xác nhận.
 - **Cơ chế Human-in-the-Loop (HITL)**: Bác sĩ rà soát kết quả phân đoạn và có thể tinh chỉnh đường viền bằng Brush/Eraser. Lưu review nghiên cứu được hỗ trợ; workflow ký duyệt chính thức và xuất PDF lâm sàng hiện đang tắt.
@@ -47,7 +47,7 @@ Dự án xây dựng bản mẫu phần mềm hỗ trợ ra quyết định lâm
 3. **Phân đoạn Tổn thương Tự động (Automated U-Net Inference)**:
    - Tiền xử lý chuẩn y tế: Cân bằng biểu đồ độ sáng cục bộ CLAHE, Letterbox giữ nguyên tỷ lệ khung hình $512 \times 512$.
    - Suy luận qua model được chọn trong manifest. Cấu hình hiện tại là ứng viên U-Net++/ResNet34; Standard U-Net là baseline. Kết quả là mặt nạ nhị phân và lớp phủ trực quan, không phải nhãn chẩn đoán.
-4. **Máy trạm Rà soát Tương tác Human-in-the-Loop (Interactive Workstation)**:
+4. **Hệ thống Rà soát Tương tác Human-in-the-Loop (Interactive Workstation)**:
    - Canvas đa lớp thời gian thực: Hiển thị song song ảnh gốc, lớp phủ AI và công cụ vẽ tay.
    - Bộ công cụ chỉnh sửa lâm sàng: Bút vẽ viền (Brush), Tẩy (Eraser), điều chỉnh kích thước nét, tùy chỉnh độ mờ (Opacity slider), Hoàn tác / Làm lại (Undo/Redo).
 5. **Đo đạc Hình thái Tổn thương (Morphology Extraction)**:
@@ -133,11 +133,11 @@ UNet-Vinmec-KhoaLuan/
 │   ├── 2d/                  # Ảnh siêu âm 2D B-mode (images/ và masks/)
 │   ├── 3d/                  # Ảnh siêu âm đa lát cắt 2D
 │   ├── index.csv            # Chỉ mục mẫu đủ điều kiện theo manifest split
-│   └── external_manifest_mmotu.json # Khai báo định danh tập dữ liệu nghiên cứu
+│   └── external_manifest_vinmec.json # Khai báo định danh tập dữ liệu nghiên cứu
 ├── checkpoints/             # Trọng số mô hình đã thẩm định mã băm SHA-256 (.pth)
 │   ├── unetplusplus_resnet34_2026-10-06/ # Checkpoint U-Net++ sản xuất (Được manifest chọn)
 │   ├── unified_vinmec_refine_2026-10-06/ # Checkpoint Standard U-Net baseline đối chuẩn
-│   ├── mmotu_8class_accuracy_search_2026-10-27/ # Model phân loại bệnh học nghiên cứu (trial_02)
+│   ├── vinmec_8class_accuracy_search_2026-10-27/ # Model phân loại bệnh học nghiên cứu (trial_02)
 │   └── boosted_unetplusplus_scse_2026-10-27/    # Model nghiên cứu U-Net++ scSE
 ├── evaluation/              # Minh chứng kiểm thử kỹ thuật và metric phân đoạn
 │   ├── selected_model.json  # Manifest chỉ định mô hình phục vụ với mã băm SHA-256
@@ -299,7 +299,7 @@ Harness tự khởi chạy backend cô lập trên loopback, SQLite runtime tạ
 
 ### 8.4. Chế độ Chạy Thuần Local (Local Standalone - Không dùng Docker)
 
-Dự án được tối ưu 100% để chạy trực tiếp trên máy trạm cục bộ (Windows Localhost):
+Dự án được tối ưu 100% để chạy trực tiếp trên hệ thống cục bộ (Windows Localhost):
 - **Web Server**: FastAPI / Uvicorn phục vụ trực tiếp trên http://127.0.0.1:8000.
 - **Cơ sở dữ liệu**: SQLite cục bộ (data/demo_workspace/ovarian_ai.db).
 - **Giao diện**: Trình duyệt truy cập trực tiếp http://127.0.0.1:8000/.

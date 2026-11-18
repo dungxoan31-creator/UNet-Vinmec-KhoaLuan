@@ -1,10 +1,7 @@
 """Safety boundary for the optional, unvalidated O-RADS research route."""
 
 import pytest
-from fastapi.testclient import TestClient
 
-from backend.app.main import app
-from backend.schemas.schemas import CDSSEvaluateRequest
 from backend.services.cdss_engine import (
     IOTA_B_FEATURES,
     IOTA_M_FEATURES,
@@ -44,9 +41,7 @@ def _ket_qua_ghi_nhan_nang_noan_sinh_ly(**overrides):
 
 
 def test_missing_descriptors_never_produce_a_risk_category():
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        vision_findings={"max_diameter_mm": 35.0}, ngu_canh_benh_nhan={}
-    )
+    result = CDSSReasoningEngine().danh_gia_ca_benh(vision_findings={"max_diameter_mm": 35.0}, ngu_canh_benh_nhan={})
     assert result["status"] == "INSUFFICIENT_DATA"
     assert result["orads_stratification"]["category"] is None
     assert "color_score" in result["orads_stratification"]["missing_fields"]
@@ -54,43 +49,25 @@ def test_missing_descriptors_never_produce_a_risk_category():
     assert result["uncertainty_evaluation"]["confidence_score"] is None
 
 
-def test_project_physiologic_follicle_rule_excludes_exactly_30_mm():
+def test_physiologic_follicle_rule_includes_exactly_30_mm_per_acr():
     result = CDSSReasoningEngine().danh_gia_ca_benh(
         _ket_qua_ghi_nhan_nang_noan_sinh_ly(max_diameter_mm=30.0),
         {"is_premenopausal": True},
     )
 
-    assert result["status"] == "UNSUPPORTED_PATTERN"
-    assert result["orads_stratification"]["category"] is None
-    assert result["implementation_policy"]["version"] == "project-follicle-lt30-v3"
-    assert "30 mm" in result["orads_stratification"]["reason"]
+    assert result["status"] == "RULE_MATCHED"
+    assert result["orads_stratification"]["category"] == "O-RADS 1"
+    assert result["implementation_policy"]["version"] == "acr-follicle-le30-v4"
 
 
-@pytest.mark.parametrize("diameter,expected_category", [(29.9, "O-RADS 1"), (30.0, None), (30.1, None)])
+@pytest.mark.parametrize("diameter,expected_category", [(29.9, "O-RADS 1"), (30.0, "O-RADS 1"), (30.1, None)])
 def test_physiologic_policy_boundary_is_versioned_and_explicit(diameter, expected_category):
     result = CDSSReasoningEngine().danh_gia_ca_benh(
         _ket_qua_ghi_nhan_nang_noan_sinh_ly(max_diameter_mm=diameter), {"is_premenopausal": True}
     )
     assert result["orads_stratification"]["category"] == expected_category
-    assert result["implementation_policy"]["diameter_rule_mm"] == "0 < diameter < 30"
-    assert "ACR US v2022 dùng ≤3 cm" in result["orads_stratification"]["reason"]
-
-
-def test_empty_api_request_does_not_use_example_schema_defaults():
-    with TestClient(app) as client:
-        phan_hoi = client.post("/api/v1/cdss/evaluate", json={})
-    assert phan_hoi.status_code == 200
-    assert phan_hoi.json()["orads_stratification"]["category"] is None
-    assert phan_hoi.json()["status"] == "INSUFFICIENT_DATA"
-    assert phan_hoi.json()["adnex_evaluation"]["status"] == "NOT_EVALUATED"
-    assert phan_hoi.json()["adnex_evaluation"]["probabilities"] is None
-
-
-def test_cdss_request_model_has_no_fabricated_clinical_defaults():
-    request = CDSSEvaluateRequest()
-
-    assert request.vision_findings is None
-    assert request.patient_context is None
+    assert result["implementation_policy"]["diameter_rule_mm"] == "0 < diameter <= 30"
+    assert "ACR O-RADS US v2022" in result["orads_stratification"]["reason"]
 
 
 @pytest.mark.parametrize("findings", [[], "invalid", 7])
@@ -101,45 +78,6 @@ def test_engine_fails_closed_for_non_object_findings(findings):
     assert result["orads_stratification"]["category"] is None
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
     assert result["adnex_evaluation"]["status"] == "NOT_EVALUATED"
-
-
-def test_cdss_api_rejects_findings_with_the_wrong_top_level_type():
-    with TestClient(app) as client:
-        phan_hoi = client.post("/api/v1/cdss/evaluate", json={"vision_findings": []})
-
-    assert phan_hoi.status_code == 422
-
-
-def test_cdss_api_rejects_unknown_top_level_fields_instead_of_ignoring_typoed_inputs():
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={"adnex_input": {"model_variant": "WITH_CA125"}},
-        )
-
-    assert phan_hoi.status_code == 422
-
-
-def test_cdss_api_does_not_apply_iota_without_eligibility_context():
-    descriptors = {feature: False for feature in IOTA_B_FEATURES + IOTA_M_FEATURES}
-    descriptors["b3_acoustic_shadows"] = True
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={
-                "vision_findings": {
-                    "assessment_source": "clinician",
-                    "modality": "ultrasound_2d",
-                    "ultrasound_exam_complete": True,
-                    "iota_simple_rules": descriptors,
-                },
-                "patient_context": {},
-            },
-        )
-
-    assert phan_hoi.status_code == 200
-    assert phan_hoi.json()["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
-    assert phan_hoi.json()["iota_evaluation"]["eligibility_status"] == "NOT_CONFIRMED"
 
 
 def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
@@ -168,23 +106,29 @@ def test_clinician_entered_complete_simple_cyst_matches_limited_rule():
 
 
 def test_orads_1_requires_explicit_premenopausal_physiologic_follicle():
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        _ket_qua_ghi_nhan_nang_noan_sinh_ly(), {"is_premenopausal": True}
-    )
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_ket_qua_ghi_nhan_nang_noan_sinh_ly(), {"is_premenopausal": True})
 
     assert result["status"] == "RULE_MATCHED"
     assert result["orads_stratification"]["category"] == "O-RADS 1"
     assert result["uncertainty_evaluation"]["confidence_score"] is None
 
 
-def test_orads_1_does_not_follow_from_size_without_confirmed_physiology():
+def test_orads_1_requires_clinician_morphology_and_premenopausal_status():
     engine = CDSSReasoningEngine()
     without_type = _ket_qua_ghi_nhan_nang_noan_sinh_ly()
     del without_type["physiologic_lesion_type"]
     del without_type["physiologic_morphology_confirmed"]
 
-    result = engine.danh_gia_ca_benh(without_type, {"is_premenopausal": True})
-    assert result["orads_stratification"]["category"] is None
+    # ACR v2022: a clinician-described simple cyst <=3 cm is O-RADS 1 only when premenopausal.
+    assert (
+        engine.danh_gia_ca_benh(without_type, {"is_premenopausal": True})["orads_stratification"]["category"]
+        == "O-RADS 1"
+    )
+    assert (
+        engine.danh_gia_ca_benh(without_type, {"is_premenopausal": False})["orads_stratification"]["category"]
+        == "O-RADS 2"
+    )
+    assert engine.danh_gia_ca_benh(without_type, {})["orads_stratification"]["category"] is None
 
     for change in (
         {"max_diameter_mm": 30.1},
@@ -194,9 +138,7 @@ def test_orads_1_does_not_follow_from_size_without_confirmed_physiology():
         {"physiologic_morphology_confirmed": False},
         {"has_solid_component": True},
     ):
-        result = engine.danh_gia_ca_benh(
-            _ket_qua_ghi_nhan_nang_noan_sinh_ly(**change), {"is_premenopausal": True}
-        )
+        result = engine.danh_gia_ca_benh(_ket_qua_ghi_nhan_nang_noan_sinh_ly(**change), {"is_premenopausal": True})
         assert result["orads_stratification"]["category"] is None
 
 
@@ -225,24 +167,10 @@ def test_unknown_vision_fields_block_adnex_probabilities():
     )
 
     assert (
-        result["orads_stratification"]["reason"]
-        == "Mô tả siêu âm chứa trường không được hỗ trợ; chưa thể phân tầng."
+        result["orads_stratification"]["reason"] == "Mô tả siêu âm chứa trường không được hỗ trợ; chưa thể phân tầng."
     )
     assert result["adnex_evaluation"]["status"] == "NOT_EVALUATED"
     assert result["adnex_evaluation"]["probabilities"] is None
-
-
-def test_cdss_api_fails_closed_for_unknown_nested_finding_fields():
-    findings = _ket_qua_ghi_nhan_nang_noan_sinh_ly(wall_irreglar=True)
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={"vision_findings": findings, "patient_context": {"is_premenopausal": True}},
-        )
-
-    assert phan_hoi.status_code == 200
-    assert phan_hoi.json()["status"] == "UNSUPPORTED_PATTERN"
-    assert phan_hoi.json()["orads_stratification"]["category"] is None
 
 
 def test_conflicting_special_lesion_types_fail_closed_instead_of_selecting_first_rule():
@@ -315,18 +243,14 @@ def test_simple_cyst_rule_rejects_size_boundaries_and_nonfinite_values():
         "has_ascites": False,
         "has_peritoneal_nodules": False,
     }
+    # 30 mm without menopausal status stays unclassified.
     for duong_kinh in (30.0, 0, -5, float("nan"), float("inf"), True):
-        result = CDSSReasoningEngine().danh_gia_ca_benh(
-            {**base, "max_diameter_mm": duong_kinh}, {}
-        )
+        result = CDSSReasoningEngine().danh_gia_ca_benh({**base, "max_diameter_mm": duong_kinh}, {})
         assert result["orads_stratification"]["category"] is None
 
     # Simple cyst >= 100mm matches O-RADS 3 under ACR O-RADS US v2022
-    result_large = CDSSReasoningEngine().danh_gia_ca_benh(
-        {**base, "max_diameter_mm": 100.1}, {}
-    )
+    result_large = CDSSReasoningEngine().danh_gia_ca_benh({**base, "max_diameter_mm": 100.1}, {})
     assert result_large["orads_stratification"]["category"] == "O-RADS 3"
-
 
 
 def test_iota_simple_rules_use_explicit_clinician_feature_descriptors():
@@ -389,10 +313,14 @@ def test_iota_simple_rules_use_explicit_clinician_feature_descriptors():
         ({"locules_count": 1}, "b4_smooth_multilocular_lt_100mm"),
         ({"locules_count": 3, "max_diameter_mm": 120.0}, "b4_smooth_multilocular_lt_100mm"),
         ({"has_solid_component": False}, "m1_irregular_solid_tumor"),
-        ({"locules_count": 3, "has_solid_component": True, "max_diameter_mm": 80.0},
-         "m4_irregular_multilocular_solid_ge_100mm"),
-        ({"locules_count": 1, "has_solid_component": True, "max_diameter_mm": 120.0},
-         "m4_irregular_multilocular_solid_ge_100mm"),
+        (
+            {"locules_count": 3, "has_solid_component": True, "max_diameter_mm": 80.0},
+            "m4_irregular_multilocular_solid_ge_100mm",
+        ),
+        (
+            {"locules_count": 1, "has_solid_component": True, "max_diameter_mm": 120.0},
+            "m4_irregular_multilocular_solid_ge_100mm",
+        ),
     ],
 )
 def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, iota_feature):
@@ -434,8 +362,11 @@ def test_conflicting_iota_flags_and_morphology_fail_closed(finding_overrides, io
         ({"has_solid_component": True}, "b2_solid_component_lt_7mm", "BENIGN"),
         ({"locules_count": 4, "max_diameter_mm": 99.0}, "b4_smooth_multilocular_lt_100mm", "BENIGN"),
         ({"has_solid_component": True}, "m1_irregular_solid_tumor", "MALIGNANT"),
-        ({"locules_count": 4, "has_solid_component": True, "max_diameter_mm": 100.0},
-         "m4_irregular_multilocular_solid_ge_100mm", "MALIGNANT"),
+        (
+            {"locules_count": 4, "has_solid_component": True, "max_diameter_mm": 100.0},
+            "m4_irregular_multilocular_solid_ge_100mm",
+            "MALIGNANT",
+        ),
     ],
 )
 def test_consistent_iota_flags_and_morphology_are_not_flagged(finding_overrides, iota_feature, verdict):
@@ -518,9 +449,7 @@ def test_iota_simple_rules_require_boolean_eligibility_attestations():
     )
 
     assert result["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
-    assert result["iota_evaluation"]["missing_fields"] == [
-        "patient_context.is_persistent_adnexal_mass"
-    ]
+    assert result["iota_evaluation"]["missing_fields"] == ["patient_context.is_persistent_adnexal_mass"]
 
 
 def test_iota_simple_rules_are_inconclusive_for_mixed_or_no_features():
@@ -565,19 +494,36 @@ def test_iota_simple_rules_fail_closed_for_missing_malformed_or_unverified_featu
         **base,
         "iota_simple_rules": {
             "b1_unilocular_cyst": 1,
-            **{key: False for key in (
-                "b2_solid_component_lt_7mm", "b3_acoustic_shadows",
-                "b4_smooth_multilocular_lt_100mm", "b5_no_detectable_blood_flow",
-                "m1_irregular_solid_tumor", "m2_ascites",
-                "m3_four_or_more_papillary_projections",
-                "m4_irregular_multilocular_solid_ge_100mm", "m5_very_strong_color_doppler",
-            )},
+            **{
+                key: False
+                for key in (
+                    "b2_solid_component_lt_7mm",
+                    "b3_acoustic_shadows",
+                    "b4_smooth_multilocular_lt_100mm",
+                    "b5_no_detectable_blood_flow",
+                    "m1_irregular_solid_tumor",
+                    "m2_ascites",
+                    "m3_four_or_more_papillary_projections",
+                    "m4_irregular_multilocular_solid_ge_100mm",
+                    "m5_very_strong_color_doppler",
+                )
+            },
         },
     }
-    assert CDSSReasoningEngine().danh_gia_ca_benh(malformed, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    assert (
+        CDSSReasoningEngine().danh_gia_ca_benh(malformed, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"][
+            "rule_verdict"
+        ]
+        == "NOT_EVALUATED"
+    )
 
     unverified = {**base, "assessment_source": "ai"}
-    assert CDSSReasoningEngine().danh_gia_ca_benh(unverified, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"]["rule_verdict"] == "NOT_EVALUATED"
+    assert (
+        CDSSReasoningEngine().danh_gia_ca_benh(unverified, _ngu_canh_iota_du_dieu_kien())["iota_evaluation"][
+            "rule_verdict"
+        ]
+        == "NOT_EVALUATED"
+    )
 
 
 def _typical_dermoid_findings(**overrides):
@@ -740,48 +686,10 @@ def test_malformed_iota_feature_cannot_fall_through_to_low_risk_orads():
     assert result["orads_stratification"]["category"] is None
 
 
-def test_cdss_api_fails_closed_for_malformed_iota_descriptor_types():
-    findings = {
-        "assessment_source": "clinician",
-        "modality": "ultrasound_2d",
-        "ultrasound_exam_complete": True,
-        "iota_simple_rules": {"m2_ascites": "true"},
-    }
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={
-                "vision_findings": findings,
-                "patient_context": _ngu_canh_iota_du_dieu_kien(),
-            },
-        )
-
-    assert phan_hoi.status_code == 200
-    result = phan_hoi.json()
-    assert result["status"] == "UNSUPPORTED_PATTERN"
-    assert result["orads_stratification"]["category"] is None
-    assert result["iota_evaluation"]["invalid_feature_inputs"] == [
-        "iota_simple_rules.m2_ascites"
-    ]
-
-
 def test_confirmed_typical_dermoid_shadowing_matches_orads_two():
     result = CDSSReasoningEngine().danh_gia_ca_benh(_typical_dermoid_findings(), {})
 
     assert result["status"] == "RULE_MATCHED"
-    assert result["orads_stratification"]["category"] == "O-RADS 2"
-    assert result["orads_stratification"]["requires_clinician_confirmation"] is True
-
-
-def test_cdss_api_matches_only_explicitly_confirmed_typical_dermoid():
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={"vision_findings": _typical_dermoid_findings(), "patient_context": {}},
-        )
-
-    assert phan_hoi.status_code == 200
-    result = phan_hoi.json()
     assert result["orads_stratification"]["category"] == "O-RADS 2"
     assert result["orads_stratification"]["requires_clinician_confirmation"] is True
 
@@ -791,9 +699,7 @@ def test_cdss_api_matches_only_explicitly_confirmed_typical_dermoid():
     [(99.9, "O-RADS 2"), (100.0, "O-RADS 3")],
 )
 def test_typical_dermoid_orads_category_uses_ten_cm_boundary(diameter, category):
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        _typical_dermoid_findings(max_diameter_mm=diameter), {}
-    )
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_typical_dermoid_findings(max_diameter_mm=diameter), {})
 
     assert result["orads_stratification"]["category"] == category
 
@@ -817,23 +723,6 @@ def test_atypical_or_incomplete_dermoid_descriptions_do_not_get_orads_category(c
     result = CDSSReasoningEngine().danh_gia_ca_benh(_typical_dermoid_findings(**change), {})
 
     assert result["orads_stratification"]["category"] is None
-
-
-@pytest.mark.parametrize("echogenicity", ["complex", "unrecognized_descriptor"])
-def test_cdss_api_fails_closed_for_noncanonical_cyst_content(echogenicity):
-    with TestClient(app) as client:
-        phan_hoi = client.post(
-            "/api/v1/cdss/evaluate",
-            json={
-                "vision_findings": _typical_dermoid_findings(
-                    fluid_echogenicity=echogenicity
-                ),
-                "patient_context": {},
-            },
-        )
-
-    assert phan_hoi.status_code == 200
-    assert phan_hoi.json()["orads_stratification"]["category"] is None
 
 
 def test_acoustic_shadowing_alone_does_not_classify_a_dermoid():
@@ -897,9 +786,7 @@ def _danh_sach_dau_vao_adnex(variant="WITH_CA125", **overrides):
         ),
     ],
 )
-def test_adnex_calculates_both_published_variants_and_returns_five_probabilities(
-    variant, expected
-):
+def test_adnex_calculates_both_published_variants_and_returns_five_probabilities(variant, expected):
     result = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(variant))
 
     evaluation = result["adnex_evaluation"]
@@ -920,9 +807,7 @@ def test_adnex_is_not_evaluated_when_any_predictor_is_missing_or_null():
         _danh_sach_dau_vao_adnex(has_ascites=None),
         _danh_sach_dau_vao_adnex(model_variant=None),
     ):
-        evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)[
-            "adnex_evaluation"
-        ]
+        evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)["adnex_evaluation"]
         assert evaluation["status"] == "NOT_EVALUATED"
         assert evaluation["probabilities"] is None
         assert evaluation["total_malignancy_probability"] is None
@@ -933,9 +818,7 @@ def test_adnex_is_not_evaluated_when_any_predictor_is_missing_or_null():
     [{1: "unexpected", "unexpected": 1}, {"model_variant": []}],
 )
 def test_engine_fails_closed_for_malformed_adnex_objects(inputs):
-    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)[
-        "adnex_evaluation"
-    ]
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=inputs)["adnex_evaluation"]
 
     assert evaluation["status"] == "NOT_EVALUATED"
     assert evaluation["probabilities"] is None
@@ -953,9 +836,9 @@ def test_engine_fails_closed_for_malformed_adnex_objects(inputs):
     ],
 )
 def test_adnex_fails_closed_outside_explicit_model_scope(change):
-    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(
-        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change)
-    )["adnex_evaluation"]
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change))[
+        "adnex_evaluation"
+    ]
 
     assert evaluation["status"] == "NOT_EVALUATED"
     assert evaluation["probabilities"] is None
@@ -990,9 +873,7 @@ def test_adnex_fails_closed_when_same_request_has_conflicting_lesion_descriptors
         "has_peritoneal_nodules": False,
     }
 
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        findings, {}, _danh_sach_dau_vao_adnex()
-    )
+    result = CDSSReasoningEngine().danh_gia_ca_benh(findings, {}, _danh_sach_dau_vao_adnex())
 
     adnex = result["adnex_evaluation"]
     assert result["orads_stratification"]["category"] == "O-RADS 2"
@@ -1021,12 +902,8 @@ def test_adnex_fails_closed_when_same_request_has_conflicting_lesion_descriptors
         ("ultrasound_exam_complete", 1),
     ],
 )
-def test_adnex_fails_closed_when_present_duplicate_vision_predictor_has_invalid_type(
-    field, value
-):
-    result = CDSSReasoningEngine().danh_gia_ca_benh(
-        {field: value}, {}, _danh_sach_dau_vao_adnex()
-    )
+def test_adnex_fails_closed_when_present_duplicate_vision_predictor_has_invalid_type(field, value):
+    result = CDSSReasoningEngine().danh_gia_ca_benh({field: value}, {}, _danh_sach_dau_vao_adnex())
 
     adnex = result["adnex_evaluation"]
     assert adnex["status"] == "NOT_EVALUATED"
@@ -1074,9 +951,9 @@ def test_adnex_fails_closed_when_patient_context_conflicts_with_eligibility(
     ],
 )
 def test_adnex_rejects_invalid_or_extreme_predictors_without_probabilities(change):
-    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(
-        danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change)
-    )["adnex_evaluation"]
+    evaluation = CDSSReasoningEngine().danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(**change))[
+        "adnex_evaluation"
+    ]
 
     assert evaluation["status"] == "NOT_EVALUATED"
     assert evaluation["probabilities"] is None
@@ -1088,39 +965,4 @@ def test_adnex_uses_published_categories_for_more_than_three_papillary_projectio
     more = engine.danh_gia_ca_benh(danh_sach_dau_vao_adnex=_danh_sach_dau_vao_adnex(papillary_projections_count=7))
 
     assert more["adnex_evaluation"]["status"] == "EVALUATED_RUO"
-    assert more["adnex_evaluation"]["probabilities"] == pytest.approx(
-        four["adnex_evaluation"]["probabilities"]
-    )
-
-
-def test_adnex_api_evaluates_typed_request_and_keeps_incomplete_request_fail_closed():
-    with TestClient(app) as client:
-        complete = client.post(
-            "/api/v1/cdss/evaluate",
-            json={"adnex_inputs": _danh_sach_dau_vao_adnex()},
-        )
-        incomplete = client.post(
-            "/api/v1/cdss/evaluate",
-            json={"adnex_inputs": {"model_variant": "WITH_CA125"}},
-        )
-
-    assert complete.status_code == 200
-    assert complete.json()["adnex_evaluation"]["status"] == "EVALUATED_RUO"
-    assert incomplete.status_code == 200
-    assert incomplete.json()["adnex_evaluation"]["status"] == "NOT_EVALUATED"
-    assert incomplete.json()["adnex_evaluation"]["probabilities"] is None
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"adnex_inputs": {"unknown_predictor": 1}},
-        {"adnex_inputs": {"model_variant": "WITH_CA125", "is_oncology_center": 1}},
-        {"adnex_inputs": {"model_variant": "UNSUPPORTED"}},
-    ],
-)
-def test_adnex_api_rejects_unknown_fields_and_wrong_scalar_types(payload):
-    with TestClient(app) as client:
-        phan_hoi = client.post("/api/v1/cdss/evaluate", json=payload)
-
-    assert phan_hoi.status_code == 422
+    assert more["adnex_evaluation"]["probabilities"] == pytest.approx(four["adnex_evaluation"]["probabilities"])

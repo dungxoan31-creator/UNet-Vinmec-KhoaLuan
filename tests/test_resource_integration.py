@@ -38,10 +38,10 @@ def test_mask_equivalent_diameter_is_not_maximum_diameter():
     anh = np.full((120, 240), 80, np.uint8)
     mat_na = np.zeros(anh.shape, np.uint8)
     mat_na[30:51, 40:141] = 1
-    danh_sach_phep_do = DiseaseClassifierService().predict_disease(anh, mat_na, .1)["mask_measurements"]
+    danh_sach_phep_do = DiseaseClassifierService().predict_disease(anh, mat_na, 0.1)["mask_measurements"]
     assert danh_sach_phep_do["max_diameter_mm"] == 10.0
-    assert danh_sach_phep_do["equivalent_diameter_mm"] == pytest.approx(5.2, abs=.01)
-    assert danh_sach_phep_do["area_cm2"] == pytest.approx(.212, abs=.001)
+    assert danh_sach_phep_do["equivalent_diameter_mm"] == pytest.approx(5.2, abs=0.01)
+    assert danh_sach_phep_do["area_cm2"] == pytest.approx(0.212, abs=0.001)
     assert DiseaseClassifierService().predict_disease(anh, mat_na)["mask_measurements"]["max_diameter_mm"] is None
     with pytest.raises(ValueError, match="dimensions"):
         DiseaseClassifierService().predict_disease(anh, np.zeros((512, 512), np.uint8))
@@ -75,11 +75,14 @@ def test_prediction_classifies_source_exactly_once(doctor_access, active_case_le
     monkeypatch.setattr(image_classifier, "predict", observed)
     with TestClient(app) as client:
         lease = active_case_lease(client, study_id)
-        phan_hoi = client.post(f"/api/predict/{ma_anh}", headers={
-            "X-Case-Lease-Token": lease["lease_token"],
-            "X-Case-Page-Instance-Id": lease["page_instance_id"],
-            "X-Case-Expected-Revision": "0",
-        })
+        phan_hoi = client.post(
+            f"/api/predict/{ma_anh}",
+            headers={
+                "X-Case-Lease-Token": lease["lease_token"],
+                "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
+            },
+        )
         assert phan_hoi.status_code == 200, phan_hoi.text
         assert len(calls) == 1
         assert np.array_equal(calls[0], anh)
@@ -90,24 +93,37 @@ def test_prediction_classifies_source_exactly_once(doctor_access, active_case_le
             "X-Case-Expected-Revision": str(phan_hoi.json()["review_revision"]),
         }
         assert client.post(f"/api/predict/{ma_anh}?model_key=tinyusfm", headers=headers_quyen_giu).status_code == 503
-        assert client.post(f"/api/predict/{ma_anh}?model_key=unknown-model", headers=headers_quyen_giu).status_code == 422
+        assert (
+            client.post(f"/api/predict/{ma_anh}?model_key=unknown-model", headers=headers_quyen_giu).status_code == 422
+        )
         assert len(calls) == 1, "Unavailable adapters must not rerun the primary or classifier"
 
         # Rectangular source geometry must be recovered from the viewer mask.
         from backend.services.inference_engine import InferenceEngine
+
         mat_na = np.zeros((512, 512), np.uint8)
         mat_na[200:300, 100:400] = 1
-        result = client.post(f"/api/images/{ma_anh}/classify", json={
-            "mask_rle": InferenceEngine.mask_to_rle(mat_na), "pixel_spacing_mm": .1,
-        })
+        result = client.post(
+            f"/api/images/{ma_anh}/classify",
+            json={
+                "mask_rle": InferenceEngine.mask_to_rle(mat_na),
+                "pixel_spacing_mm": 0.1,
+            },
+        )
         assert result.status_code == 200, result.text
         assert result.json()["mask_measurements"]["lesion_detected"] is True
         assert result.json()["mask_measurements"]["coordinate_space"] == "decoded-source-image"
         for spacing in (-1, 0, "NaN", True, 1e200):
             assert client.post(f"/api/images/{ma_anh}/classify", json={"pixel_spacing_mm": spacing}).status_code == 422
-        assert client.post(f"/api/images/{ma_anh}/classify", json={
-            "mask_rle": {"shape": [1, 1], "counts": [1]},
-        }).status_code == 422
+        assert (
+            client.post(
+                f"/api/images/{ma_anh}/classify",
+                json={
+                    "mask_rle": {"shape": [1, 1], "counts": [1]},
+                },
+            ).status_code
+            == 422
+        )
         assert client.post(f"/api/images/{ma_anh}/classify", json={"mask_rle": {}}).status_code == 422
         assert client.post(f"/api/images/{ma_anh}/classify", json={"unknown_field": True}).status_code == 422
 
@@ -117,9 +133,16 @@ def test_unimplemented_registered_models_do_not_become_loaded_from_file_presence
 
     from backend.services import model_service
 
-    monkeypatch.setattr(model_service, "InferenceEngine", lambda **_: SimpleNamespace(
-        device="cpu", model_name="test", architecture_name="test", is_model_ready=True,
-    ))
+    monkeypatch.setattr(
+        model_service,
+        "InferenceEngine",
+        lambda **_: SimpleNamespace(
+            device="cpu",
+            model_name="test",
+            ten_kien_truc="test",
+            la_mo_hinh_san_sang=True,
+        ),
+    )
     monkeypatch.setattr(model_service.SoDangKyMoHinh, "tai_danh_sach_ung_vien_da_luu_ben_vung", lambda _: None)
     monkeypatch.setattr(model_service.os.path, "isfile", lambda _: True)
     registry = model_service.SoDangKyMoHinh()
@@ -142,7 +165,8 @@ def test_latency_benchmark_does_not_invent_accuracy():
     with pytest.raises(RuntimeError, match="not loaded"):
         benchmark_bo_chuyen_doi_da_tai(SimpleNamespace(is_loaded=False))
     adapter = SimpleNamespace(
-        is_loaded=True, get_info=lambda: {"name": "synthetic test double"},
+        is_loaded=True,
+        get_info=lambda: {"name": "synthetic test double"},
         engine=SimpleNamespace(device="cpu", forward_probabilities=lambda _: None, model=torch.nn.Identity()),
     )
     result = benchmark_bo_chuyen_doi_da_tai(adapter, iterations=2)
@@ -167,10 +191,14 @@ def test_cli_reuses_bounded_dicom_decoder_and_source_mask_geometry(tmp_path):
     duong_dan_mat_na = tmp_path / "synthetic-mask.png"
     cv2.imwrite(str(duong_dan_mat_na), mat_na)
     prepared, danh_sach_phep_do = load_or_generate_mask(
-        decoded, duong_dan_mat_na, UltrasoundPreprocessor(), InferenceEngine.__new__(InferenceEngine), None,
+        decoded,
+        duong_dan_mat_na,
+        UltrasoundPreprocessor(),
+        InferenceEngine.__new__(InferenceEngine),
+        None,
     )
     assert prepared.shape == (512, 512)
     assert not prepared[:128].any() and not prepared[384:].any()
     assert danh_sach_phep_do["calibrated"] is False
     assert danh_sach_phep_do["max_diameter_mm"] is None
-    assert danh_sach_phep_do["max_diameter_px"] == pytest.approx(99, abs=.1)
+    assert danh_sach_phep_do["max_diameter_px"] == pytest.approx(99, abs=0.1)

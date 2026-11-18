@@ -10,11 +10,14 @@
     HTTP port to bind uvicorn on localhost. Defaults to 8000.
 .PARAMETER CheckOnly
     If specified, performs all readiness checks, prints status, and exits 0 without spawning uvicorn or creating DB rows.
+.PARAMETER ModelManifest
+    Optional model-selection manifest. Defaults to MODEL_SELECTION_MANIFEST or the follicle research prototype candidate.
 #>
 param(
     [string]$RuntimeDir = "",
     [int]$Port = 8000,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [string]$ModelManifest = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -60,9 +63,12 @@ if (-not $adminPass -or $adminPass.Trim() -eq "") {
 }
 
 # 3. Validate the same checkpoint selected by the application model registry
-$manifestPath = $env:MODEL_SELECTION_MANIFEST
+$manifestPath = $ModelManifest
 if (-not $manifestPath) {
-    $manifestPath = Join-Path $RepoRoot "evaluation\selected_model.json"
+    $manifestPath = $env:MODEL_SELECTION_MANIFEST
+}
+if (-not $manifestPath) {
+    $manifestPath = Join-Path $RepoRoot "evaluation\follicle_prototype_20261118.json"
 } elseif (-not [System.IO.Path]::IsPathRooted($manifestPath)) {
     $manifestPath = Join-Path $RepoRoot $manifestPath
 }
@@ -71,6 +77,8 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     [Console]::Error.WriteLine("[Launcher] Model selection manifest not found: $manifestPath")
     exit 2
 }
+$manifestPath = [System.IO.Path]::GetFullPath($manifestPath)
+$env:MODEL_SELECTION_MANIFEST = $manifestPath
 
 try {
     $selection = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -ErrorAction Stop

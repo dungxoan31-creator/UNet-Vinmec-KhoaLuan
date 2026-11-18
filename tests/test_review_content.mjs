@@ -20,6 +20,18 @@ test('save ACK must confirm the exact study, revision, image set and prediction/
     assert.equal(isCompleteReviewAck(result, 'study', 3, bodies), false);
   }
 });
+
+test('save ACK cannot acknowledge a draft or different image disposition as completed', () => {
+  const submitted = bodies.map(row => ({ ...row, review_status: 'COMPLETED',
+    disposition: 'INCLUDED', exclusion_reason: null }));
+  for (const changed of [{ review_status: 'DRAFT' }, { disposition: 'EXCLUDED', exclusion_reason: 'Wrong image' }]) {
+    const result = ack();
+    result.reviews = result.reviews.map(row => ({ ...row, review_status: 'COMPLETED',
+      disposition: 'INCLUDED', exclusion_reason: null }));
+    Object.assign(result.reviews[0], changed);
+    assert.equal(isCompleteReviewAck(result, 'study', 3, submitted), false);
+  }
+});
 test('content changed while a save was pending is never considered clean', () => {
   const matNa = new Uint8Array(512 * 512); matNa[50] = 1;
   const anh = { image_id: 'L', prediction: { prediction_id: 'p-L' }, mask: matNa,

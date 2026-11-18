@@ -18,6 +18,8 @@ SUPPORTED_LOGIN_ROLES = frozenset({"DOCTOR", "ADMIN"})
 TEN_TOKEN_COOKIE_TRUY_CAP = "ova_access_token"
 TEN_CSRF_COOKIE = "ova_csrf_token"
 TEN_CSRF_HEADER = "X-CSRF-Token"
+
+
 def _signing_key() -> str:
     key = os.environ.get("APP_JWT_SECRET", "")
     if len(key) < 32:
@@ -74,9 +76,7 @@ def set_auth_cookies(response: Response, token_truy_cap: str) -> None:
 
 def clear_auth_cookies(response: Response) -> None:
     secure = _secure_auth_cookies()
-    response.delete_cookie(
-        TEN_TOKEN_COOKIE_TRUY_CAP, path="/", secure=secure, httponly=True, samesite="strict"
-    )
+    response.delete_cookie(TEN_TOKEN_COOKIE_TRUY_CAP, path="/", secure=secure, httponly=True, samesite="strict")
     response.delete_cookie(TEN_CSRF_COOKIE, path="/", secure=secure, httponly=False, samesite="strict")
 
 
@@ -189,7 +189,7 @@ def require_case_reader(
     db: Session = Depends(lay_db),
 ) -> UserModel:
     """Allow only the canonical clinical role to enter case-read endpoints."""
-    if not co_vai_tro(current_user, "DOCTOR"):
+    if not (co_vai_tro(current_user, "DOCTOR") or co_vai_tro(current_user, "ADMIN")):
         if request is not None and hasattr(db, "rollback"):
             db.rollback()
             route_template = getattr(request.scope.get("route"), "path", None)
@@ -204,3 +204,14 @@ def require_case_reader(
             )
         raise HTTPException(status_code=403, detail="Không có quyền xem hồ sơ ca bệnh.")
     return current_user
+
+
+# Backward compatibility aliases
+tao_token_truy_cap = create_access_token
+la_yeu_cau_phien_cookie = is_cookie_session_request
+thiet_lap_cookie_xac_thuc = set_auth_cookies
+xoa_cookie_xac_thuc = clear_auth_cookies
+lay_nguoi_dung_hien_tai = get_current_user
+yeu_cau_quyen_quan_tri = require_admin
+yeu_cau_quyen_lam_sang = require_clinical
+yeu_cau_quyen_doc_ca = require_case_reader

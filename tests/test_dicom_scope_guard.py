@@ -69,15 +69,9 @@ def test_replacement_uids_keep_case_and_laterality_links_without_source_uids():
         str(right_a.SOPInstanceUID),
     }
 
-    minimize_dicom_patient_metadata(
-        right_a, study_key="case-1", series_key="case-1:R", instance_key="image-1"
-    )
-    minimize_dicom_patient_metadata(
-        right_b, study_key="case-1", series_key="case-1:R", instance_key="image-2"
-    )
-    minimize_dicom_patient_metadata(
-        left, study_key="case-1", series_key="case-1:L", instance_key="image-3"
-    )
+    minimize_dicom_patient_metadata(right_a, study_key="case-1", series_key="case-1:R", instance_key="image-1")
+    minimize_dicom_patient_metadata(right_b, study_key="case-1", series_key="case-1:R", instance_key="image-2")
+    minimize_dicom_patient_metadata(left, study_key="case-1", series_key="case-1:L", instance_key="image-3")
 
     assert right_a.StudyInstanceUID == right_b.StudyInstanceUID == left.StudyInstanceUID
     assert right_a.SeriesInstanceUID == right_b.SeriesInstanceUID
@@ -87,14 +81,11 @@ def test_replacement_uids_keep_case_and_laterality_links_without_source_uids():
         {str(right_a.StudyInstanceUID), str(right_a.SeriesInstanceUID), str(right_a.SOPInstanceUID)}
     )
     assert all(
-        dataset.file_meta.MediaStorageSOPInstanceUID == dataset.SOPInstanceUID
-        for dataset in (right_a, right_b, left)
+        dataset.file_meta.MediaStorageSOPInstanceUID == dataset.SOPInstanceUID for dataset in (right_a, right_b, left)
     )
 
 
-def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_or_spacing(
-    tmp_path, monkeypatch
-):
+def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_or_spacing(tmp_path, monkeypatch):
     import pydicom
 
     from backend.app.main import app
@@ -202,9 +193,7 @@ def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_
 
 
 @pytest.mark.parametrize("burned_in_annotation", ["YES", "UNKNOWN", None])
-def test_upload_rejects_dicom_with_unreviewed_burned_in_annotation(
-    tmp_path, monkeypatch, burned_in_annotation
-):
+def test_upload_rejects_dicom_with_unreviewed_burned_in_annotation(tmp_path, monkeypatch, burned_in_annotation):
     import pydicom
 
     from backend.app.main import app
@@ -355,9 +344,7 @@ def test_upload_rejects_oversized_dicom_dimensions_before_pixel_decode(tmp_path,
 
 
 @pytest.mark.parametrize("samples_per_pixel", [2, 255])
-def test_unsupported_dicom_sample_count_is_rejected_before_pixel_decode(
-    tmp_path, monkeypatch, samples_per_pixel
-):
+def test_unsupported_dicom_sample_count_is_rejected_before_pixel_decode(tmp_path, monkeypatch, samples_per_pixel):
     import pydicom
 
     from backend.services.image_service import decode_ultrasound_image
@@ -388,9 +375,7 @@ def test_unsupported_dicom_sample_count_is_rejected_before_pixel_decode(
 
 
 @pytest.mark.parametrize("bits_allocated", [12, 65535])
-def test_unsupported_dicom_bit_depth_is_rejected_before_pixel_decode(
-    tmp_path, monkeypatch, bits_allocated
-):
+def test_unsupported_dicom_bit_depth_is_rejected_before_pixel_decode(tmp_path, monkeypatch, bits_allocated):
     import pydicom
 
     from backend.services.image_service import decode_ultrasound_image
@@ -421,9 +406,7 @@ def test_unsupported_dicom_bit_depth_is_rejected_before_pixel_decode(
     assert pixel_array_accessed == []
 
 
-def test_dicom_photometric_interpretation_must_match_sample_count_before_decode(
-    tmp_path, monkeypatch
-):
+def test_dicom_photometric_interpretation_must_match_sample_count_before_decode(tmp_path, monkeypatch):
     import pydicom
 
     from backend.services.image_service import decode_ultrasound_image
@@ -476,22 +459,26 @@ def test_monochrome1_pixels_are_inverted_for_grayscale_display(tmp_path):
 @pytest.mark.parametrize(
     ("headers",),
     [
-        ({"PhotometricInterpretation": "RGB", "SamplesPerPixel": 3, "BitsAllocated": 16,
-          "BitsStored": 16, "HighBit": 15, "PlanarConfiguration": 0},),
+        (
+            {
+                "PhotometricInterpretation": "RGB",
+                "SamplesPerPixel": 3,
+                "BitsAllocated": 16,
+                "BitsStored": 16,
+                "HighBit": 15,
+                "PlanarConfiguration": 0,
+            },
+        ),
         ({"BitsStored": 7},),
         ({"HighBit": 6},),
         ({"PixelRepresentation": 1},),
         ({"SamplesPerPixel": None},),
         ({"SamplesPerPixel": 1.5},),
-        ({"PhotometricInterpretation": "RGB", "SamplesPerPixel": 3,
-          "PlanarConfiguration": None},),
-        ({"PhotometricInterpretation": "RGB", "SamplesPerPixel": 3,
-          "PlanarConfiguration": 2},),
+        ({"PhotometricInterpretation": "RGB", "SamplesPerPixel": 3, "PlanarConfiguration": None},),
+        ({"PhotometricInterpretation": "RGB", "SamplesPerPixel": 3, "PlanarConfiguration": 2},),
     ],
 )
-def test_invalid_dicom_pixel_module_header_is_rejected_before_pixel_decode(
-    tmp_path, monkeypatch, headers
-):
+def test_invalid_dicom_pixel_module_header_is_rejected_before_pixel_decode(tmp_path, monkeypatch, headers):
     import pydicom
 
     from backend.services.image_service import decode_ultrasound_image
@@ -633,8 +620,8 @@ def test_synthetic_metadata_minimization_does_not_claim_pixel_phi_was_removed():
 def test_image_service_owns_shared_dicom_decode_and_spacing_validation(tmp_path):
     from backend.services.image_service import (
         decode_ultrasound_image,
-        trich_xuat_khoang_cach_hieu_chuan_dicom,
         kiem_tra_hop_le_khoang_cach_diem_anh,
+        trich_xuat_khoang_cach_hieu_chuan_dicom,
     )
 
     duong_dan_tep = tmp_path / "shared-service.dcm"
@@ -667,9 +654,7 @@ def test_dicom_without_pixel_spacing_decodes_without_claiming_physical_scale(tmp
 
 
 @pytest.mark.parametrize("spacing", [1e-5, 1e150])
-def test_dicom_pixel_spacing_outside_safe_measurement_range_is_unset(
-    tmp_path, spacing
-):
+def test_dicom_pixel_spacing_outside_safe_measurement_range_is_unset(tmp_path, spacing):
     import pydicom
 
     from backend.services.image_service import trich_xuat_khoang_cach_hieu_chuan_dicom
@@ -683,9 +668,7 @@ def test_dicom_pixel_spacing_outside_safe_measurement_range_is_unset(
 
 
 @pytest.mark.parametrize("delta_cm", [1e-6, 1e150])
-def test_dicom_region_spacing_outside_safe_measurement_range_is_unset(
-    tmp_path, delta_cm
-):
+def test_dicom_region_spacing_outside_safe_measurement_range_is_unset(tmp_path, delta_cm):
     import pydicom
     from pydicom.dataset import Dataset
     from pydicom.sequence import Sequence
@@ -805,9 +788,7 @@ def test_ybr_full_dicom_uses_opencv_bgr_channel_order(tmp_path):
     assert np.max(np.abs(decoded[0, :3].astype(int) - expected_bgr.astype(int))) <= 2
 
 
-def test_legacy_pydicom_ybr_full_pixels_are_converted_to_opencv_bgr(
-    tmp_path, monkeypatch
-):
+def test_legacy_pydicom_ybr_full_pixels_are_converted_to_opencv_bgr(tmp_path, monkeypatch):
     import pydicom
     from pydicom.pixels import convert_color_space
 
@@ -851,9 +832,7 @@ def test_legacy_pydicom_ybr_full_pixels_are_converted_to_opencv_bgr(
 
 
 @pytest.mark.parametrize("photometric", ["YBR_RCT", "YBR_ICT", "YBR_PARTIAL_420"])
-def test_unverified_ybr_transfer_colors_are_rejected_before_pixel_decode(
-    tmp_path, monkeypatch, photometric
-):
+def test_unverified_ybr_transfer_colors_are_rejected_before_pixel_decode(tmp_path, monkeypatch, photometric):
     import pydicom
 
     from backend.services.image_service import decode_ultrasound_image
@@ -1007,9 +986,7 @@ def test_single_full_frame_spatial_region_provides_isotropic_spacing(tmp_path):
     "calibration_case",
     ["partial_region", "missing_pixel_spacing", "tiny_pixel_spacing", "large_pixel_spacing"],
 )
-def test_upload_keeps_unverified_dicom_calibration_unset(
-    tmp_path, monkeypatch, calibration_case
-):
+def test_upload_keeps_unverified_dicom_calibration_unset(tmp_path, monkeypatch, calibration_case):
     import pydicom
     from pydicom.dataset import Dataset
     from pydicom.sequence import Sequence

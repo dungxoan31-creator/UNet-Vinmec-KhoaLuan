@@ -9,9 +9,9 @@ import sys
 
 from google_auth_cutover import (
     EMAIL_QUAN_TRI_VIEN_MAC_DINH,
+    bao_cao_preflight,
     configured_admin_email,
     tao_engine_co_so_du_lieu,
-    bao_cao_preflight,
 )
 from sqlalchemy.exc import SQLAlchemyError
 

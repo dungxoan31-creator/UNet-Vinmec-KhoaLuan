@@ -1,43 +1,43 @@
-# Quy tắc dự án
+# Working in this repository
 
-`AGENTS.md` là nguồn quy tắc chung. Các file chỉ dẫn riêng cho công cụ trỏ về đây; chỉ đọc tài liệu chi tiết khi nhiệm vụ cần.
+## Entry points and structure
+- Windows workspace: `Mo_Ung_Dung.bat` / desktop shortcut -> `scripts/serve.py` -> `backend.app.main:app`.
+- Frontend: `frontend/index.html` -> `app/bootstrap.js` -> `main.js` / `navigation.js`.
+- `viewer.js` starts `measure-worker.js` by URL: an import-only graph misses this dependency.
+- API: `backend/app/routers`; business logic: `backend/services`; ORM and upgrade logic: `backend/db/database.py`.
+- `ai_training`, `evaluation`, `checkpoints`, `dataset` also support research/reproducibility; absence from UI does not mean dead code.
 
-## An toàn lâm sàng và dữ liệu
+## Database and data safety
+- Default operational DB: `data/demo_workspace/ovarian_ai.db`; storage: `data/demo_workspace`.
+- `APP_DB_PATH` / `APP_DATA_DIR` override paths. Direct ORM deployments also honor `DATABASE_URL` (including PostgreSQL); the Windows launcher selects SQLite explicitly.
+- Importing `backend.app.main` runs initialization/migrations and pending file cleanup. Never import it against live data merely to inspect code.
+- Use SQLite `mode=ro` / `PRAGMA query_only=ON` for live inspection and `Connection.backup()` for consistent backups; preserve WAL/SHM.
+- `database_queries.sql` contains read-only, facility-scoped examples. They do not replace authorization.
+- `docs/migrations/20261117_image_content_index.*.sql` is an offline, reversible index migration, not an automatic live-schema change.
 
-- Chỉ có hai vai trò `DOCTOR` và `ADMIN`; không tạo luồng `TECHNICIAN`.
-- Đây là workstation nghiên cứu RUO. Giữ `POST /api/generate-report` ở HTTP 501 cho đến khi quy trình chuyên môn được xác thực và phê duyệt; không trình bày kết quả nghiên cứu như chẩn đoán đã xác nhận. Giữ chặn hiện hành cho research export.
-- Giữ quy trình Human-in-the-Loop: bác sĩ xem xét và xác nhận kết quả AI.
-- Tuân thủ O-RADS US v2022, IOTA Simple Rules/ADNEX và ISUOG lexicon hiện có. Không đồng nhất bất thường với ác tính; nang noãn dưới 30 mm là sinh lý theo quy tắc dự án.
-- Không bịa patient ID. Định danh nguồn không bắt buộc; chỉ dùng HMAC-SHA256 với `APP_PATIENT_PID_HMAC_SECRET` cho định danh thật được phép. Không diễn giải image-level metrics thành độc lập theo bệnh nhân hay bằng chứng lâm sàng.
-- Không xóa hoặc di chuyển cơ sở dữ liệu, ảnh, mask, nhãn, model, audit/provenance hay bằng chứng thẩm định nếu chưa xác minh chắc chắn.
+## Contracts to preserve
+- Keep facility isolation, doctor assignment, laterality, lease tokens, revision/CAS and idempotency checks.
+- Keep patient directory identity separate from pseudonymized `patients`; keep study/visit identifiers distinct.
+- Keep source coordinates, calibration provenance, NULL-as-unknown measurements and saved review snapshots consistent.
+- Keep audit/history, ground-truth QC, consent/export gates and research-only notices; 410/501 boundaries are intentional contracts.
+- Preserve model-selection/checkpoint hashes and evidence. Health readiness is technical, not clinical approval.
 
-## AI và dữ liệu huấn luyện
+## Verification
+- Dependency groups: `requirements-runtime.txt` for serving, `requirements-training.txt` for research, `requirements.txt` for the full development environment. Existing full lock remains unchanged.
+- Use `.venv/Scripts/python.exe -B -m pytest -p no:cacheprovider <focused tests>`.
+- `tests/conftest.py` redirects database/uploads/backups to a disposable temporary runtime before application imports.
+- JS unit tests: `node --test <focused tests/*.mjs>`; syntax check: `npm run syntax-check`.
+- Browser/write tests must use the isolated harness, never the operational workspace.
+- Compare failures against the starting tree. Do not weaken tests or overwrite concurrent edits to make cleanup pass.
 
-- Giữ baseline U-Net++ ResNet34 scSE, Letterbox 512×512, Combo Loss Dice+BCE và hợp đồng model đang cấu hình. Không tự thay checkpoint/model chưa được kiểm định.
-- Dùng image-level split, khử trùng lặp SHA-256; ghi rõ patient-level independence chưa được xác minh.
-- [Quy tắc ánh xạ dataset](dataset_mapping_ai_training.md) là nguồn chuẩn: `resolve_dataset_path`, đọc ảnh Unicode an toàn, chỉ ưu tiên `*_binary.PNG` sau xác minh SHA-256 tương đương, mask `{0,1}`, cấm `VerticalFlip` và biến dạng hình học.
-- SQLite dùng WAL và `busy_timeout=10000`; không xóa DB hoặc thực hiện migration phá hủy. Môi trường chạy chuẩn là Windows localhost, không Docker.
+## No backup or temp file clutter (hard rule)
+- Do not create backup or temp copies (`*.bak`, `*.old`, `*.orig`, `*_backup*`, `*_copy*`, dated snapshots, scratch scripts/outputs) in the repo or `data/`. Edit in place; git and the editor history are the undo.
+- If a temp file is truly unavoidable, put it in the session scratchpad/system temp, never in the workspace, and remove it before finishing.
+- Deleted means deleted: when removing a file that is allowed to be removed, do not keep a renamed/moved/archived copy "just in case".
+- This does not override the next section: existing operational backups, DB files and the data listed there still must never be deleted automatically.
 
-## Thực hiện thay đổi
-
-- Trước khi sửa, kiểm tra mã, cấu hình và call sites liên quan. Với lỗi, tái hiện và tìm nguyên nhân gốc; với thay đổi lớn, theo pipeline harness `plan → cook → test → ship`.
-- Chạy kiểm tra phù hợp với phạm vi thay đổi; chỉ báo PASS khi đã chạy và quan sát kết quả. Không chạy formatter tự sửa toàn repo nếu không cần.
-- Không quét toàn bộ Markdown khi khởi động. Dùng Graphify/search để định vị, rồi chỉ đọc tài liệu nguồn chuẩn và các rule liên quan trực tiếp. Không tạo bản sao tài liệu khi có thể sửa nguồn chuẩn.
-
-<!-- >>> harness instructions (generated; edits between markers are overwritten on reinstall) >>> -->
-
-# SDLC Harness Pipeline (Human-in-the-Loop)
-
-The repository is governed by the SDLC Harness pipeline (`plan` -> `cook` -> `test` -> `ship`).
-- Follow the pipeline discipline for every significant code modification.
-- Skill runbooks live under `.agents/skills/` (e.g. `plan`, `cook`, `test`, `ship`, `code-review`).
-- Standards and rules live under `.agents/rules/` (`dev-rules.md`, `code-standards.md`, `system-architecture.md`).
-- Lifecycle hooks and safety gates are registered in `.agents/hooks.json`.
-
-<!-- <<< harness instructions <<< -->
-
-## Graphify
-
-- Với câu hỏi về codebase, nếu có `graphify-out/graph.json`, chạy `graphify query` trước khi search/đọc source; dùng `path` hoặc `explain` để lần quan hệ.
-- Ưu tiên `graphify-out/wiki/index.md` cho điều hướng rộng. Chỉ mở source và tài liệu ở phạm vi graph/search đã xác định; không đọc cả kho Markdown.
-- Sau khi sửa code, chạy `graphify update .`. Graph JSON được ghi lại toàn bộ nên diff lớn tự nó không phải lỗi.
+## Never delete automatically
+- Patient records, uploads, masks, reviews, audit logs, secrets, DB files/sidecars or backups.
+- Datasets/annotations/split manifests, model weights or selection/evaluation evidence.
+- `.git`, environments, user documents, uncommitted work or other worktrees.
+- Hidden panels, compatibility routes, migration history or patient-history modules solely because they lack a visible UI link.

@@ -42,7 +42,7 @@ async function main() {
         assert.equal(healthResponse.status(), 200);
         const health = await healthResponse.json();
         assert.equal(health.clinical_status, 'RESEARCH_USE_ONLY');
-        assert.equal(health.capabilities.manual_review, false);
+        assert.equal(health.capabilities.manual_review, true);
 
         await signInWithGoogle(page, baseUrl, 'doctor');
         await page.locator('#accountMenu').waitFor({ state: 'visible' });

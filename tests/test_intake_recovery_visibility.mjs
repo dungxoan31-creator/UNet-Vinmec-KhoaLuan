@@ -12,13 +12,64 @@ const chromePath = process.env.CHROME_PATH || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
 ].find(candidate => fs.existsSync(candidate));
 
+test("Visit is issued automatically and a lost response is retried with the same reservation", async t => {
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const reservations = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('http://localhost/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/patient-directory') return route.fulfill({ json: { items: [{ id: 'synthetic-patient', display_name: 'Synthetic Patient', responsible_doctor_id: 'synthetic-doctor' }], total: 1 } });
+    if (url.pathname === '/api/cases') {
+      reservations.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
+      if (reservations.length === 1) return route.abort('failed');
+      return route.fulfill({ json: { study_id: 'reserved-study', visit_no: '000090' } });
+    }
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="page"></div><div id="toasts"></div>' });
+    const filename = path.resolve('.', '.' + url.pathname.replace(/^\/static\//, '/frontend/'));
+    if (!filename.startsWith(path.resolve('frontend') + path.sep)) return route.abort();
+    return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(filename) });
+  });
+  await page.goto('http://localhost/');
+  await page.evaluate(async () => {
+    const { state } = await import('/frontend/app/state.js');
+    state.user = { id: 'synthetic-doctor', role: 'DOCTOR' };
+    state.capabilities = { synthetic_demo_mode: false };
+    const { renderIntake } = await import('/frontend/app/intake.js');
+    window.cleanupIntake = renderIntake(document.querySelector('#page'));
+  });
+  await page.locator('[data-select="0"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === '000090');
+  assert.equal(reservations.length, 2);
+  assert.ok(reservations[0].key);
+  assert.deepEqual(reservations[0], reservations[1], 'A retry must reuse the key and payload of the committed Visit');
+  assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
+  assert.equal(await page.locator('[data-visit-no]').getAttribute('aria-busy'), 'false');
+
+  // Leaving an intake must cancel its scheduled automatic retry.
+  await page.route('**/api/cases', async route => {
+    reservations.push({ cancelledIntake: true });
+    return route.abort('failed');
+  });
+  await page.locator('[data-action=change-patient]').click();
+  await page.locator('[data-select="0"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === 'Đang chờ cấp lại…');
+  const beforeCleanup = reservations.length;
+  await page.evaluate(() => window.cleanupIntake());
+  await page.waitForTimeout(1300);
+  assert.equal(reservations.length, beforeCleanup, 'Disposed intake must not retry');
+  assert.deepEqual(errors, []);
+});
+
 test("settled intake recovery controls are visually hidden when hidden is set", async t => {
   assert.ok(chromePath, "A local Chromium-compatible browser is required for the CSS behavior test.");
   const browser = await chromium.launch({ headless: true, executablePath: chromePath });
   t.after(() => browser.close());
 
   const page = await browser.newPage();
-  await page.setContent('<div id="intakeRecovery" class="actions intake-recovery" hidden><button>Retry</button></div>');
+  await page.setContent('<div id="intakeRecovery" class="actions intake-recovery" hidden><button>Retry</button></div><label class="field" data-unavailable-wrap hidden><select><option>Status</option></select></label>');
   await page.addStyleTag({ content: css });
 
   const recovery = await page.locator("#intakeRecovery").evaluate(element => ({
@@ -32,4 +83,107 @@ test("settled intake recovery controls are visually hidden when hidden is set", 
   assert.equal(recovery.display, "none", `hidden recovery row remains rendered: ${JSON.stringify(recovery)}`);
   assert.equal(recovery.width, 0);
   assert.equal(recovery.height, 0);
+  const status = page.locator('[data-unavailable-wrap]');
+  assert.equal(await status.isVisible(), false, 'status must be hidden before the checkbox is checked');
+  await status.evaluate(el => { el.hidden = false; });
+  assert.equal(await status.isVisible(), true);
+  await status.evaluate(el => { el.hidden = true; });
+  assert.equal(await status.isVisible(), false);
+});
+
+test("patient dialog saves demographics, hides PID creation and keeps status conditional", async t => {
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  let saved;
+  const row = { id: 'synthetic-directory', patient_code: 'INTERNAL-TEST', display_name: 'Synthetic Patient', birth_year: 1997,
+    birth_date: '1997-06-28', nationality: 'VN', phone: '0900000000', gender: 'female', version: 1, responsible_doctor_id: 'synthetic-doctor',
+    visit_no: '123456', received_by: 'Synthetic Doctor', received_at: '2026-11-13T02:00:00Z' };
+  await page.route('http://localhost/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/cases') return route.fulfill({ json: { study_id: 'synthetic-study', visit_no: '000090' } });
+    if (url.pathname === '/api/patient-directory/doctors') return route.fulfill({ json: [{ id: 'synthetic-doctor', full_name: 'Synthetic Doctor' }] });
+    if (url.pathname.startsWith('/api/patient-directory')) {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON();
+        return route.fulfill({ json: { ...row, ...saved } });
+      }
+      return route.fulfill({ json: { items: [row], total: 1 } });
+    }
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="page"></div><dialog id="modal"></dialog><div id="toasts"></div>' });
+    const filename = path.resolve('.', '.' + url.pathname.replace(/^\/static\//, '/frontend/'));
+    if (!filename.startsWith(path.resolve('frontend') + path.sep)) return route.abort();
+    return route.fulfill({ contentType: filename.endsWith('.css') ? 'text/css' : 'text/javascript', body: fs.readFileSync(filename) });
+  });
+  await page.goto('http://localhost/');
+  await page.addStyleTag({ content: css });
+  await page.evaluate(async () => {
+    const { state } = await import('/frontend/app/state.js');
+    state.user = { id: 'synthetic-doctor', role: 'DOCTOR' };
+    state.capabilities = { synthetic_demo_mode: false };
+    const { renderIntake } = await import('/frontend/app/intake.js');
+    renderIntake(document.querySelector('#page'));
+  });
+  await page.waitForSelector('[data-action="add-patient"]');
+  assert.match(await page.locator('table').innerText(), /123456/);
+  assert.match(await page.locator('table').innerText(), /Synthetic Doctor/);
+  assert.equal(await page.locator('[data-delete-patient]').count(), 0);
+  await page.locator('[data-action="add-patient"]').click();
+  assert.equal(await page.locator('[name="patient_code"]').count(), 0);
+  // A new record defaults to female (ovarian ultrasound specialty); the clinician can edit if needed.
+  assert.equal(await page.locator('[name="gender"]').inputValue(), 'female');
+  await page.locator('[name="gender"]').selectOption('female');
+  await page.locator('[name="display_name"]').fill('Synthetic New Patient');
+  await page.locator('[name="birth_date"]').fill('1997-06-28');
+  await page.locator('[name="national_id"]').fill('000000000001');
+  await page.locator('[name="phone"]').fill('0900000000');
+  // Nationality has no workflow consumer, so the form must not collect it.
+  assert.equal(await page.locator('[name="nationality"]').count(), 0);
+  await page.locator('#modal button[type="submit"]').click();
+  await page.waitForSelector('[data-unavailable="L"]');
+  assert.equal(saved.patient_code, undefined);
+  assert.equal(saved.birth_year, 1997);
+  assert.equal(saved.phone, '0900000000');
+  assert.equal(saved.national_id, '000000000001');
+  assert.equal(await page.locator('.intake-privacy').count(), 0);
+  const status = page.locator('[data-unavailable-wrap="L"]');
+  assert.equal(await status.isVisible(), false);
+  await page.locator('[data-unavailable="L"]').check();
+  assert.equal(await status.isVisible(), true);
+  await page.locator('[data-unavailable="L"]').uncheck();
+  assert.equal(await status.isVisible(), false);
+});
+
+test("patient search keeps every keystroke while directory requests are in flight", async t => {
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const searches = [];
+  await page.route('http://localhost/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/patient-directory')) {
+      searches.push(url.searchParams.get('search'));
+      await new Promise(resolve => setTimeout(resolve, 300)); // slower than the typing cadence
+      return route.fulfill({ json: { items: [], total: 0 } });
+    }
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="page"></div><dialog id="modal"></dialog><div id="toasts"></div>' });
+    const filename = path.resolve('.', '.' + url.pathname.replace(/^\/static\//, '/frontend/'));
+    if (!filename.startsWith(path.resolve('frontend') + path.sep)) return route.abort();
+    return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(filename) });
+  });
+  await page.goto('http://localhost/');
+  await page.evaluate(async () => {
+    const { state } = await import('/frontend/app/state.js');
+    state.user = { id: 'synthetic-doctor', role: 'DOCTOR' };
+    state.capabilities = { synthetic_demo_mode: false };
+    const { renderIntake } = await import('/frontend/app/intake.js');
+    renderIntake(document.querySelector('#page'));
+  });
+  await page.waitForSelector('#patientSearch');
+  const typed = 'Seed Bệnh Nhân 12';
+  await page.locator('#patientSearch').pressSequentially(typed, { delay: 120 });
+  await page.waitForFunction(() => !document.querySelector('#page .banner.info')?.textContent.includes('Đang tải'));
+  await page.waitForTimeout(800);
+  assert.equal(await page.locator('#patientSearch').inputValue(), typed);
+  assert.equal(searches.at(-1), typed, `last directory request searched ${JSON.stringify(searches.at(-1))}`);
 });

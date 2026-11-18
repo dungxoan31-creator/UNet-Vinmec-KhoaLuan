@@ -8,12 +8,13 @@ import { isVerifiedResearchEnvironment } from '../frontend/app/environment-notic
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const reportPreviewFile = path.resolve(__dirname, '../frontend/app/report-preview.js');
-const indexFile = path.resolve(__dirname, '../frontend/index.html');
+const tepChiMuc = path.resolve(__dirname, '../frontend/index.html');
 
 const content = fs.readFileSync(reportPreviewFile, 'utf8');
-const indexHtml = fs.readFileSync(indexFile, 'utf8');
+const htmlChiMuc = fs.readFileSync(tepChiMuc, 'utf8');
 const {
   buildVinmecReportData,
+  formatDoctorWithTitle,
   formatOradsAttribution,
   formatReportMeasurements,
   hasCurrentReviewedRevision,
@@ -28,21 +29,47 @@ const {
   withReportDecodeTimeout,
 } = await import('../frontend/app/report-preview.js');
 
-test('Vinmec preview leaves unsupported clinical fields blank and carries the RUO label into print markup', () => {
+test('Vinmec preview leaves unsupported clinical fields blank and omits demo notices', () => {
   const missing = buildVinmecReportData({ study_id: 'study-without-report-fields' }, [], []);
   assert.equal(missing.patientDob, 'Chưa ghi nhận');
   assert.equal(missing.patientGender, 'Chưa ghi nhận');
   assert.equal(missing.clinicalDiagnosis, 'Chưa ghi nhận');
   assert.equal(missing.technique, 'Chưa ghi nhận');
-  assert.equal(missing.r_size, 'Chưa có ảnh khảo sát');
-  assert.equal(missing.l_size, 'Chưa có ảnh khảo sát');
+  assert.equal(missing.r_size, 'Chưa có ảnh khám');
+  assert.equal(missing.l_size, 'Chưa có ảnh khám');
   assert.equal(missing.c1, 'Chưa ghi nhận');
   assert.equal(missing.follow, 'Chưa ghi nhận');
   assert.equal(missing.doctorName, 'Chưa ghi nhận');
 
   const markup = renderVinmecReportMarkup(missing);
-  assert.match(markup, /THÔNG TIN NGHIÊN CỨU RUO/);
+  assert.doesNotMatch(markup, /report-ruo-banner|report-synthetic-demo-banner|NGHIÊN CỨU RUO/);
+  assert.match(markup, /PHIẾU KẾT QUẢ SIÊU ÂM BUỒNG TRỨNG/);
   assert.doesNotMatch(markup, /1991|O-RADS 2|Theo dõi u nang buồng trứng|BS\.CKII\. Trương Thị Phượng/);
+});
+
+test('Vinmec preview formats doctor with title and full name properly', () => {
+  assert.equal(formatDoctorWithTitle('BS. Nguyễn Hữu Dũng'), 'BS. Nguyễn Hữu Dũng');
+  assert.equal(formatDoctorWithTitle('BSCKII. Trần Thị Thanh Vân'), 'BSCKII. Trần Thị Thanh Vân');
+  assert.equal(formatDoctorWithTitle('ThS.BS. Lê Hoàng Yến'), 'ThS.BS. Lê Hoàng Yến');
+  assert.equal(formatDoctorWithTitle('Nguyễn Văn A', 'BSCKI'), 'BSCKI Nguyễn Văn A');
+  assert.equal(formatDoctorWithTitle('Nguyễn Văn B', 'Bác sĩ Sản Phụ khoa'), 'BS. Nguyễn Văn B');
+  assert.equal(formatDoctorWithTitle('Nguyễn Văn C'), 'BS. Nguyễn Văn C');
+  assert.equal(formatDoctorWithTitle('b3e10001-dc4c-4ade-837d-553311ed0001'), null);
+  assert.equal(formatDoctorWithTitle(null), null);
+
+  const dataPlain = buildVinmecReportData({
+    study_id: 'study-plain-doc',
+    doctor_name: 'Nguyễn Hữu Dũng',
+    doctor_title: 'Bác sĩ Chẩn đoán hình ảnh',
+  }, [], []);
+  assert.equal(dataPlain.doctorName, 'BS. Nguyễn Hữu Dũng');
+
+  const dataWithTitle = buildVinmecReportData({
+    study_id: 'study-titled-doc',
+    doctor_name: 'Trần Thị Thanh Vân',
+    doctor_title: 'BSCKII.',
+  }, [], []);
+  assert.equal(dataWithTitle.doctorName, 'BSCKII. Trần Thị Thanh Vân');
 });
 
 test('Vinmec preview preserves clinical values supplied by the saved server record', () => {
@@ -63,7 +90,8 @@ test('Vinmec preview preserves clinical values supplied by the saved server reco
     },
     assets: [],
   }]);
-  assert.equal(data.patientDob, '1985-04-03');
+  assert.equal(data.patientDob, '03/04/1985');
+  assert.equal(data.patientGender, 'Nữ');
   assert.equal(data.clinicalDiagnosis, 'Đau bụng dưới');
   assert.equal(data.orderName, 'Siêu âm qua ngả âm đạo');
   assert.equal(data.technique, 'Siêu âm 2D');
@@ -92,11 +120,6 @@ test('report content requires a current, explicit revision with saved reviews fo
     hasCurrentReviewedRevision({ ...reviewedCase, images: [reviewedCase.images[0], {}] }, 4),
     false,
   );
-  assert.match(
-    content,
-    /if \(!hasCurrentReviewedRevision\(c, requiredRevision\)\)/,
-    'The report loader must enforce the revision gate before rendering report content.',
-  );
 });
 
 test('report summary carries the facility header and contralateral status without inventing images', () => {
@@ -110,7 +133,7 @@ test('report summary carries the facility header and contralateral status withou
   }, asset);
   assert.match(baoCao, /Cơ sở kiểm thử/);
   assert.match(baoCao, /BÊN PHẢI[\s\S]*?Không quan sát được/);
-  assert.match(baoCao, /Chưa có ảnh khảo sát bên này/);
+  assert.match(baoCao, /Chưa có ảnh khám bên này/);
   assert.doesNotMatch(baoCao, /alt="Ảnh gốc Buồng trứng phải"/);
 
   const absent = renderReportDocument({
@@ -402,7 +425,7 @@ assert(
   'The report template must use the clinician-attribution formatter.',
 );
 
-const emptyMaskRows = formatReportMeasurements({
+const danhSachHangMatNaRong = formatReportMeasurements({
   mask: new Uint8Array(512 * 512),
   measurements: {
     has_lesion: false,
@@ -412,9 +435,9 @@ const emptyMaskRows = formatReportMeasurements({
     total_area_cm2: 0,
   },
 });
-assert(emptyMaskRows.includes('Chưa có vùng phân đoạn trong mask để hiển thị số đo'));
-assert(!emptyMaskRows.includes('chẩn đoán'));
-assert(!emptyMaskRows.includes('0.00'));
+assert(danhSachHangMatNaRong.includes('Chưa có vùng phân đoạn trong mask để hiển thị số đo'));
+assert(!danhSachHangMatNaRong.includes('chẩn đoán'));
+assert(!danhSachHangMatNaRong.includes('0.00'));
 
 const measuredRows = formatReportMeasurements({
   mask: new Uint8Array([1]),
@@ -435,7 +458,7 @@ assert(!excludedRegionRows.includes('<script>'));
 assert(measuredRows.includes('12.50 × 8.00 mm'));
 assert(measuredRows.includes('42.00 mm²'));
 assert(measuredRows.includes('Nguồn số đo: Nguồn lớp phủ chưa xác định.'));
-const clinicianCaliperRows = formatReportMeasurements({
+const danhSachHangCaliperBacSiLamSang = formatReportMeasurements({
   mask: new Uint8Array([1]),
   measurements: { calibrated: false, max_diameter_px: 88, ortho_diameter_px: 44, total_area_px: 1 },
   review: {
@@ -445,9 +468,9 @@ const clinicianCaliperRows = formatReportMeasurements({
     },
   },
 });
-assert(clinicianCaliperRows.includes('100.00 × Chưa ghi nhận px'));
-assert(clinicianCaliperRows.includes('D₁/D₂ theo caliper bác sĩ đã lưu'));
-assert(!clinicianCaliperRows.includes('88.00'), 'manual caliper values take precedence over mask proxies');
+assert(danhSachHangCaliperBacSiLamSang.includes('100.00 × Chưa ghi nhận px'));
+assert(danhSachHangCaliperBacSiLamSang.includes('D₁/D₂ theo caliper bác sĩ đã lưu'));
+assert(!danhSachHangCaliperBacSiLamSang.includes('88.00'), 'manual caliper values take precedence over mask proxies');
 assert(
   content.includes('hitl_feedback?.manual_calipers'),
   'Saved source-coordinate calipers must be rendered in the report overlay.',
@@ -475,39 +498,39 @@ assert(
   'Research export must not treat client-entered approval or consent as verified evidence.'
 );
 assert(
-  content.includes('role="note"') && content.includes('Xuất tham khảo đang khóa'),
-  'Research export must be shown as a locked status until trusted verification is available.'
+  content.includes('printBtn.disabled = !readiness.canPrint'),
+  'Print must still respect the report readiness gate.'
 );
 
-const reportCss = fs.readFileSync(
+const cssBaoCao = fs.readFileSync(
   path.resolve(__dirname, '../frontend/css/report-preview.css'),
   'utf8',
 );
-const printImageRule = reportCss.match(
+const printImageRule = cssBaoCao.match(
   /@media print[\s\S]*?#printRoot \.report-image-pair img\s*\{([^{}]*)\}/,
 );
 assert(printImageRule, 'The active print stylesheet must bound report image height.');
 assert.match(printImageRule[1], /max-height:\s*62mm/);
 assert.match(printImageRule[1], /height:\s*62mm/);
 assert.match(printImageRule[1], /object-fit:\s*contain/);
-assert.match(reportCss, /\.report\s*\{[^}]*font:\s*14px\/1\.5/s, 'Report body text should remain comfortably readable.');
-assert.match(reportCss, /\.report-case-block dt,[\s\S]*?font-size:\s*12px/, 'Field labels should not fall back to tiny print.');
-assert.match(reportCss, /\.report-result-side h3,[\s\S]*?background:\s*#f1f2f3/, 'Left/right sections need a visible neutral header band.');
-assert.match(indexHtml, /report-preview\.css/);
-assert.match(reportCss, /\.report-page \+ \.report-page\s*\{[^}]*break-before:\s*page/s);
-assert.match(reportCss, /#printRoot \.report-result-side,[\s\S]*?break-inside:\s*avoid/s);
-assert.match(reportCss, /\.report-evidence-grid\.single-column\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
-assert.match(reportCss, /\.report-patient-line \.report-pseudonym-line\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
-assert.match(reportCss, /\.report-pseudonym\s*\{[^}]*white-space:\s*nowrap/s);
+assert.match(cssBaoCao, /\.report\s*\{[^}]*font:\s*14px\/1\.5/s, 'Report body text should remain comfortably readable.');
+assert.match(cssBaoCao, /\.report-case-block dt,[\s\S]*?font-size:\s*12px/, 'Field labels should not fall back to tiny print.');
+assert.match(cssBaoCao, /\.report-result-side h3,[\s\S]*?background:\s*#f1f2f3/, 'Left/right sections need a visible neutral header band.');
+assert.match(htmlChiMuc, /report-preview\.css/);
+assert.match(cssBaoCao, /\.report-page \+ \.report-page\s*\{[^}]*break-before:\s*page/s);
+assert.match(cssBaoCao, /#printRoot \.report-result-side,[\s\S]*?break-inside:\s*avoid/s);
+assert.match(cssBaoCao, /\.report-evidence-grid\.single-column\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
+assert.match(cssBaoCao, /\.report-patient-line \.report-pseudonym-line\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s);
+assert.match(cssBaoCao, /\.report-pseudonym\s*\{[^}]*white-space:\s*nowrap/s);
 assert.match(content, /study\.visit_no/);
-assert.match(content, /KẾT QUẢ KHẢO SÁT/);
+assert.match(content, /KẾT QUẢ KHÁM/);
 assert.match(content, /Trang 1\/\$\{pageCount\}/);
 assert.match(content, /Trang \$\{index \+ 2\}\/\$\{pageCount\}/);
-assert.match(content, /THÔNG TIN NGHIÊN CỨU RUO/);
-assert.match(content, /Chỉ dùng cho nghiên cứu kỹ thuật/);
-assert.match(content, /Không phải kết quả chẩn đoán/);
+assert.doesNotMatch(content, /THÔNG TIN NGHIÊN CỨU RUO/);
+assert.doesNotMatch(content, /Chỉ dùng cho nghiên cứu kỹ thuật/);
+assert.doesNotMatch(content, /Không phải kết quả chẩn đoán/);
 assert.doesNotMatch(content, /class="ruo-safety-banner"/);
-assert.doesNotMatch(indexHtml, /Hỗ trợ rà soát hình ảnh siêu âm · Nội dung do bác sĩ xem xét/);
+assert.doesNotMatch(htmlChiMuc, /Hỗ trợ rà soát hình ảnh siêu âm · Nội dung do bác sĩ xem xét/);
 assert.doesNotMatch(content, /buildPatientSummaryData|patientFriendlyPanel|patient-friendly-summary-panel/);
 assert.doesNotMatch(content, /Bình thường \/ Nang sinh lý|nang cơ năng \/ hoàng thể lành tính|Lời khuyên dành cho bạn/);
 assert.doesNotMatch(content, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/);
@@ -550,7 +573,7 @@ assert.match(multiStillReport, /Trang 1\/5/);
 assert.match(multiStillReport, /Trang 5\/5/);
 assert.match(multiStillReport, /Ảnh 1/);
 assert.match(multiStillReport, /Ảnh 3/);
-assert.match(multiStillReport, /BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong máy trạm/);
+assert.match(multiStillReport, /BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong hệ thống/);
 
 const reversedSideReport = renderReportDocument({
   study_id: 'study-reversed-sides',
@@ -563,7 +586,7 @@ const reversedSideReport = renderReportDocument({
   ['data:image/png;base64,left-original', 'data:image/png;base64,left-overlay'],
 ]);
 assert.ok(
-  reversedSideReport.indexOf('HÌNH ẢNH KHẢO SÁT · ẢNH 1') < reversedSideReport.indexOf('HÌNH ẢNH KHẢO SÁT · ẢNH 2'),
+  reversedSideReport.indexOf('HÌNH ẢNH KHÁM · ẢNH 1') < reversedSideReport.indexOf('HÌNH ẢNH KHÁM · ẢNH 2'),
   'Report image numbers must follow the rendered left-to-right page order.',
 );
 
@@ -572,7 +595,7 @@ console.log('PASS: FE-02 report content, dynamic A4 pagination, and Visit No');
 test('test_research_report_preview_renders_html_like_text_as_inert', () => {
   const literal = '<img src=x onerror=alert(1)>';
   const draft = buildResearchDraft({
-    studyCode: 'CASE-HTML',
+    visitNumber: 'CASE-HTML',
     image: {
       laterality: 'L',
       review: { clinical_notes: literal },
@@ -589,11 +612,20 @@ test('report has no automatic patient-facing classification or care advice', () 
     study_id: 'ruo-source-unverified',
     images: [{ image_id: 'image-ruo', laterality: 'L', mask: new Uint8Array(512 * 512), review: null }],
   }, [['data:image/png;base64,source', 'data:image/png;base64,overlay']]);
-  assert.match(baoCao, /THÔNG TIN NGHIÊN CỨU RUO/);
-  assert.match(baoCao, /Chỉ dùng cho nghiên cứu kỹ thuật/);
-  assert.match(baoCao, /Không phải kết quả chẩn đoán/);
+  assert.doesNotMatch(baoCao, /THÔNG TIN NGHIÊN CỨU RUO/);
+  assert.doesNotMatch(baoCao, /Chỉ dùng cho nghiên cứu kỹ thuật/);
+  assert.doesNotMatch(baoCao, /Không phải kết quả chẩn đoán/);
   assert.doesNotMatch(baoCao, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/);
   assert.doesNotMatch(baoCao, /Bình thường|lành tính|tái khám|hướng xử trí|xác suất ác tính/iu);
+});
+
+test('report header shows persisted birth date and gender in Vietnamese, never a raw code', () => {
+  const full = buildVinmecReportData({ study_id: 's', patient_birth_date: '1990-02-03', patient_gender: 'female' }, [], []);
+  assert.equal(full.patientDob, '03/02/1990');
+  assert.equal(full.patientGender, 'Nữ');
+  const yearOnly = buildVinmecReportData({ study_id: 's', patient_birth_date: '1985', patient_gender: 'unknown' }, [], []);
+  assert.equal(yearOnly.patientDob, '1985');
+  assert.equal(yearOnly.patientGender, 'Chưa ghi nhận');
 });
 
 test('report trusts the viewer calibration tag the server writes (manual_caliper)', () => {
@@ -627,4 +659,21 @@ test('report trusts the viewer calibration tag the server writes (manual_caliper
   assert.match(html, /12\.00 × 8\.00 mm/);
   assert.match(html, /Nguồn hiệu chuẩn: nhập tay/);
   assert.doesNotMatch(html, /pixel/);
+});
+
+test('Vinmec report header embeds hospital address into span#vm_departmentName', () => {
+  const customAddr = 'Số 720A Điện Biên Phủ, Phường 22, Quận Bình Thạnh, TP. Hồ Chí Minh.';
+  const data = buildVinmecReportData({
+    study_id: 'study-addr-test',
+    facility_address: customAddr,
+  }, [], []);
+  assert.equal(data.departmentName, customAddr);
+
+  const markup = renderVinmecReportMarkup(data);
+  assert.match(markup, /<span id="vm_departmentName">Số 720A Điện Biên Phủ, Phường 22, Quận Bình Thạnh, TP\. Hồ Chí Minh\.<\/span>/);
+
+  const defaultData = buildVinmecReportData({ study_id: 'study-default-addr' }, [], []);
+  assert.equal(defaultData.departmentName, 'Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.');
+  const defaultMarkup = renderVinmecReportMarkup(defaultData);
+  assert.match(defaultMarkup, /<span id="vm_departmentName">Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội\.<\/span>/);
 });

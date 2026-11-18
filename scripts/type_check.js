@@ -9,13 +9,13 @@ const { execFileSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 
-const targetDirs = [
+const danhSachThuMucMucTieu = [
   path.join(root, 'frontend', 'app'),
   path.join(root, 'frontend', 'js', 'modules'),
 ];
 
 let checked = 0;
-for (const thuMuc of targetDirs) {
+for (const thuMuc of danhSachThuMucMucTieu) {
   if (!fs.existsSync(thuMuc)) continue;
   const danhSachTep = fs.readdirSync(thuMuc).filter(f => f.endsWith('.js') || f.endsWith('.mjs'));
   for (const tep of danhSachTep) {

@@ -1,5 +1,5 @@
 // Derive a visualization only when both supplied masks are binary and aligned.
-export async function binaryErrorMap(groundTruth, duDoan) {
+export async function anhXaLoiNhiPhan(groundTruth, duDoan) {
   if (!groundTruth || !duDoan) return null;
   const imageResults = await Promise.allSettled(
     [groundTruth, duDoan].map(async (src) =>

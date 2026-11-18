@@ -83,8 +83,16 @@ def source_case(tmp_path, doctor_access):
                 facility_id="FAC-DEFAULT-TEST",
             )
         )
-        db.add(ImageModel(id="image", study_id="study", raw_path=str(duong_dan), filename="source.png", width=800, height=300))
-        db.add(PredictionModel(id="prediction", image_id="image", model_version="test-checkpoint", raw_mask_rle=rle, measurements={}))
+        db.add(
+            ImageModel(
+                id="image", study_id="study", raw_path=str(duong_dan), filename="source.png", width=800, height=300
+            )
+        )
+        db.add(
+            PredictionModel(
+                id="prediction", image_id="image", model_version="test-checkpoint", raw_mask_rle=rle, measurements={}
+            )
+        )
         db.commit()
 
     def temporary_db():
@@ -119,13 +127,13 @@ def test_source_png_and_uncalibrated_calipers_use_decoded_dimensions(source_case
     original_mask = pp.inverse_letterbox_mask(InferenceEngine.rle_to_mask(rle), transform)
     contours, _ = cv2.findContours(original_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     dimensions = sorted(cv2.minAreaRect(contours[0])[1], reverse=True)
-    assert data["max_diameter_px"] == pytest.approx(dimensions[0], abs=.01)
-    assert data["ortho_diameter_px"] == pytest.approx(dimensions[1], abs=.01)
+    assert data["max_diameter_px"] == pytest.approx(dimensions[0], abs=0.01)
+    assert data["ortho_diameter_px"] == pytest.approx(dimensions[1], abs=0.01)
     assert data["total_area_px"] == cv2.contourArea(contours[0])
     ton_thuong = data["lesions"][0]
     assert ton_thuong["area_cm2"] is None and ton_thuong["perimeter_mm"] is None
-    assert math.dist(*ton_thuong["caliper_dmax_points"]) == pytest.approx(data["max_diameter_px"], abs=.01)
-    assert math.dist(*ton_thuong["caliper_dorth_points"]) == pytest.approx(data["ortho_diameter_px"], abs=.01)
+    assert math.dist(*ton_thuong["caliper_dmax_points"]) == pytest.approx(data["max_diameter_px"], abs=0.01)
+    assert math.dist(*ton_thuong["caliper_dorth_points"]) == pytest.approx(data["ortho_diameter_px"], abs=0.01)
     for key in ("caliper_dmax_points", "caliper_dorth_points"):
         for original, viewer in zip(ton_thuong[key], ton_thuong[f"viewer_{key}"]):
             assert viewer[0] == pytest.approx(original[0] * 512 / 800)
@@ -156,13 +164,13 @@ def test_source_png_preserves_color_doppler_pixels(source_case, tmp_path):
 def test_manual_spacing_scales_source_calipers_and_review(source_case, active_case_lease):
     client, engine, rle, _ = source_case
     with Session(engine) as db:
-        db.get(ImageModel, "image").pixel_spacing_mm = .2
+        db.get(ImageModel, "image").pixel_spacing_mm = 0.2
         db.get(ImageModel, "image").calibration_source = "MANUAL"
         db.commit()
     data = client.post("/api/images/image/measurements", json={"rle_mask": rle}).json()
     assert data["calibrated"] is True and data["calibration_source"] == "MANUAL"
-    assert data["max_diameter_mm"] == pytest.approx(data["max_diameter_px"] * .2, abs=.01)
-    assert data["total_area_cm2"] == pytest.approx(data["total_area_px"] * .2**2 / 100, abs=.001)
+    assert data["max_diameter_mm"] == pytest.approx(data["max_diameter_px"] * 0.2, abs=0.01)
+    assert data["total_area_cm2"] == pytest.approx(data["total_area_px"] * 0.2**2 / 100, abs=0.001)
     saved_payload = {
         "study_id": "study",
         "image_id": "image",
@@ -182,13 +190,19 @@ def test_manual_spacing_scales_source_calipers_and_review(source_case, active_ca
 
 def test_manual_calibration_matching_dicom_scale_stays_manual(source_case, active_case_lease, monkeypatch):
     from backend.services import image_service
+
     client, engine, rle, _ = source_case
     monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: 0.2)
     with Session(engine) as db:
         db.get(PredictionModel, "prediction").provenance_json = {
             "transform": {
-                "scale": 0.64, "orig_w": 800, "orig_h": 300,
-                "new_w": 512, "new_h": 192, "pad_w": 0, "pad_h": 160,
+                "scale": 0.64,
+                "orig_w": 800,
+                "orig_h": 300,
+                "new_w": 512,
+                "new_h": 192,
+                "pad_w": 0,
+                "pad_h": 160,
             },
         }
         db.commit()
@@ -212,6 +226,7 @@ def test_manual_calibration_matching_dicom_scale_stays_manual(source_case, activ
 
 def test_legacy_spacing_source_is_unknown(source_case, monkeypatch):
     from backend.services import image_service
+
     client, engine, rle, _ = source_case
     monkeypatch.setattr(image_service, "trich_xuat_khoang_cach_hieu_chuan_dicom", lambda _path: 0.2)
     with Session(engine) as db:
@@ -227,9 +242,14 @@ def test_legacy_spacing_source_is_unknown(source_case, monkeypatch):
     assert data["total_area_cm2"] is None
 
 
-@pytest.mark.parametrize(("tags", "stored", "expected"), [
-    ((.2, .2), .2, "DICOM"), ((.2, .4), None, "NONE"), ((.2, .2), .3, "MANUAL"),
-])
+@pytest.mark.parametrize(
+    ("tags", "stored", "expected"),
+    [
+        ((0.2, 0.2), 0.2, "DICOM"),
+        ((0.2, 0.4), None, "NONE"),
+        ((0.2, 0.2), 0.3, "MANUAL"),
+    ],
+)
 def test_dicom_calibration_badge_requires_actual_isotropic_tags(source_case, tmp_path, tags, stored, expected):
     client, engine, rle, nguon = source_case
     meta = FileMetaDataset()
@@ -262,16 +282,25 @@ def test_dicom_calibration_badge_requires_actual_isotropic_tags(source_case, tmp
     assert data["pixel_spacing_mm"] == stored
     source_png = client.get("/api/images/image/source.png")
     assert source_png.status_code == 200
-    np.testing.assert_array_equal(cv2.imdecode(np.frombuffer(source_png.content, np.uint8), cv2.IMREAD_GRAYSCALE), nguon)
+    np.testing.assert_array_equal(
+        cv2.imdecode(np.frombuffer(source_png.content, np.uint8), cv2.IMREAD_GRAYSCALE), nguon
+    )
     reopened = client.get("/api/cases/study").json()["images"][0]
     assert reopened["calibration_source"] == expected
 
 
 def test_empty_mask_has_zero_source_pixels_without_assumed_mm(source_case):
     client, _, _, _ = source_case
-    result = client.post("/api/images/image/measurements", json={"rle_mask": {
-        "shape": [512, 512], "counts": [262144], "first_val": 0,
-    }})
+    result = client.post(
+        "/api/images/image/measurements",
+        json={
+            "rle_mask": {
+                "shape": [512, 512],
+                "counts": [262144],
+                "first_val": 0,
+            }
+        },
+    )
     assert result.status_code == 200, result.text
     data = result.json()
     assert data["has_lesion"] is False and data["lesions"] == []
@@ -291,12 +320,15 @@ def test_invalid_stored_spacing_does_not_claim_calibration(source_case, spacing)
     assert result.json()["max_diameter_mm"] is None
 
 
-@pytest.mark.parametrize("mask", [
-    {"shape": [512, 512], "first_val": 0, "counts": [3]},
-    {"shape": [2, 2], "first_val": 0, "counts": [4]},
-    {"shape": [512, 512], "first_val": 0, "counts": [0, 262144]},
-    {"shape": [512, 512], "first_val": 2, "counts": [262144]},
-])
+@pytest.mark.parametrize(
+    "mask",
+    [
+        {"shape": [512, 512], "first_val": 0, "counts": [3]},
+        {"shape": [2, 2], "first_val": 0, "counts": [4]},
+        {"shape": [512, 512], "first_val": 0, "counts": [0, 262144]},
+        {"shape": [512, 512], "first_val": 2, "counts": [262144]},
+    ],
+)
 def test_measurement_rejects_invalid_rle(source_case, mask):
     client, _, _, _ = source_case
     assert client.post("/api/images/image/measurements", json={"rle_mask": mask}).status_code == 422
@@ -331,10 +363,15 @@ def test_survey_persistence_actor_timestamp_and_reopen(source_case, active_case_
     client, engine, rle, _ = source_case
     feedback = {"usability_rating": 4, "issues": ["BOUNDARY_MISMATCH", "FALSE_NEGATIVE"]}
     review_payload = {
-        "study_id": "study", "image_id": "image", "prediction_id": "prediction",
-        "doctor_id": "spoofed", "verified_mask_rle": rle,
-        "hitl_feedback": feedback, "time_spent_seconds": 32,
-        "expected_revision": 0, "request_id": str(uuid.uuid4()),
+        "study_id": "study",
+        "image_id": "image",
+        "prediction_id": "prediction",
+        "doctor_id": "spoofed",
+        "verified_mask_rle": rle,
+        "hitl_feedback": feedback,
+        "time_spent_seconds": 32,
+        "expected_revision": 0,
+        "request_id": str(uuid.uuid4()),
         **active_case_lease(client, "study"),
     }
     result = client.post("/api/review", json=review_payload)
@@ -357,17 +394,31 @@ def test_survey_persistence_actor_timestamp_and_reopen(source_case, active_case_
     assert anh["pixel_spacing_mm"] is None
 
 
-@pytest.mark.parametrize("feedback", [
-    {"usability_rating": 0}, {"usability_rating": 6}, {"usability_rating": True},
-    {"usability_rating": 1.5}, {"issues": ["NO_ERROR", "FALSE_POSITIVE"]},
-    {"issues": ["UNSUPPORTED"]}, {"issues": ["NO_ERROR", "NO_ERROR"]},
-])
+@pytest.mark.parametrize(
+    "feedback",
+    [
+        {"usability_rating": 0},
+        {"usability_rating": 6},
+        {"usability_rating": True},
+        {"usability_rating": 1.5},
+        {"issues": ["NO_ERROR", "FALSE_POSITIVE"]},
+        {"issues": ["UNSUPPORTED"]},
+        {"issues": ["NO_ERROR", "NO_ERROR"]},
+    ],
+)
 def test_invalid_survey_is_rejected(source_case, feedback):
     client, _, rle, _ = source_case
-    result = client.post("/api/review", json={
-        "image_id": "image", "prediction_id": "prediction", "verified_mask_rle": rle,
-        "hitl_feedback": feedback, "expected_revision": 0, "request_id": str(uuid.uuid4()),
-    })
+    result = client.post(
+        "/api/review",
+        json={
+            "image_id": "image",
+            "prediction_id": "prediction",
+            "verified_mask_rle": rle,
+            "hitl_feedback": feedback,
+            "expected_revision": 0,
+            "request_id": str(uuid.uuid4()),
+        },
+    )
     assert result.status_code == 422
 
 
@@ -409,14 +460,24 @@ def test_admin_latency_uses_only_positive_database_observations(source_case, mon
 
     client, engine, rle, _ = source_case
     assert client.get("/api/admin/models").status_code == 403
-    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: UserModel(
-        id="test-admin", username="admin", full_name="Test Admin", role="ADMIN",
-    ))
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_current_user,
+        lambda: UserModel(
+            id="test-admin",
+            username="admin",
+            full_name="Test Admin",
+            role="ADMIN",
+        ),
+    )
     with Session(engine) as db:
         db.get(PredictionModel, "prediction").inference_time_ms = 120
         for ma_du_doan, duration in (("another", 240), ("not-measured", 0), ("invalid", -30)):
-            db.add(PredictionModel(id=ma_du_doan, image_id="image", raw_mask_rle=rle,
-                                   measurements={}, inference_time_ms=duration))
+            db.add(
+                PredictionModel(
+                    id=ma_du_doan, image_id="image", raw_mask_rle=rle, measurements={}, inference_time_ms=duration
+                )
+            )
         db.commit()
     result = client.get("/api/admin/models")
     assert result.status_code == 200, result.text
@@ -426,6 +487,7 @@ def test_admin_latency_uses_only_positive_database_observations(source_case, mon
     assert data["latency_filter"] == "inference_time_ms > 0"
     assert data["latency_model_version"] is None
     from backend.app.config import model_registry
+
     primary_info = model_registry.lay_bo_chuyen_doi_chinh().get_info()
     assert data["registered_models"][0]["is_loaded"] == primary_info["is_loaded"]
     assert data["registered_models"][0]["checksum"] == primary_info["checksum"]
@@ -451,10 +513,11 @@ def test_feedback_migration_is_idempotent_and_preserves_old_rows(tmp_path, monke
             "VALUES ('study', 'patient', '2026-10-21', 'PENDING', 'RIGHT', 'NOT_VISUALIZED', 0)"
         )
         db.execute(
-            "INSERT INTO images(id, study_id, filename, raw_path) "
-            "VALUES ('image', 'study', 'legacy.png', 'legacy.png')"
+            "INSERT INTO images(id, study_id, filename, raw_path) VALUES ('image', 'study', 'legacy.png', 'legacy.png')"
         )
-        db.execute("INSERT INTO reviews(id, image_id, doctor_action, verified_mask_rle) VALUES ('legacy', 'image', 'ACCEPTED_RAW', '{}')")
+        db.execute(
+            "INSERT INTO reviews(id, image_id, doctor_action, verified_mask_rle) VALUES ('legacy', 'image', 'ACCEPTED_RAW', '{}')"
+        )
     monkeypatch.setattr(database, "DB_PATH", str(duong_dan))
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(database, "SessionLocal", sessionmaker(bind=engine))
@@ -473,13 +536,17 @@ def test_review_rejects_mismatched_study_even_for_single_image(source_case, acti
         db.add(StudyModel(id="another-study", patient_id="patient", study_date="2026-10-08", review_revision=0))
         db.commit()
     review_payload = {
-        "study_id": "another-study", "image_id": "image", "prediction_id": "prediction",
-        "verified_mask_rle": rle, "expected_revision": 0, "request_id": str(uuid.uuid4()),
+        "study_id": "another-study",
+        "image_id": "image",
+        "prediction_id": "prediction",
+        "verified_mask_rle": rle,
+        "expected_revision": 0,
+        "request_id": str(uuid.uuid4()),
         **active_case_lease(client, "another-study"),
     }
     phan_hoi = client.post("/api/review", json=review_payload)
     assert phan_hoi.status_code == 422
-    assert phan_hoi.json()["detail"] == "Ảnh không thuộc ca khảo sát."
+    assert phan_hoi.json()["detail"] == "Ảnh không thuộc ca khám."
     with Session(engine) as db:
         assert db.query(ReviewModel).count() == 0
 
@@ -495,10 +562,19 @@ def test_calibration_rejects_nonpositive_or_nonfinite_spacing(source_case, spaci
 
 @pytest.mark.parametrize(
     "transform",
-    [None, [], {"scale": None}, {"scale": 0}, {"scale": -0.64}, {"scale": float("nan")},
-     {"scale": float("inf")}, {"scale": True}, {"scale": 0.64, "orig_w": 799, "orig_h": 300},
-     {"scale": 0.7, "orig_w": 800, "orig_h": 300, "new_w": 512, "new_h": 192, "pad_w": 0, "pad_h": 160},
-     {"scale": 0.64, "orig_w": 800, "orig_h": 300, "new_w": 512, "new_h": 192, "pad_w": 0, "pad_h": 0}],
+    [
+        None,
+        [],
+        {"scale": None},
+        {"scale": 0},
+        {"scale": -0.64},
+        {"scale": float("nan")},
+        {"scale": float("inf")},
+        {"scale": True},
+        {"scale": 0.64, "orig_w": 799, "orig_h": 300},
+        {"scale": 0.7, "orig_w": 800, "orig_h": 300, "new_w": 512, "new_h": 192, "pad_w": 0, "pad_h": 160},
+        {"scale": 0.64, "orig_w": 800, "orig_h": 300, "new_w": 512, "new_h": 192, "pad_w": 0, "pad_h": 0},
+    ],
 )
 def test_manual_calibration_rejects_untrusted_prediction_transform(source_case, active_case_lease, transform):
     client, engine, _, _ = source_case
@@ -527,14 +603,14 @@ def test_prediction_rejects_invalid_spacing_before_inference(source_case, spacin
     _, engine, _, _ = source_case
     monkeypatch.setattr(inference, "yeu_cau_quyen_giu_ca_benh_dang_hoat_dong", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(inference.preprocessor, "validate_ultrasound_suitability", lambda _image: {"is_suitable": True})
+
     def unexpected_preprocessing(_image):
         raise RuntimeError("preprocessing ran")
+
     monkeypatch.setattr(inference.preprocessor, "preprocess_for_inference", unexpected_preprocessing)
     with Session(engine) as db:
         with pytest.raises(HTTPException) as error:
-            inference.run_ai_prediction(
-                "image", pixel_spacing_mm=float(spacing), db=db, current_user=_test_doctor()
-            )
+            inference.run_ai_prediction("image", pixel_spacing_mm=float(spacing), db=db, current_user=_test_doctor())
         assert error.value.status_code == 422
     with Session(engine) as db:
         assert db.get(ImageModel, "image").pixel_spacing_mm is None
@@ -548,8 +624,11 @@ def test_upload_rejects_invalid_spacing_before_writing(source_case, spacing):
     new_source[30, 30] = 111
     encoded, anh = cv2.imencode(".png", new_source)
     assert encoded
-    phan_hoi = client.post("/api/upload", data={"study_id": "study", "pixel_spacing_mm": spacing},
-                           files={"file": ("new.png", anh.tobytes(), "image/png")})
+    phan_hoi = client.post(
+        "/api/upload",
+        data={"study_id": "study", "pixel_spacing_mm": spacing},
+        files={"file": ("new.png", anh.tobytes(), "image/png")},
+    )
     assert phan_hoi.status_code == 422
     with Session(engine) as db:
         assert db.query(ImageModel).count() == 1
@@ -562,16 +641,23 @@ def test_v1_segmentation_rejects_invalid_manual_spacing(source_case, spacing, mo
     _, engine, _, nguon = source_case
     encoded, anh = cv2.imencode(".png", nguon)
     assert encoded
-    monkeypatch.setattr(v1_endpoints.preprocessor, "validate_ultrasound_suitability", lambda _image: {"is_suitable": True})
+    monkeypatch.setattr(
+        v1_endpoints.preprocessor, "validate_ultrasound_suitability", lambda _image: {"is_suitable": True}
+    )
+
     def unexpected_preprocessing(_image):
         raise RuntimeError("preprocessing ran")
+
     monkeypatch.setattr(v1_endpoints.preprocessor, "preprocess_for_inference", unexpected_preprocessing)
     with Session(engine) as db:
         with pytest.raises(HTTPException) as error:
-            asyncio.run(v1_endpoints.segment_image_v1(
-                file=UploadFile(filename="source.png", file=BytesIO(anh.tobytes())),
-                pixel_spacing_mm=spacing, db=db,
-            ))
+            asyncio.run(
+                v1_endpoints.segment_image_v1(
+                    file=UploadFile(filename="source.png", file=BytesIO(anh.tobytes())),
+                    pixel_spacing_mm=spacing,
+                    db=db,
+                )
+            )
         assert error.value.status_code == 422
 
 
@@ -589,12 +675,17 @@ def test_prediction_treats_legacy_invalid_spacing_as_uncalibrated(source_case, s
         db.get(ImageModel, "image").pixel_spacing_mm = stored
         db.commit()
     monkeypatch.setattr(inference.preprocessor, "validate_ultrasound_suitability", lambda _image: {"is_suitable": True})
-    monkeypatch.setattr(inference.preprocessor, "preprocess_for_inference",
-                        lambda _image, *args, **kwargs: (None, np.zeros((512, 512), np.uint8), {}, {"iqa_score": 0.9}))
+    monkeypatch.setattr(
+        inference.preprocessor,
+        "preprocess_for_inference",
+        lambda _image, *args, **kwargs: (None, np.zeros((512, 512), np.uint8), {}, {"iqa_score": 0.9}),
+    )
     received = []
+
     def capture_spacing(*_args, **kwargs):
         received.append(kwargs["pixel_spacing_mm"])
         raise LookupError("captured")  # not RuntimeError: the router maps those to 503
+
     monkeypatch.setattr(inference.model_registry, "predict", capture_spacing)
     with Session(engine) as db:
         with pytest.raises(LookupError, match="captured"):
@@ -767,4 +858,6 @@ def test_unintegrated_interactive_prompt_segmentation_fails_closed(source_case, 
     assert "/api/v1/inference/interactive-prompt" not in client.get("/openapi.json").json()["paths"]
     with Session(engine) as db:
         assert db.query(PredictionModel).count() == 1
-        assert db.query(AuditLogModel).filter(AuditLogModel.action_type == "INTERACTIVE_PROMPT_SEGMENTATION").count() == 0
+        assert (
+            db.query(AuditLogModel).filter(AuditLogModel.action_type == "INTERACTIVE_PROMPT_SEGMENTATION").count() == 0
+        )

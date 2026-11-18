@@ -1,6 +1,6 @@
 """
 Diagnostic Reasoning Engine for Autonomous Ovarian Ultrasound Evaluation (Branch D).
-- D1: 8-class MMOTU pathology mapping and malignancy risk assessment.
+- D1: 8-class VINMEC pathology mapping and malignancy risk assessment.
 - D2: Autonomous estimation of O-RADS / IOTA ultrasound morphologic features.
 - D3: PCOS morphology assessment (Rotterdam & Monash/ESHRE/ASRM criteria).
 - D4: Probability calibration and fail-closed Abstain logic.
@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-LESION_VI_MAP = {
+ANH_XA_LOAI_TON_THUONG_VI = {
     "simple_cyst": "Nang đơn giản",
     "chocolate_cyst": "Nang lạc nội mạc tử cung (Chocolate cyst)",
     "serous_cystadenoma": "U nang tuyến thanh dịch",
@@ -21,6 +21,7 @@ LESION_VI_MAP = {
     "high_grade_serous_cystadenocarcinoma": "Ung thư biểu mô tuyến thanh dịch độ cao",
     "normal_ovary": "Buồng trứng bình thường",
 }
+LESION_VI_MAP = ANH_XA_LOAI_TON_THUONG_VI
 
 DANH_SACH_TEN_DAC_TRUNG_ORADS = (
     "locules",
@@ -38,7 +39,7 @@ class DiagnosticReasoningEngine:
         self.min_top1_conf = min_top1_conf
         self.min_margin = min_margin
 
-    def fuse_and_evaluate(
+    def hop_nhat_va_danh_gia(
         self,
         lesion_probs: dict[str, float],
         estimated_features: dict[str, dict[str, Any]],
@@ -76,9 +77,7 @@ class DiagnosticReasoningEngine:
                 probabilities_valid = False
                 break
             total_probability += value
-        probabilities_valid = probabilities_valid and math.isclose(
-            total_probability, 1.0, rel_tol=1e-3, abs_tol=1e-3
-        )
+        probabilities_valid = probabilities_valid and math.isclose(total_probability, 1.0, rel_tol=1e-3, abs_tol=1e-3)
         ood_valid = ood_score is None
         if ood_score is not None and not isinstance(ood_score, bool):
             try:
@@ -100,7 +99,11 @@ class DiagnosticReasoningEngine:
                 "lesion_type": None,
                 "malignancy_risk": None,
                 "features": estimated_features,
-                "orads_suggested": {"category": None, "complete": False, "missing": list(DANH_SACH_TEN_DAC_TRUNG_ORADS)},
+                "orads_suggested": {
+                    "category": None,
+                    "complete": False,
+                    "missing": list(DANH_SACH_TEN_DAC_TRUNG_ORADS),
+                },
                 "pcos_suggestion": pcos_suggestion,
                 "abstain": True,
                 "abstain_reason": invalid_reason,
@@ -131,10 +134,7 @@ class DiagnosticReasoningEngine:
             or estimated_features[feat_name].get("value") is None
         ]
 
-        top3 = [
-            [k, LESION_VI_MAP.get(k, k), round(float(p), 3)]
-            for k, p in ranked[:3]
-        ]
+        top3 = [[k, LESION_VI_MAP.get(k, k), round(float(p), 3)] for k, p in ranked[:3]]
 
         return {
             "lesion_type": {
@@ -203,8 +203,10 @@ class DiagnosticReasoningEngine:
         return {
             "suggested": is_suggested,
             "label": (
-                "PCOM_THRESHOLD_MET" if is_suggested is True
-                else "PCOM_THRESHOLD_NOT_MET" if is_suggested is False
+                "PCOM_THRESHOLD_MET"
+                if is_suggested is True
+                else "PCOM_THRESHOLD_NOT_MET"
+                if is_suggested is False
                 else "INCOMPLETE_DATA"
             ),
             "criterion": criterion,
@@ -246,3 +248,9 @@ class DiagnosticReasoningEngine:
             "color_score": {"value": None, "source": "unavailable", "confidence": None},
             "ascites": {"value": None, "source": "unavailable", "confidence": None},
         }
+
+    # Backward compatibility alias
+    fuse_and_evaluate = hop_nhat_va_danh_gia
+
+
+DongCoSuyLuanChanDoan = DiagnosticReasoningEngine

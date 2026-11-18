@@ -1,0 +1,64 @@
+{
+  "title": "Full Ovarian Ultrasound All-Sources Training (Overfitting / Complete Distribution Rebuild)",
+  "model_architecture": "U-Net++ (resnet34) with scSE attention",
+  "total_train_images": 3716,
+  "total_val_images": 335,
+  "epochs_completed": 6,
+  "best_epoch": 6,
+  "best_val_dice": 0.8307,
+  "best_val_iou": 0.7639,
+  "best_val_loss": 0.2029,
+  "best_train_dice": 0.8740,
+  "best_checkpoint": "checkpoints/unetplusplus_all_sources_full_rebuild_20261117/all_sources_resnet34_scse_best.pth",
+  "best_checkpoint_sha256": "875c25cb0ef83008725e97176b87efe599fd5ec5c32404e8543b1dc8eabb0db4",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.1990,
+      "train_dice": 0.8284,
+      "val_loss": 0.2950,
+      "val_dice": 0.7771,
+      "val_iou": 0.6932
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.1815,
+      "train_dice": 0.8379,
+      "val_loss": 0.2361,
+      "val_dice": 0.8211,
+      "val_iou": 0.7454
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.1731,
+      "train_dice": 0.8467,
+      "val_loss": 0.2479,
+      "val_dice": 0.8104,
+      "val_iou": 0.7351
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.1630,
+      "train_dice": 0.8531,
+      "val_loss": 0.2181,
+      "val_dice": 0.8222,
+      "val_iou": 0.7524
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.1536,
+      "train_dice": 0.8617,
+      "val_loss": 0.2300,
+      "val_dice": 0.8151,
+      "val_iou": 0.7453
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.1380,
+      "train_dice": 0.8740,
+      "val_loss": 0.2029,
+      "val_dice": 0.8307,
+      "val_iou": 0.7639
+    }
+  ]
+}

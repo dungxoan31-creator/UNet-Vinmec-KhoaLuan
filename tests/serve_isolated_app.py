@@ -35,9 +35,15 @@ config.REPORTS_DIR = str(RUNTIME / "reports")
 Path(config.UPLOAD_DIR).mkdir(exist_ok=True)
 Path(config.REPORTS_DIR).mkdir(exist_ok=True)
 
-from backend.services.google_identity import GoogleIdentityError, DinhDanhGoogleDaXacMinh
+from backend.services.google_identity import DinhDanhGoogleDaXacMinh, GoogleIdentityError
 
 _TEST_GOOGLE_IDENTITIES = {
+    "e2e-fixture:doctor-b": DinhDanhGoogleDaXacMinh(
+        subject="e2e-doctor-b-subject",
+        email="doctor-b@example.test",
+        email_verified=True,
+        hosted_domain=None,
+    ),
     "e2e-fixture:doctor": DinhDanhGoogleDaXacMinh(
         subject="e2e-doctor-subject",
         email="doctor@example.test",
@@ -58,19 +64,21 @@ _TEST_GOOGLE_IDENTITIES = {
 database.Base.metadata.create_all(database.engine)
 with database.SessionLocal() as db:
     if not db.query(database.UserModel).filter_by(email="admin@example.test").first():
-        db.add(database.UserModel(
-            id="e2e-admin-user",
-            username="admin",
-            email="admin@example.test",
-            email_verified=True,
-            google_subject="e2e-admin-subject",
-            full_name="Synthetic Test Administrator",
-            role="ADMIN",
-            facility_id=None,
-            is_global_admin=True,
-            is_active=True,
-            password_hash=None,
-        ))
+        db.add(
+            database.UserModel(
+                id="e2e-admin-user",
+                username="admin",
+                email="admin@example.test",
+                email_verified=True,
+                google_subject="e2e-admin-subject",
+                full_name="Synthetic Test Administrator",
+                role="ADMIN",
+                facility_id=None,
+                is_global_admin=True,
+                is_active=True,
+                password_hash=None,
+            )
+        )
         db.commit()
 
 
@@ -110,6 +118,7 @@ with database.SessionLocal() as db:
     db.commit()
 if __name__ == "__main__":
     import uvicorn
+
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8027"))
     ready_file = os.environ.get("APP_E2E_READY_FILE")
@@ -125,13 +134,15 @@ if __name__ == "__main__":
                 raise RuntimeError("E2E readiness marker must stay inside the isolated runtime.")
             temporary_path = ready_path.with_name(f"{ready_path.name}.{os.getpid()}.tmp")
             temporary_path.write_text(
-                json.dumps({
-                    "pid": os.getpid(),
-                    "host": host,
-                    "port": port,
-                    "runtime": str(RUNTIME),
-                    "instance_token": os.environ.get("APP_E2E_INSTANCE_TOKEN"),
-                }),
+                json.dumps(
+                    {
+                        "pid": os.getpid(),
+                        "host": host,
+                        "port": port,
+                        "runtime": str(RUNTIME),
+                        "instance_token": os.environ.get("APP_E2E_INSTANCE_TOKEN"),
+                    }
+                ),
                 encoding="utf-8",
             )
             os.replace(temporary_path, ready_path)

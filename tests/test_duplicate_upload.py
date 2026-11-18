@@ -31,9 +31,7 @@ from backend.db.database import (
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
 
-def test_upload_replay_after_commit_returns_existing_image_without_duplicate(
-    tmp_path, monkeypatch, active_case_lease
-):
+def test_upload_replay_after_commit_returns_existing_image_without_duplicate(tmp_path, monkeypatch, active_case_lease):
     from backend.app.main import app
     from backend.app.routers import inference
 
@@ -123,19 +121,11 @@ def test_legacy_images_table_migrates_upload_idempotency_fields_and_index():
         assert {"upload_idempotency_key_digest", "upload_idempotency_request_digest"} <= columns
 
         digest = "b" * 64
-        connection.execute(
-            "INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("one", digest)
-        )
+        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("one", digest))
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute(
-                "INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("two", digest)
-            )
-        connection.execute(
-            "INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",)
-        )
-        connection.execute(
-            "INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",)
-        )
+            connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("two", digest))
+        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",))
+        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",))
     finally:
         connection.close()
 
@@ -258,7 +248,12 @@ def test_identical_image_rejected_within_study(
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
                 "X-Case-Expected-Revision": "0",
             }
-            first = client.post("/api/upload", headers=headers, data={"study_id": "study", "laterality": "R"}, files={"file": (upload_filename, contents, "image/png")})
+            first = client.post(
+                "/api/upload",
+                headers=headers,
+                data={"study_id": "study", "laterality": "R"},
+                files={"file": (upload_filename, contents, "image/png")},
+            )
             assert first.status_code == 200, first.text
             assert "PRIVATE_IDENTIFIER_SENTINEL" not in first.text
             with Session(engine) as db:
@@ -267,19 +262,26 @@ def test_identical_image_rejected_within_study(
                 assert "/" not in stored.filename and "\\" not in stored.filename
                 assert stored.filename == f"{stored.id}.png"
                 assert first.json()["filename"] == stored.filename
-                audit = db.query(AuditLogModel).filter_by(
-                    entity_name="image", entity_id=stored.id, action_type="UPLOAD_IMAGE"
-                ).one()
+                audit = (
+                    db.query(AuditLogModel)
+                    .filter_by(entity_name="image", entity_id=stored.id, action_type="UPLOAD_IMAGE")
+                    .one()
+                )
                 assert "filename" not in audit.details
                 assert "PRIVATE_IDENTIFIER_SENTINEL" not in json.dumps(audit.details)
             if remove_first_file:
                 with Session(engine) as db:
                     Path(db.get(ImageModel, first.json()["image_id"]).raw_path).unlink()
             headers["X-Case-Expected-Revision"] = "1"
-            second = client.post("/api/upload", headers=headers, data={"study_id": "study", "laterality": "L"}, files={"file": ("same.png", contents, "image/png")})
+            second = client.post(
+                "/api/upload",
+                headers=headers,
+                data={"study_id": "study", "laterality": "L"},
+                files={"file": ("same.png", contents, "image/png")},
+            )
         assert second.status_code == 409
         if remove_first_file:
-            assert second.json()["detail"] == "Ảnh này đã tồn tại trong ca khảo sát."
+            assert second.json()["detail"] == "Ảnh này đã tồn tại trong ca khám."
             with Session(engine) as db:
                 assert db.query(ImageModel).filter_by(study_id="study").count() == 1
             assert not list(tmp_path.glob("*.png")), "Rejected upload must remove its new file"
@@ -298,8 +300,14 @@ def test_hash_constraint_blocks_two_sessions_after_both_see_no_image(tmp_path):
     with Session(engine) as first, Session(engine) as second:
         assert first.query(ImageModel).filter_by(study_id="study").count() == 0
         assert second.query(ImageModel).filter_by(study_id="study").count() == 0
-        first.add(ImageModel(id="first", study_id="study", filename="a.png", raw_path="a.png", file_hash="a" * 64))
-        second.add(ImageModel(id="second", study_id="study", filename="b.png", raw_path="b.png", file_hash="a" * 64))
+        first.add(
+            ImageModel(id="first", study_id="study", filename="a.png", raw_path="a.png", source_content_sha256="a" * 64)
+        )
+        second.add(
+            ImageModel(
+                id="second", study_id="study", filename="b.png", raw_path="b.png", source_content_sha256="a" * 64
+            )
+        )
         first.commit()
         with pytest.raises(IntegrityError):
             second.commit()
@@ -307,21 +315,26 @@ def test_hash_constraint_blocks_two_sessions_after_both_see_no_image(tmp_path):
     engine.dispose()
 
 
-def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
-    tmp_path, monkeypatch, active_case_lease
-):
+def test_unilateral_case_accepts_multiple_frames_for_its_active_side(tmp_path, monkeypatch, active_case_lease):
     from backend.app.main import app
     from backend.app.routers import inference
 
-    engine = create_engine(f"sqlite:///{tmp_path / 'unilateral-multiview.db'}", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'unilateral-multiview.db'}", connect_args={"check_same_thread": False}
+    )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
         db.add(PatientModel(id="patient", anonymized_pid="PID-UNILATERAL-MULTIVIEW"))
-        db.add(StudyModel(
-            id="study", patient_id="patient", study_date="2026-10-27",
-            ovary_side="LEFT", contralateral_status="NOT_VISUALIZED",
-        ))
+        db.add(
+            StudyModel(
+                id="study",
+                patient_id="patient",
+                study_date="2026-10-27",
+                ovary_side="LEFT",
+                contralateral_status="NOT_VISUALIZED",
+            )
+        )
         db.commit()
 
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
@@ -341,16 +354,20 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(
             }
             responses = []
             for index, intensity in enumerate((80, 130), start=1):
-                diem_anh = np.random.default_rng(index).integers(intensity - 40, intensity + 60, (128, 180), dtype=np.uint8)
+                diem_anh = np.random.default_rng(index).integers(
+                    intensity - 40, intensity + 60, (128, 180), dtype=np.uint8
+                )
                 diem_anh[30:90, 50:130] = min(intensity + 30, 255)
                 ok, encoded = cv2.imencode(".png", diem_anh)
                 assert ok
-                responses.append(client.post(
-                    "/api/upload",
-                    headers=headers,
-                    data={"study_id": "study", "laterality": "L"},
-                    files={"file": (f"left-view-{index}.png", encoded.tobytes(), "image/png")},
-                ))
+                responses.append(
+                    client.post(
+                        "/api/upload",
+                        headers=headers,
+                        data={"study_id": "study", "laterality": "L"},
+                        files={"file": (f"left-view-{index}.png", encoded.tobytes(), "image/png")},
+                    )
+                )
                 if responses[-1].status_code == 200:
                     headers["X-Case-Expected-Revision"] = str(responses[-1].json()["review_revision"])
             wrong_side = client.post(
@@ -523,6 +540,7 @@ def test_upload_rollback_failure_still_removes_uncommitted_file(tmp_path, monkey
 
     def temporary_db():
         with Session(engine) as db:
+
             def fail_rollback():
                 raise RuntimeError("simulated rollback failure")
 
@@ -557,6 +575,9 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
 
     engine = create_engine(f"sqlite:///{tmp_path / 'upload-commit-ack-failure.db'}")
     Base.metadata.create_all(engine)
+    with Session(engine) as seed_db:
+        seed_db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        seed_db.commit()
 
     def temporary_db():
         with Session(engine) as db:
@@ -591,7 +612,7 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
         with Session(engine) as db:
             ban_ghi = db.query(ImageModel).one()
             assert Path(ban_ghi.raw_path).exists()
-            assert ban_ghi.file_hash == hashlib.sha256(buffer.tobytes()).hexdigest()
+            assert ban_ghi.source_content_sha256 == hashlib.sha256(buffer.tobytes()).hexdigest()
         assert len(list(tmp_path.glob("*.png"))) == 1
     finally:
         app.dependency_overrides.pop(lay_db, None)
@@ -652,9 +673,7 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
 
         monkeypatch.setattr(file_deletion_service.Path, "unlink", real_unlink)
         with Session(engine) as db:
-            assert file_deletion_service.retry_pending_file_deletions(
-                db, tmp_path, [deletion_id]
-            ) is False
+            assert file_deletion_service.retry_pending_file_deletions(db, tmp_path, [deletion_id]) is False
             assert db.query(PendingFileDeletionModel).count() == 0
         assert not staged_path.exists()
     finally:
@@ -662,9 +681,7 @@ def test_upload_file_cleanup_failure_is_queued_for_retry(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
-    tmp_path, monkeypatch, caplog
-):
+def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(tmp_path, monkeypatch, caplog):
     import logging
 
     from backend.app.main import app
@@ -707,11 +724,7 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
 
         assert phan_hoi.status_code == 400
         ban_ghi = next(
-            (
-                item
-                for item in caplog.records
-                if getattr(item, "upload_cleanup_double_failure", False)
-            ),
+            (item for item in caplog.records if getattr(item, "upload_cleanup_double_failure", False)),
             None,
         )
         assert ban_ghi is not None
@@ -724,9 +737,7 @@ def test_double_upload_cleanup_failure_emits_critical_log_without_file_path(
         engine.dispose()
 
 
-def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
-    tmp_path, monkeypatch, active_case_lease
-):
+def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(tmp_path, monkeypatch, active_case_lease):
     from datetime import UTC, datetime
 
     from backend.app.main import app
@@ -788,7 +799,7 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(
         engine.dispose()
 
 
-def test_legacy_images_gain_hash_index_without_deleting_duplicates(tmp_path, monkeypatch):
+def test_legacy_images_without_hashes_are_kept_and_no_file_hash_is_added(tmp_path, monkeypatch):
     from backend.db import database
 
     duong_dan = tmp_path / "legacy.db"
@@ -798,8 +809,10 @@ def test_legacy_images_gain_hash_index_without_deleting_duplicates(tmp_path, mon
     second.write_bytes(first.read_bytes())
     with sqlite3.connect(duong_dan) as db:
         db.execute("CREATE TABLE images(id TEXT PRIMARY KEY, study_id TEXT, raw_path TEXT)")
-        db.executemany("INSERT INTO images(id, study_id, raw_path) VALUES (?, 'study', ?)",
-                       [("first", str(first)), ("second", str(second))])
+        db.executemany(
+            "INSERT INTO images(id, study_id, raw_path) VALUES (?, 'study', ?)",
+            [("first", str(first)), ("second", str(second))],
+        )
     engine = create_engine(f"sqlite:///{duong_dan}")
     monkeypatch.setattr(database, "DB_PATH", str(duong_dan))
     monkeypatch.setattr(database, "engine", engine)
@@ -808,15 +821,39 @@ def test_legacy_images_gain_hash_index_without_deleting_duplicates(tmp_path, mon
         database.init_db()
         database.init_db()
         with sqlite3.connect(duong_dan) as db:
-            rows = db.execute("SELECT id, file_hash FROM images ORDER BY id").fetchall()
+            rows = db.execute("SELECT id FROM images ORDER BY id").fetchall()
             # A stored (possibly sanitized) legacy file cannot recover the original upload hash.
             assert db.execute("SELECT source_content_sha256 FROM images ORDER BY id").fetchall() == [(None,), (None,)]
             assert db.execute("SELECT calibration_source FROM images ORDER BY id").fetchall() == [(None,), (None,)]
-            digest = hashlib.sha256(first.read_bytes()).hexdigest()
-            assert [row[0] for row in rows] == ["first", "second"]
-            assert sorted(row[1] for row in rows if row[1]) == [digest]
-            with pytest.raises(sqlite3.IntegrityError):
-                db.execute("INSERT INTO images(id, study_id, raw_path, file_hash) VALUES (?, ?, ?, ?)",
-                           ("third", "study", str(first), digest))
+            assert rows == [("first",), ("second",)]
+            assert "file_hash" not in {row[1] for row in db.execute("PRAGMA table_info(images)")}
     finally:
         engine.dispose()
+
+
+def test_duplicate_detected_for_legacy_row_without_source_sha(tmp_path):
+    """A legacy image row without source_content_sha256 still blocks a re-upload of the same bytes."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from backend.app.routers import inference
+
+    data = b"legacy-stored-image-bytes"
+    stored = tmp_path / "legacy.png"
+    stored.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy-dup.db'}")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(PatientModel(id="patient", anonymized_pid="PID-LEGACY-DUP"))
+        db.add(StudyModel(id="study", patient_id="patient", study_date="2026-11-15"))
+        db.add(ImageModel(id="legacy", study_id="study", filename="legacy.png", raw_path=str(stored)))
+        db.commit()
+        study = SimpleNamespace(id="study")
+        with pytest.raises(HTTPException) as exc:
+            inference._reject_duplicate_in_study(db, study, digest, digest)
+        assert exc.value.status_code == 409
+        other = hashlib.sha256(b"different-bytes").hexdigest()
+        inference._reject_duplicate_in_study(db, study, other, other)
+    engine.dispose()

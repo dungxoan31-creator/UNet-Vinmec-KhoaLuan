@@ -1,0 +1,66 @@
+{
+  "title": "PCOS / PCOM Ultrasound Image Classifier (All-Sources)",
+  "model_architecture": "ResNet34 (Pretrained ImageNet -> 2-class)",
+  "classes": [
+    "Normal",
+    "PCOS"
+  ],
+  "dataset_counts": {
+    "train": 4981,
+    "val": 686,
+    "test": 553
+  },
+  "epochs": 5,
+  "best_epoch": 5,
+  "best_val_f1": 0.8447937131630648,
+  "test_metrics": {
+    "accuracy": 0.895117540687161,
+    "f1_score": 0.8651162790697674,
+    "auc_roc": 0.9703316361634788
+  },
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\pcos_classifier_all_sources_20261117\\pcos_resnet34_best.pth",
+  "best_checkpoint_sha256": "2cbb78c3f2f8c9f5b33c53605b6c015baa0994b4005440b2c4fca2d0c31c05f3",
+  "training_time_seconds": 632.8,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5069639396208984,
+      "val_loss": 0.61557505749674,
+      "val_acc": 0.6297376093294461,
+      "val_f1": 0.6402266288951841,
+      "val_auc": 0.8201962733834143
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.39408655684345806,
+      "val_loss": 0.6615834024401424,
+      "val_acc": 0.673469387755102,
+      "val_f1": 0.6510903426791277,
+      "val_auc": 0.8748527029017528
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.3321964894540799,
+      "val_loss": 0.4145348605736878,
+      "val_acc": 0.8163265306122449,
+      "val_f1": 0.7418032786885246,
+      "val_auc": 0.8967079098541759
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.25682208811243373,
+      "val_loss": 0.35872431528299453,
+      "val_acc": 0.8411078717201166,
+      "val_f1": 0.7947269303201506,
+      "val_auc": 0.9386323464427752
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.19137752037017774,
+      "val_loss": 0.3258458688347177,
+      "val_acc": 0.8848396501457726,
+      "val_f1": 0.8447937131630648,
+      "val_auc": 0.9521652673442332
+    }
+  ]
+}

@@ -16,7 +16,7 @@ async function readAppSnapshot(page, { maskIndices = [] } = {}) {
       pendingReview: Boolean(state.pendingReview),
       case: state.case ? {
         study_id: state.case.study_id,
-        study_code: state.case.study_code,
+        visit_no: state.case.visit_no,
         patient_id: state.case.patient_id,
         status: state.case.status,
         version: state.case.version,

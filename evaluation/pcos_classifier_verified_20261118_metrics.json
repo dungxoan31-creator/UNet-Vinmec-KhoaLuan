@@ -1,0 +1,204 @@
+{
+  "task": "source-labelled binary image classification",
+  "checkpoint": "checkpoints\\pcos_classifier_verified_20261118\\pcos_resnet34_best.pth",
+  "checkpoint_sha256": "0e823078d7f77e712f79c175b330e68e49477414c4ac1d110b0fd3420abc1f1f",
+  "class_mapping": {
+    "0": "Normal",
+    "1": "PCOS"
+  },
+  "threshold": 0.5,
+  "probability_calibration": "not evaluated",
+  "patient_level_identity_verified": false,
+  "splits": {
+    "val": {
+      "count": 358,
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "macro_f1": 1.0,
+      "auc_roc": 1.0,
+      "confusion_matrix": [
+        [
+          155,
+          0
+        ],
+        [
+          0,
+          203
+        ]
+      ],
+      "class_metrics": {
+        "Normal": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "PCOS": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "by_source": {
+        "pcos_detection_multiclass": {
+          "count": 220,
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "macro_f1": 1.0,
+          "auc_roc": 1.0,
+          "confusion_matrix": [
+            [
+              70,
+              0
+            ],
+            [
+              0,
+              150
+            ]
+          ],
+          "class_metrics": {
+            "Normal": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "PCOS": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            }
+          }
+        },
+        "pcos_image_classification_folder": {
+          "count": 138,
+          "accuracy": 1.0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "macro_f1": 1.0,
+          "auc_roc": 1.0,
+          "confusion_matrix": [
+            [
+              85,
+              0
+            ],
+            [
+              0,
+              53
+            ]
+          ],
+          "class_metrics": {
+            "Normal": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "PCOS": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            }
+          }
+        }
+      }
+    },
+    "test": {
+      "count": 393,
+      "accuracy": 0.9770992366412213,
+      "precision": 0.9841269841269841,
+      "recall": 0.96875,
+      "f1_score": 0.9763779527559056,
+      "macro_f1": 0.9770778652668417,
+      "auc_roc": 0.9966055140961857,
+      "confusion_matrix": [
+        [
+          198,
+          3
+        ],
+        [
+          6,
+          186
+        ]
+      ],
+      "class_metrics": {
+        "Normal": {
+          "precision": 0.9705882352941176,
+          "recall": 0.9850746268656716,
+          "f1": 0.9777777777777777
+        },
+        "PCOS": {
+          "precision": 0.9841269841269841,
+          "recall": 0.96875,
+          "f1": 0.9763779527559056
+        }
+      },
+      "by_source": {
+        "pcos_detection_multiclass": {
+          "count": 126,
+          "accuracy": 0.9523809523809523,
+          "precision": 0.9764705882352941,
+          "recall": 0.9540229885057471,
+          "f1_score": 0.9651162790697675,
+          "macro_f1": 0.9450581395348838,
+          "auc_roc": 0.9970527556734454,
+          "confusion_matrix": [
+            [
+              37,
+              2
+            ],
+            [
+              4,
+              83
+            ]
+          ],
+          "class_metrics": {
+            "Normal": {
+              "precision": 0.9024390243902439,
+              "recall": 0.9487179487179487,
+              "f1": 0.925
+            },
+            "PCOS": {
+              "precision": 0.9764705882352941,
+              "recall": 0.9540229885057471,
+              "f1": 0.9651162790697675
+            }
+          }
+        },
+        "pcos_image_classification_folder": {
+          "count": 267,
+          "accuracy": 0.9887640449438202,
+          "precision": 0.9903846153846154,
+          "recall": 0.9809523809523809,
+          "f1_score": 0.9856459330143541,
+          "macro_f1": 0.9882075818917924,
+          "auc_roc": 0.9947089947089947,
+          "confusion_matrix": [
+            [
+              161,
+              1
+            ],
+            [
+              2,
+              103
+            ]
+          ],
+          "class_metrics": {
+            "Normal": {
+              "precision": 0.9877300613496932,
+              "recall": 0.9938271604938271,
+              "f1": 0.9907692307692307
+            },
+            "PCOS": {
+              "precision": 0.9903846153846154,
+              "recall": 0.9809523809523809,
+              "f1": 0.9856459330143541
+            }
+          }
+        }
+      }
+    }
+  }
+}

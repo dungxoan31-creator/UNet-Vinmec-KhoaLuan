@@ -1,5 +1,5 @@
 -- ============================================================================
--- CƠ SỞ DỮ LIỆU TRẠM LÀM VIỆC AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)
+-- CƠ SỞ DỮ LIỆU HỆ THỐNG AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)
 -- BẢN ĐẶC TẢ TÊN TIẾNG VIỆT 100% - KHỚP 1:1 VỚI SQLAlchemy Database Models
 -- Thứ tự bảng được sắp xếp chuẩn TOPOLOGICAL FOREIGN KEY DEPENDENCIES
 -- Tuyệt đối không có vai trò TECHNICIAN (Tuân thủ mô hình 2-Actor DOCTOR/ADMIN)
@@ -29,20 +29,6 @@ CREATE TABLE GIOI_HAN_LUOT_XAC_THUC (
 );
 
 -- ============================================================================
--- Bảng: THU_THACH_XAC_THUC_EMAIL /* Codebase Table: email_verification_challenges */
--- ============================================================================
-CREATE TABLE THU_THACH_XAC_THUC_EMAIL (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: email_verification_challenges.id */,
-    email VARCHAR(254) NOT NULL                              /* Codebase: email_verification_challenges.email */,
-    ma_bam_code VARCHAR(64) NOT NULL                         /* Codebase: email_verification_challenges.code_digest */,
-    thoi_gian_het_han DATETIME NOT NULL                      /* Codebase: email_verification_challenges.expires_at */,
-    so_lan_thu INTEGER NOT NULL                              /* Codebase: email_verification_challenges.attempts */,
-    so_lan_gui_lai INTEGER NOT NULL                          /* Codebase: email_verification_challenges.resend_count */,
-    thoi_gian_gui_cuoi DATETIME NOT NULL                     /* Codebase: email_verification_challenges.last_sent_at */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: email_verification_challenges.created_at */
-);
-
--- ============================================================================
 -- Bảng: CO_SO_Y_TE /* Codebase Table: facilities */
 -- ============================================================================
 CREATE TABLE CO_SO_Y_TE (
@@ -69,21 +55,6 @@ CREATE TABLE TEP_CHO_XOA (
 CREATE TABLE CHUOI_SO_PHIEU_KHAM (
     ma_dinh_danh INTEGER PRIMARY KEY                         /* Codebase: visit_number_sequences.id */,
     gia_tri_tiep_theo INTEGER NOT NULL                       /* Codebase: visit_number_sequences.next_value */
-);
-
--- ============================================================================
--- Bảng: DANH_BA_BENH_NHAN /* Codebase Table: patient_directory */
--- ============================================================================
-CREATE TABLE DANH_BA_BENH_NHAN (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: patient_directory.id */,
-    ma_co_so VARCHAR(36) NOT NULL REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: patient_directory.facility_id */,
-    ma_benh_nhan VARCHAR(32)                                 /* Codebase: patient_directory.patient_code */,
-    ten_hien_thi VARCHAR(120) NOT NULL                       /* Codebase: patient_directory.display_name */,
-    nam_sinh INTEGER                                         /* Codebase: patient_directory.birth_year */,
-    phien_ban INTEGER NOT NULL                               /* Codebase: patient_directory.version */,
-    kich_hoat BOOLEAN NOT NULL                               /* Codebase: patient_directory.is_active */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: patient_directory.created_at */,
-    thoi_gian_cap_nhat DATETIME NOT NULL                     /* Codebase: patient_directory.updated_at */
 );
 
 -- ============================================================================
@@ -128,6 +99,27 @@ CREATE TABLE NGUOI_DUNG (
 );
 
 -- ============================================================================
+-- Bảng: DANH_SACH_BENH_NHAN /* Codebase Table: patient_directory */
+-- ============================================================================
+CREATE TABLE DANH_SACH_BENH_NHAN (
+    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: patient_directory.id */,
+    ma_co_so VARCHAR(36) NOT NULL REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: patient_directory.facility_id */,
+    ma_benh_nhan VARCHAR(32)                                 /* Codebase: patient_directory.patient_code */,
+    ten_hien_thi VARCHAR(120) NOT NULL                       /* Codebase: patient_directory.display_name */,
+    nam_sinh INTEGER                                         /* Codebase: patient_directory.birth_year */,
+    ngay_sinh VARCHAR(10)                                    /* Codebase: patient_directory.birth_date */,
+    quoc_tich VARCHAR(60)                                    /* Codebase: patient_directory.nationality */,
+    so_dien_thoai VARCHAR(13)                                /* Codebase: patient_directory.phone */,
+    gioi_tinh VARCHAR(10) NOT NULL                           /* Codebase: patient_directory.gender */,
+    ma_bam_so_dinh_danh VARCHAR(64)                          /* Codebase: patient_directory.national_id_hmac */,
+    ma_nguoi_tiep_nhan VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: patient_directory.received_by_id */,
+    phien_ban INTEGER NOT NULL                               /* Codebase: patient_directory.version */,
+    kich_hoat BOOLEAN NOT NULL                               /* Codebase: patient_directory.is_active */,
+    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: patient_directory.created_at */,
+    thoi_gian_cap_nhat DATETIME NOT NULL                     /* Codebase: patient_directory.updated_at */
+);
+
+-- ============================================================================
 -- Bảng: LIEN_KET_GOOGLE_CHO_DUYET /* Codebase Table: pending_google_identity_links */
 -- ============================================================================
 CREATE TABLE LIEN_KET_GOOGLE_CHO_DUYET (
@@ -152,29 +144,16 @@ CREATE TABLE CAP_QUYEN_NGUOI_DUNG (
 );
 
 -- ============================================================================
--- Bảng: DOT_KHAM /* Codebase Table: visits */
--- ============================================================================
-CREATE TABLE DOT_KHAM (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: visits.id */,
-    ma_phieu_kham VARCHAR(32) NOT NULL                       /* Codebase: visits.visit_code */,
-    ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: visits.facility_id */,
-    ma_benh_nhan_an_danh VARCHAR(36) REFERENCES BENH_NHAN(ma_dinh_danh) /* Codebase: visits.patient_id */,
-    trang_thai VARCHAR(20) NOT NULL                          /* Codebase: visits.status */,
-    bi_khoa BOOLEAN NOT NULL                                 /* Codebase: visits.is_locked */,
-    thoi_diem_tao DATETIME                                   /* Codebase: visits.created_at */,
-    thoi_gian_cap_nhat DATETIME                              /* Codebase: visits.updated_at */
-);
-
--- ============================================================================
 -- Bảng: CA_KHAM_SIEU_AM /* Codebase Table: studies */
 -- ============================================================================
 CREATE TABLE CA_KHAM_SIEU_AM (
     ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: studies.id */,
     ma_benh_nhan_an_danh VARCHAR(36) REFERENCES BENH_NHAN(ma_dinh_danh) /* Codebase: studies.patient_id */,
-    ma_danh_ba_benh_nhan VARCHAR(36) REFERENCES DANH_BA_BENH_NHAN(ma_dinh_danh) /* Codebase: studies.patient_directory_id */,
+    ma_danh_sach_benh_nhan VARCHAR(36) REFERENCES DANH_SACH_BENH_NHAN(ma_dinh_danh) /* Codebase: studies.patient_directory_id */,
     tuoi_benh_nhan VARCHAR(20)                               /* Codebase: studies.patient_age */,
-    ma_nghien_cuu_ca_kham VARCHAR(64)                        /* Codebase: studies.study_code */,
+    tinh_trang_man_kinh VARCHAR(10)                          /* Codebase: studies.menopausal_status */,
     so_thu_tu_kham VARCHAR(6)                                /* Codebase: studies.visit_no */,
+    la_du_lieu_demo BOOLEAN NOT NULL                         /* Codebase: studies.is_demo */,
     ma_bam_khoa_luy_thua VARCHAR(64)                         /* Codebase: studies.idempotency_key_digest */,
     ma_bam_yeu_cau_luy_thua VARCHAR(64)                      /* Codebase: studies.idempotency_request_digest */,
     ngay_kham VARCHAR(20) NOT NULL                           /* Codebase: studies.study_date */,
@@ -185,7 +164,10 @@ CREATE TABLE CA_KHAM_SIEU_AM (
     trang_thai_buong_trung_doi_ben VARCHAR(30) NOT NULL      /* Codebase: studies.contralateral_status */,
     chi_dinh_lam_sang TEXT                                   /* Codebase: studies.clinical_indication */,
     lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: studies.review_revision */,
-    ma_dot_kham VARCHAR(36) REFERENCES DOT_KHAM(ma_dinh_danh) /* Codebase: studies.visit_id */,
+    dinh_danh_luot_cu VARCHAR(36)                            /* Codebase: studies.legacy_visit_id */,
+    ma_luot_cu VARCHAR(32)                                   /* Codebase: studies.legacy_visit_code */,
+    thoi_diem_tao_luot_cu DATETIME                           /* Codebase: studies.legacy_visit_created_at */,
+    thoi_diem_cap_nhat_luot DATETIME                         /* Codebase: studies.visit_updated_at */,
     ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: studies.facility_id */,
     ma_bac_si_phu_trach VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: studies.assignee_id */,
     thoi_diem_tao DATETIME                                   /* Codebase: studies.created_at */
@@ -205,21 +187,6 @@ CREATE TABLE KHOA_TRUY_CAP_CA (
 );
 
 -- ============================================================================
--- Bảng: YEU_CAU_HIEU_CHINH /* Codebase Table: correction_requests */
--- ============================================================================
-CREATE TABLE YEU_CAU_HIEU_CHINH (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: correction_requests.id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: correction_requests.study_id */,
-    ma_bac_si VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: correction_requests.doctor_id */,
-    trang_thai VARCHAR(32) NOT NULL                          /* Codebase: correction_requests.status */,
-    lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: correction_requests.review_revision */,
-    ly_do TEXT                                               /* Codebase: correction_requests.reason */,
-    du_lieu_ban_thao_json JSON                               /* Codebase: correction_requests.draft_payload */,
-    thoi_diem_tao DATETIME                                   /* Codebase: correction_requests.created_at */,
-    thoi_gian_cap_nhat DATETIME                              /* Codebase: correction_requests.updated_at */
-);
-
--- ============================================================================
 -- Bảng: ANH_SIEU_AM /* Codebase Table: images */
 -- ============================================================================
 CREATE TABLE ANH_SIEU_AM (
@@ -228,7 +195,6 @@ CREATE TABLE ANH_SIEU_AM (
     ten_tep_anh VARCHAR(255) NOT NULL                        /* Codebase: images.filename */,
     ben_ton_thuong VARCHAR(1)                                /* Codebase: images.laterality */,
     duong_dan_tep_goc VARCHAR(500) NOT NULL                  /* Codebase: images.raw_path */,
-    ma_bam_tep VARCHAR(64)                                   /* Codebase: images.file_hash */,
     ma_bam_sha256_noi_dung_goc VARCHAR(64)                   /* Codebase: images.source_content_sha256 */,
     ma_bam_khoa_upload_luy_thua VARCHAR(64)                  /* Codebase: images.upload_idempotency_key_digest */,
     ma_bam_yeu_cau_upload_luy_thua VARCHAR(64)               /* Codebase: images.upload_idempotency_request_digest */,
@@ -378,6 +344,9 @@ CREATE TABLE DANH_GIA_BAC_SI (
     thoi_gian_danh_gia_giay INTEGER                          /* Codebase: reviews.time_spent_seconds */,
     phan_hoi_hitl_json JSON                                  /* Codebase: reviews.hitl_feedback */,
     la_ground_truth_chinh_thuc BOOLEAN                       /* Codebase: reviews.is_official_ground_truth */,
+    ma_nguoi_xac_nhan_ground_truth VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: reviews.ground_truth_confirmed_by */,
+    thoi_diem_xac_nhan_ground_truth DATETIME                 /* Codebase: reviews.ground_truth_confirmed_at */,
+    ma_bam_mat_na_ground_truth VARCHAR(64)                   /* Codebase: reviews.ground_truth_mask_sha256 */,
     thoi_diem_tao DATETIME                                   /* Codebase: reviews.created_at */
 );
 

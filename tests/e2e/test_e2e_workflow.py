@@ -256,7 +256,16 @@ def e2e_image(e2e_client, e2e_actors, e2e_case):
     headers = e2e_actors["headers_doc_a"]
     ma_ca_benh = e2e_case["case_id"]
     sample_path = Path(__file__).resolve().parents[2] / "data/demo_workspace/uploads/synthetic-demo/synthetic_left.jpg"
-    img_bytes = sample_path.read_bytes()
+    if sample_path.exists():
+        img_bytes = sample_path.read_bytes()
+    else:
+        import cv2
+        import numpy as np
+
+        anh = np.full((480, 640), 90, dtype=np.uint8)
+        anh[60:360, 100:500] = 140
+        _, buf = cv2.imencode(".jpg", anh)
+        img_bytes = buf.tobytes()
     res = e2e_client.post(
         "/api/upload",
         data={"study_id": ma_ca_benh, "laterality": "L"},

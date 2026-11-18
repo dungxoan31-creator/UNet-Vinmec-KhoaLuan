@@ -1,0 +1,30 @@
+{
+  "specification": "SPEC-MED-FOLLICLE-SEG-01",
+  "specification_sha256": "774df8d21dc03f709536f967e89d22b06462516221c4f92fc7b038a28690f0fd",
+  "model_version": "follicle_rules_scse_training_fit_20261115",
+  "architecture": "unetplusplus_resnet34_scse",
+  "decoder_attention_type": "scse",
+  "checkpoint": "best_training_fit.pth",
+  "checkpoint_sha256": "894c7ad23666f00d49ed2ea51bd6794c6f47a3da6e1a87b01dd54712352cd6d4",
+  "threshold": 0.4,
+  "horizontal_flip_tta": true,
+  "input_normalization": {
+    "mean": 0.449,
+    "std": 0.226
+  },
+  "candidate_only": true,
+  "serving_ready": false,
+  "selection_split": "TRAIN_ONLY",
+  "validation_samples": 0,
+  "test_samples": 0,
+  "region_semantics": "UNCONFIRMED",
+  "calibrated": false,
+  "implementation_report": "../../docs/ovarian_follicle_segmentation_implementation.md",
+  "verification": {
+    "python_passed": 109,
+    "node_passed": 9,
+    "ruff": "PASS",
+    "pyright": "PASS",
+    "fresh_checkpoint_reload": "PASS"
+  }
+}

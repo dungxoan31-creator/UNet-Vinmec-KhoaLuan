@@ -1,0 +1,21 @@
+{
+  "title": "Full Ovarian Ultrasound All-Sources Cohort Rebuild",
+  "description": "Unified cohort covering VINMEC 2D/3D tumors, Kista Ovarium cysts, PCOS Follicles, and PCOS Semantic masks.",
+  "date": "2026-11-17",
+  "train_count": 3716,
+  "val_count": 335,
+  "breakdown": {
+    "train": {
+      "vinmec_historical": 1604,
+      "kista_ovarium": 1299,
+      "pcos_semantic": 417,
+      "pcos_follicles": 396
+    },
+    "val": {
+      "kista_ovarium": 143,
+      "vinmec_historical": 103,
+      "pcos_follicles": 45,
+      "pcos_semantic": 44
+    }
+  }
+}

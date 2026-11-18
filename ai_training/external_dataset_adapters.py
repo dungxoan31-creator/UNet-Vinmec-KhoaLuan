@@ -1,7 +1,7 @@
 """
 External Ovarian Ultrasound Dataset Adapters & Integration Architecture.
 Supported Datasets:
-1. MMOTU (Multi-Modality Ovarian Tumor Ultrasound: 2D B-mode & CEUS)
+1. VINMEC / MMOTU (Multi-Modality Ovarian Tumor Ultrasound: 2D B-mode & CEUS)
 2. OvaTUS (Ovarian Tumor Ultrasound Dataset - Sigmlab / BV Phụ sản TW)
 3. ShaunSpinelli/ultrasound_ovarian_seg (OTU_2D 8-class segmentation & normal ovary)
 4. HananSaadat/ovarian_ultrasound_dataset (Normal / Dominant Follicle / PCO)
@@ -44,6 +44,14 @@ class ExternalDatasetConfig:
 
 
 SUPPORTED_EXTERNAL_DATASETS = {
+    "vinmec": ExternalDatasetConfig(
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset; official 2D cohort",
+        modality="2D ultrasound (B-mode and color Doppler images)",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.UNSPECIFIED_LESION,
+        default_orads_tier=None,
+    ),
     "mmotu": ExternalDatasetConfig(
         name="MMOTU",
         citation_source="Zhao et al., 2022 (arXiv:2207.06799); official MMOTU dataset",
@@ -84,6 +92,46 @@ SUPPORTED_EXTERNAL_DATASETS = {
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
+    "fuid_xiangya": ExternalDatasetConfig(
+        name="FUID (Xiangya Hospital)",
+        citation_source="Department of Reproductive Medicine, Xiangya Hospital, Central South University (22,942 images, 193 cases)",
+        modality="2D B-Mode TVUS",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
+        default_orads_tier=None,
+    ),
+    "roboflow_follicles_ranaudio": ExternalDatasetConfig(
+        name="Follicles Detection (ranaudio)",
+        citation_source="Roboflow Universe (CC BY 4.0 - 4,391 raw images, 3-tier follicle instances)",
+        modality="2D B-Mode",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
+        default_orads_tier=None,
+    ),
+    "roboflow_pcos_school": ExternalDatasetConfig(
+        name="PCOS (school)",
+        citation_source="Roboflow Universe (279 images, PCOS follicle instance segmentation)",
+        modality="2D B-Mode",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
+        default_orads_tier=None,
+    ),
+    "roboflow_follicles_vamsi": ExternalDatasetConfig(
+        name="Follicle Segmentation (vamsi)",
+        citation_source="Roboflow Universe (514 images, polygon follicle annotations)",
+        modality="2D B-Mode",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
+        default_orads_tier=None,
+    ),
+    "roboflow_pcos_mukilans": ExternalDatasetConfig(
+        name="Polycystic Ovary Syndrome (Mukilans)",
+        citation_source="Roboflow Universe (57 images, PCOS clinical validation candidate)",
+        modality="2D B-Mode",
+        has_pixel_masks=True,
+        clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
+        default_orads_tier=None,
+    ),
 }
 
 
@@ -101,7 +149,9 @@ class ExternalUltrasoundAdapter(Dataset):
         la_huan_luyen: bool = False,
     ):
         if khoa_tap_du_lieu not in SUPPORTED_EXTERNAL_DATASETS:
-            raise ValueError(f"Unsupported external dataset: {khoa_tap_du_lieu}. Supported: {list(SUPPORTED_EXTERNAL_DATASETS.keys())}")
+            raise ValueError(
+                f"Unsupported external dataset: {khoa_tap_du_lieu}. Supported: {list(SUPPORTED_EXTERNAL_DATASETS.keys())}"
+            )
 
         self.samples = samples
         self.dataset_key = khoa_tap_du_lieu
@@ -126,7 +176,9 @@ class ExternalUltrasoundAdapter(Dataset):
             raise ValueError(f"Failed to decode image: {duong_dan_anh}")
 
         # Standard 512x512 Letterbox + CLAHE
-        padded_img, _ = self.preprocessor.letterbox_resize(anh_tho, kich_thuoc_muc_tieu=self.target_size, la_mat_na=False)
+        padded_img, _ = self.preprocessor.letterbox_resize(
+            anh_tho, kich_thuoc_muc_tieu=self.target_size, la_mat_na=False
+        )
         enhanced_img = self.preprocessor.clahe.apply(padded_img)
         processed_image = torch.from_numpy(enhanced_img).unsqueeze(0).float() / 255.0
 
@@ -139,7 +191,9 @@ class ExternalUltrasoundAdapter(Dataset):
             mat_na_tho = cv2.imread(duong_dan_mat_na, cv2.IMREAD_GRAYSCALE)
             if mat_na_tho is not None:
                 mat_na_nhi_phan = (mat_na_tho > 0).astype(np.uint8)
-                mat_na_da_dem, _ = self.preprocessor.letterbox_resize(mat_na_nhi_phan, kich_thuoc_muc_tieu=self.target_size, la_mat_na=True)
+                mat_na_da_dem, _ = self.preprocessor.letterbox_resize(
+                    mat_na_nhi_phan, kich_thuoc_muc_tieu=self.target_size, la_mat_na=True
+                )
                 mask_tensor = torch.from_numpy(mat_na_da_dem).unsqueeze(0).float()
                 has_mask = True
 

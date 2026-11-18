@@ -3,6 +3,7 @@ Clinical Cases CRUD and Sample Cases endpoints.
 """
 
 import base64
+import hashlib
 import logging
 import os
 import uuid
@@ -15,7 +16,7 @@ import cv2
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import and_, asc, desc, func, or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.app.config import SYNTHETIC_DEMO_MODE, UPLOAD_DIR
@@ -26,10 +27,10 @@ from backend.core.case_idempotency import (
 )
 from backend.core.patient_identity import ma_bam_ma_benh_nhan
 from backend.db.database import (
+    THU_MUC_CO_SO_VINMEC,
     ActiveLearningQueueModel,
     AuditLogModel,
     CaseLeaseModel,
-    CorrectionRequestModel,
     FacilityModel,
     HITLEventModel,
     HITLSessionModel,
@@ -39,6 +40,7 @@ from backend.db.database import (
     PatientDirectoryModel,
     PatientModel,
     PendingFileDeletionModel,
+    PredictionModel,
     ReviewBatchModel,
     ReviewModel,
     StudyModel,
@@ -48,6 +50,7 @@ from backend.db.database import (
     lay_db,
 )
 from backend.schemas.schemas import (
+    AssessmentSuggestionRequest,
     CaseAssignRequest,
     CaseClaimResponse,
     CaseCreateResponse,
@@ -56,18 +59,31 @@ from backend.schemas.schemas import (
     CaseItem,
     CaseLeaseReleaseRequest,
     CaseLeaseRequest,
+    CaseLockResponse,
     CaseSearchRequest,
+    ClinicalSignOffRequest,
+    ClinicalSignOffResponse,
     CreateCaseRequest,
+    ManualCalibrationRequest,
     ManualMaskDraftCreateRequest,
+    OvarianVolumeRequest,
     WorkspaceCaseSearchResponse,
 )
-from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh, giai_phong_quyen_giu_ca_benh, yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.audit_service import record_clinical_access
+from backend.services.auto_assessment_service import generate_auto_assessment
+from backend.services.calibration_service import calibrate_by_two_point_caliper
+from backend.services.case_lease_service import (
+    chiem_giu_quyen_giu_ca_benh,
+    giai_phong_quyen_giu_ca_benh,
+    khoa_ca_benh_de_ghi,
+    thu_hoi_moi_quyen_giu_ca_benh,
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong,
+)
 from backend.services.correction_access import (
     require_case_edit_access,
-    yeu_cau_truy_cap_doc_ca_benh,
     require_clinical_facility_access,
     require_clinical_facility_scope,
+    yeu_cau_truy_cap_doc_ca_benh,
 )
 from backend.services.facility_service import kiem_tra_truy_cap_co_so
 from backend.services.file_deletion_service import (
@@ -88,7 +104,9 @@ from backend.services.measurement_safety import (
 from backend.services.measurement_safety import (
     strip_unverified_physical_measurements as _strip_unverified_physical_measurements,
 )
+from backend.services.ovarian_volume_service import danh_gia_hinh_thai_buong_trung
 from backend.services.patient_identity import get_or_create_patient, ma_hien_thi_benh_nhan
+from backend.services.report_generator import MedicalReportGenerator, VerifiedSignoffContext
 from backend.services.review_service import (
     prepare_legacy_active_learning_cleanup,
     remove_legacy_active_learning_samples,
@@ -135,9 +153,7 @@ def _phan_hoi_nguoi_dung_ban_xem_xet_an_toan(review, nguon_da_xac_minh):
             and phep_do.get("calibration_source") == nguon_da_xac_minh
             and _finite_physical_value(phep_do.get("diameter_mm"))
         )
-        safe_manual[nhan] = (
-            dict(phep_do) if source_matches else _strip_unverified_physical_measurements(phep_do)
-        )
+        safe_manual[nhan] = dict(phep_do) if source_matches else _strip_unverified_physical_measurements(phep_do)
     safe_feedback["manual_measurements"] = safe_manual
     return safe_feedback
 
@@ -240,7 +256,16 @@ def get_manual_mask_draft(
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(lay_db),
 ):
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
@@ -269,11 +294,26 @@ def save_manual_mask_draft(
     db: Session = Depends(lay_db),
 ):
     _bat_dau_ghi_ban_nhap_mat_na_thu_cong(db)
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         db.rollback()
         raise HTTPException(status_code=404, detail="Case not found.")
     require_case_edit_access(db, current_user, study)
+    if study.status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Ca khám đã được khóa hồ sơ lâm sàng, không thể thay đổi dữ liệu.",
+        )
     anh = db.query(ImageModel.id).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).first()
     if not anh:
         db.rollback()
@@ -337,7 +377,16 @@ def post_case_lease(
 ):
     if not co_vai_tro(current_user, "DOCTOR"):
         raise HTTPException(status_code=403, detail="Không có quyền thao tác phiên chỉnh sửa ca.")
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
     require_case_edit_access(db, current_user, study)
@@ -369,86 +418,222 @@ def delete_case_lease(
     )
 
 
+@router.post("/api/cases/{study_id}/lock", response_model=CaseLockResponse)
+def lock_case(
+    study_id: str,
+    current_user: UserModel = Depends(require_clinical),
+    db: Session = Depends(lay_db),
+):
+    if not co_vai_tro(current_user, "DOCTOR"):
+        raise HTTPException(status_code=403, detail="Chỉ bác sĩ (DOCTOR) mới có quyền khóa ca khám.")
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    require_case_edit_access(db, current_user, study, allow_finalized=True)
+    khoa_ca_benh_de_ghi(db, study.id)
+    db.refresh(study)
+    require_case_edit_access(db, current_user, study, allow_finalized=True)
+
+    if study.status == "LOCKED":
+        return CaseLockResponse(
+            study_id=study.id,
+            status="LOCKED",
+            locked_at=datetime.now(UTC),
+            locked_by=current_user.username,
+            message="Ca khám đã ở trạng thái khóa hồ sơ lâm sàng.",
+        )
+
+    if not study.images:
+        raise HTTPException(status_code=422, detail="Ca chụp chưa có hình ảnh, không thể khóa hồ sơ.")
+
+    if study.status not in {"REVIEWED", "SIGNED_PRELIM", "APPROVED"}:
+        raise HTTPException(status_code=422, detail="Ca chụp chưa hoàn tất rà soát đầy đủ, không thể khóa hồ sơ.")
+
+    now = datetime.now(UTC)
+    study.status = "LOCKED"
+    study.visit_updated_at = now
+
+    thu_hoi_moi_quyen_giu_ca_benh(db, study.id)
+
+    audit = AuditLogModel(
+        entity_name="study",
+        entity_id=study.id,
+        action_type="CASE_LOCKED",
+        actor_id=str(current_user.id),
+        details={
+            "study_id": study.id,
+            "locked_by": current_user.username,
+            "facility_id": study.facility_id,
+        },
+        timestamp=now,
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(study)
+
+    return CaseLockResponse(
+        study_id=study.id,
+        status="LOCKED",
+        locked_at=now,
+        locked_by=current_user.username,
+        message="Ca khám đã được khóa hồ sơ lâm sàng thành công.",
+    )
+
+
+@router.get("/api/cases/{study_id}/assignment-options")
+def get_case_assignment_options(
+    study_id: str,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_case_reader),
+):
+    study = db.get(StudyModel, study_id)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    query = db.query(UserModel).filter(UserModel.facility_id == study.facility_id, UserModel.is_active.is_(True))
+    if not co_vai_tro(current_user, "ADMIN"):
+        query = query.filter(UserModel.id == current_user.id)
+    doctors = [
+        {"id": doctor.id, "full_name": doctor.full_name or doctor.username}
+        for doctor in query.order_by(UserModel.full_name, UserModel.id).all()
+        if co_vai_tro(doctor, "DOCTOR")
+    ]
+    assigned = db.get(UserModel, study.assignee_id) if study.assignee_id else None
+    return {
+        "study_id": study.id,
+        "assignee_id": study.assignee_id,
+        "assigned_physician_name": (assigned.full_name or assigned.username) if assigned else None,
+        "review_revision": study.review_revision or 0,
+        "doctors": doctors,
+    }
+
+
 @router.post("/api/workspace/cases/{study_id}/assign")
 @router.post("/api/cases/{study_id}/assign")
 def assign_case(
     study_id: str,
     payload: CaseAssignRequest,
     db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_admin),
+    current_user: UserModel = Depends(get_current_user),
 ):
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    is_admin = co_vai_tro(current_user, "ADMIN")
+    if payload.expected_revision is None:
+        raise HTTPException(status_code=422, detail="Cần phiên bản hồ sơ hiện tại để cập nhật phân công.")
+    if not is_admin:
+        require_clinical_facility_access(current_user, study.facility_id)
+        if payload.assignee_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Bác sĩ chỉ được nhận phân công cho chính mình.")
+    # Shared with lease acquisition and initial uploads: assignment cannot race
+    # either operation between the lock check and commit.
+    try:
+        khoa_ca_benh_de_ghi(db, study.id)
+        db.refresh(study)
+    except OperationalError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Ca khám đang được cập nhật. Vui lòng tải lại trước khi đổi phân công."
+        ) from exc
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+    expected = payload.expected_revision
+    if study.review_revision != expected:
+        raise HTTPException(status_code=409, detail="Phân công hoặc dữ liệu ca đã thay đổi; vui lòng tải lại.")
+    if not is_admin and study.status in {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+        raise HTTPException(status_code=409, detail="Ca khám đã hoàn tất; không thể tự nhận phân công.")
 
-    # Admin facility access check
-    kiem_tra_truy_cap_co_so(current_user, study.facility_id)
-
-    # Validate target assignee before checking whether this is a state change.
     target_user = db.query(UserModel).filter(UserModel.id == payload.assignee_id).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Không tìm thấy người dùng được phân công.")
     if not target_user.is_active or not co_vai_tro(target_user, "DOCTOR"):
         raise HTTPException(status_code=422, detail="Chỉ có thể phân công cho bác sĩ đang hoạt động.")
     if not study.facility_id or target_user.facility_id != study.facility_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Bác sĩ được phân công phải thuộc cùng cơ sở y tế với ca khám.",
-        )
+        raise HTTPException(status_code=403, detail="Bác sĩ được phân công phải thuộc cùng cơ sở y tế với ca khám.")
 
     if study.assignee_id == target_user.id:
-        return {"status": "SUCCESS", "study_id": study.id, "assignee_id": target_user.id}
-
-    # Active lease check: conflict 409, do NOT revoke lease
+        return {
+            "status": "SUCCESS",
+            "study_id": study.id,
+            "assignee_id": target_user.id,
+            "review_revision": study.review_revision,
+        }
     now_utc = datetime.now(UTC)
-    active_lease = (
-        db.query(CaseLeaseModel)
+    if (
+        db.query(CaseLeaseModel.study_id)
         .filter(CaseLeaseModel.study_id == study.id, CaseLeaseModel.expires_at > now_utc)
         .first()
-    )
-    if active_lease:
+    ):
         raise HTTPException(
             status_code=409,
-            detail="Ca khám đang có người mở phiên làm việc (active lease). Không thể đổi phân công.",
+            detail="Ca khám đang có phiên chỉnh sửa. Vui lòng đóng phiên hoặc chờ hết hạn trước khi đổi phân công.",
         )
-
-    # Only the request that changes the assignee emits a notification.
+    previous_id = study.assignee_id
     changed = (
         db.query(StudyModel)
         .filter(
             StudyModel.id == study.id,
-            or_(StudyModel.assignee_id.is_(None), StudyModel.assignee_id != target_user.id),
+            StudyModel.review_revision == expected,
+            StudyModel.assignee_id == previous_id,
         )
-        .update({StudyModel.assignee_id: target_user.id}, synchronize_session=False)
+        .update(
+            {StudyModel.assignee_id: target_user.id, StudyModel.review_revision: expected + 1},
+            synchronize_session=False,
+        )
     )
     if changed != 1:
         db.rollback()
-        db.refresh(study)
-        if study.assignee_id == target_user.id:
-            return {"status": "SUCCESS", "study_id": study.id, "assignee_id": target_user.id}
         raise HTTPException(status_code=409, detail="Phân công ca đã thay đổi; vui lòng tải lại.")
-
-    # Create notification in the SAME transaction
-    notif = NotificationModel(
-        id=str(uuid.uuid4()),
-        recipient_id=target_user.id,
-        facility_id=study.facility_id,
-        study_id=study.id,
-        event_type="CASE_ASSIGNED",
-        title="Phân công ca khám mới",
-        message=f"Bạn đã được phân công phụ trách ca khám {study.study_code or study.id}.",
-        is_read=False,
-        created_at=now_utc,
-        dedup_key=f"CASE_ASSIGNED:{study.id}:{uuid.uuid4()}",
+    db.add(
+        AuditLogModel(
+            entity_name="study",
+            entity_id=study.id,
+            action_type="CASE_REASSIGNED",
+            actor_id=current_user.id,
+            details={
+                "previous_assignee_id": previous_id,
+                "assignee_id": target_user.id,
+                "facility_id": study.facility_id,
+                "review_revision": expected + 1,
+            },
+            timestamp=now_utc,
+        )
     )
-    db.add(notif)
+    if target_user.id != current_user.id:
+        study_display_code = f"Visit {study.visit_no}" if study.visit_no else "Chưa cấp mã Visit"
+        db.add(
+            NotificationModel(
+                id=str(uuid.uuid4()),
+                recipient_id=target_user.id,
+                facility_id=study.facility_id,
+                study_id=study.id,
+                event_type="CASE_ASSIGNED",
+                title=f"Phân công ca siêu âm: {study_display_code}",
+                message=f"Bác sĩ được giao ca {study_display_code}.",
+                is_read=False,
+                created_at=now_utc,
+                dedup_key=f"CASE_ASSIGNED:{study.id}:{uuid.uuid4()}",
+            )
+        )
     db.commit()
-
-    return {
-        "status": "SUCCESS",
-        "study_id": study.id,
-        "assignee_id": target_user.id,
-    }
+    return {"status": "SUCCESS", "study_id": study.id, "assignee_id": target_user.id, "review_revision": expected + 1}
 
 
 @router.post("/api/workspace/cases/{study_id}/claim", response_model=CaseClaimResponse)
@@ -458,38 +643,22 @@ def claim_case(
     db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
 ):
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
-    if not study:
+    # Compatibility for an explicit claim action; opening/reading never calls it.
+    study = db.get(StudyModel, study_id)
+    if study is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
-
-    # Clinical access is facility scoped even when the account also has ADMIN.
     require_clinical_facility_access(current_user, study.facility_id)
-
-    # Atomic update: only claim if assignee_id is None
-    rows = (
-        db.query(StudyModel)
-        .filter(StudyModel.id == study_id, StudyModel.assignee_id.is_(None))
-        .update({StudyModel.assignee_id: current_user.id})
-    )
-    if rows == 0:
-        db.refresh(study)
-        if study.assignee_id == current_user.id:
-            return CaseClaimResponse(
-                status="CLAIMED",
-                study_id=study.id,
-                assignee_id=current_user.id,
-            )
+    if study.assignee_id not in (None, current_user.id):
         raise HTTPException(
-            status_code=409,
-            detail="Ca khám đã có người phụ trách.",
+            status_code=409, detail="Ca khám đã có người phụ trách. Sử dụng Sửa hồ sơ để nhận phân công."
         )
-
-    db.commit()
-    return CaseClaimResponse(
-        status="CLAIMED",
-        study_id=study.id,
-        assignee_id=current_user.id,
+    result = assign_case(
+        study_id,
+        CaseAssignRequest(assignee_id=current_user.id, expected_revision=study.review_revision or 0),
+        db,
+        current_user,
     )
+    return CaseClaimResponse(status="CLAIMED", study_id=study_id, assignee_id=result["assignee_id"])
 
 
 def _case_create_matches_request(study: StudyModel, ma_bam_payload: str) -> bool:
@@ -499,13 +668,13 @@ def _case_create_matches_request(study: StudyModel, ma_bam_payload: str) -> bool
 def _phan_hoi_tao_ca_benh(study: StudyModel, *, replayed: bool = False) -> dict:
     return {
         "study_id": study.id,
-        "study_code": study.study_code or study.id,
         "visit_no": study.visit_no,
         "patient_id": ma_hien_thi_benh_nhan(study.patient, ma_co_so=study.facility_id),
         "patient_linked": bool(study.patient_id or study.patient_directory_id),
         "patient_directory_id": study.patient_directory_id,
         "patient_name": study.directory_patient.display_name if study.directory_patient else None,
         "patient_age": study.patient_age or (study.patient.age_bucket if study.patient else None),
+        "menopausal_status": study.menopausal_status,
         "study_date": study.study_date,
         "status": study.status,
         "review_revision": study.review_revision or 0,
@@ -535,15 +704,25 @@ def complete_intake_sides(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
 ):
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     require_case_edit_access(db, current_user, study)
     if study.status != "PENDING" or db.query(ImageModel.id).filter(ImageModel.study_id == study_id).first():
         raise HTTPException(status_code=409, detail="Laterality can only be completed before uploading images.")
     if req.active_ovary_side != "BOTH" and req.contralateral_status not in {"NOT_VISUALIZED", "SURGICALLY_ABSENT"}:
         raise HTTPException(status_code=422, detail="Specify the status of the side without images.")
-    changed = (study.ovary_side, study.contralateral_status) != (
+    changed = (study.ovary_side, study.contralateral_status, study.menopausal_status) != (
         req.active_ovary_side,
         req.contralateral_status,
+        req.menopausal_status,
     )
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         db,
@@ -558,13 +737,18 @@ def complete_intake_sides(
     if changed:
         study.ovary_side = req.active_ovary_side
         study.contralateral_status = req.contralateral_status
+        study.menopausal_status = req.menopausal_status
         db.add(
             AuditLogModel(
                 entity_name="study",
                 entity_id=study.id,
                 action_type="INTAKE_SIDES_UPDATED",
                 actor_id=current_user.username,
-                details={"laterality": study.ovary_side, "contralateral_status": study.contralateral_status},
+                details={
+                    "laterality": study.ovary_side,
+                    "contralateral_status": study.contralateral_status,
+                    "menopausal_status": study.menopausal_status,
+                },
                 timestamp=datetime.now(UTC),
             )
         )
@@ -579,11 +763,22 @@ def create_new_case(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
 ):
-    """
-    Create a new clinical study case.
-    """
-    clean_pid = req.patient_id.strip() if req.patient_id is not None else None
-    if req.patient_id is not None and not clean_pid:
+    return create_study(req, idempotency_key, current_user, db)
+
+
+def create_study(
+    req: CreateCaseRequest,
+    idempotency_key: UUID,
+    current_user: UserModel,
+    db: Session,
+    *,
+    visit_api: bool = False,
+    visit_source_pid: str | None = None,
+):
+    """Create the single study record for a new encounter."""
+    source_pid = visit_source_pid if visit_api else req.patient_id
+    clean_pid = source_pid.strip() if source_pid is not None else None
+    if source_pid is not None and not clean_pid:
         raise HTTPException(status_code=422, detail="Mã bệnh nhân không được để trống.")
     if clean_pid and SYNTHETIC_DEMO_MODE:
         is_synthetic_prefix = clean_pid.upper().startswith("DEMO-SYNTHETIC-")
@@ -599,9 +794,9 @@ def create_new_case(
             detail="Sandbox demo không nhận tuổi hoặc ghi chú lâm sàng có thể chứa thông tin bệnh nhân.",
         )
     if SYNTHETIC_DEMO_MODE and req.patient_directory_id:
-        raise HTTPException(status_code=422, detail="Sandbox tổng hợp không lưu danh bạ bệnh nhân cơ sở.")
+        raise HTTPException(status_code=422, detail="Sandbox tổng hợp không lưu danh sách bệnh nhân cơ sở.")
     if clean_pid and req.patient_directory_id:
-        raise HTTPException(status_code=422, detail="Chọn hồ sơ danh bạ hoặc mã nguồn, không gửi đồng thời cả hai.")
+        raise HTTPException(status_code=422, detail="Chọn hồ sơ danh sách hoặc mã nguồn, không gửi đồng thời cả hai.")
 
     clinical_facility_id = require_clinical_facility_scope(current_user)
     if req.facility_id and req.facility_id != clinical_facility_id:
@@ -612,7 +807,10 @@ def create_new_case(
     assigned_facility_id = clinical_facility_id
 
     idempotency_digest = case_create_idempotency_digest(idempotency_key, current_user.id)
-    request_digest = case_create_payload_digest(req.model_dump(mode="json"), current_user.id)
+    request_payload = req.model_dump(mode="json")
+    if visit_api:
+        request_payload.update(patient_id=clean_pid, study_date=None, visit_api=True)
+    request_digest = case_create_payload_digest(request_payload, current_user.id)
     existing = _ca_chup_idempotent(db, idempotency_digest)
     if existing:
         yeu_cau_truy_cap_doc_ca_benh(db, current_user, existing)
@@ -637,6 +835,10 @@ def create_new_case(
             )
             if directory_patient is None:
                 raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ trong cơ sở hiện tại.")
+            if directory_patient.received_by_id != current_user.id and not co_vai_tro(current_user, "ADMIN"):
+                raise HTTPException(
+                    status_code=403, detail="Vui lòng nhận phân công qua Sửa hồ sơ trước khi tạo lượt khám."
+                )
         benh_nhan = get_or_create_patient(
             db,
             clean_pid,
@@ -645,11 +847,6 @@ def create_new_case(
         )
 
         study_id = str(uuid.uuid4())
-        study_code = (
-            req.study_code.strip()
-            if req.study_code
-            else f"STD-{datetime.now().strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
-        )
         study = StudyModel(
             id=study_id,
             patient=benh_nhan,
@@ -657,7 +854,7 @@ def create_new_case(
             directory_patient=directory_patient,
             patient_directory_id=directory_patient.id if directory_patient else None,
             patient_age=req.patient_age,
-            study_code=study_code,
+            menopausal_status=req.menopausal_status,
             study_date=req.study_date,
             idempotency_key_digest=idempotency_digest,
             idempotency_request_digest=request_digest,
@@ -667,8 +864,20 @@ def create_new_case(
             contralateral_status=req.contralateral_status,
             clinical_indication=req.clinical_notes or None,
             facility_id=assigned_facility_id,
+            assignee_id=current_user.id,
         )
         db.add(study)
+        if visit_api:
+            db.flush()
+            db.add(
+                AuditLogModel(
+                    entity_name="study",
+                    entity_id=study.id,
+                    action_type="VISIT_CREATED",
+                    actor_id=current_user.id,
+                    details={"visit_code": study.visit_no, "facility_id": study.facility_id},
+                )
+            )
         db.commit()
     except ValueError as exc:
         db.rollback()
@@ -708,7 +917,9 @@ def list_cases(
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
 ):
-    return _truy_van_danh_sach_ca_benh(search, status, date, limit, offset, db, cho_phep_pid_nguon=False, nguoi_dung_hien_tai=current_user)
+    return _truy_van_danh_sach_ca_benh(
+        search, status, date, limit, offset, db, cho_phep_pid_nguon=False, nguoi_dung_hien_tai=current_user
+    )
 
 
 @router.post("/api/cases/search", response_model=list[CaseItem])
@@ -742,6 +953,7 @@ def _filtered_cases_query(
     cho_phep_pid_nguon,
     *,
     ma_benh_nhan=None,
+    patient_directory_id=None,
     statuses=None,
     nguoi_dung_hien_tai=None,
 ):
@@ -760,6 +972,11 @@ def _filtered_cases_query(
         query = query.filter(StudyModel.status.in_([value.upper() for value in statuses]))
     if ma_benh_nhan is not None:
         query = query.filter(PatientModel.anonymized_pid == ma_benh_nhan)
+    if patient_directory_id is not None:
+        query = query.filter(
+            StudyModel.patient_directory_id == patient_directory_id,
+            PatientDirectoryModel.facility_id == StudyModel.facility_id,
+        )
     if date:
         query = query.filter(StudyModel.study_date.startswith(date))
     if search:
@@ -768,7 +985,7 @@ def _filtered_cases_query(
             search_fmt = f"%{search_value}%"
             search_conditions = [
                 PatientDirectoryModel.display_name.ilike(search_fmt),
-                StudyModel.study_code.ilike(search_fmt),
+                StudyModel.visit_no.ilike(search_fmt),
                 StudyModel.clinical_indication.ilike(search_fmt),
             ]
             if cho_phep_pid_nguon:
@@ -797,10 +1014,7 @@ def _apply_clinical_case_scope(query, nguoi_dung_hien_tai):
         return query.filter(StudyModel.id.is_(None))
 
     ma_co_so = require_clinical_facility_scope(nguoi_dung_hien_tai)
-    return query.filter(
-        StudyModel.facility_id == ma_co_so,
-        or_(StudyModel.assignee_id.is_(None), StudyModel.assignee_id == nguoi_dung_hien_tai.id),
-    )
+    return query.filter(StudyModel.facility_id == ma_co_so)
 
 
 def _truy_van_danh_sach_ca_benh(
@@ -816,6 +1030,7 @@ def _truy_van_danh_sach_ca_benh(
     direction="desc",
     include_total=False,
     ma_benh_nhan=None,
+    patient_directory_id=None,
     statuses=None,
     nguoi_dung_hien_tai=None,
 ):
@@ -829,18 +1044,28 @@ def _truy_van_danh_sach_ca_benh(
         db,
         cho_phep_pid_nguon,
         ma_benh_nhan=ma_benh_nhan,
+        patient_directory_id=patient_directory_id,
         statuses=statuses,
         nguoi_dung_hien_tai=nguoi_dung_hien_tai,
     )
     total = filtered_query.order_by(None).count() if include_total else None
-    query = filtered_query.options(
-        joinedload(StudyModel.patient),
-        joinedload(StudyModel.directory_patient),
-        selectinload(StudyModel.images).selectinload(ImageModel.predictions),
-        selectinload(StudyModel.images).selectinload(ImageModel.reviews),
+    # Match intake: the patient directory's selected doctor takes precedence.
+    responsible_doctor_id = StudyModel.assignee_id
+    query = (
+        filtered_query.outerjoin(
+            UserModel,
+            and_(UserModel.id == responsible_doctor_id, UserModel.facility_id == StudyModel.facility_id),
+        )
+        .add_columns(UserModel.full_name)
+        .options(
+            joinedload(StudyModel.patient),
+            joinedload(StudyModel.directory_patient),
+            selectinload(StudyModel.images).selectinload(ImageModel.predictions),
+            selectinload(StudyModel.images).selectinload(ImageModel.reviews),
+        )
     )
     sort_columns = {
-        "study_code": StudyModel.study_code,
+        "visit_no": StudyModel.visit_no,
         "status": StudyModel.status,
         "study_date": StudyModel.study_date,
         "created_at": StudyModel.created_at,
@@ -855,7 +1080,7 @@ def _truy_van_danh_sach_ca_benh(
     studies = query.all()
 
     cases_list = []
-    for s in studies:
+    for s, assigned_physician_name in studies:
         first_img = s.images[0] if s.images else None
         last_review = first_img.reviews[-1] if (first_img and first_img.reviews) else None
         pred = first_img.predictions[-1] if (first_img and first_img.predictions) else None
@@ -881,12 +1106,12 @@ def _truy_van_danh_sach_ca_benh(
             {
                 "id": s.id,
                 "study_id": s.id,
-                "study_code": s.study_code or s.id[:8],
                 "visit_no": s.visit_no,
                 "patient_id": ma_hien_thi_benh_nhan(s.patient, ma_co_so=s.facility_id),
                 "patient_linked": bool(s.patient_id or s.patient_directory_id),
                 "patient_directory_id": s.patient_directory_id,
                 "patient_name": s.directory_patient.display_name if s.directory_patient else None,
+                "assigned_physician_name": assigned_physician_name,
                 "patient_age": s.patient_age or (s.patient.age_bucket if s.patient else None),
                 "study_date": s.study_date,
                 "status": s.status,
@@ -942,6 +1167,7 @@ def search_workspace_cases(
         db,
         cho_phep_pid_nguon=True,
         ma_benh_nhan=request.patient_id,
+        patient_directory_id=request.patient_directory_id,
         statuses=request.statuses,
         sort=request.sort,
         direction=request.direction,
@@ -1018,6 +1244,65 @@ def get_workspace_cases(
     )
 
 
+def _format_doctor_title_and_name(doctor: UserModel | None) -> tuple[str | None, str | None]:
+    if not doctor:
+        return None, None
+    full_name = (doctor.full_name or doctor.username or "").strip()
+    if not full_name:
+        return None, None
+    raw_title = (doctor.title or "").strip()
+
+    academic_prefixes = (
+        "bs",
+        "bs.",
+        "bscki",
+        "bscki.",
+        "bsckii",
+        "bsckii.",
+        "ths",
+        "ths.",
+        "ths.bs",
+        "ths.bs.",
+        "ts",
+        "ts.",
+        "ts.bs",
+        "ts.bs.",
+        "pgs",
+        "pgs.",
+        "pgs.ts",
+        "pgs.ts.",
+        "pgs.ts.bs",
+        "pgs.ts.bs.",
+        "gs",
+        "gs.",
+        "gs.ts",
+        "gs.ts.",
+        "gs.ts.bs",
+        "gs.ts.bs.",
+    )
+    name_lower = full_name.lower()
+    has_title_prefix = any(name_lower.startswith(p + " ") or name_lower.startswith(p + ".") for p in academic_prefixes)
+    if not has_title_prefix and (name_lower.startswith("bác sĩ ") or name_lower.startswith("bác sĩ.")):
+        has_title_prefix = True
+
+    if not has_title_prefix:
+        title_clean = raw_title.lower().rstrip(". ")
+        if title_clean and title_clean in academic_prefixes:
+            display_name = f"{raw_title} {full_name}"
+        else:
+            display_name = f"BS. {full_name}"
+    else:
+        display_name = full_name
+
+    title_clean_check = raw_title.lower().rstrip(". ")
+    doc_title = (
+        raw_title
+        if raw_title and title_clean_check not in academic_prefixes
+        else "Bác sĩ chuyên khoa Chẩn đoán hình ảnh"
+    )
+    return display_name, doc_title
+
+
 @router.get("/api/cases/{study_id}", response_model=_CaseDetailWithImageLifecycle)
 def get_case_detail(
     study_id: str,
@@ -1027,7 +1312,16 @@ def get_case_detail(
     """
     Retrieve full case details for viewing/reopening.
     """
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
 
@@ -1046,6 +1340,17 @@ def get_case_detail(
         else None
     )
 
+    directory = facility_config.get("directory")
+    directory = directory if isinstance(directory, dict) else {}
+    facility_address = directory.get("address")
+    if not facility_address and co_so:
+        for item in THU_MUC_CO_SO_VINMEC:
+            if item.get("facility_code") == co_so.facility_code or item.get("id") == co_so.id:
+                facility_address = item.get("address")
+                break
+    if not facility_address:
+        facility_address = "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
+
     record_clinical_access(
         db,
         current_user,
@@ -1058,15 +1363,6 @@ def get_case_detail(
         db.query(ReviewBatchModel)
         .filter(ReviewBatchModel.study_id == study_id)
         .order_by(ReviewBatchModel.created_at.desc(), ReviewBatchModel.id.desc())
-        .first()
-    )
-    active_correction = (
-        db.query(CorrectionRequestModel)
-        .filter(
-            CorrectionRequestModel.study_id == study.id,
-            CorrectionRequestModel.status.in_(["PENDING", "SUBMITTED"]),
-        )
-        .order_by(CorrectionRequestModel.created_at.desc(), CorrectionRequestModel.id.desc())
         .first()
     )
     batch_review_ids = set()
@@ -1129,10 +1425,25 @@ def get_case_detail(
         if last_r:
             verified_source = _nguon_hieu_chuan_ban_xem_xet_da_xac_minh(last_r)
             fb = _phan_hoi_nguoi_dung_ban_xem_xet_an_toan(last_r, verified_source)
+            rev_doc = None
+            if last_r.doctor_id and last_r.doctor_id != "UNVERIFIED_REVIEWER":
+                rev_doc = (
+                    db.query(UserModel)
+                    .filter(or_(UserModel.id == last_r.doctor_id, UserModel.username == last_r.doctor_id))
+                    .first()
+                )
+            rev_doc_name = (rev_doc.full_name or rev_doc.username) if rev_doc else None
             review_data = {
                 "review_id": last_r.id,
                 "prediction_id": last_r.prediction_id,
+                "result_source": fb.get("result_source", "AI_ASSISTED" if last_r.prediction_id else "MANUAL"),
+                "review_status": fb.get("review_status", "COMPLETED"),
+                "disposition": fb.get("disposition", "INCLUDED"),
+                "exclusion_reason": fb.get("exclusion_reason"),
+                "review_revision": fb.get("review_revision"),
                 "doctor_id": last_r.doctor_id,
+                "doctor_name": rev_doc_name,
+                "reviewer_name": rev_doc_name,
                 "doctor_action": last_r.doctor_action,
                 "time_spent_seconds": last_r.time_spent_seconds,
                 "lesion_type": last_r.lesion_type,
@@ -1158,6 +1469,14 @@ def get_case_detail(
                 ),
                 "verified_mask_rle": last_r.verified_mask_rle,
                 "created_at": last_r.created_at.strftime("%d/%m/%Y %H:%M"),
+                "ground_truth": {
+                    # Seeded True flags without a recorded confirmer are not official.
+                    "confirmed": bool(last_r.is_official_ground_truth and last_r.ground_truth_confirmed_by),
+                    "confirmed_by": last_r.ground_truth_confirmed_by,
+                    "confirmed_at": last_r.ground_truth_confirmed_at.replace(tzinfo=UTC).isoformat()
+                    if last_r.ground_truth_confirmed_at
+                    else None,
+                },
             }
 
         images_data.append(
@@ -1176,29 +1495,57 @@ def get_case_detail(
             }
         )
 
+    doctor_user: UserModel | None = None
+    if latest_batch and getattr(latest_batch, "doctor_id", None):
+        doctor_user = db.get(UserModel, latest_batch.doctor_id)
+    if not doctor_user:
+        for img in study.images:
+            if img.reviews:
+                for rev in img.reviews:
+                    if rev.doctor_id and rev.doctor_id not in ("UNVERIFIED_REVIEWER", ""):
+                        doctor_user = db.get(UserModel, rev.doctor_id)
+                        if doctor_user:
+                            break
+            if doctor_user:
+                break
+    if not doctor_user and study.assignee_id:
+        doctor_user = db.get(UserModel, study.assignee_id)
+    if not doctor_user and current_user and getattr(current_user, "role", None) == "DOCTOR":
+        doctor_user = current_user
+
+    resolved_doc_name, resolved_doc_title = _format_doctor_title_and_name(doctor_user)
+
     return {
         "study_id": study.id,
-        "study_code": study.study_code,
         "visit_no": study.visit_no,
         "patient_id": ma_hien_thi_benh_nhan(study.patient, ma_co_so=study.facility_id),
         "patient_linked": bool(study.patient_id or study.patient_directory_id),
         "patient_directory_id": study.patient_directory_id,
         "patient_name": study.directory_patient.display_name if study.directory_patient else None,
+        # Report header fields come from the persisted directory record, never the browser form.
+        "patient_birth_date": (
+            study.directory_patient.birth_date
+            or (str(study.directory_patient.birth_year) if study.directory_patient.birth_year else None)
+        )
+        if study.directory_patient
+        else None,
+        "patient_gender": study.directory_patient.gender if study.directory_patient else None,
         "report_header": report_header,
+        "facility_name": co_so.name if co_so else None,
+        "facility_address": facility_address,
+        "hospital_address": facility_address,
+        "department_name": facility_address,
         "patient_age": study.patient_age or (study.patient.age_bucket if study.patient else None),
+        "menopausal_status": study.menopausal_status,
         "study_date": study.study_date,
         "status": study.status,
         "review_revision": getattr(study, "review_revision", 0),
-        "correction_id": active_correction.id if active_correction else None,
-        "correction_by": active_correction.technician_id
-        if active_correction and active_correction.status == "PENDING"
-        else None,
-        "correction_status": active_correction.status if active_correction else None,
-        "correction_reason": active_correction.reason if active_correction else None,
-        "correction_revision": active_correction.review_revision if active_correction else None,
-        "correction_draft": active_correction.draft_payload
-        if active_correction and active_correction.status == "SUBMITTED"
-        else None,
+        "assignee_id": study.assignee_id,
+        "assignee_name": resolved_doc_name,
+        "doctor_name": resolved_doc_name,
+        "doctor_title": resolved_doc_title,
+        "reviewer_name": resolved_doc_name,
+        "reviewer_title": resolved_doc_title,
         "latest_review_request_id": latest_batch.request_id if latest_batch else None,
         "ovary_side": study.ovary_side,
         "contralateral_status": study.contralateral_status,
@@ -1229,7 +1576,16 @@ def delete_case(
     """
     Delete a case record and clean up associated image files.
     """
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khám để xóa.")
 
@@ -1380,7 +1736,16 @@ def get_case_image(
     db: Session = Depends(lay_db),
 ):
     """Retrieve an image file belonging to a specific study case with facility check."""
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
@@ -1445,3 +1810,569 @@ def get_image_source_png(
             "X-Source-Height": str(decoded.shape[0]),
         },
     )
+
+
+@router.post("/api/cases/{study_id}/images/{image_id}/calibrate")
+def manual_calibrate_image(
+    study_id: str,
+    image_id: str,
+    payload: ManualCalibrationRequest,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_clinical),
+):
+    """
+    Manually calibrate image pixel spacing (mm/px) using two caliper points and known distance.
+    Restricted to DOCTORs with case edit access.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    require_case_edit_access(db, current_user, study)
+    if study.status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Ca khám đã được khóa hồ sơ lâm sàng, không thể thay đổi dữ liệu.",
+        )
+    anh = db.query(ImageModel).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).first()
+    if not anh:
+        raise HTTPException(status_code=404, detail="Image not found for this case.")
+
+    res = calibrate_by_two_point_caliper(payload.point1, payload.point2, payload.known_distance_mm)
+    if not res.get("calibrated") or res.get("pixel_spacing_mm") is None:
+        raise HTTPException(status_code=422, detail="Tọa độ caliper hoặc khoảng cách không hợp lệ để hiệu chuẩn.")
+
+    anh.pixel_spacing_mm = res["pixel_spacing_mm"]
+    anh.calibration_source = "MANUAL_CALIPER"
+
+    audit_log = AuditLogModel(
+        entity_name="image",
+        entity_id=image_id,
+        action_type="IMAGE_CALIBRATE_MANUAL",
+        actor_id=current_user.username,
+        details={
+            "study_id": study_id,
+            "pixel_spacing_mm": res["pixel_spacing_mm"],
+            "known_distance_mm": payload.known_distance_mm,
+            "point1": payload.point1,
+            "point2": payload.point2,
+        },
+    )
+    db.add(audit_log)
+    db.commit()
+
+    return {
+        "image_id": image_id,
+        "study_id": study_id,
+        "pixel_spacing_mm": res["pixel_spacing_mm"],
+        "calibration_source": "MANUAL_CALIPER",
+        "calibrated": True,
+        "confidence": 1.0,
+    }
+
+
+@router.post("/api/cases/{study_id}/ovarian-volume")
+def evaluate_ovarian_volume(
+    study_id: str,
+    payload: OvarianVolumeRequest,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_case_reader),
+):
+    """
+    Evaluates ovarian volume via prolate ellipsoid formula (pi/6 * D1 * D2 * D3)
+    and evaluates PCOM criteria according to Rotterdam 2003 / Monash 2018-2023.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+
+    res = danh_gia_hinh_thai_buong_trung(
+        laterality=payload.laterality,
+        d1_mm=payload.d1_mm,
+        d2_mm=payload.d2_mm,
+        d3_mm=payload.d3_mm,
+        so_luong_nang_noan_2_9mm=payload.so_luong_nang_noan_2_9mm,
+        khoang_cach_diem_anh_mm=1.0 if (payload.d1_mm or payload.d2_mm or payload.d3_mm) else None,
+        guideline=payload.guideline,
+    )
+    return {
+        "study_id": study_id,
+        **res,
+    }
+
+
+@router.get("/api/cases/{study_id}/assessment-suggestions")
+def get_assessment_suggestions(
+    study_id: str,
+    image_id: str | None = Query(None),
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_case_reader),
+):
+    """
+    Returns research-only IOTA and O-RADS auto-assessment suggestions
+    derived from VINMEC image label, lesion measurements, and patient context (menopausal status).
+    Requires DOCTOR role with study access.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+
+    if image_id:
+        images = db.query(ImageModel).filter(ImageModel.id == image_id, ImageModel.study_id == study_id).all()
+        if not images:
+            raise HTTPException(status_code=404, detail="Image not found for this case.")
+    else:
+        images = db.query(ImageModel).filter(ImageModel.study_id == study_id).all()
+
+    patient_context = {
+        "menopausal_status": study.menopausal_status,
+        "is_premenopausal": (
+            True if study.menopausal_status == "PRE" else False if study.menopausal_status == "POST" else None
+        ),
+        "patient_age": study.patient_age,
+        "study_id": study_id,
+    }
+
+    suggestions = []
+    for img in images:
+        pred = (
+            db.query(PredictionModel)
+            .filter(PredictionModel.image_id == img.id)
+            .order_by(PredictionModel.created_at.desc())
+            .first()
+        )
+        if not pred:
+            continue
+
+        ai_diag = (pred.response_extras_json or {}).get("ai_diagnosis")
+        meas = pred.measurements if isinstance(pred.measurements, dict) else {}
+
+        latest_review = (
+            db.query(ReviewModel).filter(ReviewModel.image_id == img.id).order_by(ReviewModel.id.desc()).first()
+        )
+        if latest_review and latest_review.max_diameter_mm and latest_review.max_diameter_mm > 0:
+            meas = {
+                **meas,
+                "max_diameter_mm": latest_review.max_diameter_mm,
+                "ortho_diameter_mm": latest_review.ortho_diameter_mm,
+                "calibrated": img.pixel_spacing_mm is not None and img.pixel_spacing_mm > 0,
+            }
+
+        sug = generate_auto_assessment(ai_diag, meas, patient_context)
+        if sug:
+            suggestions.append(
+                {
+                    "image_id": img.id,
+                    "laterality": img.laterality,
+                    **sug,
+                }
+            )
+
+    return {
+        "study_id": study_id,
+        "patient_context": patient_context,
+        "suggestions": suggestions,
+        "count": len(suggestions),
+    }
+
+
+@router.post("/api/cases/{study_id}/assessment-suggestions")
+def post_assessment_suggestion(
+    study_id: str,
+    payload: AssessmentSuggestionRequest,
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_case_reader),
+):
+    """
+    Evaluates real-time IOTA and O-RADS suggestions from provided or stored findings
+    combined with study patient context.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Case not found.")
+
+    patient_context = {
+        "menopausal_status": study.menopausal_status,
+        "is_premenopausal": (
+            True if study.menopausal_status == "PRE" else False if study.menopausal_status == "POST" else None
+        ),
+        "patient_age": study.patient_age,
+        "study_id": study_id,
+        **(payload.patient_context or {}),
+    }
+
+    ai_diag = payload.ai_diagnosis
+    meas = payload.measurements
+
+    # Fallback to database prediction if not directly provided in payload
+    if payload.image_id and (ai_diag is None or meas is None):
+        pred = (
+            db.query(PredictionModel)
+            .filter(PredictionModel.image_id == payload.image_id)
+            .order_by(PredictionModel.created_at.desc())
+            .first()
+        )
+        if pred:
+            if ai_diag is None:
+                ai_diag = (pred.response_extras_json or {}).get("ai_diagnosis")
+            if meas is None:
+                meas = pred.measurements if isinstance(pred.measurements, dict) else {}
+
+    sug = generate_auto_assessment(ai_diag, meas, patient_context)
+    return {
+        "study_id": study_id,
+        "patient_context": patient_context,
+        "suggestion": sug,
+    }
+
+
+def _extract_report_data_for_study(study: StudyModel, current_user: UserModel, db: Session) -> dict[str, Any]:
+    co_so = db.get(FacilityModel, study.facility_id) if study.facility_id else None
+    hosp_name = co_so.name if co_so else "Hệ thống Y tế Vinmec"
+
+    facility_address = "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
+    if co_so:
+        facility_config = co_so.config if isinstance(co_so.config, dict) else {}
+        directory = facility_config.get("directory")
+        if isinstance(directory, dict) and directory.get("address"):
+            facility_address = str(directory.get("address"))
+        else:
+            for item in THU_MUC_CO_SO_VINMEC:
+                if item.get("facility_code") == co_so.facility_code or item.get("id") == co_so.id:
+                    facility_address = item.get("address") or facility_address
+                    break
+
+    meas_data: dict[str, Any] = {}
+    for img in study.images:
+        if img.reviews:
+            last_r = max(img.reviews, key=lambda r: (r.created_at, r.id))
+            cal_info = lay_hieu_chuan_anh(img)
+            meas_data = {
+                "max_diameter_mm": last_r.max_diameter_mm,
+                "ortho_diameter_mm": last_r.ortho_diameter_mm,
+                "total_area_cm2": last_r.total_area_cm2,
+                "calibrated": cal_info.get("calibrated", False),
+                "calibration_source": cal_info.get("calibration_source"),
+                "pixel_spacing_mm": cal_info.get("pixel_spacing_mm"),
+            }
+            break
+        elif img.predictions:
+            last_p = max(img.predictions, key=lambda p: (p.created_at, p.id))
+            if isinstance(last_p.measurements, dict):
+                meas_data = dict(last_p.measurements)
+            break
+
+    doctor_name, doctor_title = _format_doctor_title_and_name(current_user)
+
+    patient_name = (
+        study.directory_patient.display_name
+        if study.directory_patient
+        else (study.patient.name if study.patient else "Chưa ghi nhận")
+    )
+    patient_gender = (
+        study.directory_patient.gender
+        if study.directory_patient
+        else (study.patient.gender if study.patient else "Chưa ghi nhận")
+    )
+    patient_dob = (
+        (
+            study.directory_patient.birth_date
+            or (str(study.directory_patient.birth_year) if study.directory_patient.birth_year else None)
+        )
+        if study.directory_patient
+        else (study.patient.dob if study.patient else "Chưa ghi nhận")
+    )
+
+    return {
+        "facilityKey": study.facility_id or "",
+        "hospitalName": hosp_name,
+        "departmentName": current_user.department or "Khoa Chẩn đoán Hình ảnh & Sản Phụ khoa",
+        "hospitalAddress": facility_address,
+        "hospitalContact": "1900 232 389",
+        "patientId": ma_hien_thi_benh_nhan(study.patient, ma_co_so=study.facility_id),
+        "patientName": patient_name,
+        "patientGender": patient_gender or "Nữ",
+        "patientDob": patient_dob or "Chưa ghi nhận",
+        "orderDate": study.study_date or datetime.now(UTC).strftime("%Y-%m-%d"),
+        "visitType": "Khám ngoại trú",
+        "referringDoctor": doctor_name or "BS phụ trách",
+        "serviceName": "Siêu âm phụ khoa / Phần phụ",
+        "orderName": "Siêu âm buồng trứng qua ngả âm đạo",
+        "completedDate": datetime.now(UTC).strftime("%Y-%m-%d"),
+        "rpid": study.visit_no or study.id[:8],
+        "clinicalDiagnosis": study.clinical_indication or "Siêu âm tầm soát phần phụ",
+        "technique": "Siêu âm đầu dò âm đạo tần số cao 5-9 MHz",
+        "measurements": meas_data,
+        "doctorTitle": doctor_title or "Bác sĩ",
+        "doctorName": doctor_name or current_user.full_name or current_user.username,
+        "signingLocation": "Hà Nội",
+        "signedDate": datetime.now(UTC).strftime("%d/%m/%Y"),
+    }
+
+
+@router.get("/api/cases/{study_id}/report-preview")
+def get_case_report_preview(
+    study_id: str,
+    current_user: UserModel = Depends(require_case_reader),
+    db: Session = Depends(lay_db),
+):
+    """
+    Generate an unverified A4 PDF report draft (preview) for clinical review before sign-off.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
+
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+
+    record_clinical_access(
+        db,
+        current_user,
+        loai_hanh_dong="CLINICAL_REPORT_PREVIEW",
+        ten_thuc_the="study",
+        ma_thuc_the=study.id,
+    )
+
+    report_data = _extract_report_data_for_study(study, current_user, db)
+    generator = MedicalReportGenerator()
+    pdf_bytes = generator.sinh_bao_cao_pdf(report_data)
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"inline; filename=draft_report_{study.id}.pdf",
+        },
+    )
+
+
+@router.post("/api/cases/{study_id}/sign-off", response_model=ClinicalSignOffResponse)
+def sign_off_case(
+    study_id: str,
+    payload: ClinicalSignOffRequest,
+    current_user: UserModel = Depends(require_case_reader),
+    db: Session = Depends(lay_db),
+):
+    """
+    Clinician sign-off gate for a study.
+    Updates case status to SIGNED_PRELIM or APPROVED, records immutable WORM audit log.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
+
+    # Only assigned doctor or dual-role admin+doctor can sign off
+    require_case_edit_access(db, current_user, study, allow_finalized=False)
+
+    if study.status == "LOCKED":
+        raise HTTPException(status_code=409, detail="Ca khám đã bị khóa; không thể ký duyệt bổ sung.")
+
+    now_utc = datetime.now(UTC)
+    now_iso = now_utc.isoformat()
+    now_formatted = now_utc.strftime("%d/%m/%Y %H:%M")
+
+    # Immutable WORM digest
+    digest_payload = f"{study.id}|{current_user.id}|{payload.final_status}|{payload.conclusion}|{payload.recommendations or ''}|{payload.orads_category or ''}|{now_iso}"
+    signoff_digest = hashlib.sha256(digest_payload.encode("utf-8")).hexdigest()
+
+    doctor_name, doctor_title = _format_doctor_title_and_name(current_user)
+
+    audit_entry = AuditLogModel(
+        entity_name="study",
+        entity_id=study.id,
+        action_type="CLINICAL_CASE_SIGNOFF",
+        actor_id=current_user.username,
+        details={
+            "doctor_id": current_user.id,
+            "doctor_username": current_user.username,
+            "doctor_name": doctor_name or current_user.full_name or current_user.username,
+            "doctor_title": doctor_title or "Bác sĩ",
+            "status": payload.final_status,
+            "conclusion": payload.conclusion,
+            "recommendations": payload.recommendations,
+            "orads_category": payload.orads_category,
+            "iota_adnex_risk": payload.iota_adnex_risk,
+            "signoff_digest": signoff_digest,
+            "signed_at": now_formatted,
+        },
+        timestamp=now_utc,
+    )
+    db.add(audit_entry)
+
+    study.status = payload.final_status
+    study.review_revision = (study.review_revision or 0) + 1
+    db.commit()
+    db.refresh(study)
+
+    return ClinicalSignOffResponse(
+        success=True,
+        study_id=study.id,
+        status=study.status,
+        signed_by=doctor_name or current_user.full_name or current_user.username,
+        signed_by_id=current_user.id,
+        signed_at=now_formatted,
+        signoff_digest=signoff_digest,
+        review_revision=study.review_revision,
+    )
+
+
+@router.get("/api/cases/{study_id}/report-pdf")
+def get_case_signed_report_pdf(
+    study_id: str,
+    current_user: UserModel = Depends(require_case_reader),
+    db: Session = Depends(lay_db),
+):
+    """
+    Download verified RUO PDF report for a signed-off study.
+    Requires the study to be in SIGNED_PRELIM, APPROVED, or REVIEWED status.
+    """
+    study = (
+        db.query(StudyModel)
+        .filter(
+            or_(
+                StudyModel.id == study_id,
+                StudyModel.visit_no == study_id,
+            )
+        )
+        .first()
+    )
+    if not study:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thông tin ca khám.")
+
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+
+    if study.status not in {"SIGNED_PRELIM", "APPROVED", "REVIEWED"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Ca bệnh chưa hoàn tất rà soát hoặc ký duyệt chuyên môn. Vui lòng ký duyệt trước khi xuất báo cáo.",
+        )
+
+    signoff_log = (
+        db.query(AuditLogModel)
+        .filter(
+            AuditLogModel.entity_name == "study",
+            AuditLogModel.entity_id == study.id,
+            AuditLogModel.action_type == "CLINICAL_CASE_SIGNOFF",
+        )
+        .order_by(AuditLogModel.timestamp.desc(), AuditLogModel.id.desc())
+        .first()
+    )
+
+    doctor_name, doctor_title = _format_doctor_title_and_name(current_user)
+    signoff_details = signoff_log.details if signoff_log and isinstance(signoff_log.details, dict) else {}
+
+    verified_ctx = VerifiedSignoffContext(
+        doctor_id=str(signoff_details.get("doctor_id") or current_user.id),
+        doctor_name=str(
+            signoff_details.get("doctor_name") or doctor_name or current_user.full_name or current_user.username
+        ),
+        doctor_title=str(signoff_details.get("doctor_title") or doctor_title or "Bác sĩ"),
+        signed_at=str(signoff_details.get("signed_at") or datetime.now(UTC).strftime("%d/%m/%Y %H:%M")),
+        signoff_digest=str(
+            signoff_details.get("signoff_digest") or hashlib.sha256(f"{study.id}|SIGNED".encode()).hexdigest()
+        ),
+        status=study.status,
+        conclusion=str(signoff_details.get("conclusion") or "Đã hoàn thành rà soát hình ảnh siêu âm."),
+        recommendations=signoff_details.get("recommendations"),
+        orads_category=signoff_details.get("orads_category"),
+        iota_adnex_risk=signoff_details.get("iota_adnex_risk"),
+    )
+
+    report_data = _extract_report_data_for_study(study, current_user, db)
+    generator = MedicalReportGenerator()
+    pdf_bytes = generator.sinh_bao_cao_pdf(report_data, verified_signoff=verified_ctx)
+
+    record_clinical_access(
+        db,
+        current_user,
+        loai_hanh_dong="CLINICAL_REPORT_EXPORT",
+        ten_thuc_the="study",
+        ma_thuc_the=study.id,
+    )
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"inline; filename=report_{study.id}.pdf",
+        },
+    )
+
+
+# Backward compatibility aliases
+lay_ban_thao_mat_na_thu_cong = get_manual_mask_draft
+luu_ban_thao_mat_na_thu_cong = save_manual_mask_draft
+yeu_cau_quyen_giu_ca_benh = post_case_lease
+xoa_quyen_giu_ca_benh = delete_case_lease
+khoa_ca_benh = lock_case
+phan_cong_ca_benh = assign_case
+nhan_phu_trach_ca_benh = claim_case
+hoan_tat_tiep_nhan_cac_ben = complete_intake_sides
+tao_ca_benh_moi = create_new_case
+danh_sach_ca_benh = list_cases
+tim_kiem_ca_benh = search_cases
+tim_kiem_ca_benh_khong_gian_lam_viec = search_workspace_cases
+lay_tong_hop_bang_dieu_khien_lam_viec = get_workspace_dashboard_summary
+lay_ca_benh_khong_gian_lam_viec = get_workspace_cases
+lay_chi_tiet_ca_benh = get_case_detail
+lay_ca_benh_mau = get_sample_cases
+lay_anh_mau = get_sample_image
+xoa_ca_benh = delete_case
+lay_anh_ca_benh = get_case_image
+lay_anh_nguon_png = get_image_source_png
+xem_truoc_bao_cao_ca_benh = get_case_report_preview
+ky_duyet_ca_benh = sign_off_case
+tai_bao_cao_pdf_da_ky = get_case_signed_report_pdf

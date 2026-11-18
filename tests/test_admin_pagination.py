@@ -7,7 +7,16 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import require_admin
-from backend.db.database import Base, FacilityModel, ImageModel, ReviewModel, StudyModel, UserModel, lay_db
+from backend.db.database import (
+    Base,
+    FacilityModel,
+    ImageModel,
+    PredictionModel,
+    ReviewModel,
+    StudyModel,
+    UserModel,
+    lay_db,
+)
 
 REPORT_DETAIL_DENIED = "Báo cáo quản trị chỉ cung cấp số liệu tổng hợp."
 
@@ -109,6 +118,98 @@ def facility_scoped_admin_client(tmp_path):
         engine.dispose()
 
 
+def test_case_metadata_summarizes_current_ai_reviews(facility_scoped_admin_client):
+    client, engine = facility_scoped_admin_client
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+    with Session(engine) as db:
+        db.add_all(
+            [
+                StudyModel(id="alpha", facility_id="facility-alpha", study_date="2026-11-10"),
+                StudyModel(id="beta", facility_id="facility-beta", study_date="2026-11-10"),
+            ]
+        )
+        db.flush()
+        for image_id, action, feedback in [
+            ("accepted", "ACCEPTED_RAW", None),
+            ("modified", "MODIFIED", None),
+            ("rejected", "REJECTED_ALL", None),
+            ("draft", "ACCEPTED_RAW", {"review_status": "DRAFT"}),
+            ("excluded", "ACCEPTED_RAW", {"disposition": "EXCLUDED"}),
+            ("stale", "ACCEPTED_RAW", None),
+            ("manual", "MODIFIED", None),
+            ("unreviewed", None, None),
+            ("other-facility", "ACCEPTED_RAW", None),
+        ]:
+            db.add(
+                ImageModel(
+                    id=image_id,
+                    study_id="beta" if image_id == "other-facility" else "alpha",
+                    filename="fixture.png",
+                    raw_path="fixture.png",
+                )
+            )
+            db.flush()
+            prediction_id = None if image_id == "manual" else f"pred-{image_id}"
+            if prediction_id:
+                db.add(
+                    PredictionModel(
+                        id=prediction_id,
+                        image_id=image_id,
+                        raw_mask_rle={},
+                        measurements={},
+                        created_at=now,
+                    )
+                )
+                if image_id == "stale":
+                    db.add(
+                        PredictionModel(
+                            id="pred-current",
+                            image_id=image_id,
+                            raw_mask_rle={},
+                            measurements={},
+                            created_at=now + timedelta(seconds=1),
+                        )
+                    )
+                db.flush()
+            if image_id == "modified":
+                db.add(
+                    ReviewModel(
+                        id="older-accepted",
+                        image_id=image_id,
+                        prediction_id=prediction_id,
+                        doctor_action="ACCEPTED_RAW",
+                        verified_mask_rle={},
+                        created_at=now - timedelta(seconds=1),
+                    )
+                )
+            if action:
+                db.add(
+                    ReviewModel(
+                        id=f"review-{image_id}",
+                        image_id=image_id,
+                        prediction_id=prediction_id,
+                        doctor_action=action,
+                        verified_mask_rle={},
+                        hitl_feedback=feedback,
+                        created_at=now,
+                    )
+                )
+        db.commit()
+
+    response = client.get("/api/admin/cases")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["items"][0]["study_id"] == "alpha"
+    assert body["items"][0]["ai_review_summary"] == {
+        "ACCEPTED_RAW": 1,
+        "MODIFIED": 1,
+        "REJECTED_ALL": 1,
+        "PENDING": 3,
+        "EXCLUDED": 1,
+    }
+
+
 def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_client):
     client, engine = admin_client
     newest = datetime(2026, 11, 10, tzinfo=UTC)
@@ -118,7 +219,6 @@ def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_cl
             [
                 StudyModel(
                     id=f"nonmatch-{index:04d}",
-                    study_code=f"TEST-NONMATCH-{index:04d}",
                     study_date="2026-11-10",
                     status="REVIEWED",
                     created_at=newest - timedelta(seconds=index),
@@ -129,7 +229,6 @@ def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_cl
         db.add(
             StudyModel(
                 id="matching-study",
-                study_code="TEST-MATCH-0001",
                 study_date="2026-11-09",
                 status="REVIEWED",
                 created_at=newest - timedelta(days=2),
@@ -172,7 +271,6 @@ def test_csv_exports_all_matching_rows_beyond_json_limit(admin_client):
             [
                 StudyModel(
                     id=f"csv-study-{index:04d}",
-                    study_code=f"TEST-CSV-{index:04d}",
                     study_date="2026-11-10",
                     status="PENDING",
                     created_at=created_at - timedelta(seconds=index),
@@ -204,7 +302,6 @@ def test_report_drilldown_offset_pages_cover_every_matching_study(admin_client):
             [
                 StudyModel(
                     id=f"page-study-{index:04d}",
-                    study_code=code,
                     study_date="2026-11-10",
                     status="PENDING",
                     created_at=newest - timedelta(seconds=index),
@@ -245,14 +342,12 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
             [
                 StudyModel(
                     id="reviewed-by-filter-doctor",
-                    study_code="TEST-DOCTOR-REVIEW",
                     study_date="2026-11-10",
                     status="REVIEWED",
                     created_at=base,
                 ),
                 StudyModel(
                     id="assigned-to-filter-doctor",
-                    study_code="TEST-DOCTOR-ASSIGNED",
                     study_date="2026-11-09",
                     status="PENDING",
                     assignee_id="uuid-doctor-filter",
@@ -282,12 +377,8 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
         )
         db.commit()
 
-    summary = client.get(
-        "/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-filter"}
-    )
-    drilldown = client.get(
-        "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-filter"}
-    )
+    summary = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-filter"})
+    drilldown = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-filter"})
 
     assert summary.status_code == 200
     assert drilldown.status_code == 403
@@ -303,7 +394,6 @@ def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_clien
         db.add(
             StudyModel(
                 id="orads-zero-case",
-                study_code="TEST-ORADS-0",
                 study_date="2026-11-10",
                 status="REVIEWED",
                 created_at=created_at,
@@ -332,9 +422,7 @@ def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_clien
         db.commit()
 
     summary = client.get("/api/admin/analytics/summary").json()
-    filtered_cases = client.get(
-        "/api/admin/reports/cases", params={"orads": "O-RADS 0"}
-    )
+    filtered_cases = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 0"})
 
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 0
@@ -356,7 +444,6 @@ def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
             db.add(
                 StudyModel(
                     id=study_id,
-                    study_code=study_code,
                     study_date="2026-11-10",
                     status="REVIEWED",
                     facility_id=facility_id,
@@ -388,9 +475,7 @@ def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
 
     summary_response = client.get("/api/admin/analytics/summary")
     drilldown_response = client.get("/api/admin/reports/cases")
-    excluded_filter_response = client.get(
-        "/api/admin/reports/cases", params={"orads": "O-RADS 5"}
-    )
+    excluded_filter_response = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 5"})
     csv_response = client.get("/api/admin/reports/cases/export-csv")
 
     assert summary_response.status_code == 200
@@ -434,14 +519,12 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
             [
                 StudyModel(
                     id="multi-review-study",
-                    study_code="TEST-MULTI-REVIEW",
                     study_date="2026-11-10",
                     status="REVIEWED",
                     created_at=base,
                 ),
                 StudyModel(
                     id="unreviewed-study",
-                    study_code="TEST-UNREVIEWED",
                     study_date="2026-11-09",
                     status="PENDING",
                     assignee_id="uuid-doctor-a",
@@ -449,7 +532,6 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
                 ),
                 StudyModel(
                     id="orads-zero-study",
-                    study_code="TEST-ORADS-ZERO",
                     study_date="2026-11-08",
                     status="REVIEWED",
                     created_at=base - timedelta(days=2),
@@ -525,24 +607,14 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 1
 
-    orads_zero_cases = client.get(
-        "/api/admin/reports/cases", params={"orads": "O-RADS 0"}
-    )
+    orads_zero_cases = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 0"})
     assert orads_zero_cases.status_code == 403
     assert orads_zero_cases.json()["detail"] == REPORT_DETAIL_DENIED
 
-    prior_doctor_summary_response = client.get(
-        "/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-a"}
-    )
-    prior_doctor_detail = client.get(
-        "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-a"}
-    )
-    latest_doctor_summary_response = client.get(
-        "/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-b"}
-    )
-    latest_doctor_detail = client.get(
-        "/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-b"}
-    )
+    prior_doctor_summary_response = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-a"})
+    prior_doctor_detail = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-a"})
+    latest_doctor_summary_response = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-b"})
+    latest_doctor_detail = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-b"})
     assert prior_doctor_summary_response.status_code == 200
     assert latest_doctor_summary_response.status_code == 200
     assert prior_doctor_detail.status_code == latest_doctor_detail.status_code == 403

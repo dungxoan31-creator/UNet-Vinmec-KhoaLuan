@@ -1,4 +1,4 @@
-"""Research-only IOTA/O-RADS suggestions from the MMOTU image label and caliper size.
+"""Research-only IOTA/O-RADS suggestions from the VINMEC image label and caliper size.
 
 A suggestion is only a pre-fill for the doctor's form: it never replaces
 clinician-entered descriptors, and every result requires clinician confirmation.
@@ -24,7 +24,8 @@ _LUAT: dict[str, tuple[str, str, str, str, str | None, tuple[tuple[float, str], 
         "Nang dịch trong đơn thùy, bờ mỏng đều",
         "Tổn thương dạng nang đơn thùy dịch trong, bờ đều, kích thước {kich_thuoc}. Hướng tới nang đơn giản lành tính.",
         None,
-        ((30, "O-RADS 1"), (100, "O-RADS 2"), (math.inf, "O-RADS 3")),
+        # D1 <= 30 mm depends on menopausal status; handled in generate_auto_assessment.
+        ((100, "O-RADS 2"), (math.inf, "O-RADS 3")),
     ),
     "teratoma": (
         "U quái",
@@ -95,7 +96,6 @@ def generate_auto_assessment(
     patient_context: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Return a form pre-fill suggestion, or None when the classifier gave no confident label."""
-    del patient_context  # Reserved; menopausal status is not yet captured as structured data.
     if not isinstance(ai_diagnosis, dict) or ai_diagnosis.get("status") != "PREDICTED":
         return None
     nhan = ai_diagnosis.get("suggested_label")
@@ -107,14 +107,32 @@ def generate_auto_assessment(
     d1, d2 = _so_do_mm(so_do, "max_diameter_mm"), _so_do_mm(so_do, "ortho_diameter_mm")
     kich_thuoc = f"{d1:g}x{d2:g} mm" if d1 is not None and d2 is not None else "chưa hiệu chuẩn (cần đo caliper)"
     orads = orads_co_dinh
+    thieu_man_kinh = False
     if orads is None and d1 is not None:
-        orads = next(category for upper, category in nguong if d1 < upper)
+        if nhan == "simple_cyst" and d1 <= 30:
+            # ACR O-RADS US v2022: simple cyst <=3 cm is O-RADS 1 premenopausal, O-RADS 2 postmenopausal.
+            man_kinh = (patient_context or {}).get("menopausal_status")
+            if man_kinh is None:
+                is_pre = (patient_context or {}).get("is_premenopausal")
+                if is_pre is True:
+                    man_kinh = "PRE"
+                elif is_pre is False:
+                    man_kinh = "POST"
+            orads = {"PRE": "O-RADS 1", "POST": "O-RADS 2"}.get(man_kinh)
+            thieu_man_kinh = orads is None
+        else:
+            orads = next(category for upper, category in nguong if d1 < upper)
 
     xac_suat = (ai_diagnosis.get("probabilities") or {}).get(nhan)
     critical = nhan == "high_grade_serous_cystadenocarcinoma"
     tom_tat = f"Gợi ý AI (RUO, chưa xác nhận): {nhan_vi}, kích thước {kich_thuoc}."
     # Without a calibrated D1 a size-dependent category is left for the doctor, not guessed.
-    tom_tat += f" {orads}." if orads else " Chưa đủ số đo để gợi ý O-RADS."
+    if orads:
+        tom_tat += f" {orads}."
+    elif thieu_man_kinh:
+        tom_tat += " Nang ≤30 mm: cần ghi nhận tình trạng mãn kinh để gợi ý phân tầng."
+    else:
+        tom_tat += " Chưa đủ số đo để gợi ý O-RADS."
     return {
         "label": nhan,
         "suggested_iota": iota,

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from backend.services.model_service import SoDangKyMoHinh, NNUNetAdapter
+from backend.services.model_service import NNUNetAdapter, SoDangKyMoHinh
 
 
 def test_nnunet_adapter_init():
@@ -20,7 +20,7 @@ def test_nnunet_adapter_init():
 def test_model_registry_registers_nnunet_and_keeps_primary():
     registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {}
-    registry.primary_model_key = "attention_unet"
+    registry.khoa_mo_hinh_chinh = "attention_unet"
     registry.register_adapter("nnunet", NNUNetAdapter())
 
     assert "nnunet" in registry.adapters
@@ -34,12 +34,12 @@ def test_nnunet_load_weights_missing_path():
     loaded = adapter.tai_trong_so("/path/does/not/exist/model.safetensors")
     assert loaded is False
     assert adapter.is_loaded is False
-    assert adapter.ADAPTER_MODE == "FALLBACK_TO_PRIMARY_MODEL"
+    assert adapter.CHE_DO_BO_CHUYEN_DOI == "FALLBACK_TO_PRIMARY_MODEL"
 
 
 def test_nnunet_load_weights_and_predict_real_checkpoint():
     adapter = NNUNetAdapter(device="cpu")
-    checkpoint_path = adapter.default_weights_path
+    checkpoint_path = adapter.duong_dan_trong_so_mac_dinh
 
     if not os.path.isfile(checkpoint_path):
         pytest.skip(f"Checkpoint not found at {checkpoint_path}")

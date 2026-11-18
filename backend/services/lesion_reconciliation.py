@@ -36,12 +36,14 @@ def danh_sach_ung_vien_thanh_phan_ban_xem_xet(mask: np.ndarray) -> dict:
     for index in range(1, count):
         x, y, chieu_rong, chieu_cao, area = (int(value) for value in stats[index])
         seed = int(seeds[index])
-        components.append({
-            "component_index": index,
-            "pixel_count": area,
-            "bounding_box_xywh": [x, y, chieu_rong, chieu_cao],
-            "seed_xy": [seed % 512, seed // 512],
-        })
+        components.append(
+            {
+                "component_index": index,
+                "pixel_count": area,
+                "bounding_box_xywh": [x, y, chieu_rong, chieu_cao],
+                "seed_xy": [seed % 512, seed // 512],
+            }
+        )
     return {
         "coordinate_space": "letterbox-512",
         "connectivity": 8,
@@ -92,8 +94,12 @@ def propose_component_links(previous_masks: dict[str, np.ndarray], mat_na_hien_t
             old_index = next(iter(old_indices))
             unambiguous.append({"component_index": component_index, "previous_id": danh_sach_ma_cu[old_index - 1]})
         else:
-            ambiguous.append({"component_index": component_index,
-                              "previous_ids": sorted(danh_sach_ma_cu[index - 1] for index in old_indices)})
+            ambiguous.append(
+                {
+                    "component_index": component_index,
+                    "previous_ids": sorted(danh_sach_ma_cu[index - 1] for index in old_indices),
+                }
+            )
     return {
         "connectivity": 8,
         "requires_clinician_confirmation": True,
@@ -102,3 +108,7 @@ def propose_component_links(previous_masks: dict[str, np.ndarray], mat_na_hien_t
         "new_components": new_components,
         "missing_previous_ids": [danh_sach_ma_cu[index - 1] for index, links in old_to_components.items() if not links],
     }
+
+
+# Backward compatibility alias
+de_xuat_lien_ket_thanh_phan = propose_component_links

@@ -23,6 +23,7 @@ logger = logging.getLogger("ultrasound_preprocessing_enhancement")
 # 1. SPECKLE NOISE REDUCTION FILTERS (SRAD & LEE)
 # ==============================================================================
 
+
 class SpeckleFilter:
     """Acoustic speckle reduction filters preserving thin ovarian cyst boundaries.
 
@@ -60,11 +61,11 @@ class SpeckleFilter:
 
         # Fast local mean and variance using box filter O(1) per pixel
         local_mean = cv2.boxFilter(img_float, -1, ksize, borderType=cv2.BORDER_REFLECT)
-        local_sq_mean = cv2.boxFilter(img_float ** 2, -1, ksize, borderType=cv2.BORDER_REFLECT)
-        local_var = np.maximum(0.0, local_sq_mean - local_mean ** 2)
+        local_sq_mean = cv2.boxFilter(img_float**2, -1, ksize, borderType=cv2.BORDER_REFLECT)
+        local_var = np.maximum(0.0, local_sq_mean - local_mean**2)
 
         # Multiplicative noise formula
-        noise_term = noise_variance * (local_mean ** 2)
+        noise_term = noise_variance * (local_mean**2)
         denom = local_var + 1e-6
         weight = np.maximum(0.0, (local_var - noise_term) / denom)
         weight = np.clip(weight, 0.0, 1.0)
@@ -122,11 +123,11 @@ class SpeckleFilter:
 
             # Instantaneous coefficient of variation q
             num = 0.5 * grad_sq - (1.0 / 16.0) * (lap**2)
-            den = (1.0 + 0.25 * lap)**2
+            den = (1.0 + 0.25 * lap) ** 2
             q_sq = np.maximum(0.0, num / (den + 1e-8))
 
             # Adaptive speckle scale parameter q0(t)
-            q0_t_sq = (q0 * np.exp(-rho * t))**2
+            q0_t_sq = (q0 * np.exp(-rho * t)) ** 2
             c = 1.0 / (1.0 + (q_sq - q0_t_sq) / (q0_t_sq * (1.0 + q0_t_sq) + 1e-8))
             c = np.clip(c, 0.0, 1.0)
 
@@ -146,6 +147,7 @@ class SpeckleFilter:
 # ==============================================================================
 # 2. CALIPER & MEASUREMENT MARKER INPAINTING
 # ==============================================================================
+
 
 class CaliperInpainter:
     """Detects and inpaints clinical calipers, measurement crosses, tick lines,
@@ -290,6 +292,7 @@ class CaliperInpainter:
 # 3. QUANTITATIVE CLINICAL & IMAGE QUALITY METRICS
 # ==============================================================================
 
+
 class UltrasoundMetrics:
     """Quantitative performance metrics for speckle reduction & edge preservation."""
 
@@ -425,6 +428,7 @@ class UltrasoundMetrics:
 # 4. UNIFIED ENHANCEMENT & PREPROCESSING PIPELINE
 # ==============================================================================
 
+
 class UltrasoundEnhancer:
     """Integrated Preprocessing & Enhancement Engine for Ovarian Ultrasound Analysis.
 
@@ -445,7 +449,7 @@ class UltrasoundEnhancer:
         inpaint_method: str = "telea",
         enable_caliper_removal: bool = True,
         srad_iterations: int = 6,
-        lee_window_size: int = 5,
+        kich_thuoc_cua_so_lee: int = 5,
         lee_noise_var: float = 0.04,
     ):
         self.target_size = target_size
@@ -455,7 +459,7 @@ class UltrasoundEnhancer:
         self.inpainter = CaliperInpainter(inpaint_method=inpaint_method)
         self.speckle_filter = SpeckleFilter()
         self.srad_iterations = srad_iterations
-        self.lee_window_size = lee_window_size
+        self.kich_thuoc_cua_so_lee = kich_thuoc_cua_so_lee
         self.lee_noise_var = lee_noise_var
 
     def letterbox_resize(
@@ -556,7 +560,7 @@ class UltrasoundEnhancer:
         if denoise_mode == "lee":
             denoised_gray = self.speckle_filter.lee_filter(
                 inpainted_gray,
-                kich_thuoc_cua_so=self.lee_window_size,
+                kich_thuoc_cua_so=self.kich_thuoc_cua_so_lee,
                 noise_variance=self.lee_noise_var,
             )
         elif denoise_mode == "srad":
@@ -614,5 +618,174 @@ class UltrasoundEnhancer:
 
 
 # ==============================================================================
-# 5. DEMONSTRATION & BENCHMARK RUNNER
+# 5. ULTRASOUND DOMAIN AUGMENTATION & SIMULATION
 # ==============================================================================
+
+
+class UltrasoundAugmenter:
+    """Acoustic-domain augmentation and physics simulation for ultrasound training and evaluation.
+
+    Provides domain-specific ultrasound transforms:
+    - Multiplicative speckle noise (Rayleigh / Gaussian multiplicative model)
+    - Posterior acoustic shadowing behind dense / calcified structures
+    - Posterior acoustic enhancement behind fluid cysts (through-transmission)
+    - Machine gain and Time Gain Compensation (TGC) variation
+    - Denoising evaluation benchmarking
+    """
+
+    @staticmethod
+    def add_speckle_noise(
+        image: np.ndarray,
+        variance: float = 0.04,
+        seed: int | None = None,
+    ) -> np.ndarray:
+        """Add multiplicative speckle noise characteristic of B-mode ultrasound.
+
+        Model: I_noisy = I + I * eta, where eta ~ N(0, variance).
+        """
+        if variance <= 0.0:
+            return image.copy()
+
+        rng = np.random.default_rng(seed)
+        img_float = image.astype(np.float32)
+        noise = rng.normal(0.0, np.sqrt(variance), size=image.shape).astype(np.float32)
+        noisy = img_float + img_float * noise
+        return np.clip(noisy, 0.0, 255.0).astype(image.dtype)
+
+    @staticmethod
+    def simulate_acoustic_shadow(
+        image: np.ndarray,
+        shadow_x_range: tuple[int, int] | None = None,
+        start_y: int | None = None,
+        attenuation_factor: float = 0.35,
+    ) -> np.ndarray:
+        """Simulate posterior acoustic shadow cone/beam behind dense or calcified structures.
+
+        Args:
+            image: 2D or 3D ultrasound image array.
+            shadow_x_range: (x_min, x_max) column span of the shadow. Defaults to center 25%.
+            start_y: Row where shadow starts. Defaults to 50% height.
+            attenuation_factor: Multiplier for shadow region (0.0 to 1.0, e.g. 0.35 = 65% attenuation).
+        """
+        out = image.copy().astype(np.float32)
+        h, w = image.shape[:2]
+
+        if start_y is None:
+            start_y = h // 2
+        start_y = max(0, min(h - 1, start_y))
+
+        if shadow_x_range is None:
+            x_min = int(w * 0.375)
+            x_max = int(w * 0.625)
+        else:
+            x_min, x_max = shadow_x_range
+            x_min = max(0, min(w - 1, x_min))
+            x_max = max(x_min + 1, min(w, x_max))
+
+        # Create smooth horizontal transition mask to prevent harsh box borders
+        shadow_width = x_max - x_min
+        profile = np.ones(w, dtype=np.float32)
+        inner_mask = np.full(shadow_width, attenuation_factor, dtype=np.float32)
+
+        # Smooth edges if shadow is wide enough
+        if shadow_width >= 8:
+            fade_len = min(6, shadow_width // 4)
+            ramp = np.linspace(1.0, attenuation_factor, fade_len)
+            inner_mask[:fade_len] = ramp
+            inner_mask[-fade_len:] = ramp[::-1]
+
+        profile[x_min:x_max] = inner_mask
+
+        # Apply from start_y downwards with depth gradient
+        for y in range(start_y, h):
+            depth_weight = min(1.0, (y - start_y) / max(1, (h - start_y) * 0.2))
+            row_mult = 1.0 - (1.0 - profile) * depth_weight
+            if out.ndim == 2:
+                out[y, :] *= row_mult
+            else:
+                out[y, :, :] *= row_mult[:, np.newaxis]
+
+        return np.clip(out, 0.0, 255.0).astype(image.dtype)
+
+    @staticmethod
+    def simulate_acoustic_enhancement(
+        image: np.ndarray,
+        enhancement_x_range: tuple[int, int] | None = None,
+        start_y: int | None = None,
+        boost_factor: float = 1.35,
+    ) -> np.ndarray:
+        """Simulate posterior acoustic enhancement (increased through-transmission brightness) behind fluid."""
+        out = image.copy().astype(np.float32)
+        h, w = image.shape[:2]
+
+        if start_y is None:
+            start_y = h // 2
+        start_y = max(0, min(h - 1, start_y))
+
+        if enhancement_x_range is None:
+            x_min = int(w * 0.375)
+            x_max = int(w * 0.625)
+        else:
+            x_min, x_max = enhancement_x_range
+            x_min = max(0, min(w - 1, x_min))
+            x_max = max(x_min + 1, min(w, x_max))
+
+        enh_width = x_max - x_min
+        profile = np.ones(w, dtype=np.float32)
+        inner_mask = np.full(enh_width, boost_factor, dtype=np.float32)
+
+        if enh_width >= 8:
+            fade_len = min(6, enh_width // 4)
+            ramp = np.linspace(1.0, boost_factor, fade_len)
+            inner_mask[:fade_len] = ramp
+            inner_mask[-fade_len:] = ramp[::-1]
+
+        profile[x_min:x_max] = inner_mask
+
+        for y in range(start_y, h):
+            depth_weight = min(1.0, (y - start_y) / max(1, (h - start_y) * 0.2))
+            row_mult = 1.0 + (profile - 1.0) * depth_weight
+            if out.ndim == 2:
+                out[y, :] *= row_mult
+            else:
+                out[y, :, :] *= row_mult[:, np.newaxis]
+
+        return np.clip(out, 0.0, 255.0).astype(image.dtype)
+
+    @staticmethod
+    def simulate_gain_variation(
+        image: np.ndarray,
+        gain_factor: float = 1.15,
+        bias: float = 0.0,
+    ) -> np.ndarray:
+        """Simulate overall B-mode gain or TGC shifts."""
+        img_float = image.astype(np.float32)
+        adjusted = img_float * gain_factor + bias
+        return np.clip(adjusted, 0.0, 255.0).astype(image.dtype)
+
+    @staticmethod
+    def evaluate_denoising_performance(
+        original: np.ndarray,
+        denoised: np.ndarray,
+    ) -> dict[str, float]:
+        """Compute full quantitative image quality & noise reduction benchmarks."""
+        orig_gray = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY) if original.ndim == 3 else original
+        denoised_gray = cv2.cvtColor(denoised, cv2.COLOR_BGR2GRAY) if denoised.ndim == 3 else denoised
+
+        epi = UltrasoundMetrics.compute_edge_preservation_index(orig_gray, denoised_gray)
+        enl_orig = UltrasoundMetrics.compute_equivalent_number_of_looks(orig_gray)
+        enl_denoised = UltrasoundMetrics.compute_equivalent_number_of_looks(denoised_gray)
+        snr_stats = UltrasoundMetrics.compute_snr_gain(orig_gray, denoised_gray)
+        sim_stats = UltrasoundMetrics.compute_psnr_and_ssim(orig_gray, denoised_gray)
+
+        return {
+            "edge_preservation_index": epi,
+            "enl_original": enl_orig,
+            "enl_denoised": enl_denoised,
+            "enl_ratio": round(enl_denoised / (enl_orig + 1e-6), 2),
+            "snr_pre_db": snr_stats["snr_pre_db"],
+            "snr_post_db": snr_stats["snr_post_db"],
+            "snr_gain_db": snr_stats["snr_gain_db"],
+            "psnr_db": sim_stats["psnr_db"],
+            "ssim": sim_stats["ssim"],
+        }

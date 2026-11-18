@@ -1,0 +1,62 @@
+{
+  "model_architecture": "U-Net++ ResNet34 scSE",
+  "task": "follicle_semantic_segmentation",
+  "candidate_only": true,
+  "source_patient_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "cohort": "ai_training\\datasets\\pcos_follicle_segmentation_20261118\\splits",
+  "label_provenance_manifest": "ai_training\\datasets\\pcos_follicle_segmentation_20261118\\splits\\manifest.json",
+  "train_samples": 396,
+  "val_samples": 45,
+  "test_samples": 23,
+  "initialization": "checkpoints\\model_a_follicles_20261116\\model_a_follicles_best.pth",
+  "preprocessing": "grayscale decode, letterbox 512, CLAHE, grayscale normalization mean=0.449 std=0.226",
+  "training_configuration": {
+    "epochs": 3,
+    "batch_size": 4,
+    "gradient_accumulation": 2,
+    "learning_rate": 0.0001,
+    "seed": 42,
+    "device": "cuda",
+    "validation_threshold": 0.4
+  },
+  "code_version": "uncommitted-worktree",
+  "epochs": 3,
+  "best_epoch": 1,
+  "best_val_dice": 0.89714,
+  "test_metrics": {
+    "dice": 0.9063925769018091,
+    "iou": 0.8337538242340088,
+    "precision": 0.9184582907220592,
+    "recall": 0.903171490068021
+  },
+  "total_training_sec": 995.38,
+  "best_checkpoint": "checkpoints\\follicle_segmentation_corrected_20261118\\follicle_semantic_segmentation_unetplusplus_resnet34_best.pth",
+  "checkpoint_sha256": "2bd3cf168085b0dcadf660f07ee79c5c825e3e78a9b8493a6474db8f66a5e7ae",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.0972,
+      "val_loss": 0.12028,
+      "val_dice": 0.89714,
+      "val_iou": 0.8278,
+      "duration_sec": 333.82
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.07791,
+      "val_loss": 0.12552,
+      "val_dice": 0.8886,
+      "val_iou": 0.8151,
+      "duration_sec": 330.75
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.07019,
+      "val_loss": 0.1194,
+      "val_dice": 0.8956,
+      "val_iou": 0.82632,
+      "duration_sec": 330.49
+    }
+  ]
+}

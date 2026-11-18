@@ -25,3 +25,13 @@ Không bao giờ đoán kết quả hoặc bàn giao code chưa được kiểm 
 - **Định danh Bệnh nhân**: Tuyệt đối không sinh Patient ID giả mạo. Phải băm HMAC-SHA256 (`APP_PATIENT_PID_HMAC_SECRET`).
 - **Môi trường**: Chạy trực tiếp trên Windows Localhost (`uv` / Python 3.12 / SQLite WAL). Tuyệt đối không tự ý thêm cấu hình Docker hay container hóa.
 - **Tuân thủ RUO (Research Use Only)**: Tính năng xuất phiếu trả kết quả chính thức (`POST /api/generate-report`) phải bị khóa bằng mã `HTTP 501 Not Implemented` kèm biểu ngữ cảnh báo RUO.
+
+## 4. NGUYÊN TẮC CÔ LẬP CA BỆNH VÀ BẢO MẬT DỮ LIỆU LÂM SÀNG (CASE ISOLATION & ACCESS CONTROL)
+- **Cô lập Ca bệnh giữa các Bác sĩ**:
+  1. Bác sĩ (`DOCTOR` không có quyền `ADMIN`) chỉ được phép xem, rà soát và chỉnh sửa các ca bệnh được chỉ định phụ trách (`study.assignee_id == current_user.id`). Màn hình Danh sách ca (`#cases` / Worklist) là danh sách ca làm việc cá nhân (My Assigned Cases), bắt buộc áp dụng bộ lọc này cho danh sách, tìm kiếm và bộ đếm dashboard. Ca chưa phân công (`assignee_id is None`) bị loại trừ khỏi phạm vi hiển thị thông thường của Bác sĩ để tránh nhầm lẫn lâm sàng; chỉ hiển thị trong giao diện điều phối của Quản trị viên.
+  2. Bác sĩ tuyệt đối không được phép xem hồ sơ, hình ảnh, kết quả AI hay rà soát ca bệnh của bác sĩ khác. Mọi nỗ lực truy cập chéo ca của bác sĩ khác phải bị từ chối bằng mã `HTTP 404` (để bảo vệ quyền riêng tư và tránh rò rỉ mã ca) kèm nhật ký kiểm toán WORM `CLINICAL_CASE_ACCESS_DENIED`.
+- **Quyền hạn của Quản trị viên (`ADMIN`) đối với Ca bệnh**:
+  1. Quản trị viên (`ADMIN`) có thẩm quyền điều phối, phân công hoặc chuyển giao ca bệnh cho các bác sĩ trong cùng cơ sở y tế.
+  2. Để xem chi tiết hồ sơ lâm sàng, hình ảnh siêu âm và kết quả của mọi bác sĩ nhằm phục vụ giám sát chuyên môn/hội chẩn, Quản trị viên bắt buộc phải có vai trò Bác sĩ chuyên môn (Dual-role: `ADMIN` + `DOCTOR`).
+     Tài khoản hai vai trò được xem toàn bộ ca trong cùng cơ sở y tế, bao gồm ca chưa phân công, để điều phối, hội chẩn và kiểm toán chất lượng.
+  3. Quản trị viên thuần túy (IT Admin không có vai trò `DOCTOR`) chỉ được xem dữ liệu tóm tắt phục vụ thống kê, báo cáo quản trị và điều phối phân công; không mở xem trực tiếp hình ảnh siêu âm hay hồ sơ lâm sàng chi tiết (`HTTP 403 Forbidden`).

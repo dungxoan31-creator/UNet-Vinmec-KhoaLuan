@@ -18,11 +18,16 @@ def is_port_in_use(port: int = 8000, host: str = "127.0.0.1") -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def wait_for_server(url: str = "http://127.0.0.1:8000/api/system/capabilities", max_wait: float = 20.0) -> bool:
+def wait_for_server(url: str = "http://127.0.0.1:8000/api/system/capabilities", max_wait: float | None = None) -> bool:
+    if max_wait is None:
+        try:
+            max_wait = float(os.environ.get("APP_SERVER_STARTUP_TIMEOUT", "90.0"))
+        except (ValueError, TypeError):
+            max_wait = 90.0
     start_time = time.time()
     while time.time() - start_time < max_wait:
         try:
-            with urllib.request.urlopen(url, timeout=1.0) as resp:
+            with urllib.request.urlopen(url, timeout=2.0) as resp:
                 if resp.status == 200:
                     return True
         except Exception:
@@ -51,7 +56,7 @@ def main():
             close_fds=True,
         )
 
-        ready = wait_for_server(f"{target_url}/api/system/capabilities", max_wait=20.0)
+        ready = wait_for_server(f"{target_url}/api/system/capabilities")
         if not ready:
             print("[Launcher] May chu can them thoi gian khoi dong...")
 

@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
-from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8
+from backend.core.vinmec_labels import DANH_SACH_LOP_VINMEC_8
 from backend.services.diagnostic_engine import LESION_VI_MAP
 from backend.services.image_classifier import ResearchImageClassifier, image_classifier
 
@@ -20,7 +20,7 @@ class DiseaseClassifierService:
         # Reuse one bounded CPU model across API and CLI calls. The device argument
         # remains accepted for older callers; classification does not compete for VRAM.
         self.classifier = image_classifier if checkpoint_path is None else ResearchImageClassifier(checkpoint_path)
-        self.class_names = list(DANH_SACH_LOP_MMOTU_8)
+        self.class_names = list(DANH_SACH_LOP_VINMEC_8)
         self.device = "cpu"
 
     @property
@@ -28,30 +28,43 @@ class DiseaseClassifierService:
         return self.classifier.model is not None
 
     def predict_disease(self, image, mask=None, khoang_cach_diem_anh_mm=None):
-        if (not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8
-                or image.ndim not in (2, 3)
-                or (image.ndim == 3 and image.shape[2] not in (1, 3, 4))
-                or min(image.shape[:2]) < 8):
+        if (
+            not isinstance(image, np.ndarray)
+            or image.size == 0
+            or image.dtype != np.uint8
+            or image.ndim not in (2, 3)
+            or (image.ndim == 3 and image.shape[2] not in (1, 3, 4))
+            or min(image.shape[:2]) < 8
+        ):
             raise ValueError("Hợp lệ: Cần ảnh uint8 không rỗng, ít nhất 8×8 pixel.")
         if image.ndim == 3 and image.shape[2] == 1:
             image = image[:, :, 0]
 
         danh_sach_phep_do = {
-            "lesion_detected": False, "area_px": 0,
-            "equivalent_diameter_px": 0.0, "equivalent_diameter_mm": None,
-            "max_diameter_mm": None, "area_cm2": None,
+            "lesion_detected": False,
+            "area_px": 0,
+            "equivalent_diameter_px": 0.0,
+            "equivalent_diameter_mm": None,
+            "max_diameter_mm": None,
+            "area_cm2": None,
             "coordinate_space": "decoded-source-image",
             "measurement_method": "foreground_area_and_min_area_rectangle",
         }
         if mask is not None:
-            if (not isinstance(mask, np.ndarray) or mask.ndim != 2
-                    or mask.shape != image.shape[:2] or not np.isfinite(mask).all()):
+            if (
+                not isinstance(mask, np.ndarray)
+                or mask.ndim != 2
+                or mask.shape != image.shape[:2]
+                or not np.isfinite(mask).all()
+            ):
                 raise ValueError("Mask must be finite, 2D and match decoded source image dimensions.")
             binary = (mask > 0).astype(np.uint8)
             area = int(binary.sum())
             spacing = chuan_hoa_khoang_cach_diem_anh(khoang_cach_diem_anh_mm)
             equivalent = float(np.sqrt(4 * area / np.pi))
-            danh_sach_phep_do.update(lesion_detected=area > 0, area_px=area, equivalent_diameter_px=round(equivalent, 2))
+            danh_sach_phep_do.update(
+                lesion_detected=area > 0, area_px=area, equivalent_diameter_px=round(equivalent, 2)
+            )
             if spacing is not None and area > 0:
                 contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 dominant = max(contours, key=cv2.contourArea)
@@ -71,9 +84,8 @@ class DiseaseClassifierService:
             "confidence": ranked[0][1] if ranked else 0.0,
             "top3": [(key, LESION_VI_MAP.get(key, key), value) for key, value in ranked[:3]],
             "abstain": result["status"] != "PREDICTED",
-            "abstain_reason": result.get("reason") or (
-                "LOW_CONFIDENCE_OR_MARGIN" if result["status"] == "ABSTAIN" else None
-            ),
+            "abstain_reason": result.get("reason")
+            or ("LOW_CONFIDENCE_OR_MARGIN" if result["status"] == "ABSTAIN" else None),
             "pathology_category": None,
             "is_malignant_suspected": None,
             "mask_measurements": danh_sach_phep_do,

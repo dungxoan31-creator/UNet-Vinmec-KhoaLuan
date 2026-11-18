@@ -41,7 +41,9 @@ def _engine_moi(tmp_path):
     return engine
 
 
-def _them_nguoi_dung(engine, *, ma_nguoi_dung, username, email, roles, ma_co_so=None, quan_tri_vien_toan_cuc=False, doi_tuong_google=None):
+def _them_nguoi_dung(
+    engine, *, ma_nguoi_dung, username, email, roles, ma_co_so=None, quan_tri_vien_toan_cuc=False, doi_tuong_google=None
+):
     with Session(engine) as db:
         db.add(
             UserModel(
@@ -109,6 +111,26 @@ def provisioning_client(tmp_path, monkeypatch):
     engine.dispose()
 
 
+@pytest.mark.parametrize("path", ["/api/auth/users", "/api/auth/current-user"])
+def test_profiles_serialize_nullable_workplace_fields(provisioning_client, path):
+    fixture = provisioning_client
+    fields = ("department", "title", "hospital", "avatar")
+    with Session(fixture["engine"]) as db:
+        db.query(UserModel).filter_by(id=fixture["doctor_id"]).update({field: None for field in fields})
+        db.commit()
+
+    headers = fixture["admin_headers"] if path.endswith("/users") else fixture["doctor_headers"]
+    response = fixture["client"].get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    profiles = response.json() if path.endswith("/users") else [response.json()]
+    doctor = next(profile for profile in profiles if profile["id"] == fixture["doctor_id"])
+    assert all(doctor[field] == "" for field in fields)
+    assert doctor["roles"] == ["DOCTOR"]
+    with Session(fixture["engine"]) as db:
+        doctor_row = db.get(UserModel, fixture["doctor_id"])
+        assert all(getattr(doctor_row, field) is None for field in fields)
+
+
 def test_configured_admin_bootstrap_sets_only_both_global_roles(tmp_path):
     engine = _engine_moi(tmp_path)
     try:
@@ -148,6 +170,23 @@ def test_bootstrap_refuses_to_demote_another_admin(tmp_path):
         with Session(engine) as db:
             assert db.query(UserModel).count() == 1
             assert db.query(UserRoleGrantModel).filter_by(role="ADMIN").count() == 1
+    finally:
+        engine.dispose()
+
+
+def test_bootstrap_preserves_configured_admin_workplace(tmp_path):
+    engine = _engine_moi(tmp_path)
+    try:
+        bootstrap = importlib.import_module("backend.services.user_roles").bootstrap_configured_admin
+        with Session(engine) as db:
+            admin = bootstrap(db, "admin@example.test")
+            admin.facility_id = "FAC-DEFAULT-TEST"
+            db.commit()
+            admin = bootstrap(db, "admin@example.test")
+            db.commit()
+            assert admin.facility_id == "FAC-DEFAULT-TEST"
+            assert admin.is_global_admin is True
+            assert admin.roles == ["ADMIN", "DOCTOR"]
     finally:
         engine.dispose()
 

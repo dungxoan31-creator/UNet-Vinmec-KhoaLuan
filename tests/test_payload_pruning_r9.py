@@ -91,7 +91,7 @@ def test_inference_engine_allows_omitting_overlay_base64():
     """When generate_overlay=False, run_inference returns overlay_base64=None and skips PNG render."""
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.5)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     padded_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -112,7 +112,7 @@ def test_inference_engine_skips_generate_overlay_call(monkeypatch):
     """Verify sinh_base64_lop_phu is not called when generate_overlay=False."""
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.5)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     mock_overlay = MagicMock()
     monkeypatch.setattr(engine, "sinh_base64_lop_phu", mock_overlay)
@@ -136,7 +136,7 @@ def test_inference_engine_defaults_to_omitting_overlay():
     """Verify default behavior: generate_overlay defaults to False when unspecified."""
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.5)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     padded_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -177,9 +177,7 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
     duong_dan_anh = synthetic_fixture_image()
-    db_engine = create_engine(
-        f"sqlite:///{tmp_path / 'r9_test.db'}", connect_args={"check_same_thread": False}
-    )
+    db_engine = create_engine(f"sqlite:///{tmp_path / 'r9_test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(db_engine)
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()

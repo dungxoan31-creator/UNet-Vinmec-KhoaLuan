@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../frontend/app/state.js";
-import { protectedImage, request, uploadFile } from "../frontend/app/api.js";
+import { protectedImage, request, taiLenTep } from "../frontend/app/api.js";
 
 test("late response from an older cookie session is discarded even for the same user", async () => {
   const oldFetch = globalThis.fetch;
@@ -190,7 +190,7 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
   globalThis.document = { cookie: "ova_csrf_token=upload-csrf-token" };
   try {
     const controller = new AbortController();
-    const resultPromise = uploadFile(
+    const resultPromise = taiLenTep(
       new Blob(["synthetic-ultrasound-bytes"], { type: "image/png" }),
       "synthetic-study",
       "L",
@@ -212,7 +212,7 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
     xhr.onload();
     assert.deepEqual(await resultPromise, { image_id: "synthetic-image" });
 
-    const timeoutPromise = uploadFile(
+    const timeoutPromise = taiLenTep(
       new Blob(["synthetic-ultrasound-bytes"], { type: "image/png" }),
       "synthetic-study",
       "L",
@@ -230,7 +230,7 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
 
     const cancelled = new AbortController();
     cancelled.abort();
-    const cancelledPromise = uploadFile(
+    const cancelledPromise = taiLenTep(
       new Blob(["synthetic-ultrasound-bytes"], { type: "image/png" }),
       "synthetic-study",
       "L",
@@ -242,5 +242,25 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
   } finally {
     globalThis.XMLHttpRequest = oldXhr;
     globalThis.document = oldDocument;
+  }
+});
+
+test("a server 404 explains what is missing; only an absent route reads as unavailable", async () => {
+  const oldFetch = globalThis.fetch;
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
+  state.user = { id: "doctor-a" };
+  try {
+    globalThis.fetch = async () => Response.json({ detail: "Không tìm thấy ca khám." }, { status: 404 });
+    await assert.rejects(request("/api/cases/missing"),
+      error => error.status === 404 && error.message === "Không tìm thấy ca khám.");
+    globalThis.fetch = async () => Response.json({ detail: "Not Found" }, { status: 404 });
+    await assert.rejects(request("/api/no-such-route"),
+      error => error.status === 404 && /chưa khả dụng trên máy chủ/.test(error.message));
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldNavigator) Object.defineProperty(globalThis, "navigator", oldNavigator);
+    else delete globalThis.navigator;
+    state.user = null;
   }
 });

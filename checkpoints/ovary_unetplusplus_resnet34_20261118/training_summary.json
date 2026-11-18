@@ -1,0 +1,62 @@
+{
+  "model_architecture": "U-Net++ ResNet34 scSE",
+  "task": "ovary_anatomical_segmentation",
+  "candidate_only": true,
+  "source_patient_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "cohort": "ai_training\\datasets\\pcos_ovary_segmentation_20261118",
+  "label_provenance_manifest": "ai_training\\datasets\\pcos_ovary_segmentation_20261118\\manifest.json",
+  "train_samples": 390,
+  "val_samples": 45,
+  "test_samples": 23,
+  "initialization": "ImageNet-pretrained encoder",
+  "preprocessing": "grayscale decode, letterbox 512, CLAHE, grayscale normalization mean=0.449 std=0.226",
+  "training_configuration": {
+    "epochs": 3,
+    "batch_size": 4,
+    "gradient_accumulation": 2,
+    "learning_rate": 0.0001,
+    "seed": 42,
+    "device": "cuda",
+    "validation_threshold": 0.4
+  },
+  "code_version": "uncommitted-worktree",
+  "epochs": 3,
+  "best_epoch": 3,
+  "best_val_dice": 0.9891,
+  "test_metrics": {
+    "dice": 0.9886925375979879,
+    "iou": 0.9777290639669999,
+    "precision": 0.9862341906713403,
+    "recall": 0.9913217606751815
+  },
+  "total_training_sec": 1249.67,
+  "best_checkpoint": "checkpoints\\ovary_unetplusplus_resnet34_20261118\\ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth",
+  "checkpoint_sha256": "cff9281c0a09fdd4449309ad88fc12b01566ddff3c2f346c30dcc911640edcc2",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.44294,
+      "val_loss": 0.31711,
+      "val_dice": 0.98533,
+      "val_iou": 0.97119,
+      "duration_sec": 356.2
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.29092,
+      "val_loss": 0.25725,
+      "val_dice": 0.9884,
+      "val_iou": 0.97718,
+      "duration_sec": 407.18
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.25379,
+      "val_loss": 0.2434,
+      "val_dice": 0.9891,
+      "val_iou": 0.97851,
+      "duration_sec": 485.33
+    }
+  ]
+}

@@ -14,7 +14,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.db.database import CaseLeaseModel, StudyModel, UserModel
-from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
+from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
 
 GIAY_QUYEN_GIU = 45
 _DANH_SACH_TRANG_THAI_CUOI_CUNG = {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"}
@@ -153,7 +153,12 @@ def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
     if not study:
         _abort_transaction(db, "validate")
         raise HTTPException(status_code=404, detail="Case not found.")
-    yeu_cau_truy_cap_doc_ca_benh(db, user, study)
+    require_case_edit_access(db, user, study)
+    # Check scope before locking, then revalidate under the same study lock used
+    # by reassignment. All clinical writes lock study then lease in that order.
+    khoa_ca_benh_de_ghi(db, study_id)
+    db.refresh(study)
+    require_case_edit_access(db, user, study)
     if advance_revision and expected_revision is None:
         _abort_transaction(db, "revision")
         raise HTTPException(status_code=422, detail="An expected review revision is required.")
@@ -195,9 +200,7 @@ def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
 def khoa_ca_benh_de_ghi(db: Session, ma_ca_chup: str) -> None:
     """Take the Study-row write lock shared by lease acquisition and first upload."""
     result = db.execute(
-        update(StudyModel)
-        .where(StudyModel.id == ma_ca_chup)
-        .values(review_revision=StudyModel.review_revision)
+        update(StudyModel).where(StudyModel.id == ma_ca_chup).values(review_revision=StudyModel.review_revision)
     )
     if result.rowcount != 1:
         _abort_transaction(db, "lock")
@@ -242,7 +245,7 @@ def verify_active_case_lease_readonly(
         study = read_db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).first()
         if not study:
             raise HTTPException(status_code=404, detail="Case not found.")
-        yeu_cau_truy_cap_doc_ca_benh(read_db, user, study)
+        require_case_edit_access(read_db, user, study)
         if (study.status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
             raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
@@ -273,7 +276,7 @@ def chiem_giu_quyen_giu_ca_benh(
     study = db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).first()
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
-    yeu_cau_truy_cap_doc_ca_benh(db, user, study)
+    require_case_edit_access(db, user, study)
     if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
     expected_review_revision = study.review_revision or 0
@@ -285,15 +288,10 @@ def chiem_giu_quyen_giu_ca_benh(
         try:
             if not token_quyen_giu:
                 khoa_ca_benh_de_ghi(db, ma_ca_chup)
-                study = (
-                    db.query(StudyModel)
-                    .filter(StudyModel.id == ma_ca_chup)
-                    .populate_existing()
-                    .first()
-                )
+                study = db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).populate_existing().first()
                 if not study:
                     raise HTTPException(status_code=404, detail="Case not found.")
-                yeu_cau_truy_cap_doc_ca_benh(db, user, study)
+                require_case_edit_access(db, user, study)
                 if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
                     raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
                 expected_review_revision = study.review_revision or 0
@@ -314,12 +312,7 @@ def chiem_giu_quyen_giu_ca_benh(
                     .values(expires_at=expires_at)
                 )
                 if renewed.rowcount == 1:
-                    study = (
-                        db.query(StudyModel)
-                        .filter(StudyModel.id == ma_ca_chup)
-                        .populate_existing()
-                        .first()
-                    )
+                    study = db.query(StudyModel).filter(StudyModel.id == ma_ca_chup).populate_existing().first()
                     if study is None:
                         _abort_transaction(db, "revision")
                         raise HTTPException(status_code=404, detail="Case not found.")
@@ -432,9 +425,7 @@ def giai_phong_quyen_giu_ca_benh(
             return {"released": released}
         except OperationalError as exc:
             bind, rollback_error_type = _abort_transaction(db, "release")
-            is_released = _verify_lease_absent(
-                bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu
-            )
+            is_released = _verify_lease_absent(bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu)
             if is_released is True:
                 logger.critical(
                     "Lease release commit raised after the requested lease was removed; returning verified result.",
@@ -455,9 +446,7 @@ def giai_phong_quyen_giu_ca_benh(
             raise HTTPException(status_code=503, detail="Lease storage is busy; retry shortly.") from exc
         except Exception:
             bind, rollback_error_type = _abort_transaction(db, "release")
-            is_released = _verify_lease_absent(
-                bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu
-            )
+            is_released = _verify_lease_absent(bind, ma_ca_chup, ma_nguoi_dung, page_instance_id, token_quyen_giu)
             if is_released is True:
                 logger.critical(
                     "Lease release commit raised after the requested lease was removed; returning verified result.",
@@ -473,3 +462,8 @@ def giai_phong_quyen_giu_ca_benh(
                     },
                 )
             raise
+
+
+def thu_hoi_moi_quyen_giu_ca_benh(db: Session, ma_ca_chup: str) -> None:
+    """Revoke all active editing leases on a case upon locking."""
+    db.execute(delete(CaseLeaseModel).where(CaseLeaseModel.study_id == ma_ca_chup))

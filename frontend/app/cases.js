@@ -1,4 +1,4 @@
-import { state, activeContext, contextLabel, restoreDraft } from "./state.js";
+import { state, activeContext, restoreDraft, hasRole } from "./state.js";
 import { request } from "./api.js";
 
 import { decode } from "./coordinates.js";
@@ -17,13 +17,13 @@ import {
   download,
   field,
 } from "./ui.js";
-import { statusLabels } from "./i18n.js";
-import { patientRecordLabel, researchIdentifierLabel } from "./patient-labels.js";
-function normalizeCase(c) {
+import { danhSachNhanTrangThai } from "./i18n.js";
+import { nhanBanGhiBenhNhan, researchIdentifierLabel } from "./patient-labels.js";
+function chuanHoaCaBenh(c) {
   return {
     ...c,
     study_id: c.study_id || c.id,
-    study_code: c.study_code || c.id,
+
     images: Array.isArray(c.images)
       ? c.images.map((anh) => ({
           ...anh,
@@ -35,7 +35,7 @@ function normalizeCase(c) {
   };
 }
 
-export async function getCasesPage(
+export async function layTrangCaBenh(
   params = {},
   { signal, limit = 10, offset = 0, sort = "created_at", direction = "desc" } = {},
 ) {
@@ -44,6 +44,7 @@ export async function getCasesPage(
     body: {
       search: params.search || params.q || null,
       patient_id: params.patient_id || null,
+      ...(params.patient_directory_id ? { patient_directory_id: params.patient_directory_id } : {}),
       status: params.status && params.status !== "ALL" ? params.status : null,
       statuses: params.statuses || null,
       date: params.date || null,
@@ -61,17 +62,19 @@ export async function getCasesPage(
     raw.items.length > limit
   )
     throw Error("Danh sách ca trả về không đúng hợp đồng phân trang.");
-  return { items: raw.items.map(normalizeCase), total: raw.total };
+  return { items: raw.items.map(chuanHoaCaBenh), total: raw.total };
 }
 
-export async function getCases(params = {}, options = {}) {
+export const getCasesPage = layTrangCaBenh;
+
+export async function layDanhSachCaBenh(params = {}, options = {}) {
   if (state.capabilities?.case_workflow === false) {
     const raw = await request("/api/cases", options);
     const list = Array.isArray(raw) ? raw : (raw?.items || []);
     return list.map((c) => ({
       ...c,
       study_id: c.study_id || c.id,
-      study_code: c.study_code || c.id,
+
       owner_id: c.owner_id || null,
       images: Array.isArray(c.images)
         ? c.images.map((anh) => ({ ...anh, laterality: anh.laterality || null }))
@@ -82,20 +85,15 @@ export async function getCases(params = {}, options = {}) {
   return page.items;
 }
 
-export async function getCase(id) {
+export async function layCaBenh(id) {
   const c = await request(
     (state.capabilities.case_workflow === true
       ? "/api/workspace/cases/"
       : "/api/cases/") + encodeURIComponent(id),
   );
-  const correctionDrafts = new Map(
-    (c.correction_draft?.images || []).map((row) => [row.image_id, row]),
-  );
   for (const anh of c.images) {
-    const correctionDraft = correctionDrafts.get(anh.image_id);
     anh.mask = decode(
-      correctionDraft?.verified_mask_rle ||
-        anh.review?.verified_mask_rle ||
+      anh.review?.verified_mask_rle ||
         anh.prediction?.rle_mask || {
           shape: [512, 512],
           first_val: 0,
@@ -109,33 +107,39 @@ export async function getCase(id) {
         counts: [262144],
       },
     );
-    anh.notes = correctionDraft?.notes ?? anh.review?.clinical_notes ?? "";
-    anh.morphology = correctionDraft?.morphology ?? anh.review?.lesion_type ?? "";
+    anh.notes = anh.review?.clinical_notes ?? "";
+    anh.morphology = anh.review?.lesion_type ?? "";
     anh.morphologyDesc = anh.review?.morphology_description || anh.review?.hitl_feedback?.morphologyDesc || "";
     anh.orads = anh.review?.orads || anh.review?.orads_score || anh.review?.hitl_feedback?.orads || "";
+    anh.manualReview = anh.review?.result_source === "MANUAL" || !anh.prediction?.prediction_id;
+    anh.disposition = anh.review?.disposition || "INCLUDED";
+    anh.exclusionReason = anh.review?.exclusion_reason || "";
+    anh.manualCalipers = anh.review?.hitl_feedback?.manual_calipers || [];
     anh.history = [];
     anh.redo = [];
   }
   return c;
 }
-let caseRequest = 0;
-export async function openCase(id) {
+let yeuCauCaBenh = 0;
+export async function moCaBenh(id) {
   const identity = state.user?.id;
-  const requestId = ++caseRequest;
-  const c = await getCase(id);
-  if (requestId !== caseRequest || identity !== state.user?.id)
+  const requestId = ++yeuCauCaBenh;
+  const c = await layCaBenh(id);
+  if (requestId !== yeuCauCaBenh || identity !== state.user?.id)
     throw new DOMException("Đã chuyển ca hoặc phiên", "AbortError");
   state.case = c;
   state.dirty = restoreDraft(c);
   state.side = "L";
   return c;
 }
-export function caseTable(rows, { select = false } = {}) {
+export function bangCaBenh(rows, { select = false } = {}) {
   if (!rows.length)
-    return empty("Không có ca phù hợp", "Thử thay đổi bộ lọc hoặc tạo ca mới.");
-  return `<div class="table-wrap"><table><thead><tr>${select ? '<th><input id="selectAll" type="checkbox" aria-label="Chọn tất cả ca trên trang"></th>' : ""}<th>Mã ca</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khảo sát</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr>${select ? `<td><input type="checkbox" class="case-select" value="${esc(c.study_id)}" aria-label="Chọn ${esc(c.study_code)}"></td>` : ""}<td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.study_code || c.study_id)}</strong></a><small>${esc(patientRecordLabel(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.status)}</td><td>${esc(c.study_date)}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`).join("")}</tbody></table></div>`;
+    return empty("Không có ca phù hợp", hasRole("DOCTOR") && !hasRole("ADMIN")
+      ? "Hiện tại bạn chưa được phân công ca bệnh nào. Vui lòng liên hệ Trưởng khoa/Quản trị viên điều phối hoặc tạo ca mới."
+      : "Thử thay đổi bộ lọc hoặc tạo ca mới.");
+  return `<div class="table-wrap"><table><thead><tr>${select ? '<th><input id="selectAll" type="checkbox" aria-label="Chọn tất cả ca trên trang"></th>' : ""}<th>Mã Visit</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khám</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr>${select ? `<td><input type="checkbox" class="case-select" value="${esc(c.study_id)}" aria-label="Chọn ${esc(c.visit_no || "Chưa cấp")}"></td>` : ""}<td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a><small>${esc(nhanBanGhiBenhNhan(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.status)}</td><td>${esc(c.study_date)}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a></td></tr>`).join("")}</tbody></table></div>`;
 }
-export async function renderCases(root) {
+export async function hienThiDanhSachCaBenh(root) {
   return (await import("./worklist.js")).renderWorklist(root);
 }
 
@@ -165,7 +169,9 @@ export async function renderDashboard(root) {
   root.innerHTML =
     pageHead(
       "Tổng quan",
-      `Đang làm việc: ${contextLabel() || "Chưa có ngữ cảnh"} · ${state.user.department || "Đơn vị công tác"}`,
+      isAdmin && state.user?.is_global_admin === true
+        ? "Theo dõi hoạt động tại tất cả cơ sở y tế."
+        : "",
       `${isDoctor ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : ""}${isAdmin ? '<a class="btn primary" href="#admin/reports">Báo cáo Quản trị</a>' : ""}`,
     ) + `<div id="dashData">${loading()}</div>`;
   try {
@@ -181,7 +187,7 @@ export async function renderDashboard(root) {
         summary: summaryResult.status === "rejected" ? summaryResult.reason?.message : "",
       };
       $("#dashData").innerHTML =
-        `${adminDashboardMetricsMarkup(summary, health, errors)}<div class="grid-2"><section class="panel"><div class="panel-head"><h2>Trung tâm Báo cáo Quản trị</h2></div><div class="panel-body"><p>Xem số liệu vận hành tổng hợp về năng suất, phân bố O-RADS, kiểm chuẩn IQA và thời gian quy trình.</p><div class="actions" style="margin-top:12px;"><a class="btn primary" href="#admin/reports">Mở Báo cáo Quản trị</a></div></div></section><section class="panel"><div class="panel-head"><h2>Quản trị Vận hành & Phân quyền</h2></div><div class="panel-body"><p>Quản lý tài khoản, cơ sở, danh mục mô hình và nhật ký hoạt động.</p><div class="actions" style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;"><a class="btn" href="#admin/users">Người dùng</a><a class="btn" href="#admin/models">Mô hình AI</a><a class="btn" href="#admin/audit">Nhật ký hoạt động</a></div></div></section></div>`;
+        `${adminDashboardMetricsMarkup(summary, health, errors)}<div class="grid-2"><section class="panel"><div class="panel-head"><h2>Trung tâm Báo cáo Quản trị</h2></div><div class="panel-body"><p>Xem số liệu vận hành tổng hợp về năng suất, phân bố O-RADS, kiểm chuẩn IQA và thời gian quy trình.</p><div class="actions" style="margin-top:12px;"><a class="btn primary" href="#admin/reports">Mở Báo cáo Quản trị</a></div></div></section><section class="panel"><div class="panel-head"><h2>Quản trị Vận hành & Phân quyền</h2></div><div class="panel-body"><p>Quản lý tài khoản, cơ sở và nhật ký hoạt động.</p><div class="actions" style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;"><a class="btn" href="#admin/facilities">Cơ sở y tế</a><a class="btn" href="#admin/users">Người dùng</a><a class="btn" href="#admin/audit">Nhật ký hoạt động</a></div></div></section></div>`;
       ["retry-summary", "retry-health"].forEach((action) => {
         const retry = $(`[data-action=${action}]`);
         if (retry) retry.onclick = () => renderDashboard(root);
@@ -205,9 +211,9 @@ export async function renderDashboard(root) {
       [
         "Ca hôm nay",
         counts.today,
-        "Theo ngày khảo sát",
+        "Theo ngày khám",
       ],
-      ["Đang rà soát", counts.pending, "Cần tiếp tục xử lý"],
+      ["Chưa hoàn tất rà soát", counts.pending, "Chờ phân đoạn, chờ hoặc đang rà soát"],
     ]
       .map(
         (m) =>
@@ -215,7 +221,7 @@ export async function renderDashboard(root) {
       )
       .join(
         "",
-      )}</div><div class="two-col"><section class="panel"><div class="panel-head"><h2>Tiếp tục công việc</h2><a href="#cases">Xem tất cả</a></div>${caseTable(items.slice(0, 5))}</section><section class="panel"><div class="panel-head"><h2>Quy trình rà soát</h2></div><div class="panel-body"><ol class="timeline"><li><strong>Hai ảnh, hai bên</strong><small>Kiểm tra rõ nhãn Trái / Phải.</small></li><li><strong>Quan sát trước khi xác nhận</strong><small>Đối chiếu đường biên với ảnh gốc.</small></li><li><strong>Kiểm tra hiệu chuẩn</strong><small>Thiếu spacing chỉ hiển thị pixel.</small></li><li><strong>Lưu kết quả đánh giá</strong><small>Lưu vết thao tác và xác nhận của bác sĩ.</small></li></ol></div></section></div>`;
+      )}</div><div class="two-col"><section class="panel"><div class="panel-head"><h2>Tiếp tục công việc</h2><a href="#cases">Xem tất cả</a></div>${bangCaBenh(items.slice(0, 5))}</section><section class="panel"><div class="panel-head"><h2>Quy trình rà soát</h2></div><div class="panel-body"><ol class="timeline"><li><strong>Hai ảnh, hai bên</strong><small>Kiểm tra rõ nhãn Trái / Phải.</small></li><li><strong>Quan sát trước khi xác nhận</strong><small>Đối chiếu đường biên với ảnh gốc.</small></li><li><strong>Kiểm tra hiệu chuẩn</strong><small>Thiếu spacing chỉ hiển thị pixel.</small></li><li><strong>Lưu kết quả đánh giá</strong><small>Lưu vết thao tác và xác nhận của bác sĩ.</small></li></ol></div></section></div>`;
   } catch (e) {
     $("#dashData").innerHTML = errorBox(e.message);
     $("[data-action=retry]").onclick = () => renderDashboard(root);
@@ -224,20 +230,24 @@ export async function renderDashboard(root) {
 export async function renderCaseDetail(root, id) {
   root.innerHTML = loading();
   try {
-    const c = await openCase(id);
+    const c = await moCaBenh(id);
     const patientSummary = c.patient_name
       ? `Hồ sơ tại cơ sở: ${c.patient_name} · ${researchIdentifierLabel(c.patient_id)}`
       : researchIdentifierLabel(c.patient_id);
     root.innerHTML =
-      `<div class="breadcrumb"><a href="#cases">Danh sách ca</a> / ${esc(c.study_code || c.study_id)}</div>` +
+      `<div class="breadcrumb"><a href="#cases">Danh sách ca</a> / ${esc(c.visit_no || "Chưa cấp")}</div>` +
       pageHead(
-        c.study_code || c.study_id,
-        `${patientSummary} · Visit No ${c.visit_no || "Chưa cấp"}`,
+        c.visit_no || "Chưa cấp",
+        patientSummary,
         `<a class="btn" href="#report/${id}">Phiếu kết quả</a><a class="btn primary" href="#viewer/${id}">Mở workstation</a>`,
       ) +
-      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Thông tin khảo sát</h2>${badge(c.status)}</div><div class="panel-body"><div class="grid-2"><div><p class="muted">Hồ sơ tại cơ sở</p><h2>${esc(c.patient_name || "Không gắn hồ sơ")}</h2></div><div><p class="muted">Mã nghiên cứu (giả danh)</p><h2>${esc(c.patient_id || "Chưa cấp")}</h2></div><div><p class="muted">Ngày khảo sát</p><h2>${esc(c.study_date)}</h2></div><div><p class="muted">Tuổi đã ghi nhận</p><h2>${esc(c.patient_age || "Chưa ghi nhận")}</h2></div></div><p>${esc(c.clinical_indication || "Chưa ghi nhận lý do")}</p><p>Phiên bản ${c.review_revision ?? 0}</p>${c.reason ? `<div class="banner warning">${esc(c.reason)}</div>` : ""}</div></section><section class="panel"><div class="panel-head"><h2>Dòng thời gian</h2></div><div class="panel-body"><ol class="timeline">${(c.timeline || []).map((t) => `<li><strong>${esc(t.action)}</strong><small>${esc(t.actor)} · ${esc(t.at)}</small><p>${esc(t.reason)}</p></li>`).join("") || "<li>Máy chủ chưa cung cấp lịch sử trạng thái.</li>"}</ol></div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử phiên bản và bản bổ sung</h2></div><div class="panel-body">${(c.versions || []).map((v) => `<p>Phiên bản ${v.version} · Bản lưu trước bổ sung · ${v.images.length} ảnh</p>`).join("") || empty("Chưa có bản bổ sung", "Phiên bản cũ được giữ khi tạo bản bổ sung sau khóa.")}</div></section>`;
+      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Thông tin khám</h2>${badge(c.status)}</div><div class="panel-body"><div class="grid-2"><div><p class="muted">Hồ sơ tại cơ sở</p><h2>${esc(c.patient_name || "Không gắn hồ sơ")}</h2></div><div><p class="muted">Mã nghiên cứu (giả danh)</p><h2>${esc(c.patient_id || "Chưa cấp")}</h2></div><div><p class="muted">Ngày khám</p><h2>${esc(c.study_date)}</h2></div><div><p class="muted">Tuổi đã ghi nhận</p><h2>${esc(c.patient_age || "Chưa ghi nhận")}</h2></div><div><p class="muted">Tình trạng mãn kinh</p><h2>${esc({ PRE: "Tiền mãn kinh", POST: "Sau mãn kinh" }[c.menopausal_status] || "Chưa rõ")}</h2></div></div><p>${esc(c.clinical_indication || "Chưa ghi nhận lý do")}</p><p>Phiên bản ${c.review_revision ?? 0}</p>${c.reason ? `<div class="banner warning">${esc(c.reason)}</div>` : ""}</div></section><section class="panel"><div class="panel-head"><h2>Dòng thời gian</h2></div><div class="panel-body"><ol class="timeline">${(c.timeline || []).map((t) => `<li><strong>${esc(t.action)}</strong><small>${esc(t.actor)} · ${esc(t.at)}</small><p>${esc(t.reason)}</p></li>`).join("") || "<li>Máy chủ chưa cung cấp lịch sử trạng thái.</li>"}</ol></div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử phiên bản và bản bổ sung</h2></div><div class="panel-body">${(c.versions || []).map((v) => `<p>Phiên bản ${v.version} · Bản lưu trước bổ sung · ${v.images.length} ảnh</p>`).join("") || empty("Chưa có bản bổ sung", "Phiên bản cũ được giữ khi tạo bản bổ sung sau khóa.")}</div></section>`;
   } catch (e) {
     root.innerHTML = errorBox(e.message);
     $("[data-action=retry]").onclick = () => renderCaseDetail(root, id);
   }
 }
+
+export const chiSoBangDieuKhienQuanTri = adminDashboardMetricsMarkup;
+export const hienThiBangDieuKhien = renderDashboard;
+export const hienThiChiTietCaBenh = renderCaseDetail;

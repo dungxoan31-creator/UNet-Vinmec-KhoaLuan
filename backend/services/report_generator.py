@@ -4,6 +4,7 @@ import math
 import os
 import re
 from collections import Counter
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import Any
@@ -19,6 +20,20 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS
+
+
+@dataclass(frozen=True)
+class VerifiedSignoffContext:
+    doctor_id: str
+    doctor_name: str
+    doctor_title: str
+    signed_at: str
+    signoff_digest: str
+    status: str
+    conclusion: str
+    recommendations: str | None = None
+    orads_category: str | None = None
+    iota_adnex_risk: float | None = None
 
 
 class MedicalReportGenerator:
@@ -95,7 +110,7 @@ class MedicalReportGenerator:
             parent=self.body_style,
             fontName=self.font_bold,
         )
-        self.draft_notice_style = ParagraphStyle(
+        self.kieu_thong_bao_ban_nhap = ParagraphStyle(
             "DraftNotice",
             parent=self.bold_body_style,
             fontSize=8.5,
@@ -104,7 +119,11 @@ class MedicalReportGenerator:
             alignment=1,
         )
 
-    def _normalize_report_data(self, raw_data: dict[str, Any]) -> dict[str, Any]:
+    def _normalize_report_data(
+        self,
+        raw_data: dict[str, Any],
+        verified_signoff: VerifiedSignoffContext | None = None,
+    ) -> dict[str, Any]:
         """Normalize supplied case data without inventing clinical fields."""
         if not isinstance(raw_data, dict):
             raise ValueError("Report data must be an object.")
@@ -160,6 +179,31 @@ class MedicalReportGenerator:
         conc2 = "Nội dung đề nghị theo quy trình chuyên môn của cơ sở."
         doc_title = raw_data.get("doctorTitle") or "Chưa ghi nhận"
         doc_name = raw_data.get("doctorName") or raw_data.get("doctor_name") or "Chưa ghi nhận"
+        report_title = "BÁO CÁO NGHIÊN CỨU RUO — HỖ TRỢ RÀ SOÁT HÌNH ẢNH"
+        footer_approved = "Bản nháp nghiên cứu · bác sĩ phụ trách hoàn thiện."
+
+        if verified_signoff is not None:
+            doc_title = verified_signoff.doctor_title or "Bác sĩ"
+            doc_name = verified_signoff.doctor_name
+            report_title = (
+                "PHIẾU KẾT QUẢ NGHIÊN CỨU RUO — RÀ SOÁT SIÊU ÂM PHỤ KHOA"
+                if verified_signoff.status == "APPROVED"
+                else "BÁO CÁO NGHIÊN CỨU RUO — KÝ DUYỆT SƠ BỘ"
+            )
+            footer_approved = (
+                f"Bác sĩ duyệt: {doc_title} {doc_name} · Ngày duyệt: {verified_signoff.signed_at} "
+                f"· WORM: {verified_signoff.signoff_digest[:16]}..."
+            )
+            conc1 = f"Kết luận chuyên môn: {verified_signoff.conclusion}"
+            extra_parts: list[str] = []
+            if verified_signoff.recommendations:
+                extra_parts.append(f"Đề nghị: {verified_signoff.recommendations}")
+            if verified_signoff.orads_category:
+                extra_parts.append(f"Phân loại O-RADS: {verified_signoff.orads_category}")
+            if verified_signoff.iota_adnex_risk is not None:
+                extra_parts.append(f"Nguy cơ ác tính (IOTA): {verified_signoff.iota_adnex_risk:.1f}%")
+            if extra_parts:
+                conc2 = " | ".join(extra_parts)
 
         fac_key = raw_data.get("facilityKey") or ""
         hosp_name = raw_data.get("hospitalName") or "Chưa ghi nhận"
@@ -176,7 +220,7 @@ class MedicalReportGenerator:
             "departmentName": dept_name,
             "hospitalAddress": hosp_addr,
             "hospitalContact": hosp_contact,
-            "reportTitle": "BÁO CÁO NGHIÊN CỨU RUO — HỖ TRỢ RÀ SOÁT HÌNH ẢNH",
+            "reportTitle": report_title,
             "patientId": str(pid),
             "patientName": pname,
             "patientGender": pgender,
@@ -207,7 +251,7 @@ class MedicalReportGenerator:
             ),
             # Approval must come from a persisted server-side workflow, never
             # from a caller-supplied report dictionary.
-            "footerApprovedBy": "Bản nháp nghiên cứu · bác sĩ phụ trách hoàn thiện.",
+            "footerApprovedBy": footer_approved,
             "cdss_explanation": (
                 raw_data.get("cdss_explanation")
                 or "Độ tin cậy U-Net đo chất lượng đường viền phân đoạn pixel; không phải xác suất ác tính (malignancy probability)."
@@ -223,11 +267,16 @@ class MedicalReportGenerator:
                 normalized[key] = escape(value) if isinstance(value, str) else "Chưa ghi nhận"
         return normalized
 
-    def sinh_bao_cao_pdf(self, report_data: dict[str, Any], duong_dan_dau_ra: str | None = None) -> bytes:
+    def sinh_bao_cao_pdf(
+        self,
+        report_data: dict[str, Any],
+        duong_dan_dau_ra: str | None = None,
+        verified_signoff: VerifiedSignoffContext | None = None,
+    ) -> bytes:
         """
-        Generate an RUO report draft with supplied data and Unicode-capable fonts.
+        Generate an RUO report draft or verified report with supplied data and Unicode-capable fonts.
         """
-        normalized_data = self._normalize_report_data(report_data)
+        normalized_data = self._normalize_report_data(report_data, verified_signoff=verified_signoff)
         return self._generate_via_reportlab(normalized_data, duong_dan_dau_ra)
 
     def _generate_via_reportlab(self, data: dict[str, Any], duong_dan_dau_ra: str | None = None) -> bytes:
@@ -247,7 +296,7 @@ class MedicalReportGenerator:
         # 1. Header
         story.append(Paragraph(data["hospitalName"], self.title_style))
         story.append(Paragraph(data["departmentName"], self.subtitle_style))
-        story.append(Paragraph(escape(REPORT_RUO_DISCLAIMER), self.draft_notice_style))
+        story.append(Paragraph(escape(REPORT_RUO_DISCLAIMER), self.kieu_thong_bao_ban_nhap))
         story.append(Spacer(1, 2 * mm))
 
         # 2. Main Title
@@ -259,7 +308,7 @@ class MedicalReportGenerator:
             textColor=colors.HexColor("#004D80"),
         )
         story.append(Paragraph(data["reportTitle"], main_title_style))
-        story.append(Paragraph(data["footerApprovedBy"], self.draft_notice_style))
+        story.append(Paragraph(data["footerApprovedBy"], self.kieu_thong_bao_ban_nhap))
         story.append(Spacer(1, 2 * mm))
 
         # 3. Patient Info Table
@@ -321,7 +370,7 @@ class MedicalReportGenerator:
         story.append(Paragraph(f"<b>{data['conclusion_l1']}</b>", self.bold_body_style))
         story.append(Paragraph(data["conclusion_l2"], self.body_style))
         if data.get("cdss_explanation"):
-            story.append(Paragraph(data["cdss_explanation"], self.draft_notice_style))
+            story.append(Paragraph(data["cdss_explanation"], self.kieu_thong_bao_ban_nhap))
         story.append(Spacer(1, 4 * mm))
 
         doc.build(story)
@@ -329,6 +378,10 @@ class MedicalReportGenerator:
             with open(duong_dan_dau_ra, "rb") as f:
                 return f.read()
         return buffer.getvalue()
+
+
+# Backward compatibility alias
+BoTaoBaoCaoYTe = MedicalReportGenerator
 
 
 REPORT_RUO_DISCLAIMER = (
@@ -499,3 +552,10 @@ def build_patient_friendly_report_text(f: dict) -> str:
         s["disclaimer"],
     ]
     return "\n".join(lines)
+
+
+# Backward compatibility aliases
+khop_gia_tri_so = numbers_match
+xay_dung_bao_cao_dau_hieu_co_cau_truc = build_structured_findings_report
+xay_dung_tom_tat_than_thien_cho_benh_nhan = build_patient_friendly_summary
+xay_dung_van_ban_bao_cao_than_thien_cho_benh_nhan = build_patient_friendly_report_text

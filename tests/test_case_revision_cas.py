@@ -25,8 +25,8 @@ def revision_lease_database(tmp_path):
         db.add(
             StudyModel(
                 id="revision-study",
+                assignee_id="revision-doctor",
                 patient_id="revision-patient",
-                study_code="REVISION-1",
                 study_date="2026-11-09",
                 status="PENDING",
                 review_revision=0,
@@ -117,9 +117,9 @@ def test_intake_sides_stale_revision_has_no_partial_side_effects(doctor_access, 
     assert response.status_code == 409, response.text
     with SessionLocal() as db:
         study = db.get(StudyModel, case["study_id"])
-        audit_count = db.query(AuditLogModel).filter_by(
-            entity_id=case["study_id"], action_type="INTAKE_SIDES_UPDATED"
-        ).count()
+        audit_count = (
+            db.query(AuditLogModel).filter_by(entity_id=case["study_id"], action_type="INTAKE_SIDES_UPDATED").count()
+        )
         assert study is not None
         assert (study.ovary_side, study.contralateral_status, study.review_revision) == ("UNKNOWN", "UNKNOWN", 0)
         assert audit_count == 0
@@ -162,9 +162,7 @@ def test_calibration_requires_expected_revision(doctor_access, active_case_lease
     with SessionLocal() as db:
         study = db.get(StudyModel, case["study_id"])
         image = db.get(ImageModel, image_id)
-        audit_count = db.query(AuditLogModel).filter_by(
-            entity_id=image_id, action_type="CALIBRATE_SPACING"
-        ).count()
+        audit_count = db.query(AuditLogModel).filter_by(entity_id=image_id, action_type="CALIBRATE_SPACING").count()
         assert study is not None and image is not None
         assert study.review_revision == 0
         assert image.pixel_spacing_mm is None
@@ -185,9 +183,7 @@ def test_calibration_stale_revision_has_no_partial_side_effects(doctor_access, a
     with SessionLocal() as db:
         study = db.get(StudyModel, case["study_id"])
         image = db.get(ImageModel, image_id)
-        audit_count = db.query(AuditLogModel).filter_by(
-            entity_id=image_id, action_type="CALIBRATE_SPACING"
-        ).count()
+        audit_count = db.query(AuditLogModel).filter_by(entity_id=image_id, action_type="CALIBRATE_SPACING").count()
         assert study is not None and image is not None
         assert study.review_revision == 0
         assert image.pixel_spacing_mm is None
@@ -209,9 +205,7 @@ def test_calibration_current_revision_advances_with_update(doctor_access, active
     with SessionLocal() as db:
         study = db.get(StudyModel, case["study_id"])
         image = db.get(ImageModel, image_id)
-        audit_count = db.query(AuditLogModel).filter_by(
-            entity_id=image_id, action_type="CALIBRATE_SPACING"
-        ).count()
+        audit_count = db.query(AuditLogModel).filter_by(entity_id=image_id, action_type="CALIBRATE_SPACING").count()
         assert study is not None and image is not None
         assert study.review_revision == 1
         assert image.pixel_spacing_mm == pytest.approx(0.4)

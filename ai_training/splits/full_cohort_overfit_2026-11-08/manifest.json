@@ -1,0 +1,13 @@
+{
+  "dataset": "Full Unified Vinmec Cohort (Overfitting Mode)",
+  "task": "binary pixel-mask segmentation",
+  "split_level": "image-level",
+  "patient_identity_available": false,
+  "patient_level_independence_verified": false,
+  "split_counts": {
+    "train": 1604,
+    "val": 103,
+    "test": 20
+  },
+  "note": "Full dataset overfit split as requested by user; test set reserved by user."
+}

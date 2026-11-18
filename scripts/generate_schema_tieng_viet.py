@@ -24,17 +24,15 @@ from backend.db.database import Base
 
 ANH_XA_BANG = {
     "facilities": "CO_SO_Y_TE",
-    "patient_directory": "DANH_BA_BENH_NHAN",
+    "patient_directory": "DANH_SACH_BENH_NHAN",
     "patients": "BENH_NHAN",
     "visit_number_sequences": "CHUOI_SO_PHIEU_KHAM",
     "pending_file_deletions": "TEP_CHO_XOA",
     "audit_logs": "NHAT_KY_KIEM_TOAN",
-    "email_verification_challenges": "THU_THACH_XAC_THUC_EMAIL",
     "auth_rate_limits": "GIOI_HAN_LUOT_XAC_THUC",
     "pending_google_identity_links": "LIEN_KET_GOOGLE_CHO_DUYET",
     "users": "NGUOI_DUNG",
     "user_role_grants": "CAP_QUYEN_NGUOI_DUNG",
-    "visits": "DOT_KHAM",
     "studies": "CA_KHAM_SIEU_AM",
     "images": "ANH_SIEU_AM",
     "manual_mask_drafts": "BAN_THAO_MAT_NA_THU_CONG",
@@ -42,7 +40,6 @@ ANH_XA_BANG = {
     "review_batches": "LO_XAC_NHAN_DANH_GIA",
     "ui_events": "SU_KIEN_GIAO_DIEN",
     "notifications": "THONG_BAO_HE_THONG",
-    "correction_requests": "YEU_CAU_HIEU_CHINH",
     "predictions": "DU_DOAN_AI",
     "reviews": "DANH_GIA_BAC_SI",
     "active_learning_queue": "HANG_DOI_HOC_CHU_DONG",
@@ -103,7 +100,6 @@ ANH_XA_COT = {
     "expires_at": "thoi_gian_het_han",
     "facility_code": "ma_co_so_viet_tat",
     "facility_id": "ma_co_so",
-    "file_hash": "ma_bam_tep",
     "filename": "ten_tep_anh",
     "full_name": "ho_va_ten",
     "google_subject": "dinh_danh_google_subject",
@@ -121,6 +117,9 @@ ANH_XA_COT = {
     "is_global_admin": "la_quan_tri_vien_toan_cuc",
     "is_locked": "bi_khoa",
     "is_official_ground_truth": "la_ground_truth_chinh_thuc",
+    "ground_truth_confirmed_by": "ma_nguoi_xac_nhan_ground_truth",
+    "ground_truth_confirmed_at": "thoi_diem_xac_nhan_ground_truth",
+    "ground_truth_mask_sha256": "ma_bam_mat_na_ground_truth",
     "is_read": "da_doc",
     "label": "nhan_caliper",
     "last_sent_at": "thoi_gian_gui_cuoi",
@@ -148,7 +147,7 @@ ANH_XA_COT = {
     "patient_age": "tuoi_benh_nhan",
     "patient_code": "ma_benh_nhan",
     "patient_context_json": "boi_canh_benh_nhan_json",
-    "patient_directory_id": "ma_danh_ba_benh_nhan",
+    "patient_directory_id": "ma_danh_sach_benh_nhan",
     "patient_id": "ma_benh_nhan_an_danh",
     "payload": "du_lieu_payload_json",
     "payload_hash": "ma_bam_payload",
@@ -196,7 +195,13 @@ ANH_XA_COT = {
     "source_pid_hmac": "ma_bam_hmac_pid_nguon",
     "source_width": "chieu_rong_goc",
     "status": "trang_thai",
-    "study_code": "ma_nghien_cuu_ca_kham",
+    "is_demo": "la_du_lieu_demo",
+    "birth_date": "ngay_sinh",
+    "gender": "gioi_tinh",
+    "national_id_hmac": "ma_bam_so_dinh_danh",
+    "nationality": "quoc_tich",
+    "phone": "so_dien_thoai",
+    "received_by_id": "ma_nguoi_tiep_nhan",
     "study_date": "ngay_kham",
     "study_id": "ma_ca_kham",
     "subject_key": "khoa_chu_the",
@@ -219,8 +224,10 @@ ANH_XA_COT = {
     "verified_mask_rle": "mat_na_xac_thuc_rle_json",
     "version": "phien_ban",
     "vision_findings_json": "dau_hieu_hinh_anh_json",
-    "visit_code": "ma_phieu_kham",
-    "visit_id": "ma_dot_kham",
+    "legacy_visit_code": "ma_luot_cu",
+    "legacy_visit_id": "dinh_danh_luot_cu",
+    "legacy_visit_created_at": "thoi_diem_tao_luot_cu",
+    "visit_updated_at": "thoi_diem_cap_nhat_luot",
     "visit_no": "so_thu_tu_kham",
     "width": "chieu_rong_pixel",
     "window_started_at": "thoi_gian_bat_dau_cua_so",
@@ -230,7 +237,7 @@ ANH_XA_COT = {
 def sinh_sql() -> str:
     output = []
     output.append("-- ============================================================================")
-    output.append("-- CƠ SỞ DỮ LIỆU TRẠM LÀM VIỆC AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)")
+    output.append("-- CƠ SỞ DỮ LIỆU HỆ THỐNG AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)")
     output.append("-- BẢN ĐẶC TẢ TÊN TIẾNG VIỆT 100% - KHỚP 1:1 VỚI SQLAlchemy Database Models")
     output.append("-- Thứ tự bảng được sắp xếp chuẩn TOPOLOGICAL FOREIGN KEY DEPENDENCIES")
     output.append("-- Tuyệt đối không có vai trò TECHNICIAN (Tuân thủ mô hình 2-Actor DOCTOR/ADMIN)")
@@ -283,7 +290,7 @@ def xac_minh_sql(noi_dung_sql: str) -> None:
     cur.execute("SELECT name FROM sqlite_master WHERE type='table';")
     tables = [r[0] for r in cur.fetchall()]
     print(f"[Verification] Successfully created {len(tables)} tables with zero errors!")
-    assert len(tables) == 28, f"Expected 28 tables, got {len(tables)}"
+    assert len(tables) == len(Base.metadata.tables), f"Expected {len(Base.metadata.tables)} tables, got {len(tables)}"
     conn.close()
 
 
@@ -295,7 +302,9 @@ def main():
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(sql)
 
-    print(f"[Done] Written 28 tables to {output_path} with 100% Vietnamese mappings and codebase comments.")
+    print(
+        f"[Done] Written {len(Base.metadata.tables)} tables to {output_path} with 100% Vietnamese mappings and codebase comments."
+    )
 
 
 if __name__ == "__main__":

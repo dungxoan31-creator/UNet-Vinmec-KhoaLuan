@@ -10,7 +10,7 @@ const mainSource = readFileSync(mainPath, 'utf8');
 const listeners = new Map();
 const toasts = [];
 let retryPromise;
-let activeLease;
+let quyenGiuDangHoatDong;
 let bootPromise;
 
 const response = (data, status = 200) => ({
@@ -72,12 +72,12 @@ async function bootMainWithIsolatedImports() {
   const stubs = new Map([
     ['./branding.js', 'export function applyBrandIdentity() {}'],
     ['./auth.js?v=20261113-google-button', 'export async function restoreSession() {} export function sessionMonitor() {}'],
-    ['./navigation.js?v=20261113-menu-cleanup', 'export function bindGlobal() {} export async function navigate() {}'],
+    ['./navigation.js?v=20261114-admin-sidebar', 'export function bindGlobal() {} export async function navigate() {}'],
     ['./workflow.js', 'export function nextCase() {}'],
     ['./viewer.js', 'export function currentViewer() { return globalThis.__onlineRetryViewer; }'],
     ['./state.js', 'export const state = globalThis.__onlineRetryState;'],
     ['./api.js', 'export async function request() { return { capabilities: {} }; }'],
-    ['./environment-notices.js', 'export function updateEnvironmentNotices() {}'],
+    ['./environment-notices.js?v=20261113-environment-check-v2', 'export function updateEnvironmentNotices() {}'],
   ]);
   let source = mainSource;
   for (const [specifier, stub] of stubs)
@@ -86,9 +86,9 @@ async function bootMainWithIsolatedImports() {
   await bootPromise;
 }
 
-function resetState() {
+function datLaiTrangThai() {
   retryPromise = null;
-  activeLease = null;
+  quyenGiuDangHoatDong = null;
   toasts.length = 0;
   globalThis.navigator.onLine = true;
   globalThis.localStorage = { removeItem() {} };
@@ -128,7 +128,7 @@ function resetState() {
   });
 }
 
-function makeLease(startingRevision = 0) {
+function taoQuyenGiu(startingRevision = 0) {
   let revision = startingRevision;
   return {
     expectedRevision: () => revision,
@@ -141,13 +141,13 @@ function makeLease(startingRevision = 0) {
 }
 
 beforeEach(async () => {
-  resetState();
+  datLaiTrangThai();
   await bootMainWithIsolatedImports();
 });
 
 test('online event retries through the viewer and advances lease/case before the next write', async () => {
   const payloads = [];
-  activeLease = makeLease();
+  quyenGiuDangHoatDong = taoQuyenGiu();
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
     payloads.push(body);
@@ -155,7 +155,7 @@ test('online event retries through the viewer and advances lease/case before the
   };
   globalThis.__onlineRetryViewer = {
     retryPendingReview: () => {
-      retryPromise = saveReviewAndAcknowledge(activeLease, state.case);
+      retryPromise = saveReviewAndAcknowledge(quyenGiuDangHoatDong, state.case);
       return retryPromise;
     },
   };
@@ -164,7 +164,7 @@ test('online event retries through the viewer and advances lease/case before the
   const first = await retryPromise;
   assert.equal(first.status, 'saved');
   assert.equal(state.case.review_revision, 1);
-  assert.equal(activeLease.expectedRevision(), 1);
+  assert.equal(quyenGiuDangHoatDong.expectedRevision(), 1);
 
   state.dirty = true;
   state.case.images[0].notes = 'edit after reconnect save';
@@ -175,15 +175,15 @@ test('online event retries through the viewer and advances lease/case before the
   assert.equal(payloads[0].expected_revision, 0);
   assert.equal(payloads[1].expected_revision, 1);
   assert.equal(state.case.review_revision, 2);
-  assert.equal(activeLease.expectedRevision(), 2);
+  assert.equal(quyenGiuDangHoatDong.expectedRevision(), 2);
 });
 
 test('failed online retry leaves the case and lease revisions unchanged', async () => {
-  activeLease = makeLease();
+  quyenGiuDangHoatDong = taoQuyenGiu();
   globalThis.fetch = async () => response({ detail: 'synthetic retry failure' }, 503);
   globalThis.__onlineRetryViewer = {
     retryPendingReview: () => {
-      retryPromise = saveReviewAndAcknowledge(activeLease, state.case);
+      retryPromise = saveReviewAndAcknowledge(quyenGiuDangHoatDong, state.case);
       return retryPromise;
     },
   };
@@ -193,5 +193,5 @@ test('failed online retry leaves the case and lease revisions unchanged', async 
 
   assert.equal(result.status, 'failed');
   assert.equal(state.case.review_revision, 0);
-  assert.equal(activeLease.expectedRevision(), 0);
+  assert.equal(quyenGiuDangHoatDong.expectedRevision(), 0);
 });

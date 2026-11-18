@@ -121,3 +121,5 @@ export async function renderNotifications(root) {
     }
   }
 }
+
+export const hienThiThongBao = renderNotifications;

@@ -17,8 +17,8 @@ import pytest
 
 from scripts.build_evaluation_report import (
     audit_current_run_pointer,
-    kiem_toan_tom_tat_chay,
     build_report,
+    kiem_toan_tom_tat_chay,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,11 +205,13 @@ def test_missing_independent_test_blocks_complete(tmp_path):
     gate_dir.mkdir()
     gate_file = gate_dir / "audit.json"
     gate_file.write_text(
-        json.dumps({
-            "status": "BLOCKED",
-            "counts": {"total": 402, "valid": 0, "failed": 402},
-            "errors": ["Sample has empty patient_id; required for independent_test"],
-        }),
+        json.dumps(
+            {
+                "status": "BLOCKED",
+                "counts": {"total": 402, "valid": 0, "failed": 402},
+                "errors": ["Sample has empty patient_id; required for independent_test"],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -377,13 +379,15 @@ def test_report_does_not_claim_technical_acceptance_without_evidence(tmp_path):
     user_study_dir = tmp_path / "user_study"
     user_study_dir.mkdir()
     (user_study_dir / "study_status.json").write_text(
-        json.dumps({
-            "study_status": "NOT_CONDUCTED",
-            "clinician_count": 0,
-            "technical_count": 1,
-            "total_participants": 1,
-            "has_clinician_validation": False,
-        }),
+        json.dumps(
+            {
+                "study_status": "NOT_CONDUCTED",
+                "clinician_count": 0,
+                "technical_count": 1,
+                "total_participants": 1,
+                "has_clinician_validation": False,
+            }
+        ),
         encoding="utf-8",
     )
     output = tmp_path / "report"
@@ -421,18 +425,20 @@ def test_report_uses_model_metadata_when_provided(tmp_path):
     selection_path = tmp_path / "evaluation" / "selected_model.json"
     selection_path.parent.mkdir(parents=True)
     selection_path.write_text(
-        json.dumps({
-            "model": "U-Net++ with ResNet34 ImageNet encoder",
-            "architecture": "unetplusplus_resnet34",
-            "threshold": 0.4,
-            "checkpoint_sha256": "abc123",
-            "candidate_only": True,
-            "inference_protocol": {
-                "letterbox_size": [512, 512],
-                "postprocessing": "averaged flip TTA",
-                "metric_mask_resolution": "512x512",
-            },
-        }),
+        json.dumps(
+            {
+                "model": "U-Net++ with ResNet34 ImageNet encoder",
+                "architecture": "unetplusplus_resnet34",
+                "threshold": 0.4,
+                "checkpoint_sha256": "abc123",
+                "candidate_only": True,
+                "inference_protocol": {
+                    "letterbox_size": [512, 512],
+                    "postprocessing": "averaged flip TTA",
+                    "metric_mask_resolution": "512x512",
+                },
+            }
+        ),
         encoding="utf-8",
     )
     output = tmp_path / "report"
@@ -566,4 +572,3 @@ def test_status_build_paths_agree(tmp_path):
     assert release_status["prototype_ready"] == final_checks["prototype_ready"]
     assert release_status["evaluation_complete"] == final_checks["evaluation_complete"]
     assert release_status.get("clinician_validation", False) == final_checks.get("clinician_validation", False)
-

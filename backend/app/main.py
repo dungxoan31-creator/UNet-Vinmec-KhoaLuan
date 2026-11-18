@@ -5,18 +5,21 @@ Author: Nguyen Huu Dung (MIS 65A - NEU)
 
 import logging
 import os
+import re
 import sys
 import uuid
+import warnings
 from datetime import UTC, datetime
+
+# Suppress known third-party upstream deprecation warning from timm / torch.jit
+warnings.filterwarnings("ignore", category=FutureWarning, message=r".*torch\.jit\.interface.*")
 
 # Preload Windows PyTorch native DLL dependencies if running on Windows
 if sys.platform == "win32":
     import ctypes
 
     _py_exec = sys.executable or ""
-    _torch_lib = os.path.normpath(
-        os.path.join(os.path.dirname(_py_exec), "..", "Lib", "site-packages", "torch", "lib")
-    )
+    _torch_lib = os.path.normpath(os.path.join(os.path.dirname(_py_exec), "..", "Lib", "site-packages", "torch", "lib"))
     if os.path.isdir(_torch_lib):
         try:
             os.add_dll_directory(_torch_lib)
@@ -28,6 +31,8 @@ if sys.platform == "win32":
             pass
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -69,13 +74,13 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
-    lay_db,
     init_db,
+    lay_db,
 )
 from backend.schemas.schemas import NotificationReadRequest, UserFeedbackRequest
+from backend.services.correction_access import require_clinical_facility_scope
 from backend.services.file_deletion_service import retry_pending_file_deletions
 from backend.services.model_service import InferenceBusyError
-from backend.services.correction_access import require_clinical_facility_scope
 
 # Initialize Database Schema
 init_db()
@@ -94,6 +99,16 @@ app = FastAPI(
     version="1.2.0",
 )
 app.add_middleware(RequestBodyLimitMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/patient-directory"):
+        # Model-level errors can include the whole payload, including raw CCCD.
+        errors = [{key: error[key] for key in ("loc", "msg", "type") if key in error} for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors})
+    return await request_validation_exception_handler(request, exc)
+
 
 HEADERS_BAO_MAT = {
     "Content-Security-Policy": (
@@ -117,12 +132,15 @@ HEADERS_BAO_MAT = {
 def ap_dung_headers_bao_mat(response, *, no_store=False):
     response.headers.update(HEADERS_BAO_MAT)
     if no_store:
-        response.headers.update({
-            "Cache-Control": "no-store",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            }
+        )
     return response
+
 
 # Enable CORS Middleware
 app.add_middleware(
@@ -145,7 +163,13 @@ async def add_security_headers(request: Request, call_next):
                 no_store=request.url.path.startswith("/api/"),
             )
     phan_hoi = await call_next(request)
-    return ap_dung_headers_bao_mat(phan_hoi, no_store=request.url.path.startswith("/api/"))
+    if request.url.path in {"/", "/admin"}:
+        # Discard pre-rename module caches without clearing cookies or browser storage.
+        phan_hoi.headers["Clear-Site-Data"] = '"cache"'
+    return ap_dung_headers_bao_mat(
+        phan_hoi,
+        no_store=request.url.path.startswith(("/api/", "/static/")),
+    )
 
 
 @app.exception_handler(InferenceBusyError)
@@ -167,6 +191,7 @@ async def unhandled_error_security_headers(request: Request, exc: Exception):
         content={"detail": "Lỗi hệ thống nội bộ.", "request_id": request_id},
     )
     return ap_dung_headers_bao_mat(phan_hoi, no_store=request.url.path.startswith("/api/"))
+
 
 # Register API Routers
 clinical_access = [Depends(get_current_user)]
@@ -242,12 +267,9 @@ def get_notifications(
 ):
     """Return clinical workstation notifications for the current user."""
     ma_co_so = require_clinical_facility_scope(user)
-    accessible_study_ids = (
-        db.query(StudyModel.id)
-        .filter(
-            StudyModel.facility_id == ma_co_so,
-            or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
-        )
+    accessible_study_ids = db.query(StudyModel.id).filter(
+        StudyModel.facility_id == ma_co_so,
+        or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
     )
     notifications = (
         db.query(NotificationModel)
@@ -263,23 +285,41 @@ def get_notifications(
         .limit(100)
         .all()
     )
-    return [
-        {
-            "id": n.id,
-            "recipient_id": n.recipient_id,
-            "facility_id": n.facility_id,
-            "study_id": n.study_id,
-            "case_id": n.study_id,
-            "caseId": n.study_id,
-            "event_type": n.event_type,
-            "title": n.title,
-            "message": n.message,
-            "is_read": n.is_read,
-            "read_at": n.read_at.isoformat() if n.read_at else None,
-            "created_at": n.created_at.isoformat() if n.created_at else None,
-        }
-        for n in notifications
-    ]
+    study_ids = [n.study_id for n in notifications if n.study_id]
+    studies_map = {}
+    if study_ids:
+        studies = db.query(StudyModel).filter(StudyModel.id.in_(study_ids)).all()
+        studies_map = {s.id: s for s in studies}
+
+    result = []
+    for n in notifications:
+        study = studies_map.get(n.study_id) if n.study_id else None
+        title = n.title
+        message = n.message
+        if study and study.visit_no:
+            visit_label = f"Visit {study.visit_no}"
+            legacy_code = r"\b(?:STD-\d{6}-[0-9A-F]{4}|STD-DEMO-\d+|DEMO-[A-Z0-9_-]+)\b"
+            title = re.sub(legacy_code, visit_label, title, flags=re.IGNORECASE)
+            message = re.sub(legacy_code, visit_label, message, flags=re.IGNORECASE)
+
+        result.append(
+            {
+                "id": n.id,
+                "recipient_id": n.recipient_id,
+                "facility_id": n.facility_id,
+                "study_id": n.study_id,
+                "case_id": n.study_id,
+                "caseId": n.study_id,
+                "visit_no": study.visit_no if study else None,
+                "event_type": n.event_type,
+                "title": title,
+                "message": message,
+                "is_read": n.is_read,
+                "read_at": n.read_at.isoformat() if n.read_at else None,
+                "created_at": n.created_at.isoformat() if n.created_at else None,
+            }
+        )
+    return result
 
 
 @app.post("/api/notifications/read")
@@ -297,12 +337,9 @@ def read_notifications(
         raise HTTPException(status_code=501, detail="Notification persistence is not implemented")
 
     now_utc = datetime.now(UTC)
-    accessible_study_ids = (
-        db.query(StudyModel.id)
-        .filter(
-            StudyModel.facility_id == ma_co_so,
-            or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
-        )
+    accessible_study_ids = db.query(StudyModel.id).filter(
+        StudyModel.facility_id == ma_co_so,
+        or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
     )
     rows_updated = (
         db.query(NotificationModel)

@@ -39,7 +39,6 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
                 StudyModel(
                     id="study-1",
                     patient_id="patient-1",
-                    study_code="STUDY-001",
                     study_date="2026-10-21",
                     clinical_indication="Sensitive clinical indication",
                 ),
@@ -55,21 +54,20 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
     try:
         with TestClient(app) as client:
             token = create_access_token({"sub": "admin", "uid": "admin-id", "token_version": 1})
-            phan_hoi = client.get(
-                "/api/admin/cases", headers={"Authorization": f"Bearer {token}"}
-            )
+            phan_hoi = client.get("/api/admin/cases", headers={"Authorization": f"Bearer {token}"})
             assert phan_hoi.status_code == 200
             body = phan_hoi.json()
             assert body["total"] == 1
-            assert body["items"][0]["study_code"] == "STUDY-001"
             assert set(body["items"][0]) == {
-                "study_code",
+                "study_id",
                 "visit_no",
                 "status",
+                "ai_review_summary",
                 "department",
                 "created_at",
                 "version",
             }
+            assert body["items"][0]["ai_review_summary"] == {}
             assert len(body["items"][0]["visit_no"]) == 6
             assert body["items"][0]["visit_no"].isascii()
             assert body["items"][0]["visit_no"].isdigit()
@@ -132,9 +130,7 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
             yield db
 
     app.dependency_overrides[lay_db] = temporary_db
-    headers = {
-        "Authorization": f"Bearer {create_access_token({'sub': 'admin-audit', 'uid': 'admin-audit-id'})}"
-    }
+    headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin-audit', 'uid': 'admin-audit-id'})}"}
     try:
         with TestClient(app) as client:
             for duong_dan in (
@@ -226,9 +222,7 @@ def test_admin_backup_api_never_includes_media_or_exposes_server_paths(tmp_path,
 
     monkeypatch.setattr(backup_service, "BackupService", StubBackupService)
     app.dependency_overrides[lay_db] = temporary_db
-    headers = {
-        "Authorization": f"Bearer {create_access_token({'sub': 'admin-backup', 'uid': 'admin-backup-id'})}"
-    }
+    headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin-backup', 'uid': 'admin-backup-id'})}"}
     try:
         with TestClient(app) as client:
             created = client.post("/api/admin/backups/create?include_images=true", headers=headers)

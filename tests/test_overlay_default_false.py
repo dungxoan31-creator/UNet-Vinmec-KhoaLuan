@@ -48,11 +48,11 @@ def overlay_test_env(tmp_path):
     test_db.commit()
 
     from tests.test_vinmec_api_smoke import synthetic_fixture_image
+
     img_path = synthetic_fixture_image()
 
     study = StudyModel(
         id=f"study-ov-{prefix}",
-        study_code=f"ST-OV-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
         status="PENDING",
@@ -66,7 +66,6 @@ def overlay_test_env(tmp_path):
         filename=f"img_{prefix}.png",
         raw_path=str(img_path),
         laterality="R",
-        file_hash=f"hash-{prefix}",
         source_content_sha256=f"dummy-sha-{prefix}",
     )
     test_db.add(anh)
@@ -90,6 +89,7 @@ def overlay_test_env(tmp_path):
 def test_inference_engine_predict_default_no_overlay(monkeypatch):
     """InferenceEngine.run_inference defaults to generate_overlay=False."""
     from backend.app.config import model_registry
+
     engine = model_registry.lay_bo_chuyen_doi_chinh().engine
     engine.forward_probabilities = lambda _tensor: np.zeros((512, 512), dtype=np.float32)
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)

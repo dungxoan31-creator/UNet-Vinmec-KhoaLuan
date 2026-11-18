@@ -26,3 +26,46 @@ test('Google Identity Services owns the rendered button and posts to the configu
   assert.match(html, /data-text="signin_with"/);
   assert.doesNotMatch(html, /<button/);
 });
+
+test('unauthenticated screen renders interactive contact help button', () => {
+  globalThis.location = { hash: '#login' };
+  const html = auth.renderAuth('login');
+
+  assert.match(html, /id="authHelpBtn"/);
+  assert.match(html, /Không thể đăng nhập\?/);
+  assert.match(html, /Liên hệ quản trị viên hệ thống\./);
+});
+
+test('openAuthSupportModal populates contact info with phone and email', () => {
+  const mockModal = {
+    innerHTML: '',
+    querySelectorAll: () => [],
+    showModal: () => {},
+  };
+  globalThis.document = {
+    querySelector: (s) => (s === '#modal' ? mockModal : null),
+  };
+
+  auth.openAuthSupportModal();
+  assert.ok(mockModal.innerHTML.includes('0856 532 915'));
+  assert.ok(mockModal.innerHTML.includes('dungxoan31@gmail.com'));
+  assert.ok(mockModal.innerHTML.includes('Liên hệ Quản trị viên Hệ thống'));
+});
+
+test('bindAuthHelp registers click handler on authHelpBtn', () => {
+  let clickHandler = null;
+  const mockBtn = {
+    set onclick(fn) {
+      clickHandler = fn;
+    },
+    get onclick() {
+      return clickHandler;
+    },
+  };
+  globalThis.document = {
+    querySelector: (s) => (s === '#authHelpBtn' ? mockBtn : null),
+  };
+
+  auth.bindAuthHelp();
+  assert.equal(typeof clickHandler, 'function');
+});

@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const rootDir = path.resolve(__dirname, "..");
+const thuMucGoc = path.resolve(__dirname, "..");
 
 test("frontend/css/workspace.css viewer-head has flexible height and wraps on narrow/tablet viewports", () => {
-  const css = fs.readFileSync(path.join(rootDir, "frontend/css/workspace.css"), "utf8");
+  const css = fs.readFileSync(path.join(thuMucGoc, "frontend/css/workspace.css"), "utf8");
 
   // Find workstation .viewer-head block (under clinical workstation)
   const blocks = [...css.matchAll(/\.viewer-head\s*\{([^}]+)\}/g)].map((m) => m[1]);
@@ -24,7 +24,7 @@ test("frontend/css/workspace.css viewer-head has flexible height and wraps on na
 });
 
 test("frontend/css/workspace.css has WCAG AA contrast rules for dropzone and admin tables", () => {
-  const css = fs.readFileSync(path.join(rootDir, "frontend/css/workspace.css"), "utf8");
+  const css = fs.readFileSync(path.join(thuMucGoc, "frontend/css/workspace.css"), "utf8");
 
   // Dropzone contrast: color #334155
   assert.match(
@@ -42,7 +42,7 @@ test("frontend/css/workspace.css has WCAG AA contrast rules for dropzone and adm
 });
 
 test("frontend/app/navigation.js brand link accessible name contains visible label", () => {
-  const navCode = fs.readFileSync(path.join(rootDir, "frontend/app/navigation.js"), "utf8");
+  const navCode = fs.readFileSync(path.join(thuMucGoc, "frontend/app/navigation.js"), "utf8");
 
   assert.match(
     navCode,

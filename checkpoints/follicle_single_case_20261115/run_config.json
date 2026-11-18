@@ -1,0 +1,50 @@
+{
+  "experiment": "single_case_follicle_decoder_finetune",
+  "annotation_confirmation": {
+    "status": "CLINICIAN_CONFIRMED_AS_REPORTED_BY_USER",
+    "user_statement": "Đã có bác sĩ xác nhận -> fine tune đi",
+    "recorded_date": "2026-11-15",
+    "clinician_identity": null
+  },
+  "training_samples": 1,
+  "validation_samples": 0,
+  "test_samples": 0,
+  "evaluation_scope": "TRAINING_IMAGE_ONLY",
+  "generalization_validated": false,
+  "architecture": "unetplusplus_resnet34",
+  "decoder_attention_type": null,
+  "initial_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\unetplusplus_resnet34_2026-10-06\\unetplusplus_resnet34_best.pth",
+  "initial_checkpoint_sha256": "ce7580329fd8cab47cf7418e5a5ebd212bf70847983c57f352dc77a98e591e76",
+  "source_image_sha256": "133110952af55af90fdb244ab0400d77fc9b6e3b0c7a26117b0b9820212c2435",
+  "reference_mask_sha256": "20177ec49e545e8498c9887355d48d4620932f7c811dc8959bc8d90d433b5c87",
+  "input_normalization": {
+    "mean": 0.449,
+    "std": 0.226
+  },
+  "preprocessing": "preprocess_for_inference; caliper removal disabled; letterbox 512",
+  "frozen_modules": [
+    "encoder",
+    "all BatchNorm running statistics"
+  ],
+  "loss": "0.5 BCEWithLogitsLoss + 0.5 SoftDiceLoss",
+  "optimizer": "AdamW",
+  "learning_rate": 0.0002,
+  "weight_decay": 0.0001,
+  "seed": 42,
+  "maximum_optimizer_steps": 180,
+  "batch_size": 1,
+  "augmentation": "alternate native and horizontal flip with matching mask flip",
+  "threshold": 0.4,
+  "horizontal_flip_tta": true,
+  "checkpoint_selection": "highest training-image Dice evaluated every 10 steps",
+  "early_stop": "after step 80: three successive evaluations with training Dice >=0.98 and count 12",
+  "device": "cuda",
+  "baseline_training_image_metrics": {
+    "dice": 0.48206675237642105,
+    "iou": 0.31758099582516375,
+    "predicted_region_count": 1,
+    "reference_region_count": 12
+  },
+  "deployment_status": "NOT_DEPLOYED",
+  "disease_classifier_changed": false
+}

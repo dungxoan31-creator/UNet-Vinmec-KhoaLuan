@@ -378,12 +378,13 @@ class UltrasoundPreprocessor:
         image_np,
         enable_caliper_removal: bool | None = None,
         denoise_method: str | None = None,
+        target_size: tuple[int, int] | None = None,
     ):
         """
         Full end-to-end preprocessing pipeline for deep learning inference.
         Returns:
-            - normalized_tensor: torch.Tensor of shape (1, 1, 512, 512), range [0, 1]
-            - padded_gray: np.ndarray (512, 512)
+            - normalized_tensor: torch.Tensor of shape (1, 1, H, W), range [0, 1]
+            - padded_gray: np.ndarray (H, W)
             - transform_params: dict with scaling and padding offsets
             - iqa_report: dict with quality scores
         """
@@ -441,8 +442,9 @@ class UltrasoundPreprocessor:
         iqa_report["denoise_enl"] = denoise_enl
         iqa_report["denoise_epi"] = denoise_epi
 
-        # 2. Letterbox resize to 512x512
-        padded_gray, transform_params = self.letterbox_resize(gray, self.target_size)
+        # 2. Letterbox resize to target size (default 512x512)
+        size_to_use = target_size or self.target_size
+        padded_gray, transform_params = self.letterbox_resize(gray, size_to_use)
         transform_params["denoise_enl"] = denoise_enl
         transform_params["denoise_epi"] = denoise_epi
 
@@ -456,3 +458,14 @@ class UltrasoundPreprocessor:
         return tensor, padded_gray, transform_params, iqa_report
 
     preprocess = preprocess_for_inference
+    cat_vung_chum_tia_hinh_quat = crop_fan_beam_roi
+    thay_doi_kich_thuoc_letterbox = letterbox_resize
+    dao_nguoc_mat_na_letterbox = inverse_letterbox_mask
+    tang_cuong_tuong_phan_va_khu_nhieu = enhance_contrast_and_denoise
+    xac_thuc_tinh_phu_hop_sieu_am = validate_ultrasound_suitability
+    danh_gia_chat_luong_anh = assess_image_quality
+    tien_xu_ly_cho_suy_luan = preprocess_for_inference
+
+
+# Backward compatibility alias
+TienXuLySieuAm = UltrasoundPreprocessor

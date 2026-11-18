@@ -1,0 +1,19 @@
+{
+  "title": "Full Ovarian Ultrasound All-Sources Cohort",
+  "description": "Unified cohort covering VINMEC 2D/3D tumors, Kista Ovarium cysts, and PCOS Follicles.",
+  "date": "2026-11-15",
+  "train_count": 3299,
+  "val_count": 291,
+  "breakdown": {
+    "train": {
+      "vinmec_historical": 1604,
+      "kista_ovarium": 1299,
+      "pcos_follicles": 396
+    },
+    "val": {
+      "kista_ovarium": 143,
+      "vinmec_historical": 103,
+      "pcos_follicles": 45
+    }
+  }
+}

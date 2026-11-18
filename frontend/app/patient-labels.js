@@ -1,4 +1,4 @@
-export function patientRecordLabel(banGhi) {
+export function nhanBanGhiBenhNhan(banGhi) {
   const name = String(banGhi?.patient_name || "").trim();
   if (name) return `Hồ sơ tại cơ sở: ${name}`;
   const researchId = String(banGhi?.patient_id || "").trim();
@@ -8,8 +8,10 @@ export function patientRecordLabel(banGhi) {
     : "Không gắn hồ sơ bệnh nhân";
 }
 
-export function researchIdentifierLabel(researchId) {
+export function nhanMaNghienCuu(researchId) {
   return researchId
     ? `Mã nghiên cứu (giả danh): ${researchId}`
     : "Chưa cấp mã nghiên cứu";
 }
+
+export const researchIdentifierLabel = nhanMaNghienCuu;

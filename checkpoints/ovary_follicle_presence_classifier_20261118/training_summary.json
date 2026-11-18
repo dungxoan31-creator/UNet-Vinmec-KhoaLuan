@@ -1,0 +1,647 @@
+{
+  "task": "multi-task image classification",
+  "task_specs": {
+    "follicle_present": {
+      "label_field": "follicle_present",
+      "class_names": [
+        "Absent",
+        "Present"
+      ],
+      "unknown_value": -1
+    },
+    "ovary_present": {
+      "label_field": "ovary_present",
+      "class_names": [
+        "Absent",
+        "Present"
+      ],
+      "unknown_value": -1
+    }
+  },
+  "model_architecture": "Shared ResNet34 encoder with independent binary heads",
+  "preprocessing": "BGR decode, LAB CLAHE, RGB letterbox 256, ImageNet normalization",
+  "candidate_only": true,
+  "research_use_only": true,
+  "patient_level_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "split_manifest": "ai_training\\splits\\ovary_follicle_presence_20261118\\manifest.json",
+  "dataset_counts": {
+    "train": 3241,
+    "val": 328,
+    "test": 160
+  },
+  "seed": 42,
+  "epochs": 3,
+  "best_epoch": 2,
+  "best_validation_macro_f1_mean": 0.6036037161145367,
+  "validation_metrics": {
+    "follicle_present": {
+      "count": 328,
+      "accuracy": 0.676829268292683,
+      "macro_f1": 0.6048372431351154,
+      "auc_roc": 0.810051040439733,
+      "confusion_matrix": [
+        [
+          181,
+          102
+        ],
+        [
+          4,
+          41
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9783783783783784,
+          "recall": 0.6395759717314488,
+          "f1": 0.7735042735042735
+        },
+        "1": {
+          "precision": 0.2867132867132867,
+          "recall": 0.9111111111111111,
+          "f1": 0.4361702127659574
+        }
+      },
+      "by_source": {
+        "pcos_over_segmentasyon_multiclass": {
+          "count": 328,
+          "accuracy": 0.676829268292683,
+          "macro_f1": 0.6048372431351154,
+          "auc_roc": 0.810051040439733,
+          "confusion_matrix": [
+            [
+              181,
+              102
+            ],
+            [
+              4,
+              41
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9783783783783784,
+              "recall": 0.6395759717314488,
+              "f1": 0.7735042735042735
+            },
+            "1": {
+              "precision": 0.2867132867132867,
+              "recall": 0.9111111111111111,
+              "f1": 0.4361702127659574
+            }
+          }
+        }
+      }
+    },
+    "ovary_present": {
+      "count": 328,
+      "accuracy": 0.6737804878048781,
+      "macro_f1": 0.6023701890939579,
+      "auc_roc": 0.8150765606595995,
+      "confusion_matrix": [
+        [
+          180,
+          103
+        ],
+        [
+          4,
+          41
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9782608695652174,
+          "recall": 0.6360424028268551,
+          "f1": 0.7708779443254818
+        },
+        "1": {
+          "precision": 0.2847222222222222,
+          "recall": 0.9111111111111111,
+          "f1": 0.4338624338624339
+        }
+      },
+      "by_source": {
+        "pcos_over_segmentasyon_multiclass": {
+          "count": 328,
+          "accuracy": 0.6737804878048781,
+          "macro_f1": 0.6023701890939579,
+          "auc_roc": 0.8150765606595995,
+          "confusion_matrix": [
+            [
+              180,
+              103
+            ],
+            [
+              4,
+              41
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9782608695652174,
+              "recall": 0.6360424028268551,
+              "f1": 0.7708779443254818
+            },
+            "1": {
+              "precision": 0.2847222222222222,
+              "recall": 0.9111111111111111,
+              "f1": 0.4338624338624339
+            }
+          }
+        }
+      }
+    }
+  },
+  "test_metrics": {
+    "follicle_present": {
+      "count": 160,
+      "accuracy": 0.6875,
+      "macro_f1": 0.6234230841649406,
+      "auc_roc": 0.804823865439543,
+      "confusion_matrix": [
+        [
+          88,
+          49
+        ],
+        [
+          1,
+          22
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9887640449438202,
+          "recall": 0.6423357664233577,
+          "f1": 0.7787610619469028
+        },
+        "1": {
+          "precision": 0.30985915492957744,
+          "recall": 0.9565217391304348,
+          "f1": 0.46808510638297873
+        }
+      },
+      "by_source": {
+        "pcos_over_segmentasyon_multiclass": {
+          "count": 160,
+          "accuracy": 0.6875,
+          "macro_f1": 0.6234230841649406,
+          "auc_roc": 0.804823865439543,
+          "confusion_matrix": [
+            [
+              88,
+              49
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9887640449438202,
+              "recall": 0.6423357664233577,
+              "f1": 0.7787610619469028
+            },
+            "1": {
+              "precision": 0.30985915492957744,
+              "recall": 0.9565217391304348,
+              "f1": 0.46808510638297873
+            }
+          }
+        }
+      }
+    },
+    "ovary_present": {
+      "count": 160,
+      "accuracy": 0.6875,
+      "macro_f1": 0.6234230841649406,
+      "auc_roc": 0.8127578546493176,
+      "confusion_matrix": [
+        [
+          88,
+          49
+        ],
+        [
+          1,
+          22
+        ]
+      ],
+      "class_metrics": {
+        "0": {
+          "precision": 0.9887640449438202,
+          "recall": 0.6423357664233577,
+          "f1": 0.7787610619469028
+        },
+        "1": {
+          "precision": 0.30985915492957744,
+          "recall": 0.9565217391304348,
+          "f1": 0.46808510638297873
+        }
+      },
+      "by_source": {
+        "pcos_over_segmentasyon_multiclass": {
+          "count": 160,
+          "accuracy": 0.6875,
+          "macro_f1": 0.6234230841649406,
+          "auc_roc": 0.8127578546493176,
+          "confusion_matrix": [
+            [
+              88,
+              49
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9887640449438202,
+              "recall": 0.6423357664233577,
+              "f1": 0.7787610619469028
+            },
+            "1": {
+              "precision": 0.30985915492957744,
+              "recall": 0.9565217391304348,
+              "f1": 0.46808510638297873
+            }
+          }
+        }
+      }
+    }
+  },
+  "checkpoint": "checkpoints\\ovary_follicle_presence_classifier_20261118\\multitask_resnet34_best.pth",
+  "checkpoint_sha256": "0ff85bd1d9763ccd740bfb0d2f5375983ae5ea6cd539b1852947c9aecd126638",
+  "training_time_seconds": 232.5,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.981143971822532,
+      "val_macro_f1": 0.533743084176186,
+      "val_metrics": {
+        "follicle_present": {
+          "count": 328,
+          "accuracy": 0.5762195121951219,
+          "macro_f1": 0.533743084176186,
+          "auc_roc": 0.7740086376128779,
+          "confusion_matrix": [
+            [
+              144,
+              139
+            ],
+            [
+              0,
+              45
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 1.0,
+              "recall": 0.508833922261484,
+              "f1": 0.6744730679156907
+            },
+            "1": {
+              "precision": 0.24456521739130435,
+              "recall": 1.0,
+              "f1": 0.3930131004366812
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.5762195121951219,
+              "macro_f1": 0.533743084176186,
+              "auc_roc": 0.7740086376128779,
+              "confusion_matrix": [
+                [
+                  144,
+                  139
+                ],
+                [
+                  0,
+                  45
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 1.0,
+                  "recall": 0.508833922261484,
+                  "f1": 0.6744730679156907
+                },
+                "1": {
+                  "precision": 0.24456521739130435,
+                  "recall": 1.0,
+                  "f1": 0.3930131004366812
+                }
+              }
+            }
+          }
+        },
+        "ovary_present": {
+          "count": 328,
+          "accuracy": 0.5762195121951219,
+          "macro_f1": 0.533743084176186,
+          "auc_roc": 0.7681193561052218,
+          "confusion_matrix": [
+            [
+              144,
+              139
+            ],
+            [
+              0,
+              45
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 1.0,
+              "recall": 0.508833922261484,
+              "f1": 0.6744730679156907
+            },
+            "1": {
+              "precision": 0.24456521739130435,
+              "recall": 1.0,
+              "f1": 0.3930131004366812
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.5762195121951219,
+              "macro_f1": 0.533743084176186,
+              "auc_roc": 0.7681193561052218,
+              "confusion_matrix": [
+                [
+                  144,
+                  139
+                ],
+                [
+                  0,
+                  45
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 1.0,
+                  "recall": 0.508833922261484,
+                  "f1": 0.6744730679156907
+                },
+                "1": {
+                  "precision": 0.24456521739130435,
+                  "recall": 1.0,
+                  "f1": 0.3930131004366812
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.8257826199672492,
+      "val_macro_f1": 0.6036037161145367,
+      "val_metrics": {
+        "follicle_present": {
+          "count": 328,
+          "accuracy": 0.676829268292683,
+          "macro_f1": 0.6048372431351154,
+          "auc_roc": 0.810051040439733,
+          "confusion_matrix": [
+            [
+              181,
+              102
+            ],
+            [
+              4,
+              41
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9783783783783784,
+              "recall": 0.6395759717314488,
+              "f1": 0.7735042735042735
+            },
+            "1": {
+              "precision": 0.2867132867132867,
+              "recall": 0.9111111111111111,
+              "f1": 0.4361702127659574
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.676829268292683,
+              "macro_f1": 0.6048372431351154,
+              "auc_roc": 0.810051040439733,
+              "confusion_matrix": [
+                [
+                  181,
+                  102
+                ],
+                [
+                  4,
+                  41
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 0.9783783783783784,
+                  "recall": 0.6395759717314488,
+                  "f1": 0.7735042735042735
+                },
+                "1": {
+                  "precision": 0.2867132867132867,
+                  "recall": 0.9111111111111111,
+                  "f1": 0.4361702127659574
+                }
+              }
+            }
+          }
+        },
+        "ovary_present": {
+          "count": 328,
+          "accuracy": 0.6737804878048781,
+          "macro_f1": 0.6023701890939579,
+          "auc_roc": 0.8150765606595995,
+          "confusion_matrix": [
+            [
+              180,
+              103
+            ],
+            [
+              4,
+              41
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9782608695652174,
+              "recall": 0.6360424028268551,
+              "f1": 0.7708779443254818
+            },
+            "1": {
+              "precision": 0.2847222222222222,
+              "recall": 0.9111111111111111,
+              "f1": 0.4338624338624339
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.6737804878048781,
+              "macro_f1": 0.6023701890939579,
+              "auc_roc": 0.8150765606595995,
+              "confusion_matrix": [
+                [
+                  180,
+                  103
+                ],
+                [
+                  4,
+                  41
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 0.9782608695652174,
+                  "recall": 0.6360424028268551,
+                  "f1": 0.7708779443254818
+                },
+                "1": {
+                  "precision": 0.2847222222222222,
+                  "recall": 0.9111111111111111,
+                  "f1": 0.4338624338624339
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.7146582113110961,
+      "val_macro_f1": 0.5606881028798822,
+      "val_metrics": {
+        "follicle_present": {
+          "count": 328,
+          "accuracy": 0.6371951219512195,
+          "macro_f1": 0.5605246861453583,
+          "auc_roc": 0.7758932076953278,
+          "confusion_matrix": [
+            [
+              173,
+              110
+            ],
+            [
+              9,
+              36
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9505494505494505,
+              "recall": 0.6113074204946997,
+              "f1": 0.7440860215053763
+            },
+            "1": {
+              "precision": 0.2465753424657534,
+              "recall": 0.8,
+              "f1": 0.3769633507853403
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.6371951219512195,
+              "macro_f1": 0.5605246861453583,
+              "auc_roc": 0.7758932076953278,
+              "confusion_matrix": [
+                [
+                  173,
+                  110
+                ],
+                [
+                  9,
+                  36
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 0.9505494505494505,
+                  "recall": 0.6113074204946997,
+                  "f1": 0.7440860215053763
+                },
+                "1": {
+                  "precision": 0.2465753424657534,
+                  "recall": 0.8,
+                  "f1": 0.3769633507853403
+                }
+              }
+            }
+          }
+        },
+        "ovary_present": {
+          "count": 328,
+          "accuracy": 0.6341463414634146,
+          "macro_f1": 0.5608515196144062,
+          "auc_roc": 0.7726737338044758,
+          "confusion_matrix": [
+            [
+              171,
+              112
+            ],
+            [
+              8,
+              37
+            ]
+          ],
+          "class_metrics": {
+            "0": {
+              "precision": 0.9553072625698324,
+              "recall": 0.6042402826855123,
+              "f1": 0.7402597402597403
+            },
+            "1": {
+              "precision": 0.2483221476510067,
+              "recall": 0.8222222222222222,
+              "f1": 0.3814432989690722
+            }
+          },
+          "by_source": {
+            "pcos_over_segmentasyon_multiclass": {
+              "count": 328,
+              "accuracy": 0.6341463414634146,
+              "macro_f1": 0.5608515196144062,
+              "auc_roc": 0.7726737338044758,
+              "confusion_matrix": [
+                [
+                  171,
+                  112
+                ],
+                [
+                  8,
+                  37
+                ]
+              ],
+              "class_metrics": {
+                "0": {
+                  "precision": 0.9553072625698324,
+                  "recall": 0.6042402826855123,
+                  "f1": 0.7402597402597403
+                },
+                "1": {
+                  "precision": 0.2483221476510067,
+                  "recall": 0.8222222222222222,
+                  "f1": 0.3814432989690722
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

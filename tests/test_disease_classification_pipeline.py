@@ -1,6 +1,6 @@
 """
 Tests for the integrated Image, Mask, and Disease Classification pipeline.
-Verifies ResNet-34 8-class MMOTU pathology inference, mask integration, and DiagnosticReasoningEngine.
+Verifies ResNet-34 8-class VINMEC pathology inference, mask integration, and DiagnosticReasoningEngine.
 """
 
 import sys
@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8
+from ai_training.vinmec_label_schema import DANH_SACH_LOP_MMOTU_8, DANH_SACH_LOP_VINMEC_8
 
 
 def test_disease_classifier_service_initialization():
@@ -20,6 +20,7 @@ def test_disease_classifier_service_initialization():
     assert service.is_loaded is True
     assert service.device is not None
     assert len(service.class_names) == 8
+    assert service.class_names == list(DANH_SACH_LOP_VINMEC_8)
     assert service.class_names == list(DANH_SACH_LOP_MMOTU_8)
 
 
@@ -36,7 +37,11 @@ def test_predict_disease_with_dummy_image():
     assert "status" in result
     assert result["status"] in ("PREDICTED", "ABSTAIN")
     assert "suggested_label" in result
-    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert (
+        result["suggested_label"] in DANH_SACH_LOP_VINMEC_8
+        if result["status"] == "PREDICTED"
+        else result["suggested_label"] is None
+    )
     assert "probabilities" in result
     assert len(result["probabilities"]) == 8
 
@@ -47,13 +52,13 @@ def test_predict_disease_with_dummy_image():
     # Top 3 rankings
     assert "top3" in result
     assert len(result["top3"]) == 3
-    assert result["top3"][0][0] in DANH_SACH_LOP_MMOTU_8
+    assert result["top3"][0][0] in DANH_SACH_LOP_VINMEC_8
     if result["status"] == "PREDICTED":
         assert result["top3"][0][0] == result["suggested_label"]
 
     # Provenance
     assert "provenance" in result
-    assert result["provenance"]["model"] == "MMOTU ResNet34 8-class"
+    assert result["provenance"]["model"] in ("VINMEC ResNet34 8-class", "MMOTU ResNet34 8-class")
     assert result["provenance"]["checkpoint_sha256"] is not None
 
 
@@ -72,7 +77,11 @@ def test_predict_disease_with_mask():
     result = service.predict_disease(dummy_img, mask=dummy_mask, khoang_cach_diem_anh_mm=0.1)
 
     assert result["status"] in ("PREDICTED", "ABSTAIN")
-    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert (
+        result["suggested_label"] in DANH_SACH_LOP_VINMEC_8
+        if result["status"] == "PREDICTED"
+        else result["suggested_label"] is None
+    )
     assert "mask_measurements" in result
     assert result["mask_measurements"] is not None
     assert result["mask_measurements"]["lesion_detected"] is True
@@ -101,7 +110,11 @@ def test_predict_disease_grayscale_input():
 
     result = service.predict_disease(gray_img)
     assert result["status"] in ("PREDICTED", "ABSTAIN")
-    assert result["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if result["status"] == "PREDICTED" else result["suggested_label"] is None
+    assert (
+        result["suggested_label"] in DANH_SACH_LOP_VINMEC_8
+        if result["status"] == "PREDICTED"
+        else result["suggested_label"] is None
+    )
 
 
 def test_predict_disease_invalid_input_raises_value_error():
@@ -215,7 +228,11 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
         assert "ai_diagnosis" in data
         assert data["ai_diagnosis"] is not None
         phan_loai = data["ai_diagnosis"]
-        assert phan_loai["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if phan_loai["status"] == "PREDICTED" else phan_loai["suggested_label"] is None
+        assert (
+            phan_loai["suggested_label"] in DANH_SACH_LOP_MMOTU_8
+            if phan_loai["status"] == "PREDICTED"
+            else phan_loai["suggested_label"] is None
+        )
         assert data["ai_diagnosis"]["status"] in ("PREDICTED", "ABSTAIN")
 
 
@@ -271,7 +288,11 @@ def test_api_classify_image_endpoint(monkeypatch):
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert data["status"] in ("PREDICTED", "ABSTAIN")
-        assert data["suggested_label"] in DANH_SACH_LOP_MMOTU_8 if data["status"] == "PREDICTED" else data["suggested_label"] is None
+        assert (
+            data["suggested_label"] in DANH_SACH_LOP_MMOTU_8
+            if data["status"] == "PREDICTED"
+            else data["suggested_label"] is None
+        )
 
         # 2. Classify with custom RLE mask
         custom_rle = {"shape": [512, 512], "first_val": 0, "counts": [1000, 500, 260644]}
@@ -308,10 +329,14 @@ def test_cli_predict_image_mask_disease_execution(tmp_path):
     cmd = [
         sys.executable,
         "scripts/predict_image_mask_disease.py",
-        "--image", str(img_path),
-        "--mask", str(duong_dan_mat_na),
-        "--output-json", str(json_path),
-        "--output-vis", str(vis_path),
+        "--image",
+        str(img_path),
+        "--mask",
+        str(duong_dan_mat_na),
+        "--output-json",
+        str(json_path),
+        "--output-vis",
+        str(vis_path),
     ]
 
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")

@@ -1,0 +1,24 @@
+# API, inference, DICOM and report-serving dependencies.
+torch>=2.13.0
+torchvision>=0.28.0
+monai>=1.6.1
+opencv-python-headless>=4.8.0
+scikit-image>=0.22.0
+scipy>=1.11.0
+numpy>=1.26.0
+segmentation-models-pytorch==0.5.0
+pydicom>=2.4.0
+fastapi>=0.110.0
+uvicorn>=0.28.0
+pydantic>=2.6.0
+pydantic-settings>=2.2.0
+python-multipart>=0.0.9
+starlette>=0.36.0
+SQLAlchemy>=2.0.0
+psycopg[binary]>=3.3.6
+PyJWT>=2.8.0
+cryptography>=42.0.0
+google-auth[requests]>=2.29.0
+reportlab>=4.1.0
+pillow>=10.2.0
+httpx>=0.27.0

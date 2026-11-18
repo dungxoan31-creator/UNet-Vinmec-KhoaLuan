@@ -1,13 +1,14 @@
 import { acquireLease } from "./leases.js";
 import { organizeAssessment } from "./assessment-layout.js";
-import { classificationText, classificationNote } from "./image-classification.js";
+import { classificationText, classificationNote, autoAssessmentFill } from "./image-classification.js";
 import { logout } from "./auth.js";
 import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
-import { openCase } from "./cases.js";
-import { patientRecordLabel } from "./patient-labels.js";
-import { protectedImage, request } from "./api.js";
+import { moCaBenh } from "./cases.js";
+import { danhSachNhanTrangThai } from "./i18n.js";
+import { nhanBanGhiBenhNhan } from "./patient-labels.js";
+import { protectedImage, request, taiLenTep } from "./api.js";
 import { letterbox, screenToModel, encode, decode } from "./coordinates.js";
-import { cleanMask, components } from "./mask-tools.js";
+import { donDepMatNa, components } from "./mask-tools.js";
 import {
   $,
   $$,
@@ -18,33 +19,83 @@ import {
   loading,
   errorBox,
   toast,
-  confirmAction,
+  xacNhanHanhDong,
   modal,
   field,
   download,
 } from "./ui.js";
 import { openSignoff, saveResearchReview } from "./review.js";
-import { tracker, trackUIEvent } from "./hitl-tracker.js";
+import { tracker, theoDoiSuKienGiaoDien } from "./hitl-tracker.js";
 import { imageSourceBitmap } from "./image-source.js";
-import { adnexPanelMarkup, bindAdnexPanel } from "./adnex.js";
-import { bindCdssPanel, cdssPanelMarkup } from "./cdss-panel.js";
-import { bindPcomAssessment, pcomAssessmentMarkup } from "./pcom-assessment.js";
 import { applyCalibrationAck, calibrationConflict, manualCaliperLength as measuredCaliperLength, unavailableMeasurements } from "./measurement-fallback.js";
-import { LatestMeasurementQueue } from "./latest-measurement-queue.js";
+import { HangDoiPhepDoMoiNhat } from "./latest-measurement-queue.js";
 import { bindResearchCandidate, researchCandidateMarkup } from "./research-candidate.js";
-import { bindRegionReview } from "./region-review.js";
+import { rangBuocBanXemXetVung } from "./region-review.js";
 import { loadUncertaintyMap } from "./uncertainty-map.js";
-import { bindLocalDictation } from "./voice-dictation.js";
 import { getReportShortcutHash, getOradsShortcutValue, isAutoZoomShortcut, isUndoShortcut } from "./viewer-shortcuts.js";
 import { expandDraftPhrase } from "./draft-phrases.js";
 import { reviewWarnings, consistencyKey } from "./review-content.js";
 let active = null;
+const EXAMINED_CASE_STATUSES = new Set(["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"]);
 const ORADS1_OPTION_LABEL =
-  "O-RADS 1 - Không có tổn thương hoặc nang sinh lý do bác sĩ xác định (nang noãn < 30 mm; hoàng thể thường ≤ 30 mm)";
+  "O-RADS 1 - Không có tổn thương hoặc nang sinh lý do bác sĩ xác định (tiền mãn kinh: nang noãn/nang đơn giản ≤ 30 mm; hoàng thể ≤ 30 mm)";
 const ORADS0_OPTION_LABEL =
   "O-RADS 0 - Đánh giá chưa đầy đủ do yếu tố kỹ thuật (chưa phân tầng nguy cơ)";
 export function currentViewer() {
   return active;
+}
+
+export function savedFollicleBundlePath(image) {
+  if (!image?.image_id) return null;
+  const query = new URLSearchParams();
+  if (image.review?.review_id) {
+    query.set("kind", "reviewed");
+    query.set("review_id", image.review.review_id);
+  } else if (image.prediction?.prediction_id) {
+    query.set("kind", "ai");
+    query.set("prediction_id", image.prediction.prediction_id);
+  } else return null;
+  return `/api/images/${encodeURIComponent(image.image_id)}/follicles.zip?${query}`;
+}
+export function follicleCountDisplay(follicles, calibrated = false) {
+  const failed = follicles?.analysis_status === "FAILED";
+  const available = (!follicles?.analysis_status || follicles.analysis_status === "SUCCEEDED") &&
+    Number.isInteger(follicles?.count) && follicles.count >= 0;
+  const confirmed = follicles?.region_semantics === "CONFIRMED";
+  const status = confirmed ? "Bác sĩ đã xác nhận" : "AI · UNCONFIRMED · chờ bác sĩ xác nhận";
+  const unit = confirmed ? "nang" : "vùng ứng viên";
+  const count = available ? String(follicles.count) : "—";
+  const inRange = available && calibrated && Number.isInteger(follicles?.count_in_range) && follicles.count_in_range >= 0
+    ? String(follicles.count_in_range) : "—";
+  return {
+    available, count, inRange,
+    total: available ? `${count} ${unit} · ${status}` : failed ? "Phân tích nang thất bại" : "Chưa có kết quả phân tích nang",
+    range: inRange !== "—" ? `${inRange} ${unit} · ${status}` : calibrated ? "Chưa có kết quả" : "Chưa hiệu chuẩn mm",
+    empty: available ? (follicles.count === 0 ? "Không có vùng ứng viên trên mask" : "Chưa có chi tiết từng vùng")
+      : failed ? "Phân tích nang thất bại; cần bác sĩ rà soát" : "Chưa có kết quả phân tích nang",
+  };
+}
+export function groundTruthSnapshotMatches(caseState, image, snapshot, dirty) {
+  if (dirty || caseState !== snapshot.caseState || image !== snapshot.image ||
+      !caseState?.images?.includes(image) || caseState.review_revision !== snapshot.revision ||
+      image?.review?.review_id !== snapshot.reviewId || !image.mask || !image.review?.verified_mask_rle) return false;
+  try {
+    const mask = JSON.stringify(encode(image.mask));
+    return mask === snapshot.mask &&
+      mask === JSON.stringify(encode(decode(image.review.verified_mask_rle)));
+  } catch {
+    return false;
+  }
+}
+// Official ground truth: only the assigned doctor, only for the saved, finalized, unedited mask.
+function groundTruthMarkup(anh) {
+  const review = anh?.review;
+  if (!review?.review_id || state.dirty) return "";
+  if (review.ground_truth?.confirmed) return '<span class="badge">Ground truth chính thức</span>';
+  if ((review.review_status || "COMPLETED") === "DRAFT" || review.disposition === "EXCLUDED") return "";
+  if (!hasRole("DOCTOR") || !state.user?.id || state.case?.assignee_id !== state.user.id)
+    return '<span class="muted">Chưa xác nhận ground truth</span>';
+  return `<button class="btn small" type="button" data-action="confirm-ground-truth" data-image="${esc(anh.image_id)}" data-review="${esc(review.review_id)}">Xác nhận ground truth</button>`;
 }
 function acknowledgeSavedReviewRevision(lease, caseState, outcome) {
   if (
@@ -60,8 +111,8 @@ function acknowledgeSavedReviewRevision(lease, caseState, outcome) {
   caseState.review_revision = outcome.revision;
   return lease?.acknowledgeRevision?.(outcome.revision) === true;
 }
-export async function saveReviewAndAcknowledge(lease, caseState) {
-  const outcome = await saveResearchReview();
+export async function saveReviewAndAcknowledge(lease, caseState, options) {
+  const outcome = await saveResearchReview(options);
   acknowledgeSavedReviewRevision(lease, caseState, outcome);
   return outcome;
 }
@@ -70,7 +121,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
   let disposed = false,
     cleanup = () => {};
   try {
-    const c = await openCase(id);
+    const c = await moCaBenh(id);
     if (!root.isConnected) return;
     if (restoreMaskDrafts(c).length) {
       toast("Đã phục hồi bản nháp chưa lưu gần nhất");
@@ -78,11 +129,14 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     if (state.unattributedMaskDraft) {
       toast("Phát hiện bản nháp mask cũ không ghi nhận người tạo; hệ thống không khôi phục để tránh dùng nhầm. Dữ liệu cũ vẫn được giữ trên thiết bị.", true);
     }
-    const recordUiEvent = (...args) => { trackUIEvent(...args); };
+    const recordUiEvent = (...args) => { theoDoiSuKienGiaoDien(...args); };
+    const canOperateCase = !readonly && hasRole("DOCTOR") &&
+      (c.assignee_id === state.user?.id || hasRole("ADMIN"));
     readonly =
       readonly ||
       !hasRole("DOCTOR") ||
-      ["LOCKED", "SIGNED_PRELIM", "APPROVED"].includes(c.status);
+      (c.assignee_id !== state.user?.id && !hasRole("ADMIN")) ||
+      EXAMINED_CASE_STATUSES.has(c.status);
     readonly = readonly || state.draftConflict?.caseId === c.study_id;
     let lease = null;
     if (!readonly) {
@@ -168,12 +222,12 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       ["clear", "close", "Xóa toàn bộ mask"],
       ["fullscreen", "fit", "Toàn màn hình (F)"],
     ];
-    root.innerHTML = `<div class="viewer-head">
+    root.innerHTML = `<div id="caseReadOnlyNotice" class="banner info small" role="status" ${readonly ? "" : "hidden"}>Hồ sơ chỉ xem · Không thể chỉnh sửa dữ liệu lâm sàng</div><div class="viewer-head">
       <div class="viewer-id">
         <a class="icon-btn" href="#cases" aria-label="Về danh sách">${ icon("list")}</a>
         <div class="viewer-case-meta">
-          <strong class="case-code">${ esc(c.study_code || c.study_id)}</strong>
-          <span class="muted small case-pid">${esc(patientRecordLabel(c))}</span>
+          <strong class="case-code">${ esc(c.visit_no || "Chưa cấp")}</strong>
+          <span class="muted small case-pid">${esc(nhanBanGhiBenhNhan(c))}</span>
         </div>
         ${ badge(c.status)}
       </div>
@@ -185,20 +239,24 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <span id="viewerImageSelectCurrent" class="viewer-image-select-current" aria-hidden="true"></span>
           <select id="viewerImageSelect" aria-label="Ảnh hoặc mặt cắt đang xem"></select>
         </span>
+        ${button("Tải ảnh khác", "add-viewer-image", "small quiet", "upload")}
         <span id="imageStatusBadge" class="badge small" style="margin-left:6px; font-size:11px; vertical-align:middle; display:none;"></span>
       </div>
       <div class="viewer-head-actions actions">
         ${ button("Lưu rồi in", "quick-print", "small primary viewer-quick-print-action", "print")}
         ${ button("Xem phiếu", "report", "small quiet viewer-report-action")}
+        ${ button("Khám xong", "lock-case", "small quiet viewer-lock-action", "lock")}
         ${ button("?", "shortcuts-help", "small quiet viewer-help-action")}
         <div class="viewer-save-action">
-          ${ button("Lưu kết quả đánh giá", "save-review", "quiet")}
+          ${ button("Lưu bản nháp", "save-draft", "quiet")}
+          ${ button("Hoàn tất rà soát", "save-review", "quiet")}
           <kbd>Ctrl+S</kbd>
         </div>
         <details class="viewer-more-actions">
           <summary class="icon-btn" aria-label="Thao tác khác" title="Thao tác khác">${ icon("menu")}</summary>
           <div class="viewer-more-menu">
             <p class="viewer-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</p>
+            ${ button("Tải gói mask đã lưu", "download-follicle-masks", "small")}
             ${ button(signLabel, "sign", "small")}
             ${ button("Đăng xuất", "logout", "small")}
           </div>
@@ -233,8 +291,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 <div><small>d₁</small><strong id="d1">—</strong></div>
                 <div><small>d₂</small><strong id="d2">—</strong></div>
                 <div><small>Diện tích</small><strong id="area">—</strong></div>
-                <div title="Số nang noãn phát hiện trên lát cắt (FNPS proxy)"><small>Nang (FNPS)</small><strong id="follicleCount" style="color:#ffd166;">—</strong></div>
-                <div title="Số nang trong khoảng 2.0 - 9.0 mm (tiêu chuẩn PCOM/PCOS khi có hiệu chuẩn mm)"><small>2–9 mm</small><strong id="follicleInRange" style="color:#00f0ff;">—</strong></div>
+                <div title="Số vùng ứng viên trên mask, chờ bác sĩ xác nhận là nang"><small>Vùng ứng viên</small><strong id="follicleCount" style="color:#ffd166;">—</strong></div>
+                <div title="Số nang 2.0 - 9.0 mm trên lát cắt này (FNPS, cần hiệu chuẩn mm). PCOM ≠ PCOS."><small>2–9 mm</small><strong id="follicleInRange" style="color:#00f0ff;">—</strong></div>
               </div>
               <div class="calibration-controls">
                 <span class="badge" id="calibrationBadge" style="display:none"></span>
@@ -277,23 +335,30 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         </div>
       </section>
       <aside class="viewer-panel" aria-label="Thông tin lâm sàng">
-        <h3>Thông tin lâm sàng</h3>
-        <button type="button" id="btnApplyAutoAssessment" class="btn small primary" hidden>⚡ Áp dụng toàn bộ gợi ý AI</button>
+        <header class="clinical-panel-head">
+          <h3>Thông tin lâm sàng</h3>
+          <button type="button" id="btnApplyAutoAssessment" class="btn small primary" hidden>⚡ Điền gợi ý AI vào ô trống</button>
+          <span id="assessmentSaveStatus" class="small" role="status" aria-label="Trạng thái đánh giá" aria-live="polite">Chưa lưu</span>
+        </header>
+        <div id="groundTruthControl" class="small" aria-live="polite"></div>
         <section class="viewer-tabpanel" id="clinicalPanel" aria-label="Thông tin lâm sàng">
           <div class="clinical-panel-notices">
+            <label class="check-row"><input id="manualReviewMode" type="checkbox"> Rà soát thủ công (không dùng kết quả AI)</label>
+            <label class="check-row"><input id="excludeReviewImage" type="checkbox"> Loại ảnh này khỏi kết luận</label>
+            <label class="field" id="reviewExclusionReasonField" hidden>Lý do loại ảnh<input id="reviewExclusionReason" type="text" maxlength="1000"></label>
             <div id="localReviewDraftNotice" class="banner warning small local-review-draft-notice" ${state.dirty && !state.draftConflict ? "" : "hidden"} role="status" aria-live="polite">
-              Bản nháp trên thiết bị chưa được lưu lên máy chủ.
+              Bản nháp chưa được lưu lên máy chủ.
             </div>
             <div id="leaseLostNotice" class="banner warning small lease-lost-notice" ${lease && !lease.editable ? "" : "hidden"} role="alert" aria-live="assertive">
               <span>${lease && !lease.editable ? esc(lease.label) : "Mất kết nối hoặc quyền chỉnh sửa đã hết hạn."} Bản nháp được lưu trên thiết bị nếu trình duyệt cho phép. Tải lại sẽ thử cấp lease; bản nháp chỉ khôi phục tự động khi revision chưa đổi.</span>
               ${button("Tải lại ca và thử tiếp", "lease-reload", "small")}
             </div>
+            ${ c.status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
             ${ lease && lease.label ? '<div class="banner info small">' + esc(lease.label) + "</div>" : ""}
             ${ c.reason ? '<div class="banner warning small">Yêu cầu sửa: ' + esc(c.reason) + "</div>" : ""}
             ${ state.draftConflict ? '<div class="banner warning small">Bản nháp cục bộ xung đột (gồm mask nếu có). Đang hiển thị bản máy chủ; chỉnh sửa bị khóa cho đến khi chọn xử lý.' + button("Tải bản nháp cục bộ xung đột", "download-conflict", "small") + button("Dùng bản máy chủ, lưu bản sao cục bộ", "keep-server", "small") + "</div>" : ""}
           </div>
           <div id="viewerWarnings"></div>
-          <p id="assessmentSaveStatus" class="small" role="status" aria-label="Trạng thái đánh giá" aria-live="polite">Chưa lưu</p>
           <h3>Phân loại hình thái &amp; nguy cơ</h3>
           <label class="field">Hình thái tổn thương
             <select id="iotaMorphology">
@@ -308,19 +373,21 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <label class="field">Phân tầng ACR O-RADS do bác sĩ chọn
             <select id="oradsScore" aria-describedby="oradsHelp">
               <option value="">Chưa đánh giá</option>
-              <option value="O-RADS 1">O-RADS 1 - Bình thường / Nang sinh lý (&lt;30 mm)</option>
+              <option value="O-RADS 1">O-RADS 1 - Bình thường / Nang sinh lý (≤30 mm, tiền mãn kinh)</option>
               <option value="O-RADS 2">O-RADS 2 - Lành tính (&lt;1% nguy cơ)</option>
               <option value="O-RADS 3">O-RADS 3 - Nguy cơ thấp (1% - &lt;10%)</option>
               <option value="O-RADS 4">O-RADS 4 - Nguy cơ trung bình (10% - &lt;50%)</option>
               <option value="O-RADS 5">O-RADS 5 - Nguy cơ cao (≥50%)</option>
             </select>
           </label>
-          <p id="oradsHelp" class="muted small">Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin.</p>
-          <details id="follicleReference"><summary>Điều kiện áp dụng</summary><p class="muted small">Đối chiếu nang noãn &lt;30 mm cần bác sĩ xác nhận hình thái và tình trạng tiền mãn kinh; mốc đúng 30 mm chưa được policy dự án tự phân tầng. Thiếu dữ liệu thì chưa phân tầng.</p></details>
+          <p id="oradsAiReference" class="muted small" hidden></p>
+          <p id="oradsHelp" class="visually-hidden">Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin.</p>
+          <details id="follicleReference"><summary>Điều kiện áp dụng</summary><p class="muted small">Theo ACR O-RADS US v2022, nang đơn giản ≤30 mm: tiền mãn kinh → O-RADS 1, sau mãn kinh → O-RADS 2; &gt;30 đến &lt;100 mm → O-RADS 2; ≥100 mm → O-RADS 3. Cần bác sĩ xác nhận hình thái và tình trạng mãn kinh; thiếu dữ liệu thì chưa phân tầng.</p></details>
           <div class="chips clinical-morphology-chips">${ ["Dạng nang", "Dạng đặc", "Hỗn hợp", "Bóng cản âm"].map((nhan) => '<button type="button" class="chip" data-chip="' + esc(nhan) + '">' + esc(nhan) + "</button>").join("")}<span id="customChipsWrap"></span><button type="button" class="chip chip-add" data-action="add-chip" title="Thêm đặc điểm mới">+ Thêm</button></div>
           <label class="field">Mô tả hình thái
             <input id="morphology" maxlength="100" placeholder="Chi tiết âm vang, vách ngăn...">
           </label>
+          <button type="button" id="btnFillMeasurementDesc" class="btn small outline">Điền mô tả từ số đo AI</button>
           <label class="field">Nhận định của bác sĩ
             <textarea id="notes" rows="2" placeholder="Kết luận hoặc lưu ý theo dõi..."></textarea>
           </label>
@@ -328,23 +395,16 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <p id="reviewContentWarningText" role="alert"></p>
             <label id="reviewContentAckLabel"><input type="checkbox" id="reviewContentAck"> Tôi đã kiểm tra nhận định và bối cảnh của ghi chú/O-RADS.</label>
           </div>
-          <div class="field small" id="localDictation">
-            <button class="btn small" type="button" id="dictationRecord" aria-label="Nhập bằng giọng nói" title="Nhập bằng giọng nói"></button>
-            <p id="dictationStatus" class="small muted" role="status" aria-live="polite" hidden></p>
-            <p id="dictationPreview" class="small" aria-live="polite" hidden></p>
-            <div class="actions">
-              <button class="btn small" type="button" id="dictationInsert" disabled hidden>Chèn nội dung</button>
-              <button class="btn small" type="button" id="dictationDiscard" disabled hidden>Xóa bản chép</button>
+          <details class="clinical-mask-menu">
+            <summary class="btn small" aria-label="Thao tác với mask" title="Thao tác với mask">Mask ▾</summary>
+            <div class="clinical-actions">
+              ${ button("Không có vùng tổn thương cần phân đoạn", "no-lesion", "small")}
+              ${ button("Xóa phân đoạn và vẽ lại", "manual", "small")}
             </div>
-          </div>
-          <div class="clinical-actions">
-            ${ button("Không có vùng tổn thương cần phân đoạn", "no-lesion", "small")}
-            ${ button("Xóa phân đoạn và vẽ lại", "manual", "small")}
-          </div>
+          </details>
+          <p id="saveReviewHint" class="muted small" aria-live="polite"></p>
           <p id="segmentationState" class="small" role="status"></p>
-          <p id="segmentationDependencyWarning" class="banner warning small" role="status" hidden>Có thay đổi chưa lưu. Lưu hoặc khôi phục để tiếp tục đo và đánh giá.</p>
           <p class="muted small clinical-mask-note">Mask rỗng ghi nhận vùng phân đoạn rỗng; bác sĩ tiếp tục rà soát trên ảnh gốc.</p>
-          <div id="adnexMount"></div>
           <div id="researchCandidateMount"></div>
           <div id="regionReviewMount"></div>
           <p id="regionCaliperStatus" class="muted small" role="status" aria-live="polite">Caliper theo vùng chỉ lưu sau khi chọn snapshot vùng đã xác nhận.</p>
@@ -353,15 +413,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <summary class="small">Nguồn mô hình</summary>
               <p id="modelHash" class="mono"></p>
           </details>
-          <details id="folliclePanel" open>
+          <details id="folliclePanel">
             <summary>Phân tích nang noãn (FNPS Proxy)</summary>
             <div class="follicle-panel-content" style="padding:6px 0;font-size:12px;">
               <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <span>Tổng số nang (lát cắt):</span>
+                <span>Tổng số nang (FNPS, lát cắt này):</span>
                 <strong id="folliclePanelTotal">—</strong>
               </div>
               <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <span>Nang 2–9 mm (tiêu chuẩn PCOM):</span>
+                <span>Nang 2–9 mm (FNPS):</span>
                 <strong id="folliclePanelRange">—</strong>
               </div>
               <div id="follicleListWrap" style="max-height:130px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;margin-top:6px;background:rgba(0,0,0,0.15);">
@@ -379,12 +439,18 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 </table>
               </div>
               <p class="muted small" style="margin-top:6px;font-size:11px;line-height:1.35;">
-                <em>Lưu ý lâm sàng:</em> Số đo dựa trên lát cắt 2D (FNPS proxy). Tiêu chuẩn PCOM (≥20 nang) dựa trên toàn bộ thể tích buồng trứng (FNPO).
+                <em>Lưu ý lâm sàng:</em> Số đo dựa trên lát cắt 2D (FNPS proxy). Tiêu chuẩn PCOM (FNPO ≥20 nang) dựa trên toàn bộ buồng trứng qua nhiều lát cắt, không cộng từ một ảnh. PCOM (hình thái siêu âm) ≠ PCOS (hội chứng, cần thêm tiêu chuẩn lâm sàng/xét nghiệm theo Rotterdam/ESHRE 2023).
               </p>
             </div>
           </details>
-          ${pcomAssessmentMarkup(readonly)}
-          <details open>
+          <details id="ovaryVolumePanel">
+            <summary>Thể tích buồng trứng (D₁ × D₂ × D₃)</summary>
+            <p class="muted small">Đặt caliper D1, D2 trên buồng trứng ở mặt cắt dọc (ảnh này); D₃ lấy từ caliper D1 của ảnh mặt cắt ngang cùng bên, cùng lượt khám.</p>
+            <label class="field">Ảnh lấy D₃<select id="ovaryVolumeD3"></select></label>
+            <p id="ovaryVolumeResult" class="small" role="status" aria-live="polite"></p>
+            <button type="button" id="btnInsertOvaryVolume" class="btn small outline" disabled>Chèn vào nhận định</button>
+          </details>
+          <details>
             <summary>Kết quả phân tích AI</summary>
               <p id="imageClassification" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
               <button id="btnApplyAiDiagnosis" class="btn small outline" type="button" style="margin-top:8px" hidden>Thêm gợi ý AI vào ghi chú</button>
@@ -404,6 +470,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const orads0Option = new Option(ORADS0_OPTION_LABEL, "O-RADS 0");
     $("#oradsScore").add(orads0Option, 1);
     const oradsSelect = $("#oradsScore");
+    oradsSelect.title = $("#oradsHelp").textContent;
     const syncContentWarning = () => {
       const warnings = reviewWarnings(anh);
       $("#reviewContentWarning").hidden = warnings.length === 0;
@@ -418,18 +485,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       recordUiEvent(c.study_id, "field_edit", { field: "review_consistency_ack", source: "manual" });
     };
     if (hasRole("DOCTOR")) {
-      $("#adnexMount").insertAdjacentHTML(
-        "beforeend",
-        adnexPanelMarkup(
-          readonly || !state.editing?.allowed || !state.editing?.leaseToken,
-        ),
-      );
-      $("#adnexMount").insertAdjacentHTML(
-        "beforeend",
-        cdssPanelMarkup(
-          readonly || !state.editing?.allowed || !state.editing?.leaseToken,
-        ),
-      );
       $("#researchCandidateMount").innerHTML = researchCandidateMarkup();
     }
     if (state.draftConflict) {
@@ -474,22 +529,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       polygon = [],
       pendingCaliper = null,
       caliperPreviewPoint = null,
+      toolBeforeCalibration = "brush",
+      ovaryVolumeD3Id = null,
       serial = 0,
       timer = null,
       frame = 0;
     let uncertainty = null,
       showUncertainty = false;
-    const dictation = bindLocalDictation({
-      compact: true,
-      browser: window,
-      input: $("#notes"),
-      recordButton: $("#dictationRecord"),
-      status: $("#dictationStatus"),
-      preview: $("#dictationPreview"),
-      insertButton: $("#dictationInsert"),
-      discardButton: $("#dictationDiscard"),
-    });
-    $("#dictationRecord").disabled = readonly;
     const presetLabel = document.createElement("label");
     presetLabel.className = "range-row";
     presetLabel.innerHTML =
@@ -500,7 +546,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     uncertaintyLabel.hidden = true;
     uncertaintyLabel.innerHTML =
       '<span><input id="uncertaintyToggle" type="checkbox" disabled> Xem độ bất định của AI</span><small id="uncertaintyInfo" hidden>Độ bất định của mô hình không phải xác suất ác tính.</small>';
-    ($("#aiAnalysis") || $("#clinicalPanel") || root).append(uncertaintyLabel);
+    const targetAnalysis = $("#aiAnalysis") || $("#clinicalPanel") || root;
+    const footerRow = targetAnalysis.querySelector(".clinical-footer-row");
+    if (footerRow) {
+      targetAnalysis.insertBefore(uncertaintyLabel, footerRow);
+    } else {
+      targetAnalysis.append(uncertaintyLabel);
+    }
     const abort = new AbortController(),
       events = { signal: abort.signal };
     const popovers = $$(
@@ -525,7 +577,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const worker = new Worker("/static/app/measure-worker.js", {
       type: "module",
     });
-    const measurementQueue = new LatestMeasurementQueue();
+    const measurementQueue = new HangDoiPhepDoMoiNhat();
     const nguon = document.createElement("canvas");
     nguon.width = nguon.height = 512;
     const sourceCtx = nguon.getContext("2d");
@@ -559,11 +611,19 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (status && status.dataset.saving !== 'true') {
         if (status.dataset.error === 'true') status.textContent = 'Lưu không thành công';
         else if (state.dirty) status.textContent = 'Chưa lưu';
-        else if (anh?.review?.review_id) status.textContent = 'Đã lưu';
+        else if (anh?.review?.review_id) status.textContent = anh.review.review_status === 'DRAFT'
+          ? 'Bản nháp đã lưu trên máy chủ' : 'Đã hoàn tất rà soát';
         else if (status.dataset.error !== 'true') status.textContent = 'Chưa lưu';
       }
+      const gtControl = $('#groundTruthControl');
+      if (gtControl) {
+        const gtHtml = groundTruthMarkup(anh);
+        if (gtControl.dataset.html !== gtHtml) {
+          gtControl.dataset.html = gtHtml;
+          gtControl.innerHTML = gtHtml;
+        }
+      }
       const phanDoan = $('#segmentationState');
-      if (!state.dirty) $('#segmentationDependencyWarning').hidden = true;
       if (phanDoan) phanDoan.textContent = anh?.mask?.some(Boolean)
         ? 'Vùng tổn thương: có phân đoạn'
         : 'Chưa có vùng phân đoạn';
@@ -571,7 +631,18 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const syncClinicalInputs = () => {
       syncDraftNotice();
       const editable = canEditCanvas();
+      root.classList.toggle("viewer-readonly", !editable);
       const blocked = !editable || state.busy || selecting || !anh || disposed;
+      $("[data-action=save-draft]").disabled = blocked;
+      $("#manualReviewMode").checked = Boolean(anh?.manualReview || !anh?.prediction?.prediction_id);
+      $("#manualReviewMode").disabled = blocked || !anh?.prediction?.prediction_id;
+      const resetTool = $('[data-tool="reset"]');
+      if (resetTool) resetTool.disabled = blocked || !anh?.prediction?.prediction_id;
+      $("#excludeReviewImage").checked = anh?.disposition === "EXCLUDED";
+      $("#excludeReviewImage").disabled = blocked;
+      $("#reviewExclusionReason").disabled = blocked;
+      $("#reviewExclusionReasonField").hidden = !$("#excludeReviewImage").checked;
+      if (document.activeElement !== $("#reviewExclusionReason")) $("#reviewExclusionReason").value = anh?.exclusionReason || "";
       const filterToggle = $("#caliperDenoiseToggle");
       if (filterToggle) filterToggle.disabled = state.busy || selecting || !anh || disposed;
       const rerun = $("#btnRerunAI");
@@ -590,14 +661,17 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("[data-action=save-review]").disabled = blocked || !c.images.every(i => i.seen);
       $("[data-action=save-review]").title = !canReviewFullCase()
         ? (c.ovary_side === 'BOTH' ? 'Vui lòng hoàn tất đánh giá hai bên trước khi tiếp tục.' : 'Vui lòng xem đủ ảnh trước khi lưu.') : '';
-      $("#dictationRecord").disabled = blocked;
-      $("#dictationInsert").disabled = blocked || $("#dictationPreview").hidden;
+      const unseen = c.images.filter(i => !i.seen).length;
+      $("#saveReviewHint").textContent = unseen ? `Còn ${unseen}/${c.images.length} ảnh chưa xem` : $("[data-action=save-review]").title;
       $("[data-action=calibrate]").disabled = blocked || !state.editing?.leaseToken;
+      if ($("[data-action=lock-case]"))
+        $("[data-action=lock-case]").disabled = !canLockCase();
       $("[data-action=sign]").disabled = blocked || !workflowEnabled || !canReviewFullCase();
       $("[data-action=manual]").hidden = !editable;
       $("[data-action=no-lesion]").hidden = !editable;
       $("[data-action=manual]").disabled = blocked;
       $("[data-action=no-lesion]").disabled = blocked;
+      $(".clinical-mask-menu").hidden = !editable;
       $$('[data-chip]').forEach((button) => { button.disabled = blocked; });
     };
     const canEditCanvas = () =>
@@ -605,7 +679,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       !readonly &&
       state.editing?.caseId === c.study_id &&
       state.editing.allowed &&
-      !["LOCKED", "SIGNED_PRELIM", "APPROVED"].includes(c.status);
+      !EXAMINED_CASE_STATUSES.has(c.status);
+    const canLockCase = () =>
+      canOperateCase && !disposed && !state.busy && !state.dirty && !selecting &&
+      state.draftConflict?.caseId !== c.study_id &&
+      EXAMINED_CASE_STATUSES.has(c.status) && c.status !== "LOCKED";
     function renderClassification() {
       const result = anh?.prediction?.ai_diagnosis;
       $("#imageClassification").textContent = result ? classificationText(result) : 'Chưa có kết quả phân tích AI';
@@ -627,37 +705,60 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       autoApply.hidden = !goiY;
       autoApply.classList.toggle("danger", Boolean(goiY?.critical_alert));
       autoApply.title = goiY?.critical_alert ? "CRITICAL_ALERT: AI gợi ý nguy cơ ác tính cao" : "Gợi ý RUO, bác sĩ cần rà soát trước khi lưu";
+      const oradsReference = $("#oradsAiReference");
+      oradsReference.hidden = !goiY?.suggested_orads;
+      oradsReference.textContent = goiY?.suggested_orads
+        ? `AI tham khảo (chưa xác nhận): ${goiY.suggested_orads}. Bác sĩ tự chọn phân tầng chính thức.` : "";
       autoApply.onclick = () => {
         if (!goiY || !canEditCanvas() || state.busy || selecting) return;
-        const fields = [["iotaMorphology", goiY.suggested_iota], ["oradsScore", goiY.suggested_orads],
-          ["morphology", goiY.suggested_morphology_desc], ["notes", goiY.suggested_notes]];
-        // Overwriting doctor-entered text needs an explicit confirmation.
-        if (fields.some(([id, value]) => $("#" + id).value.trim() && $("#" + id).value !== (value || "")) &&
-          !window.confirm("Ghi đè nội dung bác sĩ đã nhập bằng gợi ý AI?")) return;
+        const current = Object.fromEntries(["iotaMorphology", "morphology", "notes"].map((id) => [id, $("#" + id).value]));
+        const { fill, kept } = autoAssessmentFill(goiY, current);
         const source = "ai_suggested_autofill";
-        for (const [id, value] of fields) {
+        for (const [id, value] of Object.entries(fill)) {
           const field = $("#" + id);
-          field.value = value || "";
+          field.value = value;
           field.dispatchEvent(new CustomEvent(field.tagName === "SELECT" ? "change" : "input", { detail: { source } }));
         }
-        recordUiEvent(c.study_id, "field_edit", { field: "auto_assessment", label: goiY.label, value: goiY.suggested_orads, source });
-        toast(goiY.critical_alert
-          ? "CẢNH BÁO: AI gợi ý nguy cơ ác tính cao. Đã điền gợi ý tự động từ AI (Bác sĩ cần rà soát lại trước khi Lưu)"
-          : "Đã điền gợi ý tự động từ AI (Bác sĩ cần rà soát lại trước khi Lưu)", Boolean(goiY.critical_alert));
+        recordUiEvent(c.study_id, "field_edit", { field: "auto_assessment", label: goiY.label, value: goiY.suggested_iota, source });
+        const keptNote = kept.length ? " Giữ nguyên ô bác sĩ đã nhập." : "";
+        toast((goiY.critical_alert
+          ? "CẢNH BÁO: AI gợi ý nguy cơ ác tính cao. Đã điền gợi ý AI vào ô trống; O-RADS do bác sĩ chọn."
+          : "Đã điền gợi ý AI vào ô trống; O-RADS do bác sĩ chọn.") + keptNote, Boolean(goiY.critical_alert));
       };
     }
     const syncToolButtons = () => {
+      root.classList.toggle("viewer-readonly", !canEditCanvas());
       $$('[data-tool]').forEach((button) => {
         const viewOnlyTool = ['fit', 'pan', 'fullscreen'].includes(button.dataset.tool);
         button.disabled = !anh || selecting || state.busy || (!canEditCanvas() && !viewOnlyTool);
       });
+    };
+    const addImageButton = $("[data-action=add-viewer-image]");
+    addImageButton.title = "Tải ảnh khác";
+    const canAddImage = () => state.case === c && canEditCanvas();
+    let closeAddImageDialog;
+    const updateImagePicker = () => {
+      const picker = $("#viewerImageSelect");
+      picker.innerHTML = c.images.map((candidate, index) => {
+        const sideLabel = candidate.laterality === "L" ? "Trái" : candidate.laterality === "R" ? "Phải" : "Chưa rõ bên";
+        return `<option value="${esc(candidate.image_id)}" title="${esc(candidate.filename || candidate.image_id)}">${sideLabel} · Ảnh ${index + 1}</option>`;
+      }).join("");
+      picker.value = anh?.image_id ?? "";
+      const currentOption = picker.selectedOptions[0];
+      picker.setAttribute("aria-label", currentOption?.textContent || "Ảnh hoặc mặt cắt đang xem");
+      picker.title = currentOption?.title || "";
+      $("#viewerImageSelectCurrent").textContent = currentOption ? `Ảnh ${picker.selectedIndex + 1}` : "";
     };
     const syncImageSelectionControls = () => {
       $$('[data-action^=side-]').forEach((button) => {
         button.disabled = selecting || state.busy;
       });
       const imageSelect = $('#viewerImageSelect');
-      if (imageSelect) imageSelect.disabled = selecting || state.busy || readonly;
+      if (imageSelect) imageSelect.disabled = selecting || state.busy;
+      const uploadAllowed = canAddImage();
+      addImageButton.hidden = !uploadAllowed;
+      addImageButton.disabled = !uploadAllowed || !["L", "R"].includes(anh?.laterality) || selecting || state.busy;
+      if (!uploadAllowed) closeAddImageDialog?.();
     };
     syncClinicalInputs();
     syncToolButtons();
@@ -665,6 +766,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     root.addEventListener("ova:review-lock-changed", () => {
       syncClinicalInputs();
       syncToolButtons();
+      syncImageSelectionControls();
     }, events);
     window.addEventListener("ova:busy-changed", () => {
       syncClinicalInputs();
@@ -672,7 +774,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       syncImageSelectionControls();
     }, events);
     window.addEventListener("ova:review-draft-state-changed", syncDraftNotice, events);
-    const canEvaluateAdnex = () =>
+    const canEditRegion = () =>
       hasRole("DOCTOR") &&
       !disposed &&
       !state.busy &&
@@ -680,49 +782,40 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       !selecting &&
       !!anh &&
       !!state.editing.leaseToken;
-    const getPcomContext = () => ({
-      side: anh?.laterality ?? state.side ?? null,
-      imageId: anh?.image_id ?? null,
-      pixelSpacingMm: anh?.measurements?.pixel_spacing_mm ?? anh?.pixel_spacing_mm ?? null,
-    });
-    const pcomUI = bindPcomAssessment(root, {
-      getContext: getPcomContext,
-      canEvaluate: canEvaluateAdnex,
-      routeSignal: abort.signal,
-    });
-    const adnexUI = bindAdnexPanel(root, {
-      getContext: () => ({ side: state.side, imageId: anh?.image_id ?? null }),
-      canEvaluate: canEvaluateAdnex,
-      routeSignal: abort.signal,
-    });
-    const canEvaluateCdss = () => canEvaluateAdnex();
-    const cdssUI = bindCdssPanel(root, {
-      getContext: () => ({
-        studyId: c.study_id ?? null,
-        imageId: anh?.image_id ?? null,
-        side: state.side ?? null,
-        leaseToken: state.editing?.leaseToken ?? null,
-        pageInstanceId: state.editing?.pageInstanceId ?? null,
-      }),
-      canEvaluate: canEvaluateCdss,
-      signal: abort.signal,
-      requireSavedRegion: true,
-      onCalipers: (snapshot) => {
-        if (!activeRegionContext || snapshot.region_id !== activeRegionContext.regionId ||
-            snapshot.assignment_request_id !== activeRegionContext.assignmentRequestId || !anh ||
-            anh.image_id !== activeRegionContext.imageId) return;
-        anh.regionCalipers = snapshot.measurements || {};
-        const describe = (nhan) => {
-          const item = anh.regionCalipers[nhan];
-          if (!item) return `${nhan}: chưa đo`;
-          return item.diameter_mm == null
-            ? `${nhan}: ${Number(item.diameter_px).toFixed(1)} px · mm chưa khả dụng`
-            : `${nhan}: ${Number(item.diameter_mm).toFixed(1)} mm (${Number(item.diameter_px).toFixed(1)} px)`;
-        };
-        $("#regionCaliperStatus").textContent = `${describe("D1")} · ${describe("D2")}`;
-        schedule();
-      },
-    });
+    let regionCaliperController = null;
+    // Shows the saved D1/D2 of the selected confirmed region on the canvas.
+    const loadRegionCalipers = (selected) => {
+      regionCaliperController?.abort();
+      regionCaliperController = null;
+      if (!selected || disposed) return;
+      const controller = (regionCaliperController = new AbortController());
+      const query = new URLSearchParams({
+        assignment_request_id: selected.assignmentRequestId,
+        review_id: selected.reviewId,
+        mask_sha256: selected.maskSha256,
+      });
+      request(`/api/cases/${encodeURIComponent(selected.studyId)}/images/${encodeURIComponent(selected.imageId)}/regions/${encodeURIComponent(selected.regionId)}/calipers?${query}`, { signal: controller.signal })
+        .then((snapshot) => {
+          if (controller.signal.aborted || disposed || !snapshot?.current) return;
+          if (!activeRegionContext || snapshot.region_id !== activeRegionContext.regionId ||
+              snapshot.assignment_request_id !== activeRegionContext.assignmentRequestId || !anh ||
+              anh.image_id !== activeRegionContext.imageId) return;
+          anh.regionCalipers = snapshot.measurements || {};
+          const describe = (nhan) => {
+            const item = anh.regionCalipers[nhan];
+            if (!item) return `${nhan}: chưa đo`;
+            return item.diameter_mm == null
+              ? `${nhan}: ${Number(item.diameter_px).toFixed(1)} px · mm chưa khả dụng`
+              : `${nhan}: ${Number(item.diameter_mm).toFixed(1)} mm (${Number(item.diameter_px).toFixed(1)} px)`;
+          };
+          $("#regionCaliperStatus").textContent = `${describe("D1")} · ${describe("D2")}`;
+          schedule();
+        })
+        .catch((error) => {
+          if (error?.name === "AbortError" || disposed) return;
+          $("#regionCaliperStatus").textContent = error?.message || "Không tải được số đo của vùng.";
+        });
+    };
     const schedule = () => {
       if (!frame)
         frame = requestAnimationFrame(() => {
@@ -1029,6 +1122,35 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           );
           context.stroke();
         }
+        const spacingMm = anh.measurements?.calibrated === true
+          ? anh.measurements.pixel_spacing_mm ?? anh.pixel_spacing_mm : null;
+        if (!isSecond && !peek && box?.width && Number.isFinite(spacingMm) && spacingMm > 0) {
+          // Scale bar: largest 1/2/5 x 10^n mm that fits in ~120 screen px.
+          const mmPerScreenPx = spacingMm * (anh.dimensions?.[0] || anh.width || 512) / box.width / view.scale;
+          const maxMm = 120 * mmPerScreenPx;
+          const power = 10 ** Math.floor(Math.log10(maxMm));
+          const barMm = [5, 2, 1].map((k) => k * power).find((value) => value <= maxMm);
+          // Top-right: the tool palette covers the bottom-left corner.
+          const barPx = barMm / mmPerScreenPx, x0 = r.width - 16 - barPx, y0 = 40;
+          context.save();
+          context.setTransform(dpr, 0, 0, dpr, 0, 0);
+          context.strokeStyle = "#101820";
+          context.lineWidth = 4;
+          context.beginPath();
+          context.moveTo(x0, y0 - 5); context.lineTo(x0, y0); context.lineTo(x0 + barPx, y0); context.lineTo(x0 + barPx, y0 - 5);
+          context.stroke();
+          context.strokeStyle = "#f5f7fa";
+          context.lineWidth = 2;
+          context.stroke();
+          context.font = "12px system-ui, sans-serif";
+          context.textBaseline = "bottom";
+          context.lineWidth = 3;
+          context.strokeStyle = "#101820";
+          context.strokeText(`${barMm} mm`, x0 + 4, y0 - 6);
+          context.fillStyle = "#f5f7fa";
+          context.fillText(`${barMm} mm`, x0 + 4, y0 - 6);
+          context.restore();
+        }
       }
     };
     const refreshMask = (vung = null) => {
@@ -1143,31 +1265,50 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const badgeEl = $("#imageStatusBadge");
       if (!badgeEl || !anh) return;
       badgeEl.style.display = "inline-block";
-      if (anh.userEdited) {
-        badgeEl.textContent = "Physician Edited";
+      if (anh.review?.review_status === "DRAFT") {
+        badgeEl.textContent = "Bản nháp đã lưu";
+        badgeEl.className = "badge warning small";
+        badgeEl.title = "Đã lưu trên máy chủ; chưa hoàn tất rà soát";
+      } else if (anh.review?.review_id) {
+        badgeEl.textContent = anh.review.result_source === "MANUAL" ? "Đã hoàn tất · thủ công" : "Đã hoàn tất · có AI hỗ trợ";
+        badgeEl.className = "badge info small";
+        badgeEl.title = anh.review.disposition === "EXCLUDED" ? "Ảnh bị loại khỏi kết luận" : "Bản rà soát đã lưu trên máy chủ";
+      } else if (anh.userEdited) {
+        badgeEl.textContent = "Bác sĩ đã chỉnh sửa";
         badgeEl.className = "badge warning small";
         badgeEl.title = "Bác sĩ đã chỉnh sửa kết quả trên ảnh này";
-      } else if (anh.review || anh.orads || anh.seen) {
-        badgeEl.textContent = "Physician Reviewed";
+      } else if (!anh.prediction?.prediction_id || anh.manualReview) {
+        badgeEl.textContent = "Thủ công · chưa hoàn tất";
+        badgeEl.className = "badge small";
+        badgeEl.title = "Có thể lưu bản nháp lên máy chủ khi chưa có AI";
+      } else if (anh.orads || anh.seen) {
+        badgeEl.textContent = "Đã xem · chờ hoàn tất";
         badgeEl.className = "badge info small";
         badgeEl.title = "Bác sĩ đã rà soát ảnh này";
       } else {
-        badgeEl.textContent = "AI Generated";
+        badgeEl.textContent = "AI · chưa rà soát";
         badgeEl.className = "badge small";
         badgeEl.title = "Kết quả phân đoạn do AI đề xuất ban đầu";
       }
     };
     const updateViewerWarnings = () => {
       const count = anh.mask ? components(anh.mask).length : 0;
+      // Most actionable first; one compact line instead of stacked banners.
       const warnings = [
-        anh.workerMeas?.touches ? "Mask chạm biên ảnh" : "",
-        count > 1 ? `${count} thành phần mask – kiểm tra từng vùng` : "",
         anh.iqa?.is_acceptable === false ? "Chất lượng ảnh thấp" : "",
         typeof anh.measurements?.warning === "string" ? anh.measurements.warning : "",
+        count > 1 ? `${count} vùng mask tách rời – kiểm tra từng vùng` : "",
+        anh.workerMeas?.touches ? "Mask chạm biên ảnh" : "",
       ].filter(Boolean);
-      $("#viewerWarnings").innerHTML = warnings
-        .map((value) => `<div class="banner warning small">${esc(value)}</div>`)
-        .join("");
+      const host = $("#viewerWarnings");
+      const html = warnings.length
+        ? `<details class="viewer-warning-summary"><summary>${esc(warnings[0])}${warnings.length > 1 ? ` · +${warnings.length - 1}` : ""}</summary><ul>${warnings.map((value) => `<li>${esc(value)}</li>`).join("")}</ul></details>`
+        : "";
+      if (host.dataset.html === html) return;
+      const wasOpen = host.querySelector("details")?.open;
+      host.dataset.html = html;
+      host.innerHTML = html;
+      if (wasOpen && host.querySelector("details")) host.querySelector("details").open = true;
     };
     const displayMeasurements = (m) => {
       if (!m) return;
@@ -1187,44 +1328,39 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         $("#d2").title = d2 ? "Caliper D2 thủ công (đã hiệu chuẩn)" : "";
         $("#area").title = "";
       } else {
-        if (d1 && Number.isFinite(d1Num)) {
-          $("#d1").textContent = `${d1Num.toFixed(1)} (chưa hiệu chuẩn)`;
-          $("#d1").title = "Số đo chưa có tỷ lệ mm/px. Vui lòng hiệu chuẩn ảnh trước khi dùng trên lâm sàng.";
-        } else {
-          $("#d1").textContent = (d1Num != null) ? "Chưa hiệu chuẩn" : "—";
-          $("#d1").title = (d1Num != null) ? "Chưa có tỷ lệ mm/px. Vui lòng hiệu chuẩn ảnh." : "";
-        }
-        if (d2 && Number.isFinite(d2Num)) {
-          $("#d2").textContent = `${d2Num.toFixed(1)} (chưa hiệu chuẩn)`;
-          $("#d2").title = "Số đo chưa có tỷ lệ mm/px. Vui lòng hiệu chuẩn ảnh trước khi dùng trên lâm sàng.";
-        } else {
-          $("#d2").textContent = (d2Num != null) ? "Chưa hiệu chuẩn" : "—";
-          $("#d2").title = (d2Num != null) ? "Chưa có tỷ lệ mm/px. Vui lòng hiệu chuẩn ảnh." : "";
-        }
-        $("#area").textContent = (areaNum != null) ? "Chưa hiệu chuẩn" : "—";
-        $("#area").title = (areaNum != null) ? "Chưa có tỷ lệ mm/px. Vui lòng hiệu chuẩn ảnh." : "";
+        // Pixel values stay visible but are never shown as mm.
+        const pxTitle = "Chưa hiệu chuẩn: đơn vị pixel, chưa dùng được làm số đo lâm sàng.";
+        $("#d1").textContent = Number.isFinite(d1Num) ? `${d1Num.toFixed(0)} px` : "—";
+        $("#d2").textContent = Number.isFinite(d2Num) ? `${d2Num.toFixed(0)} px` : "—";
+        $("#area").textContent = Number.isFinite(areaNum) ? `${Math.round(areaNum)} px²` : "—";
+        for (const id of ["d1", "d2", "area"]) $("#" + id).title = $("#" + id).textContent === "—" ? "" : pxTitle;
       }
       $("#measureValues").classList.toggle("pixel", !physical);
       updateImageStatusBadge();
       const fol = m.follicles;
-      pcomUI.setContext(getPcomContext());
-      const fTotal = fol && Number.isFinite(fol.count) ? fol.count : 0;
-      const fRange = fol && Number.isFinite(fol.count_in_range) ? fol.count_in_range : null;
+      const follicleDisplay = follicleCountDisplay(fol, physical);
       const fCountEl = $("#follicleCount");
       const fRangeEl = $("#follicleInRange");
-      if (fCountEl) fCountEl.textContent = String(fTotal);
-      if (fRangeEl) fRangeEl.textContent = fRange != null ? String(fRange) : (physical ? "0" : "—");
+      if (fCountEl) {
+        fCountEl.textContent = follicleDisplay.count;
+        fCountEl.title = follicleDisplay.total;
+      }
+      if (fRangeEl) {
+        fRangeEl.textContent = follicleDisplay.inRange;
+        fRangeEl.title = follicleDisplay.range;
+      }
 
       const fPanelTotal = $("#folliclePanelTotal");
       const fPanelRange = $("#folliclePanelRange");
-      if (fPanelTotal) fPanelTotal.textContent = `${fTotal} nang`;
-      if (fPanelRange) fPanelRange.textContent = fRange != null ? `${fRange} nang` : (physical ? "0 nang" : "Chưa hiệu chuẩn mm");
+      if (fPanelTotal) fPanelTotal.textContent = follicleDisplay.total;
+      if (fPanelRange) fPanelRange.textContent = follicleDisplay.range;
 
       const fTbody = $("#follicleTableBody");
       if (fTbody) {
-        const items = Array.isArray(fol?.items) ? fol.items : [];
+        const items = follicleDisplay.available && Array.isArray(fol?.items) ? fol.items : [];
         if (items.length === 0) {
-          fTbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">Không có nang trên lát cắt</td></tr>';
+          const emptyText = follicleDisplay.available && fol.count > 0 ? "Chưa có chi tiết từng nang" : follicleDisplay.empty;
+          fTbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">${esc(emptyText)}</td></tr>`;
         } else {
           fTbody.innerHTML = items.map((item) => {
             const diam = item.diameter_mm != null ? `${item.diameter_mm.toFixed(1)} mm` : `${item.diameter_px.toFixed(0)} px`;
@@ -1244,18 +1380,57 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           : physical
           ? m.calibration_source === "DICOM"
             ? "Đã hiệu chuẩn DICOM"
-            : ["MANUAL", "manual_caliper"].includes(m.calibration_source) ? "Nhập tay" : "Nguồn chưa xác định"
-          : "";
+            : ["MANUAL", "manual_caliper"].includes(m.calibration_source) ? "Đã hiệu chuẩn (nhập tay)"
+            : m.calibration_source === "auto_scalebar" ? "Thước ảnh tự động · cần xác nhận" : "Nguồn chưa xác định"
+          : "Chưa hiệu chuẩn (pixel)";
         // Keep the clinician's choice visible: a manual scale that differs from DICOM shows both values.
         const lech = physical && m.calibration_source !== "DICOM" ? anh?.calibration_conflict : null;
         if (lech) calBadge.textContent += ` · lệch DICOM ${lech.relative_difference_pct}%`;
         calBadge.title = lech
           ? `Nhập tay ${lech.manual_pixel_spacing_mm} mm/pixel; DICOM ${lech.dicom_pixel_spacing_mm} mm/pixel (lệch ${lech.relative_difference_pct}%, ngưỡng ${lech.threshold_pct}%).`
           : "";
-        calBadge.style.display = physical || manual.length ? "" : "none";
+        calBadge.style.display = "";
       }
       updateAccessibleImageSummary(m);
       updateViewerWarnings();
+      renderOvaryVolume();
+    };
+    const calibratedCaliperMm = (item, nhan) => {
+      const caliper = item.manualCalipers?.find((value) => value.label === nhan);
+      if (!caliper || item.measurements?.calibrated !== true) return null;
+      const value = measuredCaliperLength(caliper, true, item.measurements.pixel_spacing_mm ?? item.pixel_spacing_mm);
+      return Number.isFinite(value) && value > 0 ? value : null;
+    };
+    const renderOvaryVolume = () => {
+      const select = $("#ovaryVolumeD3"), result = $("#ovaryVolumeResult"), insert = $("#btnInsertOvaryVolume");
+      if (!select || !anh) return;
+      const d1 = calibratedCaliperMm(anh, "D1"), d2 = calibratedCaliperMm(anh, "D2");
+      const candidates = c.images
+        .filter((item) => item !== anh && item.laterality === anh.laterality)
+        .map((item) => ({ item, d3: calibratedCaliperMm(item, "D1") }))
+        .filter((value) => value.d3 != null);
+      select.innerHTML = '<option value="">-- Chọn ảnh mặt cắt ngang --</option>' + candidates
+        .map(({ item, d3 }) => `<option value="${esc(item.image_id)}">Ảnh ${c.images.indexOf(item) + 1} · D1 ${d3.toFixed(1)} mm</option>`)
+        .join("");
+      select.value = candidates.some((value) => value.item.image_id === ovaryVolumeD3Id) ? ovaryVolumeD3Id : "";
+      select.onchange = () => { ovaryVolumeD3Id = select.value || null; renderOvaryVolume(); };
+      const chosen = candidates.find((value) => value.item.image_id === select.value);
+      // Prolate ellipsoid V = pi/6 * D1 * D2 * D3, mm^3 -> mL.
+      const volume = d1 && d2 && chosen ? (Math.PI / 6) * d1 * d2 * chosen.d3 / 1000 : null;
+      result.textContent = volume != null
+        ? `V = π/6 × ${d1.toFixed(1)} × ${d2.toFixed(1)} × ${chosen.d3.toFixed(1)} mm ≈ ${volume.toFixed(2)} mL`
+        : !(d1 && d2) ? "Cần caliper D1 và D2 đã hiệu chuẩn mm trên ảnh này."
+        : candidates.length ? "Chọn ảnh mặt cắt vuông góc để lấy D₃."
+        : "Cần một ảnh khác cùng bên có caliper D1 đã hiệu chuẩn mm.";
+      insert.disabled = volume == null || !canEditCanvas();
+      insert.onclick = () => {
+        if (volume == null || !canEditCanvas()) return;
+        const notes = $("#notes");
+        const text = `Thể tích buồng trứng ${anh.laterality === "L" ? "trái" : "phải"} ≈ ${volume.toFixed(2)} mL ` +
+          `(D1 ${d1.toFixed(1)} × D2 ${d2.toFixed(1)} mm ảnh ${c.images.indexOf(anh) + 1}; D3 ${chosen.d3.toFixed(1)} mm ảnh ${c.images.indexOf(chosen.item) + 1}; π/6·D1·D2·D3).`;
+        notes.value = notes.value.trim() ? `${notes.value}\n${text}` : text;
+        notes.dispatchEvent(new Event("input", { bubbles: true }));
+      };
     };
     const manualCaliperLength = (caliper, physical) => {
       const spacing = anh.measurements?.pixel_spacing_mm ?? anh.pixel_spacing_mm;
@@ -1282,7 +1457,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           if (activeRegionContext) {
             $("#regionCaliperStatus").textContent =
               "Caliper này không còn hiện hành. Đang tải lại D1/D2 mới nhất; hãy kiểm tra trước khi tiếp tục.";
-            cdssUI.setRegionContext(activeRegionContext);
+            loadRegionCalipers(activeRegionContext);
           } else {
             $("#regionCaliperStatus").textContent =
               phanHoi.stale_reason || "Caliper này không còn hiện hành; hãy tải lại vùng trước khi tiếp tục.";
@@ -1301,7 +1476,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           anh.regionCalipers ??= {};
           anh.regionCalipers[phanHoi.label] = phanHoi;
           schedule();
-          cdssUI.setRegionContext(activeRegionContext);
+          loadRegionCalipers(activeRegionContext);
         }
         $("#regionCaliperStatus").textContent = phanHoi.diameter_mm == null
           ? `${phanHoi.label} đã lưu: ${Number(phanHoi.diameter_px).toFixed(1)} px; không có hiệu chuẩn mm hợp lệ.`
@@ -1316,7 +1491,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           if (error?.status === 409) {
             pendingRegionCaliperRequest = null;
             retryButton.hidden = true;
-            if (activeRegionContext) cdssUI.setRegionContext(activeRegionContext);
+            if (activeRegionContext) loadRegionCalipers(activeRegionContext);
           }
         }
       }
@@ -1324,7 +1499,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("#regionCaliperRetry").addEventListener("click", sendPendingRegionCaliper, events);
     const saveSelectedRegionCaliper = (nhan, points) => {
       const selected = activeRegionContext;
-      if (!selected || !canEvaluateAdnex()) {
+      if (!selected || !canEditRegion()) {
         toast("Chọn một vùng đã xác nhận và có lease bác sĩ trước khi đo.", true);
         return;
       }
@@ -1476,9 +1651,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const beforeEdit = () => {
       activeRegionContext = null;
       if (anh) anh.regionCalipers = {};
-      cdssUI.setRegionContext(null);
+      loadRegionCalipers(null);
       $("#regionCaliperStatus").textContent = "Có thay đổi chưa lưu. Lưu hoặc khôi phục để tiếp tục đo và đánh giá.";
-      $('#segmentationDependencyWarning').hidden = false;
       regionReviewUI.setContext({
         studyId: c.study_id,
         imageId: anh?.image_id ?? null,
@@ -1528,7 +1702,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const caseBadge = $(".viewer-id .badge");
         if (caseBadge) {
           caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-          caseBadge.textContent = statusLabels.PENDING_RECONFIRMATION || "Cần xác nhận lại";
+          caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
         }
       }
       updateImageStatusBadge();
@@ -1536,7 +1710,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (refreshMeasurements) measure();
     };
     const canApplyResearchCandidate = () =>
-      canEvaluateAdnex() && Boolean(anh?.prediction?.prediction_id);
+      canEditRegion() && Boolean(anh?.prediction?.prediction_id);
     const researchCandidateUI = bindResearchCandidate(root, {
       getContext: () => ({
         studyId: c.study_id ?? null,
@@ -1567,7 +1741,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         return true;
       },
     });
-    const regionReviewUI = bindRegionReview(root, {
+    const regionReviewUI = rangBuocBanXemXetVung(root, {
       request,
       signal: abort.signal,
       getContext: () => ({
@@ -1592,7 +1766,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         activeRegionContext = selectedRegion;
         if (anh) anh.regionCalipers = {};
         $("#regionCaliperStatus").textContent = `Đang tải phép đo cho vùng ${selectedRegion.regionId.slice(0, 8)}…`;
-        cdssUI.setRegionContext(selectedRegion);
+        loadRegionCalipers(selectedRegion);
         schedule();
       },
       onCandidates: (candidateSet) => {
@@ -1638,9 +1812,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     });
     window.addEventListener("ova:busy-changed", () => {
       const editable = canEditCanvas() && !state.busy && !selecting;
-      adnexUI.setEditable(hasRole("DOCTOR") && editable && !!state.editing?.leaseToken);
-      pcomUI.setEditable(hasRole("DOCTOR") && editable && !!state.editing?.leaseToken);
-      cdssUI.setEditable(hasRole("DOCTOR") && editable && !!state.editing?.leaseToken);
       regionReviewUI.setEditable(hasRole("DOCTOR") && editable);
     }, events);
     const select = async (side, maAnh = null) => {
@@ -1650,7 +1821,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         : c.images.find((i) => i.laterality === side);
       if (!item) return toast("Ca chưa có ảnh bên này.", true);
       if (side === state.side && item.image_id === anh?.image_id) return;
-      if (side !== state.side) dictation.cancel();
       const previousImage = anh;
       const previousSide = state.side;
       const version = ++selectionSerial;
@@ -1668,12 +1838,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("#regionCaliperStatus").textContent = "Đang đổi ảnh; caliper theo vùng đã bỏ chọn.";
       syncClinicalInputs();
       researchCandidateUI.resetForSide();
-      adnexUI.resetForSide(side);
-      adnexUI.setEditable(false);
-      pcomUI.resetForSide(side);
-      pcomUI.setEditable(false);
-      cdssUI.resetForSide();
-      cdssUI.setEditable(false);
       polygon = [];
       pendingCaliper = null;
       caliperPreviewPoint = null;
@@ -1695,15 +1859,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         if (version === selectionSerial && !disposed) {
           selecting = false;
           selectionActive = false;
+          updateImagePicker();
           syncClinicalInputs();
           syncToolButtons();
           syncImageSelectionControls();
-          adnexUI.resetForSide(state.side);
-          adnexUI.setEditable(canEvaluateAdnex());
-          pcomUI.setContext(getPcomContext());
-          pcomUI.setEditable(canEvaluateAdnex());
-          cdssUI.resetForSide();
-          cdssUI.setEditable(canEvaluateCdss());
         }
         if (!anh) throw error;
         if (error.name !== "AbortError") toast(error.message, true);
@@ -1731,7 +1890,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           ? anh.review.hitl_feedback.manual_calipers.map((caliper) => ({ label: caliper.label, points: caliper.points }))
           : [];
         state.side = side;
-        pcomUI.setContext(getPcomContext());
         regionReviewUI.setContext({
           studyId: c.study_id,
           imageId: anh.image_id,
@@ -1743,22 +1901,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           leaseToken: state.editing?.leaseToken ?? null,
           pageInstanceId: state.editing?.pageInstanceId ?? null,
         });
-        if (imageSelect) {
-          imageSelect.innerHTML = c.images.map((candidate, index) => {
-            const sideLabel = candidate.laterality === "L" ? "Trái" : candidate.laterality === "R" ? "Phải" : "Chưa rõ bên";
-            return `<option value="${esc(candidate.image_id)}">${sideLabel} · ${index + 1} · ${esc(candidate.filename || candidate.image_id)}</option>`;
-          }).join("");
-          imageSelect.value = item.image_id;
-          imageSelect.disabled = selecting || state.busy || readonly;
-          const currentOption = imageSelect.selectedOptions[0];
-          imageSelect.setAttribute("aria-label", currentOption?.textContent || "Ảnh hoặc mặt cắt đang xem");
-          const currentLabel = $("#viewerImageSelectCurrent");
-          if (currentLabel) currentLabel.textContent = `Ảnh ${Math.max(1, c.images.findIndex(candidate => candidate.image_id === item.image_id) + 1)}`;
-        }
+        updateImagePicker();
         researchCandidateUI.resetForSide();
-        adnexUI.setEditable(canEvaluateAdnex());
-        pcomUI.setEditable(canEvaluateAdnex());
-        cdssUI.setEditable(canEvaluateCdss());
         sourceCtx.clearRect(0, 0, 512, 512);
         const dims = anh.dimensions || [
           anh.width || bitmap.width,
@@ -1779,10 +1923,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           activeRegionContext = null;
           regionReviewUI.setContext(null);
           regionReviewUI.setEditable(false);
-          adnexUI.setEditable(false);
-          pcomUI.setContext(null);
-          pcomUI.setEditable(false);
-          cdssUI.setEditable(false);
           sourceCtx.clearRect(0, 0, 512, 512);
           maskCtx.clearRect(0, 0, 512, 512);
           outlineCtx.clearRect(0, 0, 512, 512);
@@ -1798,15 +1938,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           const imageSelect = $("#viewerImageSelect");
           if (imageSelect) {
             imageSelect.value = previousImage?.image_id ?? "";
-            imageSelect.disabled = state.busy || readonly;
+            imageSelect.disabled = state.busy;
           }
           syncClinicalInputs();
           syncToolButtons();
           syncImageSelectionControls();
-          adnexUI.resetForSide(previousSide);
-          pcomUI.setContext(null);
-          pcomUI.setEditable(false);
-          cdssUI.resetForSide();
           for (const currentSide of ["L", "R"])
             $(`[data-action=side-${currentSide}]`).classList.toggle("primary", currentSide === previousSide);
         }
@@ -1821,7 +1957,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("#uncertaintyToggle").checked = false;
       $("#uncertaintyToggle").disabled = true;
       uncertaintyLabel.hidden = true;
-      $('#segmentationDependencyWarning').hidden = true;
       $("#uncertaintyInfo").textContent =
         "Chưa có bản đồ entropy; lớp phủ mặc định tắt và không ảnh hưởng mask.";
       if (anh.prediction?.uncertainty_map_base64) {
@@ -1858,14 +1993,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if ($("#oradsScore")) $("#oradsScore").value = anh.orads || "";
       selecting = false;
       selectionActive = false;
-      if (imageSelect) imageSelect.disabled = state.busy || readonly;
+      if (imageSelect) imageSelect.disabled = state.busy;
       syncClinicalInputs();
       syncToolButtons();
       syncImageSelectionControls();
       updateImageStatusBadge();
-      adnexUI.setEditable(canEvaluateAdnex());
-      pcomUI.setEditable(canEvaluateAdnex());
-      cdssUI.setEditable(canEvaluateCdss());
       for (const s of ["L", "R"])
         $(`[data-action=side-${s}]`).classList.toggle("primary", s === side);
       $("[data-action=sign]").disabled =
@@ -1924,6 +2056,26 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         if (!canEditCanvas() || selecting || state.busy || e.button !== 0 || peek)
           return;
         const p = point(e);
+        if (tool === "calibrate-ruler") {
+          if (!pendingCaliper) {
+            pendingCaliper = { label: "CAL", point: p };
+            caliperPreviewPoint = null;
+            $("#viewerImageSummary").textContent = "Hiệu chuẩn thước: chọn vạch thứ hai.";
+            schedule();
+            return;
+          }
+          const chieuRong = anh.dimensions?.[0] || anh.width || 512;
+          const chieuCao = anh.dimensions?.[1] || anh.height || 512;
+          const [a, b] = [pendingCaliper.point, p].map((value) => [
+            (value.x - box.left) * chieuRong / box.width,
+            (value.y - box.top) * chieuCao / box.height,
+          ]);
+          endRulerCalibration();
+          const pixels = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (pixels < 1) return toast("Hai vạch thước cần cách nhau ít nhất một pixel.", true);
+          openCalibrationModal(pixels.toFixed(2));
+          return;
+        }
         if (tool === "caliper-d1" || tool === "caliper-d2") {
           const nhan = tool === "caliper-d1" ? "D1" : "D2";
           if (!pendingCaliper || pendingCaliper.label !== nhan) {
@@ -1965,7 +2117,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             const caseBadge = $(".viewer-id .badge");
             if (caseBadge) {
               caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-              caseBadge.textContent = statusLabels.PENDING_RECONFIRMATION || "Cần xác nhận lại";
+              caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
             }
           }
           state.dirty = true;
@@ -2139,8 +2291,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           tracker.track(anh.image_id, "REDO");
         }
       } else if (["clear", "reset"].includes(action)) {
+        // The R shortcut bypasses the disabled button; a manual image has no AI mask to restore.
+        if (action === "reset" && !anh.prediction?.prediction_id) {
+          toast("Ảnh này chưa có kết quả AI nên không có mask AI để khôi phục.", true);
+          return;
+        }
         if (
-          !(await confirmAction(
+          !(await xacNhanHanhDong(
             action === "clear" ? "Xóa toàn bộ mask?" : "Khôi phục mask AI?",
             "Thao tác có thể hoàn tác. Không thay đổi ảnh gốc.",
           ))
@@ -2156,7 +2313,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         );
       } else {
         beforeEdit();
-        anh.mask = cleanMask(anh.mask, action);
+        anh.mask = donDepMatNa(anh.mask, action);
       }
       refreshMask();
       changed();
@@ -2177,6 +2334,92 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (selectedImage) select(selectedImage.laterality, selectedImage.image_id).catch((error) => {
         if (error.name !== "AbortError") toast(error.message, true);
       });
+    };
+    addImageButton.onclick = () => {
+      if (addImageButton.disabled || !canAddImage() || draw || pan) return;
+      if (state.dirty) return toast("Hãy lưu thay đổi đang làm trước khi tải ảnh khác.", true);
+      const side = anh.laterality;
+      const sideLabel = side === "L" ? "trái" : "phải";
+      let attempt;
+      const dialog = modal(
+        "Tải ảnh khác",
+        `<p>Ảnh sẽ được thêm vào buồng trứng ${sideLabel} của ca đang mở.</p>
+        <label class="field">Chọn tệp siêu âm
+          <input type="file" accept=".png,.jpg,.jpeg,.dcm" required>
+          <small>PNG, JPG, JPEG hoặc DICOM · tối đa 20 MB</small>
+        </label>
+        <p class="small" role="status" hidden></p>
+        <div class="actions"><button type="submit" class="btn primary">Tải và mở ảnh</button></div>`,
+        async () => {
+          if (state.busy || !canAddImage() || state.dirty) return;
+          const file = input.files[0];
+          if (!file || !file.size || file.size > 20 * 1024 * 1024) {
+            showStatus("Chọn tệp có dữ liệu và dung lượng tối đa 20 MB.");
+            return;
+          }
+          const leaseToken = lease?.leaseToken();
+          if (!leaseToken || !Number.isInteger(lease.expectedRevision())) {
+            showStatus("Chưa xác nhận được quyền chỉnh sửa ca. Hãy mở lại ca để thử.");
+            return;
+          }
+          attempt ??= { key: crypto.randomUUID(), revision: lease.expectedRevision() };
+          setBusy(true);
+          input.disabled = submit.disabled = close.disabled = true;
+          showStatus("Đang tải ảnh…");
+          let uploadedImage;
+          try {
+            const result = await taiLenTep(file, c.study_id, side, () => {}, abort.signal, null, {
+              "X-Case-Lease-Token": leaseToken,
+              "X-Case-Page-Instance-Id": lease.pageInstanceId,
+              "X-Case-Expected-Revision": String(attempt.revision),
+            }, attempt.key);
+            if (disposed || state.case !== c) return;
+            if (!lease.acknowledgeRevision(result.review_revision))
+              throw new Error("Máy chủ chưa xác nhận bản sửa đổi sau khi tải ảnh.");
+            c.review_revision = result.review_revision;
+            uploadedImage = { ...result, manualReview: true, history: [], redo: [] };
+            c.images.push(uploadedImage);
+            updateImagePicker();
+            tracker.startTask(uploadedImage.image_id, null);
+            dialog.close();
+          } catch (error) {
+            if (!disposed && error.name !== "AbortError") showStatus(error.message || "Không thể tải ảnh.");
+          } finally {
+            if (!disposed && state.case === c) setBusy(false);
+            input.disabled = submit.disabled = close.disabled = false;
+          }
+          if (uploadedImage && !disposed && state.case === c) {
+            try {
+              await select(side, uploadedImage.image_id);
+            } catch (error) {
+              if (error.name !== "AbortError") toast(error.message, true);
+            }
+          }
+        },
+      );
+      const input = $('input[type="file"]', dialog);
+      const submit = $('button[type="submit"]', dialog);
+      const close = $('button[value="cancel"]', dialog);
+      const status = $('[role="status"]', dialog);
+      const showStatus = (message) => {
+        status.textContent = message;
+        status.hidden = !message;
+      };
+      input.onchange = () => {
+        attempt = null;
+        showStatus("");
+      };
+      closeAddImageDialog = () => {
+        if (dialog.contains(input) && dialog.open) dialog.close();
+      };
+      const preventCancel = (event) => {
+        if (submit.disabled) event.preventDefault();
+      };
+      dialog.addEventListener("cancel", preventCancel, events);
+      dialog.addEventListener("close", () => {
+        dialog.removeEventListener("cancel", preventCancel);
+        if (!dialog.open) closeAddImageDialog = null;
+      }, { ...events, once: true });
     };
     $$("[data-action^=layer-]").forEach(
       (b) =>
@@ -2390,7 +2633,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         if (!canEditCanvas() || selecting || state.dirty || anh.review) return;
         const targetImage = anh;
         setBusy(true);
-        const query = "?generate_overlay=true";
+        const query = "?generate_overlay=true&use_gradient_watershed=true";
         toast("Đang phân tích lại bằng checkpoint đã xác minh…");
         try {
           const expectedRevision = lease?.expectedRevision?.();
@@ -2519,6 +2762,23 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         else anh[id] = e.target.value;
         changed({ refreshMeasurements: id !== "notes" });
       };
+    // Fills only numbers the server measured; never a diagnosis, and never overwrites doctor text.
+    $("#btnFillMeasurementDesc").onclick = () => {
+      const m = anh?.measurements;
+      const morphology = $("#morphology");
+      if (!anh || !m || m._pending) return toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
+      if (!(m.total_area_px > 0)) return toast("Chưa có số đo AI cho mask hiện tại.", true);
+      if (!canEditCanvas() || state.busy || morphology.disabled) return toast("Không có quyền sửa mô tả ở trạng thái này.", true);
+      if (morphology.value.trim()) return toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
+      const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
+      const regions = anh.mask ? components(anh.mask).length : 0;
+      const n = (value, digits) => Number(value).toFixed(digits);
+      morphology.value = (m.calibrated && m.max_diameter_mm != null
+        ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
+        : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
+        (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
+      morphology.dispatchEvent(new Event("input"));
+    };
     if ($("#iotaMorphology")) {
       const handleIota = (e) => {
         if (state.busy || !canEditCanvas() || selecting || !anh) {
@@ -2616,13 +2876,80 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     });
     $("[data-action=sign]").hidden = !hasRole("DOCTOR");
     $("[data-action=save-review]").hidden = !hasRole("DOCTOR");
+    $("[data-action=save-draft]").hidden = !hasRole("DOCTOR");
+    $("[data-action=save-draft]").onclick = async () => {
+      await saveReviewAndAcknowledge(lease, c, { draft: true });
+      syncClinicalInputs();
+    };
+    $("#manualReviewMode").onchange = (event) => {
+      anh.manualReview = event.target.checked;
+      state.dirty = true; saveDraft(); syncClinicalInputs();
+    };
+    $("#excludeReviewImage").onchange = (event) => {
+      anh.disposition = event.target.checked ? "EXCLUDED" : "INCLUDED";
+      state.dirty = true; saveDraft(); syncClinicalInputs();
+    };
+    $("#reviewExclusionReason").oninput = (event) => {
+      anh.exclusionReason = event.target.value;
+      state.dirty = true; saveDraft();
+    };
     $("[data-action=manual]").hidden = $("[data-action=no-lesion]").hidden =
-      readonly;
+      $(".clinical-mask-menu").hidden = readonly;
     $("[data-action=manual]").onclick = () => act("clear");
     $("[data-action=no-lesion]").onclick = async () => {
       await act("clear");
     };
     $("[data-action=sign]").onclick = () => openSignoff();
+    $("#groundTruthControl").onclick = async (event) => {
+      const nut = event.target.closest('[data-action="confirm-ground-truth"]');
+      const current = state.case;
+      if (!nut || nut.disabled || !current || state.dirty) return;
+      const target = current.images.find((i) => i.image_id === nut.dataset.image);
+      if (!target || target !== anh || selecting || disposed || target.review?.review_id !== nut.dataset.review) return;
+      const snapshot = {
+        caseState: current, image: target, revision: current.review_revision,
+        reviewId: nut.dataset.review, mask: target.mask ? JSON.stringify(encode(target.mask)) : null,
+      };
+      if (!groundTruthSnapshotMatches(state.case, anh, snapshot, state.dirty)) return;
+      // Show the exact saved mask over the decoded source before requesting visual QC.
+      peek = false;
+      contour = false;
+      opacity = 0.4;
+      $("#opacity").value = "40";
+      showUncertainty = false;
+      $("#uncertaintyToggle").checked = false;
+      $("#uncertaintyInfo").hidden = true;
+      highlightedRegionIndex = null;
+      showFollicles = false;
+      follicleVisibilityButton?.setAttribute("aria-pressed", "false");
+      follicleVisibilityButton?.classList.remove("primary");
+      setLayer(2);
+      refreshMask();
+      render();
+      if (!(await xacNhanHanhDong(
+        "Xác nhận ground truth chính thức",
+        "Tôi đã đối chiếu trực quan ảnh siêu âm gốc với mask đã lưu qua lớp phủ bán trong suốt alpha 0,4 và xác nhận chồng khớp chính xác. Xác nhận mask này là ground truth chính thức; nếu sửa mask, phiên bản mới phải được xác nhận lại.",
+      ))) return;
+      if (disposed || selecting || !groundTruthSnapshotMatches(state.case, anh, snapshot, state.dirty)) {
+        toast("Ảnh hoặc mask đã thay đổi; vui lòng đối chiếu và xác nhận lại.", true);
+        return;
+      }
+      nut.disabled = true;
+      try {
+        const result = await request(
+          `/api/cases/${encodeURIComponent(current.study_id)}/images/${encodeURIComponent(target.image_id)}/reviews/${encodeURIComponent(nut.dataset.review)}/ground-truth-confirmation`,
+          { method: "POST", body: { overlay_qc_confirmed: true, overlay_alpha: 0.4, coordinate_space: "decoded-source-image" } },
+        );
+        if (state.case === current && target.review?.review_id === result.review_id) {
+          target.review.ground_truth = { confirmed: true, confirmed_by: result.confirmed_by, confirmed_at: result.confirmed_at };
+        }
+        toast("Đã xác nhận ground truth chính thức.");
+      } catch (err) {
+        nut.disabled = false;
+        toast(err.message, true);
+      }
+      syncDraftNotice();
+    };
     $("[data-action=save-review]").disabled = true;
     $("[data-action=save-review]").onclick = async () => {
       const savedCase = state.case;
@@ -2681,6 +3008,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const outcome = await saveReviewAndAcknowledge(lease, c);
         if (outcome?.status !== "saved" || !outcome.clean || state.case !== c ||
             state.dirty || disposed || !root.isConnected || outcome.studyId !== c.study_id) return;
+        // Printing never locks the case; only the explicit "Khám xong" action does.
         recordUiEvent(c.study_id, "print_click");
         location.hash = "#report/" + encodeURIComponent(c.study_id) + "?print=1&revision=" + outcome.revision;
       } finally {
@@ -2689,8 +3017,66 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     };
     $("[data-action=quick-print]").disabled = !canEditCanvas();
     $("[data-action=quick-print]").onclick = triggerQuickPrint;
+    const lockButton = $("[data-action=lock-case]");
+    if (lockButton) {
+      lockButton.disabled = !canLockCase();
+      lockButton.onclick = () => {
+        if (!canLockCase()) return;
+        const unseen = c.images.find((img) => !img.seen);
+        if (unseen) {
+          toast("Cần xem đủ các ảnh hai bên trước khi bấm Khám xong.", true);
+          return;
+        }
+        modal(
+          "Khám xong",
+          '<p>Xác nhận đã khám xong ca này? Hồ sơ sẽ được khóa: sau khi khóa, toàn bộ kết quả phân đoạn, đo đạc caliper và nhận định O-RADS sẽ được niêm phong ở chế độ chỉ đọc.</p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">Xác nhận khóa</button></div>',
+          async (event, dialog) => {
+            dialog.close();
+            lockButton.disabled = true;
+            try {
+              state.busy = true;
+              await request(`/api/cases/${encodeURIComponent(c.study_id)}/lock`, { method: "POST" });
+              c.status = "LOCKED";
+              toast("Đã ghi nhận khám xong và khóa hồ sơ ca bệnh.");
+            } catch (err) {
+              lockButton.disabled = false;
+              toast(err.message || "Không thể khóa ca bệnh.", true);
+              return;
+            } finally {
+              state.busy = false;
+            }
+            if (!disposed && root.isConnected) {
+              window.dispatchEvent(new CustomEvent("ova:rerender"));
+            }
+          }
+        );
+      };
+    }
     $("[data-action=report]").onclick = () => {
       location.hash = "#report/" + encodeURIComponent(c.study_id);
+    };
+    $("[data-action=download-follicle-masks]").onclick = async (event) => {
+      const selectedImage = anh;
+      const selectedCase = state.case;
+      const path = savedFollicleBundlePath(selectedImage);
+      if (!path) return toast("Chưa có mask đã lưu để tải.", true);
+      if (state.dirty) return toast("Hãy lưu thay đổi mask trước khi tải.", true);
+      const downloadButton = event.currentTarget;
+      downloadButton.disabled = true;
+      let objectUrl;
+      try {
+        objectUrl = await protectedImage(path);
+        if (disposed || state.case !== selectedCase || anh !== selectedImage || state.dirty || savedFollicleBundlePath(anh) !== path) return;
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = "follicle_masks.zip";
+        anchor.click();
+      } catch (error) {
+        toast(error.message || "Không thể tải gói mask.", true);
+      } finally {
+        if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        downloadButton.disabled = false;
+      }
     };
     // Resolves "MANUAL" or "DICOM", or null when the clinician cancels; nothing is saved until a source is chosen.
     const chooseCalibrationSource = (conflict) => new Promise((resolve) => {
@@ -2702,7 +3088,23 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       );
       dialog.addEventListener("close", () => resolve(["MANUAL", "DICOM"].includes(dialog.returnValue) ? dialog.returnValue : null), { once: true });
     });
+    const endRulerCalibration = () => {
+      tool = toolBeforeCalibration;
+      pendingCaliper = null;
+      caliperPreviewPoint = null;
+      canvas.style.cursor = tool === "pan" ? "grab" : tool.startsWith("caliper") ? "copy" : "crosshair";
+      schedule();
+    };
     $("[data-action=calibrate]").onclick = () => {
+      if (!canEditCanvas() || state.busy || !state.editing.leaseToken)
+        return toast("Ca đang ở chế độ chỉ xem hoặc đang lưu.");
+      if (tool !== "calibrate-ruler") toolBeforeCalibration = tool;
+      tool = "calibrate-ruler";
+      pendingCaliper = null;
+      canvas.style.cursor = "copy";
+      toast("Chấm 2 vạch thước có khoảng cách đã biết trên ảnh. Esc để hủy.");
+    };
+    const openCalibrationModal = (pixels) => {
       if (!canEditCanvas() || state.busy || !state.editing.leaseToken)
         return toast("Ca đang ở chế độ chỉ xem hoặc đang lưu.");
       modal(
@@ -2711,7 +3113,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           "Khoảng cách trên ảnh gốc (pixel)",
           "pixels",
           "number",
-          "",
+          pixels,
           'min="1" step="any" required',
         ) +
           field(
@@ -2860,6 +3262,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         e.preventDefault();
         act(map[k]);
       } else if (k === "x") act(tool === "erase" ? "brush" : "erase");
+      else if (k === "escape" && tool === "calibrate-ruler") endRulerCalibration();
       else if (k === "escape" && pendingCaliper) {
         pendingCaliper = null;
         caliperPreviewPoint = null;
@@ -2874,7 +3277,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           const caseBadge = $(".viewer-id .badge");
           if (caseBadge) {
             caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-            caseBadge.textContent = statusLabels.PENDING_RECONFIRMATION || "Cần xác nhận lại";
+            caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
           }
         }
         state.dirty = true;
@@ -2953,16 +3356,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         readonly = true;
         $("#leaseLostNotice").hidden = false;
         syncToolButtons();
-        dictation.cancel();
-        $("#dictationRecord").disabled = true;
-        $("#dictationInsert").disabled = true;
-        $("#dictationDiscard").disabled = true;
-        adnexUI.disable();
-        pcomUI.disable();
-        cdssUI.setEditable(false);
         researchCandidateUI.resetForSide();
         end();
         state.editing = { caseId: c.study_id, allowed: false };
+        syncImageSelectionControls();
         for (const action of [
           "sign",
           "quick-print",
@@ -2996,14 +3393,21 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       select,
       act,
       render: schedule,
-      retryPendingReview: () => saveReviewAndAcknowledge(lease, c),
+      retryPendingReview: async () => {
+        const outcome = await saveReviewAndAcknowledge(lease, c, { draft: state.pendingReview?.draft === true });
+        // The automatic resend must clear the failure shown by the original offline attempt.
+        const saveStatus = $('#assessmentSaveStatus');
+        if (saveStatus && outcome?.status === 'saved' && outcome.clean === true) {
+          saveStatus.dataset.error = '';
+          syncDraftNotice();
+        }
+        return outcome;
+      },
     };
     const release = () => {
       disposed = true;
-      dictation.dispose();
-      adnexUI.destroy();
-      pcomUI.destroy();
-      cdssUI.destroy();
+      closeAddImageDialog?.();
+      regionCaliperController?.abort();
       researchCandidateUI.destroy();
       regionReviewUI.destroy();
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -3041,8 +3445,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           c.study_id,
           {
             participant_code: state.user.username,
-            participant_role: state.capabilities?.synthetic_demo_mode === true ? "technical_tester" : "clinician",
-            data_origin: state.capabilities?.synthetic_demo_mode === true ? "demo" : "live",
+            participant_role: "clinician",
+            data_origin: "live",
             local_owner_id: state.user.id,
           },
           {
@@ -3072,3 +3476,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     );
   }
 }
+
+export const trinhXemHienTai = currentViewer;
+export const luuDanhGiaVaXacNhan = saveReviewAndAcknowledge;
+export const hienThiTrinhXem = renderViewer;

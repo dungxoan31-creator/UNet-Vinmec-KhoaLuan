@@ -19,6 +19,7 @@ def test_unmeasured_dashboard_metrics_are_null(tmp_path, monkeypatch):
     config.MOI_TRUONG_HE_THONG = "research"
     config.is_feature_enabled = lambda *_args, **_kwargs: False
     config.model_registry = None
+    config.model_unavailability_reason = lambda: None
     monkeypatch.setitem(sys.modules, "backend.app.config", config)
 
     router_path = Path(__file__).parents[1] / "backend" / "app" / "routers" / "health.py"

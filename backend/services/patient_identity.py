@@ -8,16 +8,16 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from backend.core.patient_identity import (
-    la_ma_benh_nhan_tong_hop,
+    bi_mat_pid_benh_nhan,
     chuan_hoa_ma_benh_nhan_nguon,
+    la_ma_benh_nhan_tong_hop,
     ma_bam_ma_benh_nhan,
     ma_khoa_pid_benh_nhan,
-    bi_mat_pid_benh_nhan,
 )
 from backend.db.database import PatientModel
 
 
-def get_or_create_patient(
+def lay_hoac_tao_benh_nhan(
     db: Session,
     ma_benh_nhan_nguon: str | None,
     age_bucket: str | None = None,
@@ -48,10 +48,14 @@ def get_or_create_patient(
         return benh_nhan
 
     legacy_digest = ma_bam_ma_benh_nhan(ma_nguon, secret)
-    benh_nhan = db.query(PatientModel).filter_by(
-        facility_id=ma_co_so,
-        legacy_source_pid_hmac=legacy_digest,
-    ).first()
+    benh_nhan = (
+        db.query(PatientModel)
+        .filter_by(
+            facility_id=ma_co_so,
+            legacy_source_pid_hmac=legacy_digest,
+        )
+        .first()
+    )
     if benh_nhan is not None:
         if benh_nhan.pid_hmac_key_id != key_id:
             raise RuntimeError("Could not resolve the legacy patient identity mapping.")
@@ -92,6 +96,10 @@ def get_or_create_patient(
     return benh_nhan
 
 
+# Backward compatibility alias
+get_or_create_patient = lay_hoac_tao_benh_nhan
+
+
 def ma_hien_thi_benh_nhan(patient: PatientModel | None, *, ma_co_so: str | None) -> str | None:
     """Expose only a current, facility-scoped HMAC pseudonym to API clients."""
     expected_facility = str(ma_co_so or "").strip()
@@ -121,7 +129,13 @@ def ma_hien_thi_benh_nhan(patient: PatientModel | None, *, ma_co_so: str | None)
     return display_id
 
 
-def get_unified_patient_view(db: Session, study: PatientModel | None = None, *, patient: PatientModel | None = None, directory: PatientModel | None = None) -> dict[str, str | int | None]:
+def lay_goc_nhin_benh_nhan_thong_nhat(
+    db: Session,
+    study: PatientModel | None = None,
+    *,
+    patient: PatientModel | None = None,
+    directory: PatientModel | None = None,
+) -> dict[str, str | int | None]:
     """
     Unified read helper (Step 5) combining de-identified research profile (PatientModel)
     and facility clinical intake demographics (PatientDirectoryModel).
@@ -135,3 +149,7 @@ def get_unified_patient_view(db: Session, study: PatientModel | None = None, *, 
         "age_bucket": getattr(patient, "age_bucket", None),
         "menopausal_status": getattr(patient, "menopausal_status", None),
     }
+
+
+# Backward compatibility alias
+get_unified_patient_view = lay_goc_nhin_benh_nhan_thong_nhat

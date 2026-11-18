@@ -84,9 +84,9 @@ class InferenceEngine:
     Research-use inference engine for ovarian ultrasound segmentation.
     """
 
-    MODEL_NAME = "Unspecified segmentation model"
-    MODEL_VERSION = "unspecified"
-    PREPROCESSOR_VERSION = "UltrasoundPreprocessor-v1.2"
+    TEN_MO_HINH = "Unspecified segmentation model"
+    PHIEN_BAN_MO_HINH = "unspecified"
+    PHIEN_BAN_BO_TIEN_XU_LY = "UltrasoundPreprocessor-v1.2"
 
     @staticmethod
     def encode_uncertainty_heatmap_png(probabilities: np.ndarray) -> bytes | None:
@@ -111,7 +111,7 @@ class InferenceEngine:
 
     def __init__(
         self,
-        model_weights_path=None,
+        duong_dan_trong_so_mo_hinh=None,
         device=None,
         threshold=0.5,
         uncertainty_entropy_threshold=0.75,
@@ -127,20 +127,20 @@ class InferenceEngine:
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = float(threshold)
         self.uncertainty_entropy_threshold = float(uncertainty_entropy_threshold)
-        self.model_weights_path = model_weights_path
+        self.duong_dan_trong_so_mo_hinh = duong_dan_trong_so_mo_hinh
         self.expected_checkpoint_sha256 = expected_checkpoint_sha256
         self.min_area_px = int(min_area_px)
         self.apply_morphology = bool(apply_morphology)
         if model_version is not None and (not isinstance(model_version, str) or not model_version.strip()):
             raise ValueError("model_version must be a non-empty string when provided")
-        self.model_version = model_version or self.MODEL_VERSION
+        self.model_version = model_version or self.PHIEN_BAN_MO_HINH
         self.model_checksum = None
-        self.is_model_ready = False
-        self.device_fallback_reason = None
+        self.la_mo_hinh_san_sang = False
+        self.ly_do_du_phong_thiet_bi = None
         self._device_condition = threading.Condition()
         self._active_cuda_inferences = 0
-        self._device_transition = False
-        self.architecture_name = architecture
+        self._chuyen_doi_trang_thai_thiet_bi = False
+        self.ten_kien_truc = architecture
         input_normalization = input_normalization or {}
         self.input_mean = float(input_normalization.get("mean", 0.0))
         self.input_std = float(input_normalization.get("std", 1.0))
@@ -159,8 +159,8 @@ class InferenceEngine:
             is_standard = True
         elif is_unetplusplus or architecture == "attention_unet":
             pass
-        elif model_weights_path:
-            lower_base = os.path.basename(model_weights_path).lower()
+        elif duong_dan_trong_so_mo_hinh:
+            lower_base = os.path.basename(duong_dan_trong_so_mo_hinh).lower()
             if "unetplusplus" in lower_base or "resnet34" in lower_base:
                 is_unetplusplus = True
             elif "baseline" in lower_base or "unet_best" in lower_base:
@@ -174,10 +174,10 @@ class InferenceEngine:
         self._dat_dinh_danh_mo_hinh(self.model_kind, self.decoder_attention_type)
         self.model.eval()
 
-        if model_weights_path and os.path.exists(model_weights_path):
+        if duong_dan_trong_so_mo_hinh and os.path.exists(duong_dan_trong_so_mo_hinh):
             try:
                 self.model_checksum, state_dict = _tai_checkpoint_da_xac_minh(
-                    model_weights_path,
+                    duong_dan_trong_so_mo_hinh,
                     device="cpu",
                     expected_checksum=self.expected_checkpoint_sha256,
                 )
@@ -195,7 +195,9 @@ class InferenceEngine:
                     if _la_that_bai_luc_chay_cuda(load_error) and self._la_thiet_bi_cuda():
                         self._ghi_nhan_du_phong_cpu(load_error)
                         try:
-                            self.model = _xay_dung_mo_hinh(self.model_kind, "cpu", decoder_attention_type=self.decoder_attention_type)
+                            self.model = _xay_dung_mo_hinh(
+                                self.model_kind, "cpu", decoder_attention_type=self.decoder_attention_type
+                            )
                         except TypeError:
                             self.model = _xay_dung_mo_hinh(self.model_kind, "cpu")
                         try:
@@ -208,7 +210,7 @@ class InferenceEngine:
                         raise load_error
 
                     if load_error is not None:
-                    # Fallback to alternate model if weights format corresponds to other architecture
+                        # Fallback to alternate model if weights format corresponds to other architecture
                         alt_kind = "standard" if not is_standard else "attention"
                         alt_model = self._build_on_selected_device(alt_kind)
                         alt_model.load_state_dict(state_dict)
@@ -217,21 +219,23 @@ class InferenceEngine:
                         self._dat_dinh_danh_mo_hinh(alt_kind)
                     self.model.eval()
 
-                self.is_model_ready = True
-                print(f"[InferenceEngine] Successfully loaded {self.architecture_name} weights (SHA256: {self.model_checksum[:12]}...)")
+                self.la_mo_hinh_san_sang = True
+                print(
+                    f"[InferenceEngine] Successfully loaded {self.ten_kien_truc} weights (SHA256: {self.model_checksum[:12]}...)"
+                )
             except Exception as e:
-                print(f"[InferenceEngine] Warning: Could not load weights from {model_weights_path}: {e}")
-                self.is_model_ready = False
+                print(f"[InferenceEngine] Warning: Could not load weights from {duong_dan_trong_so_mo_hinh}: {e}")
+                self.la_mo_hinh_san_sang = False
         else:
-            print(f"[InferenceEngine] Notice: Initialized {self.architecture_name} without pre-trained weights file.")
+            print(f"[InferenceEngine] Notice: Initialized {self.ten_kien_truc} without pre-trained weights file.")
 
     def _la_thiet_bi_cuda(self):
         return torch.device(self.device).type == "cuda"
 
     def _ghi_nhan_du_phong_cpu(self, reason):
-        self.device_fallback_reason = str(reason)
+        self.ly_do_du_phong_thiet_bi = str(reason)
         self.device = "cpu"
-        print(f"[InferenceEngine] CUDA failed; continuing on CPU: {self.device_fallback_reason}")
+        print(f"[InferenceEngine] CUDA failed; continuing on CPU: {self.ly_do_du_phong_thiet_bi}")
 
     def _build_on_selected_device(self, model_kind, decoder_attention_type=None):
         try:
@@ -254,31 +258,31 @@ class InferenceEngine:
     def _dat_dinh_danh_mo_hinh(self, loai_mo_hinh, loai_decoder_attention=None):
         if loai_mo_hinh in ("unetplusplus", "unetplusplus_scse"):
             if loai_decoder_attention == "scse":
-                self.architecture_name = "U-Net++ (ResNet34 ImageNet + scSE Attention)"
+                self.ten_kien_truc = "U-Net++ (ResNet34 ImageNet + scSE Attention)"
                 self.model_name = "U-Net++ + ResNet34 ImageNet encoder + scSE attention"
             else:
-                self.architecture_name = "U-Net++ (ResNet34 ImageNet)"
+                self.ten_kien_truc = "U-Net++ (ResNet34 ImageNet)"
                 self.model_name = "U-Net++ + ResNet34 ImageNet encoder"
         elif loai_mo_hinh == "standard":
-            self.architecture_name = "Standard U-Net (Baseline)"
+            self.ten_kien_truc = "Standard U-Net (Baseline)"
             self.model_name = "Standard U-Net (Baseline)"
         else:
-            self.architecture_name = "Attention U-Net (Comparative Variant)"
-            self.model_name = self.MODEL_NAME
+            self.ten_kien_truc = "Attention U-Net (Comparative Variant)"
+            self.model_name = self.TEN_MO_HINH
 
     def _begin_forward(self):
         condition = getattr(self, "_device_condition", None)
         if condition is None:
             if self._la_thiet_bi_cuda():
                 raise RuntimeError("CUDA inference coordination is not initialized")
-            if getattr(self, "is_model_ready", None) is False:
+            if getattr(self, "la_mo_hinh_san_sang", None) is False:
                 raise RuntimeError("Inference engine model is not ready or unloaded")
             return False
 
         with condition:
-            while self._device_transition:
+            while self._chuyen_doi_trang_thai_thiet_bi:
                 condition.wait()
-            if not self.is_model_ready:
+            if not self.la_mo_hinh_san_sang:
                 raise RuntimeError("Inference engine model is not ready or unloaded")
             use_cuda = self._la_thiet_bi_cuda()
             if use_cuda:
@@ -293,19 +297,19 @@ class InferenceEngine:
 
     def _switch_to_cpu_after_cuda_error(self, reason):
         with self._device_condition:
-            while self._device_transition:
+            while self._chuyen_doi_trang_thai_thiet_bi:
                 self._device_condition.wait()
             if not self._la_thiet_bi_cuda():
                 return
 
-            self._device_transition = True
+            self._chuyen_doi_trang_thai_thiet_bi = True
             try:
                 while self._active_cuda_inferences:
                     self._device_condition.wait()
                 try:
                     self.model = self.model.to("cpu")
                 except Exception:
-                    self.is_model_ready = False
+                    self.la_mo_hinh_san_sang = False
                     raise
                 self._ghi_nhan_du_phong_cpu(reason)
                 try:
@@ -313,7 +317,7 @@ class InferenceEngine:
                 except Exception:
                     pass
             finally:
-                self._device_transition = False
+                self._chuyen_doi_trang_thai_thiet_bi = False
                 self._device_condition.notify_all()
 
     @staticmethod
@@ -411,10 +415,10 @@ class InferenceEngine:
             return binary
 
         if do_morph and min(binary.shape) >= morph_kernel_size:
-            kernel = getattr(self, f'_morph_kernel_{morph_kernel_size}', None)
+            kernel = getattr(self, f"_morph_kernel_{morph_kernel_size}", None)
             if kernel is None:
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (morph_kernel_size, morph_kernel_size))
-                setattr(self, f'_morph_kernel_{morph_kernel_size}', kernel)
+                setattr(self, f"_morph_kernel_{morph_kernel_size}", kernel)
             binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
 
         if min_area > 0 and binary.sum() > 0:
@@ -497,6 +501,57 @@ class InferenceEngine:
             raise InvalidModelOutputError("Model inference produced empty or non-finite logits.")
         return torch.sigmoid(logits).float()
 
+    def forward_probabilities_sliding_window(
+        self,
+        tensor_image: torch.Tensor,
+        roi_size: tuple[int, int] = (512, 512),
+        overlap: float = 0.25,
+        blend_mode: str = "gaussian",
+    ) -> np.ndarray:
+        """
+        Multi-patch sliding-window inference with Gaussian blending (via MONAI).
+        Preserves fine lesion boundaries and micro-structures on high-resolution inputs.
+        """
+        from monai.inferers import sliding_window_inference
+
+        if tensor_image.ndim == 3:
+            tensor_image = tensor_image.unsqueeze(0)
+
+        use_cuda = self._begin_forward()
+        try:
+            device = torch.device(self.device)
+            tensor_input = tensor_image.to(device)
+
+            def _predictor(patch: torch.Tensor) -> torch.Tensor:
+                norm_patch = self.chuan_bi_dau_vao_mo_hinh(patch)
+                with torch.inference_mode():
+                    logits = self.model(norm_patch)
+                    return self._sigmoid_logits_huu_han(logits)
+
+            with torch.inference_mode():
+                probs_tensor = sliding_window_inference(
+                    inputs=tensor_input,
+                    roi_size=roi_size,
+                    sw_batch_size=1,
+                    predictor=_predictor,
+                    overlap=overlap,
+                    mode=blend_mode,
+                    device=device,
+                )
+                probs = probs_tensor.squeeze().cpu().numpy()
+        finally:
+            if use_cuda:
+                self._end_cuda_forward()
+                if torch.cuda.is_available() and self._la_thiet_bi_cuda():
+                    try:
+                        torch.cuda.empty_cache()
+                    except Exception:
+                        pass
+
+        if probs.size == 0 or not np.isfinite(probs).all():
+            raise InvalidModelOutputError("Sliding window inference produced invalid probability values.")
+        return probs
+
     def predict_binary(
         self,
         tensor_512: torch.Tensor,
@@ -574,7 +629,7 @@ class InferenceEngine:
         binary_mask: np.ndarray,
         pixel_spacing_mm: float = None,
         img_gray: np.ndarray | None = None,
-        use_gradient_watershed: bool = False,
+        use_gradient_watershed: bool = True,
     ) -> dict:
         """
         Extracts clinical calipers (Dmax, Dorth, Area, Perimeter, Center) and measurement endpoints.
@@ -753,6 +808,7 @@ class InferenceEngine:
             try:
                 if use_gradient_watershed and img_gray is not None:
                     from backend.services.morphology_extractor import separate_and_count_follicles_gradient
+
                     follicles_data = separate_and_count_follicles_gradient(
                         binary_mask,
                         img_gray=img_gray,
@@ -760,12 +816,14 @@ class InferenceEngine:
                     )
                 else:
                     from backend.services.morphology_extractor import separate_and_count_follicles
+
                     follicles_data = separate_and_count_follicles(
                         binary_mask,
                         pixel_spacing_mm=pixel_spacing_mm if calibrated else None,
                     )
             except Exception:
                 import logging
+
                 logging.getLogger(__name__).exception("Mask region separation failed")
                 follicles_data = {
                     "count": None,
@@ -853,13 +911,24 @@ class InferenceEngine:
         pixel_spacing_mm: float | None = None,
         scale: float = 1.0,
         generate_overlay: bool = False,
-        use_gradient_watershed: bool = False,
+        use_gradient_watershed: bool = True,
+        sliding_window: bool = False,
+        sliding_overlap: float = 0.25,
+        sliding_roi_size: tuple[int, int] = (512, 512),
     ) -> dict:
         """
         Executes full medical inference pipeline:
-        Tensor -> one model forward pass -> sigmoid -> locked threshold -> RLE.
+        Tensor -> model forward pass -> sigmoid -> locked threshold -> RLE.
+        Supports standard single-pass (512x512) and high-resolution sliding-window patch inference.
         """
-        probs = self.forward_probabilities(tensor_512)
+        if sliding_window:
+            probs = self.forward_probabilities_sliding_window(
+                tensor_512,
+                roi_size=sliding_roi_size,
+                overlap=sliding_overlap,
+            )
+        else:
+            probs = self.forward_probabilities(tensor_512)
 
         # Clean binary mask via morphological filtering
         mat_na_sach = self.post_process_mask(probs)
@@ -899,9 +968,7 @@ class InferenceEngine:
         # Extract clinical measurements and calipers (scale-adjusted spacing for 512x512 mask)
         calibrated_spacing = self._chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
         effective_spacing = (
-            calibrated_spacing / scale
-            if calibrated_spacing is not None and scale and scale > 0
-            else calibrated_spacing
+            calibrated_spacing / scale if calibrated_spacing is not None and scale and scale > 0 else calibrated_spacing
         )
         danh_sach_phep_do = self.trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(
             mat_na_sach,
@@ -945,17 +1012,15 @@ class InferenceEngine:
         # Encode RLE and Overlay
         rle = self.mask_to_rle(mat_na_sach)
         overlay_base64 = (
-            self.sinh_base64_lop_phu(padded_gray, mat_na_sach, danh_sach_phep_do)
-            if generate_overlay
-            else None
+            self.sinh_base64_lop_phu(padded_gray, mat_na_sach, danh_sach_phep_do) if generate_overlay else None
         )
 
         # Provenance metadata
         provenance = {
-            "model_name": getattr(self, "model_name", self.MODEL_NAME),
-            "model_version": getattr(self, "model_version", self.MODEL_VERSION),
+            "model_name": getattr(self, "model_name", self.TEN_MO_HINH),
+            "model_version": getattr(self, "model_version", self.PHIEN_BAN_MO_HINH),
             "model_checksum": self.model_checksum,
-            "preprocessor_version": self.PREPROCESSOR_VERSION,
+            "preprocessor_version": self.PHIEN_BAN_BO_TIEN_XU_LY,
             "device": self.device,
             "threshold": self.threshold,
             "pixel_spacing_mm": pixel_spacing_mm,
@@ -981,9 +1046,18 @@ class InferenceEngine:
             },
         }
 
-
     predict = run_inference
+    chay_suy_luan = run_inference
+    mat_na_sang_rle = mask_to_rle
+    rle_sang_mat_na = rle_to_mask
+    hau_xu_ly_mat_na = post_process_mask
+    xac_suat_truyen_thang = forward_probabilities
+    du_doan_nhi_phan = predict_binary
+    ma_hoa_ban_do_nhiet_do_bat_dinh_png = encode_uncertainty_heatmap_png
 
+
+# Backward compatibility alias
+DongCoSuyLuan = InferenceEngine
 
 
 def synthesize_multibranch_findings(
@@ -994,8 +1068,8 @@ def synthesize_multibranch_findings(
     danh_sach_phep_do_buong_trung: dict | None = None,
     danh_sach_phep_do_nang_noan: dict | None = None,
     lesion_probs: dict | None = None,
-    anh_xam = None,
-    mat_na_nhi_phan = None,
+    anh_xam=None,
+    mat_na_nhi_phan=None,
     ood_score: float | None = None,
     ngu_canh_benh_nhan: dict | None = None,
     ket_qua_ghi_nhan_bac_si_lam_sang: dict | None = None,
@@ -1059,3 +1133,7 @@ def synthesize_multibranch_findings(
         "review_status": "PENDING",
         "clinician_overrides": {},
     }
+
+
+# Backward compatibility alias
+tong_hop_phat_hien_da_nhanh = synthesize_multibranch_findings

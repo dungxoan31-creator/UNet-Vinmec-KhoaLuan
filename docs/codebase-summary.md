@@ -21,7 +21,7 @@ Repository phát triển workstation hỗ trợ phân đoạn ảnh siêu âm bu
 ## Hợp đồng cốt lõi
 
 - Tiền xử lý giữ Letterbox 512×512; huấn luyện dùng Combo Loss Dice + BCE. Loader chuẩn hóa mask về `{0, 1}`. Xem `backend/services/preprocessor.py`, `ai_training/dataset_loader.py` và `ai_training/train_baseline_unet.py`.
-- Tập huấn luyện/đánh giá được tách ở cấp ảnh và khử trùng lặp SHA-256. Tính độc lập cấp bệnh nhân chưa được xác minh; không được diễn giải metric cấp ảnh thành hiệu năng độc lập theo bệnh nhân hoặc bằng chứng lâm sàng. Xem `ai_training/train_baseline_unet.py` và `scripts/prepare_mmotu_for_nnunet.py`.
+- Tập huấn luyện/đánh giá được tách ở cấp ảnh và khử trùng lặp SHA-256. Tính độc lập cấp bệnh nhân chưa được xác minh; không được diễn giải metric cấp ảnh thành hiệu năng độc lập theo bệnh nhân hoặc bằng chứng lâm sàng. Xem `ai_training/train_baseline_unet.py` và `scripts/prepare_vinmec_for_nnunet.py`.
 - Patient identifier nguồn là tùy chọn; không được tạo ID bệnh nhân giả. Chỉ dùng HMAC cho source ID hợp lệ và được phép. Source hiện còn tạo nhãn hiển thị `SYN-*` khi tạo patient row, nên cần xử lý theo chính sách dự án trước khi coi đó là định danh bệnh nhân. Xem `backend/services/patient_identity.py` và `backend/core/patient_identity.py`.
 - Chỉ `DOCTOR` và `ADMIN` được phép đăng nhập. Tại snapshot audit 08/11/2026, backend từ chối login và token cũ của role khác; bản ghi tài khoản legacy không bị xóa hoặc migration trong audit.
 - HITL cho phép bác sĩ rà soát/chỉnh sửa kết quả. CDSS hiện là rule probe nghiên cứu chưa được xác nhận đầy đủ; exact 30 mm và các quy tắc O-RADS/IOTA cần phê duyệt chuyên môn.

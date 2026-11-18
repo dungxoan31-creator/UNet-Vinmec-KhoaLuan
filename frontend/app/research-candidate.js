@@ -47,18 +47,18 @@ export function researchCandidateMarkup() {
   </details>`;
 }
 
-function isMask(matNa) {
+function laMatNa(matNa) {
   if (!(matNa instanceof Uint8Array) || matNa.length !== MASK_LENGTH) return false;
   for (const value of matNa) if (value !== 0 && value !== 1) return false;
   return true;
 }
 
 function cloneMask(matNa) {
-  return isMask(matNa) ? new Uint8Array(matNa) : null;
+  return laMatNa(matNa) ? new Uint8Array(matNa) : null;
 }
 
 function sameMask(left, right) {
-  if (!isMask(left) || !isMask(right)) return false;
+  if (!laMatNa(left) || !laMatNa(right)) return false;
   for (let index = 0; index < MASK_LENGTH; index++)
     if (left[index] !== right[index]) return false;
   return true;
@@ -79,12 +79,12 @@ function hasSource(context) {
       typeof context.imageId === "string" && context.imageId.trim() &&
       typeof context.predictionId === "string" && context.predictionId.trim() &&
       ["L", "R"].includes(context.side) &&
-      isMask(context.aiMask) &&
-      isMask(context.currentMask),
+      laMatNa(context.aiMask) &&
+      laMatNa(context.currentMask),
   );
 }
 
-function readParameters(elements) {
+function docDanhSachThamSo(elements) {
   const areaText = elements.min_component_area?.value;
   const closingText = elements.closing_kernel_size?.value;
   const fillText = elements.fill_holes?.value;
@@ -208,7 +208,7 @@ export function bindResearchCandidate(
   };
   const syncControls = () => {
     const hasValidContext = hasSource(contextNow());
-    const params = readParameters(form.elements);
+    const params = docDanhSachThamSo(form.elements);
     fields.disabled = routeAborted || signal?.aborted || !hasValidContext;
     previewButton.disabled =
       routeAborted || signal?.aborted || !hasValidContext || !params || pending;
@@ -232,7 +232,7 @@ export function bindResearchCandidate(
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const context = contextNow();
-    const parameters = readParameters(form.elements);
+    const parameters = docDanhSachThamSo(form.elements);
     if (routeAborted || signal?.aborted || !hasSource(context) || !parameters) {
       syncControls();
       return;

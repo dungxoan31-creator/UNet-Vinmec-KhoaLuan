@@ -176,14 +176,20 @@ def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, c
     source_pid = "937142809"
 
     with TestClient(app) as client:
-        first = client.post("/api/cases", json={"patient_id": source_pid, "study_date": "2026-10-21"},
-                            headers={"Idempotency-Key": str(uuid4())})
+        first = client.post(
+            "/api/cases",
+            json={"patient_id": source_pid, "study_date": "2026-10-21"},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
     with caplog.at_level(logging.INFO), TestClient(app) as client:
-        second = client.post("/api/cases", json={"patient_id": source_pid, "study_date": "2026-10-21"},
-                             headers={"Idempotency-Key": str(uuid4())})
+        second = client.post(
+            "/api/cases",
+            json={"patient_id": source_pid, "study_date": "2026-10-21"},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
         persisted = client.get(f"/api/cases/{first.json()['study_id']}")
         source_search = client.post("/api/cases/search", json={"search": source_pid})
-        url_search = client.get("/api/cases", params={"search": first.json()["study_code"]})
+        url_search = client.get("/api/cases", params={"search": first.json()["visit_no"]})
 
     assert first.status_code == 200, first.text
     assert second.status_code == 200, second.text
@@ -204,7 +210,7 @@ def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, c
     assert source_pid not in str(source_search.request.url)
     assert source_pid not in caplog.text
     assert source_pid not in {row["patient_id"] for row in url_search.json()}
-    assert first_data["study_code"] in {row["study_code"] for row in url_search.json()}
+    assert first_data["visit_no"] in {row["visit_no"] for row in url_search.json()}
 
     with SessionLocal() as db:
         patient = db.query(PatientModel).filter_by(anonymized_pid=first_data["patient_id"]).one()
@@ -320,7 +326,7 @@ def test_case_search_treats_sql_injection_payload_as_plain_text(doctor_access):
             headers={"Idempotency-Key": str(uuid4())},
             json={
                 "patient_id": f"{uuid.uuid4().int % 1_000_000_000:09d}",
-                "study_code": marker,
+                "clinical_notes": marker,
                 "study_date": "2026-10-29",
             },
         )

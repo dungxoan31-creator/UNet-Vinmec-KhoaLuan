@@ -1,4 +1,4 @@
-import { statusLabels } from "./i18n.js";
+import { danhSachNhanTrangThai } from "./i18n.js";
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 export const esc = (v) =>
@@ -40,13 +40,17 @@ const paths = {
   fit: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
   polygon: "m4 4 16 2-3 15-15-4z",
   history: "M3 12a9 9 0 1 0 3-7L2 9m0-6v6h6m4-3v6l4 2",
+  hospital: "M5 21V3h14v18M2 21h20M9 7h6m-3-3v6M8 14h2m4 0h2m-6 7v-4h4v4",
+  chip: "M6 6h12v12H6zm3 3h6v6H9zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4",
+  cog: "m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3zm3 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
+  backup: "M4 6c0-2 16-2 16 0s-16 2-16 0m0 0v6c0 2 16 2 16 0V6M4 12v6c0 2 16 2 16 0v-6m-8 6v-8m-3 3 3-3 3 3",
 };
 export const icon = (name, size = 20) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.file}"/></svg>`;
 export const button = (text, action = "", kind = "", ico = "") =>
   `<button type="button" class="btn ${kind}" ${action ? `data-action="${esc(action)}"` : ""}>${ico ? icon(ico) : ""}${esc(text)}</button>`;
 export const badge = (status) =>
-  `<span class="badge status-${esc(status)}">${esc(statusLabels[status] || status)}</span>`;
+  `<span class="badge status-${esc(status)}">${esc(danhSachNhanTrangThai[status] || status)}</span>`;
 export const field = (nhan, name, type = "text", value = "", extra = "") =>
   `<label class="field">${esc(nhan)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 export const pageHead = (title, description = "", actions = "") =>
@@ -59,8 +63,8 @@ export const empty = (
   `<div class="empty">${icon("file", 30)}<h2>${esc(title)}</h2><p>${esc(detail)}</p>${action}</div>`;
 export const loading = () =>
   `<div class="skeletons" aria-busy="true" aria-label="Đang tải"><div></div><div></div><div></div></div>`;
-export function errorBox(message, retry = "retry") {
-  return `<div class="banner danger" role="alert">${icon("warning")}<div><strong>Chưa tải được dữ liệu</strong><p>${esc(message)}</p>${button("Thử lại", retry)}</div></div>`;
+export function errorBox(message, retry = "retry", title = "Chưa tải được dữ liệu") {
+  return `<div class="banner danger" role="alert">${icon("warning")}<div><strong>${esc(title)}</strong><p>${esc(message)}</p>${retry ? button("Thử lại", retry) : ""}</div></div>`;
 }
 export function toast(message, error = false) {
   const node = document.createElement("div");
@@ -86,7 +90,7 @@ export function modal(title, content, onSubmit = null) {
   d.showModal();
   return d;
 }
-export async function confirmAction(title, message) {
+export async function xacNhanHanhDong(title, message) {
   return new Promise((resolve) => {
     const d = modal(
       title,

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createIntakeSession, intakeSidesReady, planBilateralDrop } from '../frontend/app/intake-session.js';
-import { formatLaterality, suggestLaterality } from '../frontend/app/laterality-hint.js';
+import { dinhDangBen, suggestLaterality } from '../frontend/app/laterality-hint.js';
 
 test('unknown laterality is never displayed as the right ovary', () => {
-  assert.equal(formatLaterality('L'), 'trái');
-  assert.equal(formatLaterality('R'), 'phải');
+  assert.equal(dinhDangBen('L'), 'trái');
+  assert.equal(dinhDangBen('R'), 'phải');
   for (const side of [null, undefined, '', 'UNKNOWN', 'X'])
-    assert.equal(formatLaterality(side), 'chưa xác định');
+    assert.equal(dinhDangBen(side), 'chưa xác định');
 });
 
 test('replacement, removal, disposal and account/token changes invalidate pending metadata', () => {

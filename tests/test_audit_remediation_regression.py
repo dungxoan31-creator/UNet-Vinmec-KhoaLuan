@@ -87,6 +87,7 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
 def test_dashboard_stats_scoped_by_facility(monkeypatch):
     """F11 Remediation: /api/stats must return metrics strictly scoped to user's facility."""
     from tests.helpers.fixture_factory import create_test_image, create_test_patient, create_test_study
+
     monkeypatch.setenv("APP_JWT_SECRET", "synthetic-audit-key-20261101-at-least-32-characters")
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
@@ -124,7 +125,9 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         # Check scoping: facility A must only count facility A studies/images
         assert stats_a["total_cases_received"] >= 2
         assert stats_b["total_cases_received"] >= 1
-        assert stats_a["total_cases_received"] != stats_b["total_cases_received"] or stats_a["total_cases_received"] >= 2
+        assert (
+            stats_a["total_cases_received"] != stats_b["total_cases_received"] or stats_a["total_cases_received"] >= 2
+        )
 
 
 def _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(duong_kinh_mm: float) -> dict:
@@ -172,9 +175,10 @@ def test_cdss_100mm_boundary_and_simple_cyst_orads3():
     res_nan = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(float("nan")))
     assert res_nan["status"] == "UNSUPPORTED_PATTERN"
 
-    # 5. <= 30 mm without physiologic flag -> UNSUPPORTED_PATTERN
+    # 5. <= 30 mm without menopausal status -> INSUFFICIENT_DATA
     res_30 = engine.danh_gia_ca_benh(vision_findings=_tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(30.0))
-    assert res_30["status"] == "UNSUPPORTED_PATTERN"
+    assert res_30["status"] == "INSUFFICIENT_DATA"
+    assert res_30["orads_stratification"]["missing_fields"] == ["patient_context.is_premenopausal"]
 
 
 def test_cdss_multi_lesion_aggregation_worst_case(monkeypatch):
@@ -185,7 +189,7 @@ def test_cdss_multi_lesion_aggregation_worst_case(monkeypatch):
     engine = CDSSReasoningEngine()
 
     lesion_2 = _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(50.0)  # O-RADS 2
-    lesion_3 = _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(120.0) # O-RADS 3
+    lesion_3 = _tao_ket_qua_ghi_nhan_nang_hop_le_don_gian(120.0)  # O-RADS 3
 
     # All matched: overall is worst-case (O-RADS 3)
     res_multi = engine.evaluate_multi_lesions(
@@ -216,28 +220,6 @@ def test_cdss_multi_lesion_aggregation_worst_case(monkeypatch):
     assert res_empty["complete"] is False
     assert res_empty["status"] == "NO_LESIONS"
     assert res_empty["overall_category"] is None
-
-    # Test API endpoint
-    suffix = uuid.uuid4().hex[:8]
-    with SessionLocal() as db:
-        fac = create_test_facility(db, f"fac-cdss-{suffix}")
-        u = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc_cdss_{suffix}")
-        token = create_access_token({"sub": u.username, "role": "DOCTOR", "facility_id": fac.id})
-    with TestClient(app) as client:
-        resp = client.post(
-            "/api/v1/cdss/evaluate-multi",
-            headers={"Authorization": f"Bearer {token}"},
-            json={
-                "lesions": [
-                    {"lesion_id": "L1", "findings": lesion_2},
-                    {"lesion_id": "L2", "findings": lesion_3},
-                ]
-            },
-        )
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert data["complete"] is True
-        assert data["overall_category"] == "O-RADS 3"
 
 
 def test_caliper_removal_safety_lock():
@@ -281,10 +263,7 @@ def test_speckle_srad_filter_robustness():
 
 
 def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeypatch):
-    """A pending legacy correction cannot grant a reviewer access to a clinical case."""
-    from datetime import UTC, datetime
-
-    from backend.db.database import CorrectionRequestModel
+    """A retired legacy reviewer role cannot lease or submit drafts for a clinical case."""
     from tests.helpers.fixture_factory import (
         create_test_facility,
         create_test_image,
@@ -304,22 +283,13 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
         study = create_test_study(db, ma_co_so=fac.id, ma_nguoi_duoc_giao=doc.id)
         img = create_test_image(db, ma_ca_chup=study.id)
 
-        corr = CorrectionRequestModel(
-            id=f"corr-f08-{suffix}",
-            study_id=study.id,
-            review_revision=0,
-            reason="Hiệu chỉnh ca 1 ảnh",
-            doctor_id=doc.id,
-            status="PENDING",
-            created_at=datetime.now(UTC),
-        )
-        db.add(corr)
         db.commit()
+        revision_before = study.review_revision
 
         token_tech = create_access_token({"sub": tech.username, "role": "SENIOR", "facility_id": fac.id})
 
         with TestClient(app) as client:
-            # Legacy reviewers cannot acquire a case lease, even for a pending correction.
+            # Legacy reviewers cannot acquire a case lease.
             lease_resp = client.post(
                 f"/api/workspace/cases/{study.id}/lease",
                 headers={"Authorization": f"Bearer {token_tech}"},
@@ -333,7 +303,7 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
                 f"/api/workspace/cases/{study.id}/corrections",
                 headers={"Authorization": f"Bearer {token_tech}"},
                 json={
-                    "correction_id": corr.id,
+                    "correction_id": f"corr-f08-{suffix}",
                     "base_revision": 0,
                     "lease_token": "x" * 40,
                     "page_instance_id": f"page-instance-{suffix}-long",
@@ -346,9 +316,8 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
             )
             assert draft_resp.status_code == 403, draft_resp.text
 
-        db.refresh(corr)
-        assert corr.status == "PENDING"
-        assert corr.review_revision == 0
+        db.refresh(study)
+        assert study.review_revision == revision_before
 
 
 def test_audit_log_immutability_triggers():
@@ -519,7 +488,9 @@ def test_viewer_source_denoise_method_validation_and_422():
 
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
-        fac = FacilityModel(id=f"fac-vs-{suffix}", facility_code=f"FVS-{suffix}", name=f"Facility VS {suffix}", is_active=True)
+        fac = FacilityModel(
+            id=f"fac-vs-{suffix}", facility_code=f"FVS-{suffix}", name=f"Facility VS {suffix}", is_active=True
+        )
         db.add(fac)
         db.commit()
 
@@ -559,14 +530,18 @@ def test_viewer_source_denoise_method_validation_and_422():
                 f"/api/images/{img.id}/viewer-source?denoise_method=arbitrary_typo_method",
                 headers=headers,
             )
-            assert resp_inv.status_code == 422, f"Expected 422 for typo method, got {resp_inv.status_code}: {resp_inv.text}"
+            assert resp_inv.status_code == 422, (
+                f"Expected 422 for typo method, got {resp_inv.status_code}: {resp_inv.text}"
+            )
 
             # 2. Locked caliper removal -> 422 (Converted from ValueError)
             resp_cal = client.get(
                 f"/api/images/{img.id}/viewer-source?enable_caliper_removal=true",
                 headers=headers,
             )
-            assert resp_cal.status_code == 422, f"Expected 422 for locked caliper, got {resp_cal.status_code}: {resp_cal.text}"
+            assert resp_cal.status_code == 422, (
+                f"Expected 422 for locked caliper, got {resp_cal.status_code}: {resp_cal.text}"
+            )
             assert "xóa caliper" in resp_cal.json()["detail"].lower()
 
             # 3. Valid denoise_method="srad" -> 200
@@ -574,5 +549,7 @@ def test_viewer_source_denoise_method_validation_and_422():
                 f"/api/images/{img.id}/viewer-source?denoise_method=srad",
                 headers=headers,
             )
-            assert resp_valid.status_code == 200, f"Expected 200 for valid srad, got {resp_valid.status_code}: {resp_valid.text}"
+            assert resp_valid.status_code == 200, (
+                f"Expected 200 for valid srad, got {resp_valid.status_code}: {resp_valid.text}"
+            )
             assert resp_valid.json()["denoise_method"] == "srad"

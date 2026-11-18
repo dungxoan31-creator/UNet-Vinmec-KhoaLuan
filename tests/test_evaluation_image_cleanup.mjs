@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { binaryErrorMap } from '../frontend/app/evaluation-images.js';
+import { anhXaLoiNhiPhan } from '../frontend/app/evaluation-images.js';
 
 test('binary error map closes the bitmap that loaded before its pair failed', async () => {
   const originalFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
@@ -14,7 +14,7 @@ test('binary error map closes the bitmap that loaded before its pair failed', as
 
   try {
     await assert.rejects(
-      binaryErrorMap('ground-truth-mask', 'prediction-mask'),
+      anhXaLoiNhiPhan('ground-truth-mask', 'prediction-mask'),
       /Injected prediction-mask decode failure\./,
     );
     assert.equal(closeCount, 1, 'A fulfilled bitmap must be closed even when its pair fails to decode.');

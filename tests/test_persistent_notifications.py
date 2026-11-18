@@ -14,6 +14,7 @@ from backend.db.database import (
     FacilityModel,
     NotificationModel,
     SessionLocal,
+    StudyModel,
     UserModel,
 )
 
@@ -179,3 +180,47 @@ def test_notifications_read_only_updates_own(notif_env):
     )
     assert resp_a_repeat.status_code == 200
     assert resp_a_repeat.json()["updated"] == 0
+
+
+def test_notifications_display_visit_number(notif_env):
+    """GET /api/notifications displays the Visit number for a linked legacy notification."""
+    client = notif_env["client"]
+    db = notif_env["db"]
+    user_a = notif_env["user_a"]
+    token_a = notif_env["token_a"]
+    prefix = notif_env["prefix"]
+
+    study = StudyModel(
+        id=f"study-{prefix}",
+        facility_id=user_a.facility_id,
+        assignee_id=user_a.id,
+        study_date="2026-11-16",
+        status="PENDING",
+    )
+    db.add(study)
+    db.commit()
+
+    notif = NotificationModel(
+        id=f"n-demo-{prefix}",
+        recipient_id=user_a.id,
+        facility_id=user_a.facility_id,
+        study_id=study.id,
+        event_type="CASE_ASSIGNED",
+        title="Phân công ca siêu âm: STD-261116-ABCD",
+        message="Bác sĩ được giao ca STD-DEMO-0001 của bệnh nhân.",
+        is_read=False,
+        created_at=datetime.now(UTC),
+    )
+    db.add(notif)
+    db.commit()
+
+    resp = client.get("/api/notifications", headers={"Authorization": f"Bearer {token_a}"})
+    assert resp.status_code == 200, resp.text
+    matched = next((item for item in resp.json() if item["id"] == notif.id), None)
+    assert matched is not None
+    assert matched["visit_no"] == study.visit_no
+    assert "study_code" not in matched
+    assert f"Visit {study.visit_no}" in matched["title"]
+    assert f"Visit {study.visit_no}" in matched["message"]
+    assert "STD-" not in matched["title"]
+    assert "DEMO" not in matched["message"]

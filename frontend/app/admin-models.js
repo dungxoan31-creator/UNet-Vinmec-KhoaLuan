@@ -9,8 +9,19 @@ import {
   empty,
   modal,
   toast,
-  confirmAction,
+  xacNhanHanhDong,
 } from "./ui.js";
+
+export function modelStatusLabel(model) {
+  if (model.is_candidate || model.integration_status === "METADATA_ONLY")
+    return "Candidate metadata — không dùng suy luận";
+  if (model.integration_status === "NATIVE_NOT_IMPLEMENTED")
+    return "Chưa tích hợp suy luận độc lập";
+  if (model.integration_status === "LOADED_RESEARCH")
+    return "Đã nạp cho kiểm chứng kỹ thuật";
+  if (model.research_only) return "Chưa nạp · chỉ kiểm chứng kỹ thuật";
+  return model.is_loaded ? "Mô hình phục vụ đã nạp" : "Chưa nạp";
+}
 
 export async function renderModels(target) {
   const phanHoi = await request("/api/admin/models");
@@ -31,9 +42,11 @@ export async function renderModels(target) {
           `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">` +
           `<h3 style="margin:0; font-size:14.5px; font-weight:700; color:#0f172a;">${esc(moHinh.name || moHinh.model_id || "Mô hình")}</h3>` +
           `<span class="badge" style="background:${moHinh.is_loaded ? '#dcfce7' : '#fee2e2'}; color:${moHinh.is_loaded ? '#15803d' : '#b91c1c'}; font-weight:700; font-size:11px; padding:2px 8px; border-radius:4px;">` +
-          `${moHinh.is_candidate ? "Candidate metadata — không dùng suy luận" : moHinh.is_loaded ? "Mô hình phục vụ đã nạp" : "Chưa nạp"}</span>` +
+          `${esc(modelStatusLabel(moHinh))}</span>` +
           `</div>` +
-          `<p style="margin:4px 0 2px 0; color:#334155; font-size:13px;">${esc(moHinh.architecture || "Chưa có kiến trúc")} <span class="small muted">(v${esc(moHinh.version || "1.0.0")})</span></p>` +
+          `<p style="margin:4px 0 2px 0; color:#334155; font-size:13px;">${esc(moHinh.architecture || "Chưa có kiến trúc")} <span class="small muted">(adapter v${esc(moHinh.adapter_version || moHinh.version || "1.0.0")})</span></p>` +
+          (moHinh.model_version ? `<p class="small muted">Bản checkpoint: ${esc(moHinh.model_version)}</p>` : "") +
+          (moHinh.integration_reason ? `<p class="small muted">${esc(moHinh.integration_reason)}</p>` : "") +
           `<p class="mono" style="font-size:12px; color:#0369a1; background:#f0f9ff; padding:3px 8px; border-radius:4px; display:inline-block; border:1px solid #bae6fd; margin:4px 0 0 0;">SHA-256: ${esc(moHinh.checksum || "Chưa được máy chủ xác minh")}</p>` +
           `${moHinh.checkpoint ? `<p class="small muted mono" style="margin:3px 0 0 0; font-size:11px; color:#64748b;">Đường dẫn: ${esc(moHinh.checkpoint)}</p>` : ""}` +
           `</div>` +
@@ -74,7 +87,7 @@ export async function renderModels(target) {
   $$('[data-remove]', target).forEach((control) => {
     control.onclick = async () => {
       const maMoHinh = control.dataset.remove;
-      if (!(await confirmAction("Gỡ metadata candidate?", maMoHinh))) return;
+      if (!(await xacNhanHanhDong("Gỡ metadata candidate?", maMoHinh))) return;
       control.disabled = true;
       try {
         await request(`/api/admin/models/${encodeURIComponent(maMoHinh)}`, {

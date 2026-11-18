@@ -28,28 +28,9 @@ function clinicalMutationCount(requests) {
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
     pathname !== '/api/cases/search' &&
     pathname !== '/api/workspace/cases/search' &&
-    pathname !== '/api/v1/cdss/evaluate' &&
     pathname !== '/api/v1/segment/candidate' &&
     !/^\/api\/images\/[^/]+\/measurements$/.test(pathname),
   ).length;
-}
-
-async function test_cdss_requires_a_saved_region_and_sends_no_defaults(page, requests) {
-  const panel = page.locator('#cdssPanel');
-  await panel.waitFor();
-  await panel.locator('summary').first().click();
-  const unanswered = await page.locator('#cdssForm select').evaluateAll(selects =>
-    selects.every(select => select.value === ''),
-  );
-  assert.equal(unanswered, true, 'all clinical descriptors, IOTA rules and context begin unanswered');
-  const requestTraceBefore = requests.length;
-  assert.equal(await page.locator('#cdssEvaluate').isDisabled(), true,
-    'CDSS must remain unavailable until the clinician selects a persisted, confirmed region.');
-  assert.match(await page.locator('#cdssRegionStatus').textContent(), /Chọn một vùng đã xác nhận/);
-  const cdssCalls = requests.slice(requestTraceBefore).filter(({ path: pathname }) =>
-    pathname.includes('/cdss-assessments') || pathname === '/api/v1/cdss/evaluate',
-  );
-  assert.deepEqual(cdssCalls, [], 'an unscoped assessment must not be sent or persisted');
 }
 
 async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, studyId, reviewedStudy, requests) {
@@ -78,7 +59,7 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
   }, studyId, { timeout: 15000 });
   assert.equal(thumbnailReadCount(), readsBeforeViewSwitch,
     'switching from table to grid reuses already loaded thumbnail images');
-  assert.match(await card.innerText(), new RegExp(reviewedStudy.study_code));
+  assert.match(await card.innerText(), new RegExp(reviewedStudy.visit_no));
 
   await page.locator('#caseStatus').selectOption('ANALYZED');
   await page.waitForFunction(() => document.querySelector('#caseResults .pagination span')?.textContent.startsWith('0 ca'));
@@ -124,7 +105,7 @@ async function test_grid_display_never_marks_reviewed_or_bulk_signs(page, studyI
   assert.equal(afterStudy.review_revision, beforeStudy.review_revision, 'thumbnail display does not create a review revision');
 }
 
-async function test_worklist_thumbnail_failure_recovers_after_refresh(page, studyId, maAnh, studyCode, doctorToken, requests, errors, httpFailures) {
+async function test_worklist_thumbnail_failure_recovers_after_refresh(page, studyId, maAnh, visitNumber, doctorToken, requests, errors, httpFailures) {
   const duongDanAnh = `/api/images/${encodeURIComponent(maAnh)}/source.png`;
   const routePattern = `**${duongDanAnh}`;
   const failureCountBefore = httpFailures.length;
@@ -185,7 +166,7 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
 
   httpFailures.splice(failureCountBefore, 1);
   await page.unroute(routePattern);
-  await page.locator('#caseSearch').fill(studyCode);
+  await page.locator('#caseSearch').fill(visitNumber);
   await page.waitForFunction(() =>
     document.querySelector('#caseResults .pagination span')?.textContent.startsWith('1 ca'),
   null, { timeout: 15000 });
@@ -321,7 +302,19 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     // 5. Test Intake & Manual AI Activation Button
     // ==========================================
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action="anonymous-study"]').click();
+    const selectFirst = page.locator('[data-select="0"]');
+    if (await selectFirst.count() > 0) {
+      await selectFirst.click();
+    } else {
+      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('#modal form').waitFor();
+      await page.locator('#modal [name="display_name"]').fill('Bệnh nhân kiểm thử trực tiếp');
+      await page.locator('#modal [name="birth_date"]').fill('1995-05-05');
+      await page.locator('#modal [name="gender"]').selectOption('female');
+      await page.locator('#modal [name="phone"]').fill('0912345678');
+      await page.locator('#modal [name="national_id"]').fill('001234567890');
+      await page.locator('#modal button[type="submit"]').click();
+    }
     await page.locator('#startSegmentationBtn').waitFor({ timeout: 5000 });
 
     // Verify initial button state is disabled
@@ -360,7 +353,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     const firstInferenceResponse = await firstInferenceResponsePromise;
     const inferenceBody = await firstInferenceResponse.text();
     if (firstInferenceResponse.status() === 503 &&
-      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(inferenceBody)) {
+      firstInferenceResponse.headers()['x-model-unavailability-reason']) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
@@ -386,12 +379,13 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
         expectedProvenanceConsoleErrors,
         unexpectedBrowserErrors,
         pageErrors: [],
-        scope: 'isolated browser/server/SQLite with generated synthetic images; Google sign-in, anonymous intake, bilateral upload, and pre-inference controls executed',
+        scope: 'isolated browser/server/SQLite with generated synthetic images; Google sign-in, patient intake, bilateral upload, and pre-inference controls executed',
       };
       fs.writeFileSync(path.join(evidenceDir, 'live-ui-provenance-blocked.json'), JSON.stringify(evidence, null, 2));
       await page.screenshot({ path: path.join(evidenceDir, 'live-ui-provenance-blocked.png'), fullPage: true });
       assert.deepEqual(unexpectedBrowserErrors, [], 'The fail-closed provenance response must not cause unexpected browser errors.');
       console.log('[Test Live UI BLOCKED] ' + JSON.stringify(evidence));
+      process.exitCode = 77; // BLOCKED by the model serving gate: not a PASS, not a code defect.
       return;
     }
     assert.equal(firstInferenceResponse.status(), 200, inferenceBody);
@@ -419,10 +413,10 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     });
     assert.equal(initialCaseResponse.status(), 200);
     const initialCase = await initialCaseResponse.json();
+    const expectedReviewRevision = (initialCase.review_revision || 0) + 1;
     const leftPrediction = initialCase.images.find(anh => anh.laterality === 'L')?.prediction;
     const hasUncertaintyMap = Boolean(leftPrediction?.uncertainty_map_base64);
     if (await page.locator('#researchTab').count() > 0) await page.locator('#researchTab').click();
-    await test_cdss_requires_a_saved_region_and_sends_no_defaults(page, browserRequests);
     const uncertaintyToggle = page.locator('#uncertaintyToggle');
     assert.equal(await uncertaintyToggle.isEnabled(), hasUncertaintyMap,
       'The entropy control must follow map availability: ' + await page.locator('#uncertaintyInfo').textContent());
@@ -524,7 +518,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.equal(batchResponse.status(), 200, await batchResponse.text());
     const batchBody = await batchResponse.json();
     assert.equal(batchBody.status, 'SUCCESS');
-    assert.equal(batchBody.review_revision, 1);
+    assert.equal(batchBody.review_revision, expectedReviewRevision);
     await waitForAppState(page, snapshot => snapshot.case?.status === 'REVIEWED' &&
       snapshot.case.review_revision > 0 && !snapshot.busy,
     { timeout: 30000, message: 'review persisted in frontend state' });
@@ -538,7 +532,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     });
     assert.equal(reviewedResponse.status(), 200);
     const reviewedStudy = await reviewedResponse.json();
-    assert.equal(reviewedStudy.review_revision, 1, JSON.stringify({
+    assert.equal(reviewedStudy.review_revision, expectedReviewRevision, JSON.stringify({
       studyId,
       batchResponse: batchBody,
       status: reviewedStudy.status,
@@ -565,12 +559,12 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     });
     console.log('[Test Live UI] Nav state after #cases:', JSON.stringify(navState));
     await page.locator('#caseSearch').waitFor();
-    await page.locator('#caseSearch').fill(reviewedStudy.study_code);
+    await page.locator('#caseSearch').fill(reviewedStudy.visit_no);
     const gridState = await test_grid_reuses_filtered_rows_thumbnails_and_case_route(
       page, studyId, reviewedStudy, browserRequests,
     );
     await test_worklist_thumbnail_failure_recovers_after_refresh(
-      page, studyId, reviewedStudy.images[0].image_id, reviewedStudy.study_code,
+      page, studyId, reviewedStudy.images[0].image_id, reviewedStudy.visit_no,
       doctorToken, browserRequests, errors, httpFailures,
     );
     gridState.writesBefore = clinicalWriteCount(browserRequests);
@@ -591,7 +585,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.equal(await page.locator('#reportData .report-image-pair img').count(), 4);
     const reportText = await page.locator('#reportData .report').innerText();
     assert.match(reportText, /THÔNG TIN NGHIÊN CỨU RUO/i);
-    assert.match(reportText, /Xác thực chữ ký số: ngoài phạm vi tài liệu này/i);
+    assert.match(reportText, /Xác thực chữ ký số:?\s*ngoài phạm vi tài liệu này/i);
     assert.match(reportText, /Đơn vị hiển thị: pixel/i);
     assert.doesNotMatch(reportText, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/i);
     await test_research_report_preview_renders_html_like_text_as_inert(page, reviewedStudy, browserRequests);

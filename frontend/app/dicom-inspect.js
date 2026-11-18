@@ -2,7 +2,7 @@ import { state } from "./state.js";
 import { request } from "./api.js";
 import { modal, esc, toast } from "./ui.js";
 
-export async function inspectDicom(tep, side) {
+export async function kiemTraDicom(tep, side) {
   if (state.capabilities.dicom_inspection !== true)
     return {
       file: tep,

@@ -51,6 +51,8 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       await page.screenshot({path:`${screenshotDir}/login-${chieuRong}.png`, fullPage:true});
     }
     await page.setViewportSize({width:1440,height:1000});
+    // Same-URL hash navigation does not reload, so the sign-in stub would never load.
+    await page.goto('about:blank');
     await signInWithGoogle(page, base, 'doctor');
     await page.locator('#dashData .metrics').waitFor();
     if (await page.locator('.statusbar').count() > 0) {
@@ -73,9 +75,72 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     await page.evaluate(() => location.hash = '#intake');
     await page.locator('.intake-patient-list').waitFor();
     assert.equal(await page.locator('[data-select]').count(), 0);
-    assert.match(await page.locator('body').innerText(), /Chưa có hồ sơ trong danh bạ/);
+    assert.match(await page.locator('body').innerText(), /Chưa có hồ sơ trong danh sách/);
     await page.setViewportSize({width:390,height:844});
-    await page.locator('[data-action=anonymous-study]').click();
+    const tableLayout = await page.evaluate(() => {
+      const vung = document.querySelector('.intake-patient-list');
+      const box = vung.getBoundingClientRect();
+      return {
+        innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        left: box.left,
+        right: box.right,
+        clientWidth: vung.clientWidth,
+        scrollWidth: vung.scrollWidth,
+        role: vung.getAttribute('role'),
+        tabIndex: vung.tabIndex,
+      };
+    });
+    assert.ok(tableLayout.documentWidth <= tableLayout.innerWidth, JSON.stringify(tableLayout));
+    assert.ok(tableLayout.left >= 0 && tableLayout.right <= tableLayout.innerWidth, JSON.stringify(tableLayout));
+    if (tableLayout.scrollWidth > tableLayout.clientWidth) {
+      assert.equal(tableLayout.role, 'region', JSON.stringify(tableLayout));
+      assert.equal(tableLayout.tabIndex, 0, JSON.stringify(tableLayout));
+    }
+    await page.screenshot({path:`${screenshotDir}/patient-directory-390x844.png`,fullPage:true});
+    await page.locator('[data-action=add-patient]').click();
+    const patientForm = page.locator('#modal form');
+    await patientForm.waitFor();
+    const patientFormLayout = await page.evaluate(() => {
+      const rect = element => {
+        const box = element.getBoundingClientRect();
+        return { left: box.left, right: box.right, width: box.width, height: box.height };
+      };
+      return {
+        innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        modal: rect(document.querySelector('#modal')),
+        name: rect(document.querySelector('#modal [name="display_name"]')),
+        birthDate: rect(document.querySelector('#modal [name="birth_date"]')),
+      };
+    });
+    assert.ok(patientFormLayout.documentWidth <= patientFormLayout.innerWidth, JSON.stringify(patientFormLayout));
+    assert.ok(patientFormLayout.modal.left >= 0 && patientFormLayout.modal.right <= patientFormLayout.innerWidth, JSON.stringify(patientFormLayout));
+    assert.ok(patientFormLayout.name.width >= 240 && patientFormLayout.name.height >= 36, JSON.stringify(patientFormLayout));
+    assert.ok(patientFormLayout.birthDate.width >= 240 && patientFormLayout.birthDate.height >= 36, JSON.stringify(patientFormLayout));
+    for (const name of ['display_name', 'birth_date']) {
+      assert.equal(await patientForm.locator(`[name=${name}]`).count(), 1);
+    }
+    assert.equal(await patientForm.locator('[name=hometown], [name=nationality], [name=pid]').count(), 0);
+    for (const name of ['phone', 'national_id', 'birth_date']) {
+      assert.equal(await patientForm.locator(`[name=${name}]`).evaluate(input => input.required), false, name);
+    }
+    await patientForm.locator('[name=display_name]').fill('Nguyễn Thị Kiểm Thử');
+    await patientForm.locator('[name=birth_date]').fill('1990-01-01');
+    await patientForm.locator('button[type=submit]').click();
+    await page.locator('[data-file=L]').waitFor();
+    assert.match(await page.locator('body').innerText(), /Nguyễn Thị Kiểm Thử/);
+    assert.doesNotMatch(await page.locator('body').innerText(), /PID|100000001/);
+    const createdPatient = await page.request.get(base + '/api/patient-directory?limit=20&offset=0');
+    assert.equal(createdPatient.status(), 200);
+    const directory = await createdPatient.json();
+    assert.equal(directory.total, 1);
+    assert.equal(directory.items[0].display_name, 'Nguyễn Thị Kiểm Thử');
+    assert.equal(directory.items[0].birth_year, 1990);
+    assert.equal(directory.items[0].phone, null);
+    assert.equal(directory.items[0].has_national_id, false);
+    assert.equal(Object.hasOwn(directory.items[0], 'national_id'), false);
+    await page.screenshot({path:`${screenshotDir}/intake-new-patient.png`,fullPage:true});
     await page.locator('[data-file=L]').waitFor();
     const leftUpload = await page.locator('.upload-card.side-L').boundingBox();
     const rightUpload = await page.locator('.upload-card.side-R').boundingBox();
@@ -176,68 +241,6 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     });
     assert.ok(mobileLayout.documentWidth <= mobileLayout.innerWidth, JSON.stringify(mobileLayout));
     await page.setViewportSize({width:390,height:844});
-    await page.locator('[data-action=change-patient]').click();
-    await page.locator('.intake-patient-list').waitFor();
-    const tableLayout = await page.evaluate(() => {
-      const vung = document.querySelector('.intake-patient-list');
-      const box = vung.getBoundingClientRect();
-      return {
-        innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        left: box.left,
-        right: box.right,
-        clientWidth: vung.clientWidth,
-        scrollWidth: vung.scrollWidth,
-        role: vung.getAttribute('role'),
-        tabIndex: vung.tabIndex,
-      };
-    });
-    assert.ok(tableLayout.documentWidth <= tableLayout.innerWidth, JSON.stringify(tableLayout));
-    assert.ok(tableLayout.left >= 0 && tableLayout.right <= tableLayout.innerWidth, JSON.stringify(tableLayout));
-    if (tableLayout.scrollWidth > tableLayout.clientWidth) {
-      assert.equal(tableLayout.role, 'region', JSON.stringify(tableLayout));
-      assert.equal(tableLayout.tabIndex, 0, JSON.stringify(tableLayout));
-    }
-    await page.screenshot({path:`${screenshotDir}/patient-directory-390x844.png`,fullPage:true});
-    await page.setViewportSize({width:390,height:844});
-    await page.locator('[data-action=add-patient]').click();
-    const patientForm = page.locator('#modal form');
-    await patientForm.waitFor();
-    const patientFormLayout = await page.evaluate(() => {
-      const rect = element => {
-        const box = element.getBoundingClientRect();
-        return { left: box.left, right: box.right, width: box.width, height: box.height };
-      };
-      return {
-        innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        modal: rect(document.querySelector('#modal')),
-        name: rect(document.querySelector('#modal [name="display_name"]')),
-        birthYear: rect(document.querySelector('#modal [name="birth_year"]')),
-      };
-    });
-    assert.ok(patientFormLayout.documentWidth <= patientFormLayout.innerWidth, JSON.stringify(patientFormLayout));
-    assert.ok(patientFormLayout.modal.left >= 0 && patientFormLayout.modal.right <= patientFormLayout.innerWidth, JSON.stringify(patientFormLayout));
-    assert.ok(patientFormLayout.name.width >= 240 && patientFormLayout.name.height >= 36, JSON.stringify(patientFormLayout));
-    assert.ok(patientFormLayout.birthYear.width >= 240 && patientFormLayout.birthYear.height >= 36, JSON.stringify(patientFormLayout));
-    for (const name of ['display_name', 'birth_year']) {
-      assert.equal(await patientForm.locator(`[name=${name}]`).count(), 1);
-    }
-    assert.equal(await patientForm.locator('[name=phone], [name=gender], [name=hometown], [name=national_id], [name=pid]').count(), 0);
-    await patientForm.locator('[name=display_name]').fill('Nguyễn Thị Kiểm Thử');
-    await patientForm.locator('[name=birth_year]').fill('1990');
-    await patientForm.locator('button[type=submit]').click();
-    await page.locator('[data-file=L]').waitFor();
-    assert.match(await page.locator('body').innerText(), /Nguyễn Thị Kiểm Thử/);
-    assert.doesNotMatch(await page.locator('body').innerText(), /PID|100000001/);
-    const createdPatient = await page.request.get(base + '/api/patient-directory?limit=20&offset=0');
-    assert.equal(createdPatient.status(), 200);
-    const directory = await createdPatient.json();
-    assert.equal(directory.total, 1);
-    assert.equal(directory.items[0].display_name, 'Nguyễn Thị Kiểm Thử');
-    assert.equal(directory.items[0].birth_year, 1990);
-    assert.equal(Object.hasOwn(directory.items[0], 'phone'), false);
-    await page.screenshot({path:`${screenshotDir}/intake-new-patient.png`,fullPage:true});
     await page.locator('[data-action=change-patient]').click();
     await page.locator('.intake-patient-list').waitFor();
     const savedRowLayout = await page.evaluate(() => {

@@ -28,8 +28,8 @@ def repredict_all_images():
 
         primary_ad = model_registry.lay_bo_chuyen_doi_chinh()
         engine = getattr(primary_ad, "engine", None)
-        print(f"Active Engine: {engine.architecture_name if engine else 'None'}")
-        print(f"Model Ready: {engine.is_model_ready if engine else 'False'}")
+        print(f"Active Engine: {engine.ten_kien_truc if engine else 'None'}")
+        print(f"Model Ready: {engine.la_mo_hinh_san_sang if engine else 'False'}")
         print(f"Checkpoint SHA256: {getattr(engine, 'model_checksum', 'None')}")
 
         for img in images:
@@ -52,7 +52,9 @@ def repredict_all_images():
             # Update existing prediction or insert new one
             existing_pred = db.query(PredictionModel).filter(PredictionModel.image_id == img.id).first()
             if existing_pred:
-                existing_pred.model_version = res.get("provenance", {}).get("model_version", "full_cohort_overfit_scse_2026-11-08")
+                existing_pred.model_version = res.get("provenance", {}).get(
+                    "model_version", "full_cohort_overfit_scse_2026-11-08"
+                )
                 existing_pred.confidence_score = res["confidence_score"]
                 existing_pred.iqa_score = iqa_report["iqa_score"]
                 existing_pred.raw_mask_rle = res["rle_mask"]
@@ -60,7 +62,7 @@ def repredict_all_images():
                 existing_pred.provenance_json = {
                     "checkpoint_sha256": getattr(engine, "model_checksum", None),
                     "model_checksum": getattr(engine, "model_checksum", None),
-                    "architecture": getattr(engine, "architecture_name", "unetplusplus_resnet34_scse"),
+                    "architecture": getattr(engine, "ten_kien_truc", "unetplusplus_resnet34_scse"),
                     "threshold": getattr(engine, "threshold", 0.4),
                     "created_at": datetime.now(UTC).isoformat(),
                 }
@@ -88,7 +90,7 @@ def repredict_all_images():
                     provenance_json={
                         "checkpoint_sha256": getattr(engine, "model_checksum", None),
                         "model_checksum": getattr(engine, "model_checksum", None),
-                        "architecture": getattr(engine, "architecture_name", "unetplusplus_resnet34_scse"),
+                        "architecture": getattr(engine, "ten_kien_truc", "unetplusplus_resnet34_scse"),
                         "threshold": getattr(engine, "threshold", 0.4),
                         "created_at": datetime.now(UTC).isoformat(),
                     },

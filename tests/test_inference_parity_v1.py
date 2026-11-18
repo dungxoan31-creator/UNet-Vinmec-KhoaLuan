@@ -26,7 +26,7 @@ def test_threshold_includes_half():
     # Sigmoid(0.0) == 0.5. With threshold=0.5 and operator >=, it must be included (value 1)
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.0)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     mat_na_nhi_phan = engine.predict_binary(dummy_tensor)
@@ -44,7 +44,7 @@ def test_prediction_uses_one_forward():
     engine = InferenceEngine(architecture="standard_unet")
     dummy_model = DummyModel(logits_value=1.0)
     engine.model = dummy_model
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     padded_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -58,7 +58,7 @@ def test_prediction_uses_one_forward():
 
 def test_unloaded_model_fails_closed():
     engine = InferenceEngine(architecture="standard_unet")
-    engine.is_model_ready = False
+    engine.la_mo_hinh_san_sang = False
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
 
     with pytest.raises(RuntimeError, match="not ready|unloaded"):
@@ -70,7 +70,7 @@ def test_unloaded_model_fails_closed():
 def test_non_finite_model_logits_fail_closed(logits_value, horizontal_flip_tta):
     engine = InferenceEngine(architecture="standard_unet", horizontal_flip_tta=horizontal_flip_tta)
     engine.model = DummyModel(logits_value=logits_value)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     with pytest.raises(RuntimeError, match="non-finite"):
         engine.predict_binary(torch.zeros((1, 1, 512, 512), dtype=torch.float32))
@@ -87,7 +87,7 @@ def test_native_mask_and_service_parity():
 
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=1.5)  # sigmoid > 0.5 -> all 1 in padded area
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     binary_512 = engine.predict_binary(tensor_512)
     native_mask = preprocessor.inverse_letterbox_mask(binary_512, transform)
@@ -101,9 +101,10 @@ def test_native_mask_and_service_parity():
 
 def test_monotonic_timing_fields(monkeypatch):
     import time
+
     engine = InferenceEngine(architecture="standard_unet")
     engine.model = DummyModel(logits_value=0.5)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
 
     dummy_tensor = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     padded_gray = np.zeros((512, 512), dtype=np.uint8)
@@ -117,4 +118,3 @@ def test_monotonic_timing_fields(monkeypatch):
     res = engine.run_inference(dummy_tensor, padded_gray)
     assert "timings" in res
     assert res["timings"]["model_forward_ms"] == 100.0
-

@@ -3,6 +3,8 @@
 These features do not establish lesion morphology, diagnosis, or risk category.
 """
 
+from typing import Any
+
 import cv2
 import numpy as np
 from scipy import ndimage as ndi
@@ -10,6 +12,72 @@ from skimage.morphology import h_maxima, reconstruction
 from skimage.segmentation import watershed
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
+
+
+def classify_echogenicity(mean_intensity: float, std_intensity: float) -> tuple[str, str]:
+    """
+    Classify ultrasound lesion internal echogenicity into standardized clinical classes:
+    - ANECHOIC: Pure fluid, anechoic (< 30 intensity, low variance)
+    - HYPOECHOIC: Low echogenicity, ground-glass or mucinous fluid (30 - 55 intensity)
+    - ISOECHOIC: Medium echogenicity, solid or cellular tissue (55 - 90 intensity)
+    - HYPERECHOIC: Bright white, lipid / calcification / Rokitansky nodule (>= 90 intensity)
+    - MIXED_HETEROGENEOUS: Non-uniform distribution, typical for Dermoid cysts or mixed tumors
+    """
+    if std_intensity >= 32.0 and mean_intensity >= 35.0:
+        return "MIXED_HETEROGENEOUS", "Hồi âm hỗn hợp (dày - kém không đồng nhất)"
+    elif mean_intensity < 30.0 and std_intensity < 18.0:
+        return "ANECHOIC", "Trống âm (dịch trong thuần nhất)"
+    elif mean_intensity < 55.0:
+        return "HYPOECHOIC", "Hồi âm kém (dạng kính mờ hoặc dịch đặc)"
+    elif mean_intensity < 90.0:
+        return "ISOECHOIC", "Đồng hồi âm (mô đệm / phần đặc đồng nhất)"
+    else:
+        return "HYPERECHOIC", "Hồi âm dày / Tăng âm (thành phần mỡ, nốt vôi hoặc nốt Rokitansky)"
+
+
+def classify_acoustic_pattern(shadow_index: float | None) -> tuple[str, str]:
+    """
+    Classify through-transmission acoustic artifacts:
+    - POSTERIOR_SHADOWING: Strong sound attenuation behind dense / fibrous / lipid structures (O-RADS benign sign)
+    - POSTERIOR_ENHANCEMENT: Increased brightness behind fluid (acoustic through-transmission)
+    - NEUTRAL: No significant distortion
+    """
+    if shadow_index is None:
+        return "NOT_EVALUATED", "Chưa đủ dữ liệu đánh giá bóng cản âm"
+    if shadow_index <= 0.68:
+        return "POSTERIOR_SHADOWING", "Có bóng cản âm sau tổn thương (Posterior acoustic shadow)"
+    elif shadow_index >= 1.32:
+        return "POSTERIOR_ENHANCEMENT", "Tăng âm thành sau (Acoustic enhancement - đặc trưng nang dịch)"
+    else:
+        return "NEUTRAL", "Không có biến đổi âm học thành sau rõ rệt"
+
+
+def detect_internal_solid_components(img_gray: np.ndarray, lesion_mask: np.ndarray) -> dict[str, Any]:
+    """
+    Detects potential solid projections / papillary nodules inside the lesion cavity:
+    Identifies hyperechoic structures (intensity >= 115) within the anechoic / hypoechoic cavity.
+    """
+    if lesion_mask.sum() == 0:
+        return {"has_solid_component": False, "solid_component_count": 0, "solid_area_px": 0.0, "solid_fraction": 0.0}
+
+    total_area = float(lesion_mask.sum())
+    solid_mask = (lesion_mask > 0) & (img_gray >= 115)
+    solid_area = float(solid_mask.sum())
+    solid_fraction = round(solid_area / total_area, 3) if total_area > 0 else 0.0
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    clean_solid = cv2.morphologyEx(solid_mask.astype(np.uint8), cv2.MORPH_OPEN, kernel)
+
+    contours, _ = cv2.findContours(clean_solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    significant_components = [cnt for cnt in contours if cv2.contourArea(cnt) >= 15]
+
+    has_solid = len(significant_components) > 0 and solid_fraction >= 0.03
+    return {
+        "has_solid_component": bool(has_solid),
+        "solid_component_count": len(significant_components),
+        "solid_area_px": round(float(cv2.contourArea(significant_components[0])), 1) if significant_components else 0.0,
+        "solid_fraction": solid_fraction,
+    }
 
 
 def _watershed_markers(height_px: np.ndarray, fm: np.ndarray, min_saddle_depth_px: float) -> np.ndarray:
@@ -48,13 +116,26 @@ def _vung_tu_nhan(danh_sach_nhan: np.ndarray, min_area_px: int) -> tuple[list[di
         ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
         x_min, x_max = int(np.min(xs)), int(np.max(xs))
         y_min, y_max = int(np.min(ys)), int(np.max(ys))
-        raw_items.append({
-            "center": [round(float(np.mean(xs)), 1), round(float(np.mean(ys)), 1)],
-            "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
-            "area_px": area,
-            "diameter_px": round(d_px, 2),
-        })
+        raw_items.append(
+            {
+                "source_label": ma_nhan,
+                "center": [round(float(np.mean(xs)), 1), round(float(np.mean(ys)), 1)],
+                "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
+                "area_px": area,
+                "diameter_px": round(d_px, 2),
+            }
+        )
     return raw_items, diameters_px
+
+
+def _instance_label_image(labels: np.ndarray, sorted_items: list[dict]) -> np.ndarray:
+    """Relabel retained watershed regions to the same spatial IDs used by items."""
+    if len(sorted_items) > np.iinfo(np.uint16).max:
+        raise ValueError("Too many regions for a uint16 instance mask")
+    mapping = np.zeros(int(labels.max()) + 1, dtype=np.uint16)
+    for instance_id, item in enumerate(sorted_items, 1):
+        mapping[item["source_label"]] = instance_id
+    return mapping[labels]
 
 
 def separate_and_count_follicles(
@@ -64,6 +145,7 @@ def separate_and_count_follicles(
     min_saddle_depth_px: float = 2.0,
     min_area_px: int = 12,
     pcos_range_mm: tuple[float, float] = (2.0, 9.0),
+    return_instance_labels: bool = False,
 ) -> dict:
     """Tách nang dính nhau bằng Watershed và đếm nang theo tiêu chuẩn kích thước."""
     fm = (follicle_mask > 0).astype(np.uint8)
@@ -73,6 +155,8 @@ def separate_and_count_follicles(
     if fm.sum() == 0:
         return {
             "count": 0,
+            "fnps": 0,
+            "follicle_metric_type": "FNPS",
             "count_in_range": 0 if chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm) is not None else None,
             "diameters_px": [],
             "diameters_mm": None,
@@ -80,7 +164,13 @@ def separate_and_count_follicles(
             "analysis_status": "SUCCEEDED",
             "region_semantics": "UNCONFIRMED",
             "diameter_method": "equivalent_area_diameter",
+            "cluster_separated": False,
+            "cluster_separation_count": 0,
+            **({"instance_labels_np": np.zeros(fm.shape, dtype=np.uint16)} if return_instance_labels else {}),
         }
+
+    # Initial connected components before watershed separation
+    _, num_initial_components = ndi.label(fm > 0)
 
     # Distance Transform
     distance: np.ndarray = np.asarray(ndi.distance_transform_edt(fm), dtype=np.float32)
@@ -91,6 +181,10 @@ def separate_and_count_follicles(
 
     # Sort items spatially in top-to-bottom, left-to-right order for readable 1..N labeling
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
+    diameters_px = [float(np.sqrt(4.0 * item["area_px"] / np.pi)) for item in raw_items]
+
+    cluster_separated = bool(len(diameters_px) > 1 and len(diameters_px) > num_initial_components)
+    cluster_separation_count = max(0, len(diameters_px) - num_initial_components)
 
     spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
     items: list[dict] = []
@@ -104,25 +198,32 @@ def separate_and_count_follicles(
             d_mm = None
             in_pcos = None
 
-        items.append({
-            "id": item_id,
-            "center": raw["center"],
-            "bbox": raw["bbox"],
-            "area_px": raw["area_px"],
-            "diameter_px": d_px,
-            "diameter_mm": d_mm,
-            "in_pcos_range": in_pcos,
-            "viewer_center": raw["center"],
-            "viewer_radius": round(d_px / 2.0, 1),
-        })
+        items.append(
+            {
+                "id": item_id,
+                "center": raw["center"],
+                "bbox": raw["bbox"],
+                "area_px": raw["area_px"],
+                "diameter_px": d_px,
+                "diameter_mm": d_mm,
+                "in_pcos_range": in_pcos,
+                "viewer_center": raw["center"],
+                "viewer_radius": round(d_px / 2.0, 1),
+            }
+        )
 
     out = {
         "count": len(diameters_px),
+        "fnps": len(diameters_px),
+        "follicle_metric_type": "FNPS",
         "diameters_px": diameters_px,
         "items": items,
         "analysis_status": "SUCCEEDED",
         "region_semantics": "UNCONFIRMED",
         "diameter_method": "equivalent_area_diameter",
+        "cluster_separated": cluster_separated,
+        "cluster_separation_count": cluster_separation_count,
+        **({"instance_labels_np": _instance_label_image(danh_sach_nhan, raw_items)} if return_instance_labels else {}),
     }
 
     spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
@@ -151,6 +252,7 @@ def separate_and_count_follicles_gradient(
     enable_clahe: bool = False,
     clahe_clip_limit: float = 2.0,
     clahe_grid_size: tuple[int, int] = (8, 8),
+    return_instance_labels: bool = False,
 ) -> dict:
     """
     Opt-in gradient-guided follicle and thin-septa separation using grayscale intensity gradients
@@ -165,6 +267,7 @@ def separate_and_count_follicles_gradient(
             min_saddle_depth_px=min_saddle_depth_px,
             min_area_px=min_area_px,
             pcos_range_mm=pcos_range_mm,
+            return_instance_labels=return_instance_labels,
         )
         res["gradient_guided"] = False
         res["method"] = "baseline_distance_transform"
@@ -177,6 +280,8 @@ def separate_and_count_follicles_gradient(
     if fm.sum() == 0:
         return {
             "count": 0,
+            "fnps": 0,
+            "follicle_metric_type": "FNPS",
             "count_in_range": 0 if chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm) is not None else None,
             "diameters_px": [],
             "diameters_mm": None,
@@ -184,9 +289,15 @@ def separate_and_count_follicles_gradient(
             "analysis_status": "SUCCEEDED",
             "region_semantics": "UNCONFIRMED",
             "diameter_method": "equivalent_area_diameter",
+            "cluster_separated": False,
+            "cluster_separation_count": 0,
             "gradient_guided": True,
             "method": "gradient_watershed",
+            **({"instance_labels_np": np.zeros(fm.shape, dtype=np.uint16)} if return_instance_labels else {}),
         }
+
+    # Initial connected components before gradient-watershed separation
+    _, num_initial_components = ndi.label(fm > 0)
 
     # Grayscale preprocessing
     gray = img_gray if img_gray.ndim == 2 else cv2.cvtColor(img_gray, cv2.COLOR_BGR2GRAY)
@@ -225,6 +336,11 @@ def separate_and_count_follicles_gradient(
     raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px)
 
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
+    diameters_px = [float(np.sqrt(4.0 * item["area_px"] / np.pi)) for item in raw_items]
+
+    cluster_separated = bool(len(diameters_px) > 1 and len(diameters_px) > num_initial_components)
+    cluster_separation_count = max(0, len(diameters_px) - num_initial_components)
+
     spacing = chuan_hoa_khoang_cach_diem_anh(pixel_spacing_mm)
     items: list[dict] = []
     for idx, raw in enumerate(raw_items):
@@ -237,27 +353,34 @@ def separate_and_count_follicles_gradient(
             d_mm = None
             in_pcos = None
 
-        items.append({
-            "id": item_id,
-            "center": raw["center"],
-            "bbox": raw["bbox"],
-            "area_px": raw["area_px"],
-            "diameter_px": d_px,
-            "diameter_mm": d_mm,
-            "in_pcos_range": in_pcos,
-            "viewer_center": raw["center"],
-            "viewer_radius": round(d_px / 2.0, 1),
-        })
+        items.append(
+            {
+                "id": item_id,
+                "center": raw["center"],
+                "bbox": raw["bbox"],
+                "area_px": raw["area_px"],
+                "diameter_px": d_px,
+                "diameter_mm": d_mm,
+                "in_pcos_range": in_pcos,
+                "viewer_center": raw["center"],
+                "viewer_radius": round(d_px / 2.0, 1),
+            }
+        )
 
     out = {
         "count": len(diameters_px),
+        "fnps": len(diameters_px),
+        "follicle_metric_type": "FNPS",
         "diameters_px": diameters_px,
         "items": items,
         "analysis_status": "SUCCEEDED",
         "region_semantics": "UNCONFIRMED",
         "diameter_method": "equivalent_area_diameter",
+        "cluster_separated": cluster_separated,
+        "cluster_separation_count": cluster_separation_count,
         "gradient_guided": True,
         "method": "gradient_watershed",
+        **({"instance_labels_np": _instance_label_image(danh_sach_nhan, raw_items)} if return_instance_labels else {}),
     }
 
     if spacing is not None and spacing > 0:
@@ -276,7 +399,9 @@ class MorphologicalFeatureExtractor:
     def _normalize_spacing(value):
         return chuan_hoa_khoang_cach_diem_anh(value)
 
-    def extract_features(self, img_gray: np.ndarray, binary_mask: np.ndarray, pixel_spacing_mm: float | None = None) -> dict:
+    def extract_features(
+        self, img_gray: np.ndarray, binary_mask: np.ndarray, pixel_spacing_mm: float | None = None
+    ) -> dict:
         """
         Extracts comprehensive geometric, textural, and acoustic biomarkers from ultrasound image and lesion mask.
         """
@@ -324,10 +449,18 @@ class MorphologicalFeatureExtractor:
                 "acoustic_profile": {
                     "internal_mean_intensity": 0.0,
                     "internal_std_intensity": 0.0,
+                    "internal_median_intensity": 0.0,
                     "echogenicity_class": None,
                     "echogenicity_label": None,
                     "posterior_shadow_index": None,
                     "acoustic_pattern": None,
+                    "acoustic_pattern_label": None,
+                    "internal_solid_components": {
+                        "has_solid_component": False,
+                        "solid_component_count": 0,
+                        "solid_area_px": 0.0,
+                        "solid_fraction": 0.0,
+                    },
                 },
                 "cdss_classification": self._not_evaluated_cdss(),
             }
@@ -350,11 +483,11 @@ class MorphologicalFeatureExtractor:
         d2_px = min(dim_w, dim_h)
         d1_mm = round(d1_px * spacing, 1) if spacing is not None else None
         d2_mm = round(d2_px * spacing, 1) if spacing is not None else None
-        area_cm2 = round(area_px * (spacing ** 2) / 100.0, 2) if spacing is not None else None
+        area_cm2 = round(area_px * (spacing**2) / 100.0, 2) if spacing is not None else None
         perimeter_px = cv2.arcLength(main_cnt, True)
         perimeter_mm = round(perimeter_px * spacing, 1) if spacing is not None else None
 
-        circularity = round((4 * np.pi * area_px) / (perimeter_px ** 2), 3) if perimeter_px > 0 else 0.0
+        circularity = round((4 * np.pi * area_px) / (perimeter_px**2), 3) if perimeter_px > 0 else 0.0
         hull = cv2.convexHull(main_cnt)
         hull_area = cv2.contourArea(hull)
         solidity = round(area_px / hull_area, 3) if hull_area > 0 else 0.0
@@ -364,6 +497,9 @@ class MorphologicalFeatureExtractor:
         mean_val = float(np.mean(diem_anh_ton_thuong))
         std_val = float(np.std(diem_anh_ton_thuong))
         median_val = float(np.median(diem_anh_ton_thuong))
+
+        # Classify internal echogenicity
+        echo_class, echo_label = classify_echogenicity(mean_val, std_val)
 
         # Posterior Acoustic Shadowing/Enhancement Index
         # Compare 30px region directly below the lesion vs lateral background
@@ -377,8 +513,10 @@ class MorphologicalFeatureExtractor:
         shadow_index = None
         if below_y_end > below_y_start and below_x_end > below_x_start:
             below_region = img_gray[below_y_start:below_y_end, below_x_start:below_x_end]
-            lateral_left = img_gray[below_y_start:below_y_end, max(0, x - 30):x] if x > 30 else np.array([])
-            lateral_right = img_gray[below_y_start:below_y_end, x + bw:min(w, x + bw + 30)] if x + bw + 30 < w else np.array([])
+            lateral_left = img_gray[below_y_start:below_y_end, max(0, x - 30) : x] if x > 30 else np.array([])
+            lateral_right = (
+                img_gray[below_y_start:below_y_end, x + bw : min(w, x + bw + 30)] if x + bw + 30 < w else np.array([])
+            )
 
             lat_pixels = []
             if lateral_left.size > 0:
@@ -388,6 +526,11 @@ class MorphologicalFeatureExtractor:
 
             if lat_pixels and np.mean(lat_pixels) > 0:
                 shadow_index = round(float(np.mean(below_region)) / float(np.mean(lat_pixels)), 2)
+
+        acoustic_pattern, acoustic_pattern_label = classify_acoustic_pattern(shadow_index)
+
+        # Detect internal solid / papillary projections
+        solid_components = detect_internal_solid_components(img_gray, mat_na)
 
         cdss = self._not_evaluated_cdss()
 
@@ -414,9 +557,11 @@ class MorphologicalFeatureExtractor:
                 "internal_std_intensity": round(std_val, 1),
                 "internal_median_intensity": round(median_val, 1),
                 "posterior_shadow_index": shadow_index,
-                "echogenicity_class": None,
-                "echogenicity_label": None,
-                "acoustic_pattern": None,
+                "echogenicity_class": echo_class,
+                "echogenicity_label": echo_label,
+                "acoustic_pattern": acoustic_pattern,
+                "acoustic_pattern_label": acoustic_pattern_label,
+                "internal_solid_components": solid_components,
             },
             "cdss_classification": cdss,
         }
@@ -460,10 +605,18 @@ class MorphologicalFeatureExtractor:
             "acoustic_profile": {
                 "internal_mean_intensity": 0.0,
                 "internal_std_intensity": 0.0,
+                "internal_median_intensity": 0.0,
                 "echogenicity_class": None,
                 "echogenicity_label": None,
                 "posterior_shadow_index": None,
                 "acoustic_pattern": None,
+                "acoustic_pattern_label": None,
+                "internal_solid_components": {
+                    "has_solid_component": False,
+                    "solid_component_count": 0,
+                    "solid_area_px": 0.0,
+                    "solid_fraction": 0.0,
+                },
             },
             "cdss_classification": self._not_evaluated_cdss(),
         }

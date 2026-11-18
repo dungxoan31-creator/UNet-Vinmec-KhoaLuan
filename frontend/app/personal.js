@@ -1,4 +1,4 @@
-import { state, preferences } from "./state.js";
+import { state, preferences, availableContexts } from "./state.js";
 import { request } from "./api.js";
 import { $, esc, field, pageHead, button, modal, toast } from "./ui.js";
 import { startTour } from "./onboarding.js";
@@ -35,6 +35,9 @@ export function renderPersonal(root, route) {
     root.innerHTML =
       pageHead("Tùy chọn", "Lưu riêng trên thiết bị này.") +
       `<section class="panel"><form id="preferencesForm" class="panel-body" style="max-width:560px"><label class="field">Giao diện<select name="theme"><option value="system">Theo màn hình: quản lý sáng, workstation tối</option><option value="light">Sáng</option><option value="dark">Tối</option></select></label><label class="field">Ngôn ngữ<select name="language"><option value="vi">Tiếng Việt</option><option value="en">English – điều hướng</option></select></label><label class="field">Bố cục viewer<select name="layout"><option value="single">Một ảnh</option><option value="side">Song song với ảnh gốc</option></select></label><button class="btn primary" type="submit">Lưu tùy chọn</button></form></section>`;
+    if (availableContexts().length > 1) {
+      $("#preferencesForm").insertAdjacentHTML("afterbegin", '<label class="field">Đang làm việc<select id="activeContext" aria-label="Đang làm việc"><option value="doctor">Bác sĩ</option><option value="admin">Quản trị</option></select></label>');
+    }
     for (const key of ["theme", "language", "layout"])
       $(`[name=${key}]`).value = state.preferences[key];
     $("#preferencesForm").onsubmit = (e) => {
@@ -51,7 +54,7 @@ export function renderPersonal(root, route) {
         button("Hướng dẫn nhanh", "start-tour") +
           button("Gửi góp ý", "feedback"),
       ) +
-      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Bắt đầu một khảo sát</h2></div><div class="panel-body"><div class="help-step"><h3>1. Chuẩn bị ảnh</h3><p>Sử dụng ảnh đã ẩn danh. Chọn riêng ảnh trái và phải, mỗi ảnh không quá 20 MB.</p></div><div class="help-step"><h3>2. Rà soát cả hai bên</h3><p>Dùng đường viền để quan sát; giữ Space để xem ảnh gốc. Chuyển bên bằng phím mũi tên.</p></div><div class="help-step"><h3>3. Kiểm tra thước đo</h3><p>Khi thiếu hiệu chuẩn, số đo chỉ có pixel. Không suy ra mm từ kích thước ảnh.</p></div><div class="help-step"><h3>4. Lưu rà soát</h3><p>Ctrl+S hoặc Ctrl+Enter lưu rà soát. Sau khi lưu thành công, hệ thống chuyển sang ca tiếp theo.</p></div><p class="muted small">Hỗ trợ phân đoạn siêu âm buồng trứng</p></div></section><section class="panel"><div class="panel-head"><h2>Phím tắt workstation</h2></div><div class="table-wrap"><table class="shortcut-table"><tbody>${shortcuts.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${v}</td></tr>`).join("")}</tbody></table></div></section></div>`;
+      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Bắt đầu một ca khám</h2></div><div class="panel-body"><div class="help-step"><h3>1. Chuẩn bị ảnh</h3><p>Sử dụng ảnh đã ẩn danh. Chọn riêng ảnh trái và phải, mỗi ảnh không quá 20 MB.</p></div><div class="help-step"><h3>2. Rà soát cả hai bên</h3><p>Dùng đường viền để quan sát; giữ Space để xem ảnh gốc. Chuyển bên bằng phím mũi tên.</p></div><div class="help-step"><h3>3. Kiểm tra thước đo</h3><p>Khi thiếu hiệu chuẩn, số đo chỉ có pixel. Không suy ra mm từ kích thước ảnh.</p></div><div class="help-step"><h3>4. Lưu rà soát</h3><p>Ctrl+S hoặc Ctrl+Enter lưu rà soát. Sau khi lưu thành công, hệ thống chuyển sang ca tiếp theo.</p></div><p class="muted small">Hỗ trợ phân đoạn siêu âm buồng trứng</p></div></section><section class="panel"><div class="panel-head"><h2>Phím tắt workstation</h2></div><div class="table-wrap"><table class="shortcut-table"><tbody>${shortcuts.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${v}</td></tr>`).join("")}</tbody></table></div></section></div>`;
     if (state.capabilities?.case_workflow !== true) {
       const workflowStep = root.querySelectorAll(".help-step")[3];
       if (workflowStep) {

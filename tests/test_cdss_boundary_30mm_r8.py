@@ -1,6 +1,7 @@
 """Test suite for R8 (P2): 30 mm boundary condition in CDSS and report/inference context."""
 
 import numpy as np
+import pytest
 import torch
 
 from backend.services.cdss_engine import CDSSReasoningEngine
@@ -53,13 +54,13 @@ def test_follicle_boundary_29_9mm_matches_orads_1():
     assert result["orads_stratification"]["category"] == "O-RADS 1"
 
 
-def test_follicle_boundary_30_0mm_is_unclassified():
+def test_follicle_boundary_30_0mm_matches_orads_1_per_acr():
     engine = CDSSReasoningEngine()
     result = engine.danh_gia_ca_benh(_ca_benh_nang_noan(30.0), {"is_premenopausal": True})
-    assert result["status"] == "UNSUPPORTED_PATTERN"
-    assert result["orads_stratification"]["category"] is None
-    assert result["implementation_policy"]["version"] == "project-follicle-lt30-v3"
-    assert result["implementation_policy"]["diameter_rule_mm"] == "0 < diameter < 30"
+    assert result["status"] == "RULE_MATCHED"
+    assert result["orads_stratification"]["category"] == "O-RADS 1"
+    assert result["implementation_policy"]["version"] == "acr-follicle-le30-v4"
+    assert result["implementation_policy"]["diameter_rule_mm"] == "0 < diameter <= 30"
 
 
 def test_boundary_30_1mm_evaluates_simple_cyst_without_dead_zone():
@@ -70,11 +71,38 @@ def test_boundary_30_1mm_evaluates_simple_cyst_without_dead_zone():
     assert result["orads_stratification"]["category"] == "O-RADS 2"
 
 
-def test_simple_cyst_at_exactly_30mm_is_unclassified_under_project_policy():
-    engine = CDSSReasoningEngine()
-    result = engine.danh_gia_ca_benh(_ca_benh_nang_don_gian(30.0), {"is_premenopausal": True})
-    assert result["status"] == "UNSUPPORTED_PATTERN"
+@pytest.mark.parametrize(
+    "duong_kinh,tien_man_kinh,expected",
+    [
+        (30.0, True, "O-RADS 1"),
+        (12.0, True, "O-RADS 1"),
+        (30.0, False, "O-RADS 2"),
+        (12.0, False, "O-RADS 2"),
+        (30.1, False, "O-RADS 2"),
+        (99.9, False, "O-RADS 2"),
+        (100.0, True, "O-RADS 3"),
+        (100.0, False, "O-RADS 3"),
+    ],
+)
+def test_simple_cyst_follows_acr_menopausal_branches(duong_kinh, tien_man_kinh, expected):
+    result = CDSSReasoningEngine().danh_gia_ca_benh(
+        _ca_benh_nang_don_gian(duong_kinh), {"is_premenopausal": tien_man_kinh}
+    )
+    assert result["status"] == "RULE_MATCHED"
+    assert result["orads_stratification"]["category"] == expected
+
+
+@pytest.mark.parametrize("context", [None, {}, {"is_premenopausal": None}, {"is_premenopausal": "yes"}])
+def test_simple_cyst_le_30mm_without_menopausal_status_is_insufficient(context):
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_ca_benh_nang_don_gian(30.0), context)
+    assert result["status"] == "INSUFFICIENT_DATA"
     assert result["orads_stratification"]["category"] is None
+    assert result["orads_stratification"]["missing_fields"] == ["patient_context.is_premenopausal"]
+
+
+def test_simple_cyst_between_30_and_100mm_needs_no_menopausal_status():
+    result = CDSSReasoningEngine().danh_gia_ca_benh(_ca_benh_nang_don_gian(45.0), None)
+    assert result["orads_stratification"]["category"] == "O-RADS 2"
 
 
 class _DummyModel(torch.nn.Module):
@@ -89,7 +117,7 @@ class _DummyModel(torch.nn.Module):
 def test_inference_engine_predict_output_includes_mask_confidence_semantics():
     engine = InferenceEngine(architecture="standard_unet", device="cpu")
     engine.model = _DummyModel(logits_val=2.0)
-    engine.is_model_ready = True
+    engine.la_mo_hinh_san_sang = True
     dummy_input = torch.zeros((1, 1, 512, 512), dtype=torch.float32)
     dummy_gray = np.zeros((512, 512), dtype=np.uint8)
 

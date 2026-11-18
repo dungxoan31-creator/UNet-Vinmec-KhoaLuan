@@ -44,10 +44,13 @@ export const dictionaries = {
     right: "Right",
   },
 };
-export function t(key, language = "vi") {
+export function dichNgonNgu(key, language = "vi") {
   return dictionaries[language]?.[key] ?? dictionaries.vi[key] ?? key;
 }
-export const statusLabels = {
+
+export const t = dichNgonNgu;
+export const tuDienNgonNgu = dictionaries;
+export const danhSachNhanTrangThai = {
   UPLOADED: "Đã tải lên",
   PENDING: "Chờ phân đoạn",
   AI_DONE: "AI xong",
@@ -61,3 +64,6 @@ export const statusLabels = {
   REJECTED: "Cần xem lại",
   LOCKED: "Đã khóa nội bộ",
 };
+
+// Older cached UI modules still import this public name.
+export const statusLabels = danhSachNhanTrangThai;

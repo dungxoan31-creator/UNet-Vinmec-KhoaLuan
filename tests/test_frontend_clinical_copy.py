@@ -46,9 +46,9 @@ def test_admin_user_ui_uses_google_email_provisioning_without_passwords_or_role_
     assert 'name="email" type="email"' in nguon
     assert 'name="facility_id"' in nguon
     assert 'request("/api/admin/google/links"' in nguon
-    assert 'data-approve-link' in nguon
-    assert 'reset-password' not in nguon
-    assert 'temp_password' not in nguon
+    assert "data-approve-link" in nguon
+    assert "reset-password" not in nguon
+    assert "temp_password" not in nguon
     assert 'name="password"' not in nguon
     assert 'name="role"' not in nguon
 
@@ -57,10 +57,9 @@ def test_orads_1_copy_requires_physiological_interpretation_not_size_alone():
     nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
 
     assert "const ORADS1_OPTION_LABEL =" in nguon
-    assert "nang noãn < 30 mm" in nguon.casefold()
-    assert "nang noãn ≤ 30 mm" not in nguon.casefold()
-    assert "đối chiếu nang noãn &lt;30 mm" in nguon.casefold()
-    assert "mốc đúng 30 mm chưa được policy dự án tự phân tầng" in nguon.casefold()
+    assert "nang noãn/nang đơn giản ≤ 30 mm" in nguon.casefold()
+    assert "nang noãn < 30 mm" not in nguon.casefold()
+    assert "sau mãn kinh → o-rads 2" in nguon.casefold()
     assert "orads1Option.textContent = ORADS1_OPTION_LABEL;" in nguon
 
     nguon_quan_tri_vien = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
@@ -86,18 +85,15 @@ def test_admin_report_ui_exposes_aggregate_data_without_case_drilldown():
     nguon = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
 
     assert "/api/admin/analytics/summary" in nguon
-    assert "Phân bố tổng hợp trong phạm vi bộ lọc hiện tại." in nguon
+    assert "Theo lần rà soát mới nhất của mỗi ca trong phạm vi bộ lọc." in nguon
     assert "/api/admin/reports/cases" not in nguon
-    assert "data-action=\"load-more-cases\"" not in nguon
+    assert 'data-action="load-more-cases"' not in nguon
     assert "CSV xuất toàn bộ" not in nguon
 
 
 def test_dicom_notice_distinguishes_metadata_filter_from_unreviewed_pixels():
     intake_copy = Path("frontend/app/intake.js").read_text(encoding="utf-8").casefold()
-    assert "máy chủ lọc một số metadata văn bản và thay uid nguồn" in intake_copy
-    assert "nhưng không làm sạch pixel ảnh" in intake_copy
-    assert "burnedinannotation không xác nhận ảnh sạch" in intake_copy
-    assert "không tải ảnh có chữ định danh" in intake_copy
+    assert "intake-privacy" not in intake_copy
 
     patient_copy = Path("frontend/app/patients.js").read_text(encoding="utf-8").casefold()
     assert "dicom chưa được khử định danh đầy đủ" in patient_copy
@@ -123,3 +119,16 @@ def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation()
     )
     assert 'id="oradsHelp"' in nguon
     assert "Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin." in nguon
+
+
+def test_signoff_summary_never_labels_a_manual_mask_as_ai():
+    nguon = Path("frontend/app/review.js").read_text(encoding="utf-8")
+    assert '"Mask vẽ tay · không có kết quả AI"' in nguon
+    assert 'i.manualReview || !i.prediction?.prediction_id ? "Mask vẽ tay' in nguon
+
+
+def test_dashboard_pending_metric_label_matches_its_query():
+    # counts.pending = PENDING + ANALYZED + PARTIALLY_REVIEWED, including cases not yet segmented.
+    nguon = Path("frontend/app/cases.js").read_text(encoding="utf-8")
+    assert '["Chưa hoàn tất rà soát", counts.pending,' in nguon
+    assert '["Đang rà soát", counts.pending' not in nguon

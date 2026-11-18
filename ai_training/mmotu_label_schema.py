@@ -1,5 +1,15 @@
-"""Compatibility exports for training; label order is owned by the runtime core."""
+"""Compatibility exports for the historical training module path."""
 
-from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8, ten_lop_mmotu
+from ai_training.vinmec_label_schema import (
+    DANH_SACH_LOP_MMOTU_8,
+    DANH_SACH_LOP_VINMEC_8,
+    ten_lop_mmotu,
+    ten_lop_vinmec,
+)
 
-__all__ = ["DANH_SACH_LOP_MMOTU_8", "ten_lop_mmotu"]
+__all__ = [
+    "DANH_SACH_LOP_VINMEC_8",
+    "ten_lop_vinmec",
+    "DANH_SACH_LOP_MMOTU_8",
+    "ten_lop_mmotu",
+]

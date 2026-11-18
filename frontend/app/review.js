@@ -5,7 +5,7 @@ import { encode } from "./coordinates.js";
 import { $, esc, modal, toast } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
 import { matchesSubmittedReview, isCompleteReviewAck, hasUnresolvedReviewWarning, clinicianDiagnosisOverrides } from "./review-content.js";
-import { formatLaterality } from "./laterality-hint.js";
+import { dinhDangBen } from "./laterality-hint.js";
 const blocked = (reason, message) => {
   toast(message, true);
   return { status: "blocked", reason };
@@ -27,7 +27,7 @@ export function savedReviewMessage(danhSachAnh) {
   return `Đã lưu rà soát cho ${entries.length} ảnh${sideLabel ? ` ${sideLabel}` : ""}.`;
 }
 
-export async function saveResearchReview() {
+export async function saveResearchReview({ draft = false } = {}) {
   const c = state.case,
     identity = state.user?.id,
     sessionVersion = state.sessionVersion,
@@ -41,18 +41,15 @@ export async function saveResearchReview() {
     ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.status)
   )
     return { status: "blocked", reason: "not-editable" };
-  if (!c.images.length || c.images.some(anh => !anh.seen) ||
-      (c.ovary_side === "BOTH" && !["L", "R"].every(side => c.images.some(i => i.laterality === side))))
-    return blocked("unseen-image", "Xem toàn bộ ảnh và xác nhận bên khảo sát trước khi lưu rà soát.");
-  if (c.images.some(hasUnresolvedReviewWarning))
+  if (!c.images.length || (!draft && (c.images.some(anh => !anh.seen) ||
+      (c.ovary_side === "BOTH" && !["L", "R"].every(side => c.images.some(i => i.laterality === side))))))
+    return blocked("unseen-image", "Xem toàn bộ ảnh và xác nhận bên khám trước khi lưu rà soát.");
+  if (!draft && c.images.some(hasUnresolvedReviewWarning))
     return blocked("content-warning", "Kiểm tra cảnh báo mô tả/O-RADS và hoàn tất các chỗ trống trước khi lưu.");
-  const manual = c.images.some((i) => !i.prediction?.prediction_id);
-  if (manual && !state.capabilities.manual_review)
-    return blocked("manual-review-unavailable",
-      "Mask vẽ tay được giữ thành bản nháp. API hiện tại yêu cầu prediction_id; cần API lưu rà soát thủ công để lưu lên máy chủ.",
-    );
+  if (!draft && c.images.some(i => i.disposition === "EXCLUDED" && !i.exclusionReason?.trim()))
+    return blocked("exclusion-reason", "Ghi lý do cho từng ảnh bị loại khỏi kết luận trước khi hoàn tất.");
   if (!navigator.onLine) {
-    state.pendingReview = { caseId: c.study_id, userId: identity };
+    state.pendingReview = { caseId: c.study_id, userId: identity, draft };
     toast(
       "Chưa đồng bộ. Bản rà soát sẽ gửi lại khi có mạng trong phiên này.",
     );
@@ -92,18 +89,21 @@ export async function saveResearchReview() {
       body: {
         study_id: c.study_id,
         image_id: i.image_id,
-        prediction_id: i.prediction?.prediction_id,
+        prediction_id: i.manualReview ? null : (i.prediction?.prediction_id ?? null),
         doctor_id: tenDangNhap,
-        doctor_action: i.mask.every((v, n) => v === i.aiMask[n])
+        doctor_action: i.manualReview || !i.prediction?.prediction_id ? "MODIFIED" : i.mask.every((v, n) => v === i.aiMask[n])
           ? "ACCEPTED_RAW"
           : i.mask.some(Boolean)
             ? "MODIFIED"
             : "REJECTED_ALL",
         verified_mask_rle: encode(i.mask),
         manual_calipers: i.manualCalipers || [],
+        review_status: draft ? "DRAFT" : "COMPLETED",
+        disposition: i.disposition || "INCLUDED",
+        exclusion_reason: i.exclusionReason || null,
         clinical_notes: i.notes || "",
         lesion_type: i.morphology || "Chưa đánh giá",
-        orads: i.orads || "",
+        orads: i.orads || null,
         orads_score: i.orads || null,
         morphology_description: i.morphologyDesc || "",
         ...(Object.keys(clinicianOverrides).length
@@ -137,30 +137,19 @@ export async function saveResearchReview() {
     }
   };
   try {
-    let manualReviews = null;
-    if (manual) {
-      const result = await request(
-        "/api/workspace/cases/" +
-          encodeURIComponent(c.study_id) +
-          "/manual-review",
-        {
-          method: "POST",
-          body: { version: c.version, images: snapshots.map((s) => s.body) },
-        },
-      );
-      if (result.status !== "SUCCESS" || !Array.isArray(result.reviews))
-        throw Error("Máy chủ chưa xác nhận rà soát thủ công.");
-      manualReviews = result.reviews;
-    }
     const reviewBodies = snapshots.map((s) => s.body);
 
     // Fingerprint clinical content (excluding volatile elapsed time)
     const clinicalSnapshot = JSON.stringify({
       study_id: c.study_id,
+      review_status: draft ? "DRAFT" : "COMPLETED",
       expected_revision: expectedRevision,
       reviews: reviewBodies.map((b) => ({
         image_id: b.image_id,
         prediction_id: b.prediction_id,
+        review_status: b.review_status,
+        disposition: b.disposition,
+        exclusion_reason: b.exclusion_reason,
         doctor_action: b.doctor_action,
         verified_mask_rle: b.verified_mask_rle,
         manual_calipers: b.manual_calipers || [],
@@ -192,16 +181,25 @@ export async function saveResearchReview() {
     for (const { image: anh } of snapshots) {
       tracker.track(anh.image_id, "CONFIRM_ATTEMPT");
     }
-    await tracker.flush();
+    // Telemetry is research logging and must never block a clinical save. Events stay queued
+    // in the tracker; an unsynced session is not linked (the server would 404 the batch).
+    let telemetrySynced = true;
+    try {
+      await tracker.flush();
+    } catch (telemetryErr) {
+      telemetrySynced = false;
+      console.warn("HITL telemetry flush failed before review save:", telemetryErr);
+    }
 
     hitlSessionId =
-      tracker.getStudyId && tracker.getStudyId() === c.study_id
+      telemetrySynced && !draft && tracker.getStudyId && tracker.getStudyId() === c.study_id
         ? tracker.getSessionId()
         : null;
     const watermarks = hitlSessionId ? tracker.getWatermarks() : [];
 
     const batchPayload = {
       study_id: c.study_id,
+      review_status: draft ? "DRAFT" : "COMPLETED",
       expected_revision: expectedRevision,
       request_id: requestId,
       reviews: reviewBodies,
@@ -216,14 +214,7 @@ export async function saveResearchReview() {
         : {}),
     };
 
-    const result = manualReviews
-      ? {
-          status: "SUCCESS",
-          study_id: c.study_id,
-          review_revision: expectedRevision + 1,
-          reviews: manualReviews,
-        }
-      : await request("/api/reviews/batch", {
+    const result = await request("/api/reviews/batch", {
           method: "POST",
           body: batchPayload,
         });
@@ -267,13 +258,13 @@ export async function saveResearchReview() {
         state.lastReviewPayloadSnapshot = null;
         state.lastClinicalSnapshot = null;
         state.lastReviewTimeSpent = null;
-        c.status = "REVIEWED";
+        c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
-        toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
+        toast(draft ? "Đã lưu bản nháp trên máy chủ." : savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
       } else {
         // Retain unpersisted edits made after snapshot
         state.dirty = true;
-        c.status = "REVIEWED";
+        c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
         toast("Đã lưu bản rà soát trước đó. Có thay đổi mới chưa lưu.");
       }
@@ -281,7 +272,7 @@ export async function saveResearchReview() {
 
     // The committed review is the clinical write. Keep telemetry queued/retryable
     // without holding the viewer's save lock on a separate network request.
-    void flushReviewAcknowledgements();
+    if (!draft) void flushReviewAcknowledgements();
     return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean: !state.dirty };
   } catch (e) {
     if (e?.status === 409) {
@@ -312,10 +303,10 @@ export async function saveResearchReview() {
               state.lastReviewPayloadSnapshot = null;
               state.lastClinicalSnapshot = null;
               state.lastReviewTimeSpent = null;
-              c.status = "REVIEWED";
+              c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
               notifyReviewDraftStateChanged();
               toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
-              void flushReviewAcknowledgements();
+              if (!draft) void flushReviewAcknowledgements();
               return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean };
             }
         }
@@ -352,8 +343,8 @@ export function openSignoff() {
     return toast("Cần xem toàn bộ ảnh và xác nhận đủ bên của ca trước khi ký.", true);
   if (["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(c.status)) return;
   const d = modal(
-    "Ký sơ bộ khảo sát",
-    `<p>Kiểm tra mask và ghi chú của ${c.images.length} ảnh trước khi chuyển chuyên gia duyệt.</p><div class="grid-2">${c.images.map((i, index) => `<section class="panel"><div class="panel-body"><h3>Buồng trứng ${formatLaterality(i.laterality)} · ảnh ${index + 1}</h3><p>${i.mask?.some((v, n) => v !== i.aiMask?.[n]) ? "Mask đã chỉnh sửa" : "Mask AI chưa chỉnh sửa"}</p><p>${esc(i.notes || "Không có ghi chú")}</p>${i.measurements?.calibrated ? '<span class="badge">Đã hiệu chuẩn</span>' : ""}</div></section>`).join("")}</div><details style="margin-top:20px"><summary>Đánh giá nhanh AI (tùy chọn)</summary><label class="field">Mức hữu dụng<select name="rating"><option value="">Bỏ qua</option><option value="5">Hữu ích</option><option value="2">Cần cải thiện</option></select></label><label class="field">Lỗi quan sát<select name="issue"><option value="">Bỏ qua</option><option value="FALSE_NEGATIVE">Bỏ sót vùng</option><option value="FALSE_POSITIVE">Lan sang mô lân cận</option><option value="BOUNDARY_MISMATCH">Đường biên chưa khít</option></select></label></details><p class="form-error" id="signError" role="alert"></p><div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,
+    "Ký sơ bộ ca khám",
+    `<p>Kiểm tra mask và ghi chú của ${c.images.length} ảnh trước khi chuyển chuyên gia duyệt.</p><div class="grid-2">${c.images.map((i, index) => `<section class="panel"><div class="panel-body"><h3>Buồng trứng ${dinhDangBen(i.laterality)} · ảnh ${index + 1}</h3><p>${i.manualReview || !i.prediction?.prediction_id ? "Mask vẽ tay · không có kết quả AI" : i.mask?.some((v, n) => v !== i.aiMask?.[n]) ? "Mask AI đã chỉnh sửa" : "Mask AI chưa chỉnh sửa"}</p><p>${esc(i.notes || "Không có ghi chú")}</p>${i.measurements?.calibrated ? '<span class="badge">Đã hiệu chuẩn</span>' : ""}</div></section>`).join("")}</div><details style="margin-top:20px"><summary>Đánh giá nhanh AI (tùy chọn)</summary><label class="field">Mức hữu dụng<select name="rating"><option value="">Bỏ qua</option><option value="5">Hữu ích</option><option value="2">Cần cải thiện</option></select></label><label class="field">Lỗi quan sát<select name="issue"><option value="">Bỏ qua</option><option value="FALSE_NEGATIVE">Bỏ sót vùng</option><option value="FALSE_POSITIVE">Lan sang mô lân cận</option><option value="BOUNDARY_MISMATCH">Đường biên chưa khít</option></select></label></details><p class="form-error" id="signError" role="alert"></p><div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,
     async (e, dialog) => {
       const btn = e.submitter;
       btn.disabled = true;
@@ -400,3 +391,7 @@ export function openSignoff() {
   );
   return d;
 }
+
+export const thongDiepDanhGiaDaLuu = savedReviewMessage;
+export const luuDanhGiaNghienCuu = saveResearchReview;
+export const moKyXacNhan = openSignoff;

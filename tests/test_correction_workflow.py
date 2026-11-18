@@ -11,7 +11,6 @@ from backend.app.main import app
 from backend.app.security import create_access_token
 from backend.db.database import (
     AuditLogModel,
-    CorrectionRequestModel,
     FacilityModel,
     NotificationModel,
     SessionLocal,
@@ -132,7 +131,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     prefix = correction_env["prefix"]
     study = StudyModel(
         id=f"study-retired-correction-{prefix}",
-        study_code=f"ST-RETIRED-{prefix}",
         study_date="2026-11-01",
         facility_id=co_so.id,
         status="PENDING",
@@ -141,14 +139,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     db.add(study)
     db.commit()
     anh = create_test_image(db, ma_ca_chup=study.id)
-    existing_correction = CorrectionRequestModel(
-        id=f"correction-preserved-{prefix}",
-        study_id=study.id,
-        doctor_id=bac_si.id,
-        status="PENDING",
-        review_revision=0,
-        reason="Existing synthetic correction record",
-    )
     existing_notification = NotificationModel(
         id=f"notification-preserved-{prefix}",
         recipient_id=correction_env["tech_a"].id,
@@ -161,12 +151,12 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     )
     existing_audit = AuditLogModel(
         entity_name="correction_request",
-        entity_id=existing_correction.id,
+        entity_id=f"correction-preserved-{prefix}",
         action_type="CORRECTION_REQUESTED",
         actor_id=bac_si.id,
         details={"study_id": study.id, "preserve": True},
     )
-    db.add_all([existing_correction, existing_notification, existing_audit])
+    db.add_all([existing_notification, existing_audit])
     db.commit()
 
     headers = {"Authorization": f"Bearer {correction_env['token_doc_a']}"}
@@ -193,19 +183,9 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         anh.study_id,
         anh.filename,
         anh.raw_path,
-        anh.file_hash,
         anh.source_content_sha256,
         anh.laterality,
         anh.quality_status,
-    )
-    correction_snapshot = (
-        existing_correction.id,
-        existing_correction.study_id,
-        existing_correction.doctor_id,
-        existing_correction.status,
-        existing_correction.review_revision,
-        existing_correction.reason,
-        existing_correction.draft_payload,
     )
     notification_snapshot = (
         existing_notification.id,
@@ -255,7 +235,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         "để hiệu chỉnh mask và lưu rà soát."
     )
     assert [response.json()["detail"] for response in responses] == [expected_detail] * 5
-    assert db.query(CorrectionRequestModel).filter(CorrectionRequestModel.study_id == study.id).count() == 1
     assert db.query(NotificationModel).filter(NotificationModel.study_id == study.id).count() == 1
     assert (
         db.query(AuditLogModel).filter(AuditLogModel.entity_name == "correction_request").count()
@@ -264,7 +243,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     assert db.query(AuditLogModel).count() == audit_count
     db.refresh(study)
     db.refresh(anh)
-    db.refresh(existing_correction)
     db.refresh(existing_notification)
     db.refresh(existing_audit)
     assert (study.status, study.review_revision, study.assignee_id) == study_snapshot
@@ -273,20 +251,10 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         anh.study_id,
         anh.filename,
         anh.raw_path,
-        anh.file_hash,
         anh.source_content_sha256,
         anh.laterality,
         anh.quality_status,
     ) == image_snapshot
-    assert (
-        existing_correction.id,
-        existing_correction.study_id,
-        existing_correction.doctor_id,
-        existing_correction.status,
-        existing_correction.review_revision,
-        existing_correction.reason,
-        existing_correction.draft_payload,
-    ) == correction_snapshot
     assert (
         existing_notification.id,
         existing_notification.recipient_id,
@@ -316,7 +284,6 @@ def test_retired_noncanonical_role_cannot_open_or_lease_case_or_access_queue(cor
     db = correction_env["db"]
     study = StudyModel(
         id=f"study-reviewer-denied-{prefix}",
-        study_code=f"ST-REVIEWER-DENIED-{prefix}",
         study_date="2026-11-01",
         facility_id=co_so.id,
         status="SIGNED_PRELIM",
@@ -359,3 +326,23 @@ def test_technician_blocked_from_clinical_actions(correction_env):
         json={"study_date": "2026-11-01", "active_ovary_side": "RIGHT"},
     )
     assert resp.status_code == 403, "Technician must not be allowed to perform clinical case creation"
+
+
+def test_case_detail_has_no_correction_fields(correction_env):
+    db = correction_env["db"]
+    prefix = correction_env["prefix"]
+    study = StudyModel(
+        id=f"study-no-correction-{prefix}",
+        study_date="2026-11-01",
+        facility_id=correction_env["fac_a"].id,
+        status="PENDING",
+        assignee_id=correction_env["doc_a"].id,
+    )
+    db.add(study)
+    db.commit()
+    create_test_image(db, ma_ca_chup=study.id)
+    response = correction_env["client"].get(
+        f"/api/cases/{study.id}", headers={"Authorization": f"Bearer {correction_env['token_doc_a']}"}
+    )
+    assert response.status_code == 200, response.text
+    assert not [key for key in response.json() if key.startswith("correction_")]

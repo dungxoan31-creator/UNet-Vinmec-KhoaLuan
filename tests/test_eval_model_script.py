@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 
 from scripts.eval_model import (
+    calculate_lesion_detection_metrics,
+    tinh_danh_sach_loi_hinh_thai,
     tinh_dice,
     tinh_hd95,
     tinh_iou,
-    calculate_lesion_detection_metrics,
-    tinh_danh_sach_loi_hinh_thai,
 )
 
 

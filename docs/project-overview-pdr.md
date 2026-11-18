@@ -43,7 +43,7 @@ Backend và frontend hiện chỉ cấp quyền cho `DOCTOR`/`ADMIN`; tài kho�
 - Loader phải tuân `dataset_mapping_ai_training.md`: resolve đường dẫn bằng helper chính tắc; đọc/ghi ảnh Unicode an toàn; kiểm tra tính tương đương SHA-256 trước khi chọn `*_binary.PNG`; validate mask và chuẩn hóa thành `{0, 1}`.
 - Quy tắc augmentation trong `dataset_mapping_ai_training.md` cấm VerticalFlip và mọi biến đổi hình học. Loader hiện chỉ bật HorizontalFlip và thay đổi brightness/contrast; các checkpoint có trước thay đổi này chưa được huấn luyện lại hoặc xác minh theo policy mới.
 - Tách tập theo ảnh và deduplicate SHA-256 không chứng minh độc lập theo bệnh nhân. Báo cáo chỉ số không được chuyển thành bằng chứng thử nghiệm lâm sàng.
-- Không đồng nhất bất thường với ác tính. Quy tắc về nang noãn `<30 mm`, exact 30 mm, O-RADS/IOTA và dấu hiệu hình thái giữ theo policy chuyên môn được phê duyệt; phần chưa được duyệt phải để mở.
+- Không đồng nhất bất thường với ác tính. Quy tắc nang đơn giản/nang noãn `≤30 mm` theo nhánh mãn kinh ACR v2022, O-RADS/IOTA và dấu hiệu hình thái giữ theo policy chuyên môn được phê duyệt; phần chưa được duyệt phải để mở.
 
 ## Tiêu chí chấp nhận cấp sản phẩm
 

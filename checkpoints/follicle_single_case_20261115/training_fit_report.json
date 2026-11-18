@@ -1,0 +1,23 @@
+{
+  "evaluation_scope": "TRAINING_IMAGE_ONLY",
+  "generalization_validated": false,
+  "before": {
+    "dice": 0.48206675237642105,
+    "iou": 0.31758099582516375,
+    "predicted_region_count": 1,
+    "reference_region_count": 12
+  },
+  "after": {
+    "dice": 0.971631748505744,
+    "iou": 0.9448286127988957,
+    "predicted_region_count": 12,
+    "reference_region_count": 12
+  },
+  "best_step": 120,
+  "optimizer_steps": 180,
+  "duration_seconds": 46.7,
+  "checkpoint_sha256": "0636578eb7370e754ec6e73ef5713f304e6658edc24580f52bf25f75a2a7b03b",
+  "serving_selection_unchanged": true,
+  "count_absolute_error": 0,
+  "peak_gpu_memory_allocated_mb": 600.2
+}

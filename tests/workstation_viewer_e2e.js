@@ -22,11 +22,11 @@ const chromePath = process.env.CHROME_PATH ||
     path.join(process.env.LOCALAPPDATA || "", "ms-playwright/chromium-1243/chrome-win64/chrome.exe"),
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   ].find(candidate => fs.existsSync(candidate));
-const syntheticPng = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().left).toString("base64");
-const syntheticLetterboxPng = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().letterbox).toString("base64");
+const pngTongHop = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().left).toString("base64");
+const letterboxPngTongHop = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().letterbox).toString("base64");
 const syntheticColorDopplerPng = fs.readFileSync(ensureSyntheticFixtures().colorDoppler);
-const calls = { measurements: [], calibrations: [], calibrationRevisions: [], adnex: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
-const reviewBatchGate = {
+const calls = { measurements: [], calibrations: [], calibrationRevisions: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
+const congChanBatchBanXemXet = {
   enabled: false,
   started: null,
   notifyStarted: null,
@@ -60,7 +60,7 @@ async function stopChild(child) {
   if (!(await forceExited)) throw new Error("Workstation E2E server did not exit; runtime data was retained.");
 }
 
-function removeRuntime(runtime) {
+function goMoiTruongChay(runtime) {
   const absolute = path.resolve(runtime);
   const tempRoot = path.resolve(os.tmpdir());
   const relative = path.relative(tempRoot, absolute);
@@ -78,10 +78,10 @@ function clinicalApiCallsSince(startIndex) {
     !/^\w+ \/api\/workspace\/cases\/[^/]+\/lease$/.test(entry));
 }
 const calibratedImages = new Set();
-let serverReviewRevision = 0;
-let reportSnapshotReady = false;
+let banSuaDoiBanXemXetMayChu = 0;
+let banChupBaoCaoSanSang = false;
 let rejectNextCalibration = false;
-let expectedCalibrationHttpError = false;
+let loiHttpHieuChuanKyVong = false;
 
 function rectangleMaskRle(x0 = 224, y0 = 224, x1 = 288, y1 = 288) {
   const matNa = new Uint8Array(512 * 512);
@@ -101,7 +101,7 @@ function rectangleMaskRle(x0 = 224, y0 = 224, x1 = 288, y1 = 288) {
   return { shape: [512, 512], counts, first_val: 0, encoding: "standard_rle" };
 }
 
-function decodeMaskRle(rle) {
+function giaiMaRleMatNa(rle) {
   const matNa = new Uint8Array(512 * 512);
   let offset = 0;
   let value = rle.first_val;
@@ -113,7 +113,7 @@ function decodeMaskRle(rle) {
   return matNa;
 }
 
-function encodeMaskRle(matNa) {
+function maHoaRleMatNa(matNa) {
   const counts = [];
   let value = matNa[0];
   let run = 0;
@@ -129,26 +129,28 @@ function encodeMaskRle(matNa) {
   return { shape: [512, 512], counts, first_val: matNa[0], encoding: "standard_rle" };
 }
 
-function candidateMaskRle() {
-  const matNa = decodeMaskRle(rectangleMaskRle());
+function rleMatNaUngVien() {
+  const matNa = giaiMaRleMatNa(rectangleMaskRle());
   matNa[224 * 512 + 224] = 0;
-  return encodeMaskRle(matNa);
+  return maHoaRleMatNa(matNa);
 }
 
-function syntheticCase() {
+function caBenhTongHop() {
   return {
     study_id: caseId,
     study_code: "E2E-SYNTHETIC-01",
     study_date: "2026-10-24",
+    // Doctors may only edit cases assigned to them (strict_medical_ai §4); the viewer enforces it.
+    assignee_id: "e2e-doctor-user",
     status: "ANALYZED",
     version: 1,
-    review_revision: serverReviewRevision,
+    review_revision: banSuaDoiBanXemXetMayChu,
     images: ["L", "R"].map((laterality) => ({
       image_id: `synthetic-image-${laterality}`,
       laterality,
       width: laterality === "L" ? 640 : 512,
       height: laterality === "L" ? 480 : 512,
-      source: laterality === "L" ? syntheticLetterboxPng : syntheticPng,
+      source: laterality === "L" ? letterboxPngTongHop : pngTongHop,
       sourceIsModel: true,
       prediction: {
         prediction_id: `synthetic-prediction-${laterality}`,
@@ -157,7 +159,7 @@ function syntheticCase() {
         provenance: { checkpoint_sha256: "synthetic-fixture-only" },
         uncertainty_map_base64: null,
       },
-      review: reportSnapshotReady
+      review: banChupBaoCaoSanSang
         ? {
           review_id: `synthetic-review-${laterality}`,
           doctor_id: "synthetic-doctor",
@@ -228,7 +230,7 @@ async function startIsolatedServer() {
   } catch (error) {
     try {
       await stopChild(child);
-      removeRuntime(runtime);
+      goMoiTruongChay(runtime);
     } catch (cleanupError) {
       throw new AggregateError([error, cleanupError], "Workstation E2E setup and cleanup both failed.");
     }
@@ -340,11 +342,11 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
   }), afterApply.mask, "redo restores the exact candidate bytes");
   await page.keyboard.press("Control+z");
 
-  reviewBatchGate.enabled = true;
-  reviewBatchGate.payload = null;
-  reviewBatchGate.started = new Promise((resolve) => { reviewBatchGate.notifyStarted = resolve; });
-  reviewBatchGate.response = new Promise((resolve) => { reviewBatchGate.release = resolve; });
-  const batchStarted = reviewBatchGate.started;
+  congChanBatchBanXemXet.enabled = true;
+  congChanBatchBanXemXet.payload = null;
+  congChanBatchBanXemXet.started = new Promise((resolve) => { congChanBatchBanXemXet.notifyStarted = resolve; });
+  congChanBatchBanXemXet.response = new Promise((resolve) => { congChanBatchBanXemXet.release = resolve; });
+  const batchStarted = congChanBatchBanXemXet.started;
   await page.locator('[data-action="save-review"]').click();
   await batchStarted;
   await page.waitForFunction(() => window.__e2eState.busy === true);
@@ -374,8 +376,8 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
     const anh = window.__e2eState.case.images.find((item) => item.laterality === window.__e2eState.side);
     return { mask: Array.from(anh.mask), historyLength: anh.history.length };
   }), duringSave, "a browser pointer click during the pending save cannot mutate the snapshotted mask");
-  assert.deepEqual(reviewBatchGate.payload.reviews[0].verified_mask_rle,
-    encodeMaskRle(duringSave.mask), "the delayed save retains the exact snapshotted mask bytes");
+  assert.deepEqual(congChanBatchBanXemXet.payload.reviews[0].verified_mask_rle,
+    maHoaRleMatNa(duringSave.mask), "the delayed save retains the exact snapshotted mask bytes");
 
   const telemetry = calls.hitlEvents.flat().find((event) =>
     event.event_type === "EDIT_COMMITTED" && event.payload?.tool === "candidate_apply",
@@ -400,15 +402,15 @@ async function test_research_candidate_preview_apply_undo(page, calls, apiTrace)
     fillHoles: false,
     smoothingKernelSize: null,
   }, "saved HITL provenance identifies the transform and source prediction");
-  const candidateWatermark = reviewBatchGate.payload.telemetry_tasks.find((item) =>
+  const candidateWatermark = congChanBatchBanXemXet.payload.telemetry_tasks.find((item) =>
     item.task_id === telemetry.task_id,
   );
   assert.ok(candidateWatermark && candidateWatermark.last_seq >= telemetry.seq,
     "review save watermark includes the candidate, undo and redo audit sequence");
 
-  reviewBatchGate.release({ status: 200, body: { status: "SUCCESS", reviews: [] } });
+  congChanBatchBanXemXet.release({ status: 200, body: { status: "SUCCESS", reviews: [] } });
   await page.waitForFunction(() => window.__e2eState.busy === false);
-  reviewBatchGate.enabled = false;
+  congChanBatchBanXemXet.enabled = false;
 
   const candidateTrace = apiTrace.slice(requestsBefore).filter((entry) => entry.includes("/api/v1/segment/candidate"));
   assert.deepEqual(candidateTrace, ["POST /api/v1/segment/candidate"]);
@@ -459,6 +461,81 @@ async function test_orads_quick_pick_respects_readonly_and_does_not_write(page, 
   });
   assert.equal(await page.locator("#oradsScore").inputValue(), selected, "lease loss preserves the existing clinician choice");
   assert.equal(calls.mockedWrites.length, writesBefore, "readonly transition issues no clinical write");
+}
+
+async function test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(page) {
+  const side = await page.evaluate(() => window.__e2eState.side);
+  const other = side === "L" ? "R" : "L";
+  const reselect = async () => {
+    await page.locator(`[data-action="side-${other}"]`).click();
+    await page.waitForFunction((s) => window.__e2eState.side === s, other);
+    await page.locator(`[data-action="side-${side}"]`).click();
+    await page.waitForFunction((s) => window.__e2eState.side === s, side);
+  };
+  await page.evaluate((s) => {
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === s);
+    anh.prediction.auto_assessment = {
+      label: "simple_cyst", suggested_iota: "Nang nhiều thùy", suggested_orads: "O-RADS 3",
+      suggested_morphology_desc: "Synthetic AI morphology",
+      suggested_notes: "Gợi ý AI (RUO, chưa xác nhận): Synthetic, kích thước 40x30 mm. O-RADS 3.\nSynthetic template.",
+    };
+  }, side);
+  await reselect();
+  const before = await page.evaluate(() => ({
+    orads: document.querySelector("#oradsScore").value,
+    morphology: document.querySelector("#morphology").value,
+  }));
+  await page.locator("#notes").fill("Synthetic physician note");
+  assert.match(await page.locator("#oradsAiReference").textContent(), /AI tham khảo \(chưa xác nhận\): O-RADS 3/);
+  assert.equal(await page.locator("#oradsAiReference").isVisible(), true);
+  await page.locator("#btnApplyAutoAssessment").click();
+  assert.equal(await page.locator("#oradsScore").inputValue(), before.orads, "AI apply never selects O-RADS");
+  assert.equal(await page.locator("#notes").inputValue(), "Synthetic physician note", "physician notes are kept");
+  assert.equal(await page.locator("#morphology").inputValue(), before.morphology || "Synthetic AI morphology",
+    "a filled description is kept; an empty one takes the AI text");
+  assert.equal(await page.locator("#iotaMorphology").inputValue(), "Nang nhiều thùy", "empty morphology field is filled");
+  // Restore the side's fields so later steps start from the same clinical state.
+  await page.locator("#notes").fill("");
+  await page.locator("#iotaMorphology").selectOption("");
+  await page.locator("#morphology").evaluate((element, value) => {
+    element.value = value;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  }, before.morphology);
+  await page.evaluate((s) => {
+    delete window.__e2eState.case.images.find((item) => item.laterality === s).prediction.auto_assessment;
+  }, side);
+  await reselect();
+  assert.equal(await page.locator("#oradsAiReference").isVisible(), false);
+  console.log("PASS: AI suggestion apply fills only empty fields, never O-RADS, and shows O-RADS as reference");
+}
+
+async function test_measurement_description_button_fills_only_measured_numbers(page) {
+  // The measurement description fills only from server-measured numbers and never overwrites clinician text.
+  await page.waitForFunction(() => {
+    const right = window.__e2eState?.case?.images?.find((anh) => anh.laterality === "R");
+    return right?.measurements?.total_area_px > 0;
+  }, null, { timeout: 10000 });
+  await page.locator("#morphology").evaluate((element) => {
+    element.value = "";
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // Clearing the field re-measures the mask; wait for the server numbers before pressing the button.
+  await page.waitForFunction(() => {
+    const right = window.__e2eState?.case?.images?.find((anh) => anh.laterality === "R");
+    return right?.measurements?.total_area_px > 0 && !right.measurements._pending;
+  }, null, { timeout: 10000 });
+
+  await page.locator("#btnFillMeasurementDesc").click();
+  await page.waitForFunction(() => document.querySelector("#morphology").value.startsWith("Số đo AI"));
+  const filledDescription = await page.locator("#morphology").inputValue();
+  assert.match(filledDescription,
+    /^Số đo AI bên phải: D₁ [\d.]+ mm × D₂ [\d.]+ mm, diện tích [\d.]+ cm²(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$|^Số đo AI bên phải \(px\): D₁ \d+ × D₂ \d+ px, chưa hiệu chuẩn(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$/,
+    "filled description states only measured numbers");
+  assert.ok(filledDescription.length <= 100, "filled description fits the morphology field limit");
+  await page.locator("#btnFillMeasurementDesc").click();
+  assert.equal(await page.locator("#morphology").inputValue(), filledDescription,
+    "a non-empty description is never overwritten by the measurement template");
+  console.log("PASS: measurement description button fills from measured numbers and never overwrites clinician text");
 }
 
 async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls) {
@@ -594,11 +671,11 @@ async function test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_d
 }
 
 function armReviewBatchGate() {
-  reviewBatchGate.enabled = true;
-  reviewBatchGate.payload = null;
-  reviewBatchGate.started = new Promise((resolve) => { reviewBatchGate.notifyStarted = resolve; });
-  reviewBatchGate.response = new Promise((resolve) => { reviewBatchGate.release = resolve; });
-  return { started: reviewBatchGate.started, release: reviewBatchGate.release };
+  congChanBatchBanXemXet.enabled = true;
+  congChanBatchBanXemXet.payload = null;
+  congChanBatchBanXemXet.started = new Promise((resolve) => { congChanBatchBanXemXet.notifyStarted = resolve; });
+  congChanBatchBanXemXet.response = new Promise((resolve) => { congChanBatchBanXemXet.release = resolve; });
+  return { started: congChanBatchBanXemXet.started, release: congChanBatchBanXemXet.release };
 }
 
 function completeReviewAck(payload) {
@@ -615,13 +692,23 @@ function completeReviewAck(payload) {
   };
 }
 
+// Ruler calibration: click two ruler ticks on the image to open the distance dialog.
+async function openRulerCalibration(page) {
+  await page.locator('[data-action="calibrate"]').click();
+  const khung = await page.locator("#viewport").boundingBox();
+  for (const tiLe of [0.45, 0.55]) {
+    await page.locator("#viewport").click({ position: { x: khung.width * tiLe, y: khung.height * 0.5 } });
+  }
+  await page.locator('#modal input[name="pixels"]').waitFor();
+}
+
 async function calibrateAtRevision(page, expectedRevision) {
   await page.locator("#viewerAdjustments").evaluate((details) => { details.open = true; });
   const responsePromise = page.waitForResponse((phanHoi) =>
     phanHoi.request().method() === "POST" &&
     new URL(phanHoi.url()).pathname.endsWith("/calibrate"),
   );
-  await page.locator('[data-action="calibrate"]').click();
+  await openRulerCalibration(page);
   await page.locator('#modal input[name="pixels"]').fill("20");
   await page.locator('#modal input[name="mm"]').fill("10");
   await page.locator('#modal button[type="submit"]').click();
@@ -671,7 +758,7 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   assert.equal(offline.status, "offline", `Offline review should queue, got ${JSON.stringify(offline)}`);
   assert.equal(offline.pendingCaseId, offline.caseId);
   assert.equal(offline.pendingUserId, offline.userId);
-  assert.equal(offline.revision, serverReviewRevision);
+  assert.equal(offline.revision, banSuaDoiBanXemXetMayChu);
 
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
@@ -683,7 +770,7 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await failedRequest;
   await failedGate.started;
-  assert.equal(reviewBatchGate.payload.expected_revision, offline.revision);
+  assert.equal(congChanBatchBanXemXet.payload.expected_revision, offline.revision);
   failedGate.release({
     status: 200,
     body: {
@@ -701,7 +788,7 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   assert.equal(afterFailure.revision, offline.revision,
     "A failed online retry must not acknowledge a case revision");
   assert.equal(afterFailure.dirty, true, "The unsaved review draft remains dirty after failure");
-  reviewBatchGate.enabled = false;
+  congChanBatchBanXemXet.enabled = false;
 
   // This lease-protected write proves the failed retry left the live lease at the same revision.
   await calibrateAtRevision(page, offline.revision);
@@ -719,19 +806,37 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await successRequest;
   await successGate.started;
-  const successPayload = reviewBatchGate.payload;
+  const successPayload = congChanBatchBanXemXet.payload;
   assert.equal(successPayload.expected_revision, revisionAfterFailureProbe);
   successGate.release({ status: 200, body: completeReviewAck(successPayload) });
   await page.waitForFunction((revision) =>
     window.__e2eState.busy === false && window.__e2eState.case.review_revision === revision,
   revisionAfterFailureProbe + 1);
-  assert.equal(serverReviewRevision, revisionAfterFailureProbe + 1,
+  assert.equal(banSuaDoiBanXemXetMayChu, revisionAfterFailureProbe + 1,
     "The synthetic server records the acknowledged review revision");
-  reviewBatchGate.enabled = false;
+  congChanBatchBanXemXet.enabled = false;
 
-  // The next live write must use the revision returned by the successful retry.
-  await calibrateAtRevision(page, revisionAfterFailureProbe + 1);
-  console.log("PASS: online review retry preserves the live lease on failure and advances it after success");
+  // A completed review moves the case to REVIEWED; existing rules then lock clinical writes such as calibration.
+  const afterSuccess = await page.evaluate(() => {
+    const button = document.querySelector('[data-action="calibrate"]');
+    return {
+      status: window.__e2eState.case.status,
+      calibrateDisabled: button.disabled,
+      calibrateHidden: getComputedStyle(button).display === "none",
+      readOnlyLayout: Boolean(document.querySelector(".viewer-readonly")),
+    };
+  });
+  assert.deepEqual(afterSuccess, { status: "REVIEWED", calibrateDisabled: true, calibrateHidden: true, readOnlyLayout: true },
+    "After a completed review the calibration control is locked and hidden");
+  const addImageButton = page.locator('[data-action="add-viewer-image"]');
+  assert.equal(await addImageButton.isVisible(), false, "Examined cases hide the upload button");
+  assert.equal(await addImageButton.isDisabled(), true, "Examined cases disable the upload action");
+  assert.equal(await page.locator("#viewerImageSelect").isEnabled(), true, "Examined cases can still switch between saved images");
+  const calibrationsAfterLock = calls.calibrations.length;
+  await page.locator('[data-action="calibrate"]').evaluate((button) => button.click());
+  await page.waitForTimeout(300);
+  assert.equal(calls.calibrations.length, calibrationsAfterLock, "A locked case sends no calibration write");
+  console.log("PASS: online review retry preserves the live lease on failure and advances it after success; REVIEWED locks calibration");
 }
 
 async function main() {
@@ -745,12 +850,13 @@ async function main() {
       bypassCSP: process.env.UI_AXE_PROBE === '1',
     });
     const page = await context.newPage();
+    let simulatedUpload;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") {
         const expected409 = "Failed to load resource: the server responded with a status of 409 (Conflict)";
-        if (expectedCalibrationHttpError && message.text() === expected409) {
-          expectedCalibrationHttpError = false;
+        if (loiHttpHieuChuanKyVong && message.text() === expected409) {
+          loiHttpHieuChuanKyVong = false;
           return;
         }
         errors.push(message.text());
@@ -763,15 +869,38 @@ async function main() {
       const url = new URL(request.url());
       const pathName = url.pathname;
       apiTrace.push(`${method} ${pathName}`);
-      const maAnh = pathName.match(/^\/api\/images\/(synthetic-image-[LR])\/(.+)$/);
+      const maAnh = pathName.match(/^\/api\/images\/(synthetic-image-(?:[LR]|new))\/(.+)$/);
+
+      if (pathName === "/api/upload" && method === "POST") {
+        const headers = request.headers();
+        assert.equal(headers["x-case-lease-token"], "synthetic-lease-token");
+        assert.ok(headers["x-case-page-instance-id"]);
+        assert.ok(headers["idempotency-key"]);
+        assert.ok(request.postData().includes(`name="study_id"\r\n\r\n${caseId}`));
+        assert.ok(request.postData().includes('name="laterality"\r\n\r\nR'));
+        if (!simulatedUpload) {
+          assert.equal(headers["x-case-expected-revision"], String(banSuaDoiBanXemXetMayChu));
+          simulatedUpload = {
+            idempotencyKey: headers["idempotency-key"],
+            previousRevision: banSuaDoiBanXemXetMayChu++,
+          };
+          return route.fulfill({ status: 200, body: "" });
+        }
+        assert.equal(headers["idempotency-key"], simulatedUpload.idempotencyKey);
+        assert.equal(headers["x-case-expected-revision"], String(simulatedUpload.previousRevision));
+        return json(route, {
+          study_id: caseId, image_id: "synthetic-image-new", laterality: "R",
+          dimensions: [512, 512], review_revision: banSuaDoiBanXemXetMayChu,
+        });
+      }
 
       if (pathName === `/api/cases/${caseId}` && method === "GET")
-        return json(route, syntheticCase());
+        return json(route, caBenhTongHop());
       if (pathName === `/api/workspace/cases/${caseId}/lease` && method === "POST") {
         return json(route, {
           granted: true,
           lease_token: "synthetic-lease-token",
-          expected_review_revision: serverReviewRevision,
+          expected_review_revision: banSuaDoiBanXemXetMayChu,
           expires_at: "2099-01-01T00:00:00Z",
         });
       }
@@ -791,20 +920,20 @@ async function main() {
         calls.mockedWrites.push(`${method} ${pathName}`);
         return json(route, { accepted: true, count: 1 });
       }
-      if (pathName === "/api/reviews/batch" && method === "POST" && reviewBatchGate.enabled) {
-        reviewBatchGate.payload = request.postDataJSON();
-        reviewBatchGate.notifyStarted?.();
-        const phanHoi = await reviewBatchGate.response;
+      if (pathName === "/api/reviews/batch" && method === "POST" && congChanBatchBanXemXet.enabled) {
+        congChanBatchBanXemXet.payload = request.postDataJSON();
+        congChanBatchBanXemXet.notifyStarted?.();
+        const phanHoi = await congChanBatchBanXemXet.response;
         if (phanHoi.body?.status === "SUCCESS" && Number.isInteger(phanHoi.body.review_revision))
-          serverReviewRevision = phanHoi.body.review_revision;
+          banSuaDoiBanXemXetMayChu = phanHoi.body.review_revision;
         return json(route, phanHoi.body, phanHoi.status);
       }
       if (maAnh?.[2] === "viewer-source" && method === "GET")
-        return json(route, { image_id: maAnh[1], original_image_base64: maAnh[1].endsWith("-L") ? syntheticLetterboxPng : syntheticPng });
+        return json(route, { image_id: maAnh[1], original_image_base64: maAnh[1].endsWith("-L") ? letterboxPngTongHop : pngTongHop });
       if (maAnh?.[2] === "source.png" && method === "GET")
         return route.fulfill({ contentType: "image/png", body: maAnh[1].endsWith("-L")
           ? syntheticColorDopplerPng
-          : Buffer.from(syntheticPng.split(",")[1], "base64") });
+          : Buffer.from(pngTongHop.split(",")[1], "base64") });
       if (maAnh?.[2] === "measurements" && method === "POST") {
         const payload = request.postDataJSON();
         calls.measurements.push({ imageId: maAnh[1], hasMask: Array.isArray(payload.rle_mask?.counts) });
@@ -829,38 +958,19 @@ async function main() {
         const expectedRevision = request.headers()["x-case-expected-revision"];
         calls.calibrationRevisions.push(expectedRevision);
         calls.mockedWrites.push(`${method} ${pathName}`);
-        if (Number(expectedRevision) !== serverReviewRevision)
+        if (Number(expectedRevision) !== banSuaDoiBanXemXetMayChu)
           return json(route, { detail: "Synthetic stale calibration revision." }, 409);
         if (rejectNextCalibration) {
           rejectNextCalibration = false;
           return json(route, { detail: "Synthetic calibration rejected: invalid stored provenance." }, 409);
         }
         calibratedImages.add(maAnh[1]);
-        serverReviewRevision += 1;
+        banSuaDoiBanXemXetMayChu += 1;
         return json(route, {
           status: "CALIBRATED",
           image_id: maAnh[1],
-          review_revision: serverReviewRevision,
+          review_revision: banSuaDoiBanXemXetMayChu,
           pixel_spacing_mm: requestedSpacing,
-        });
-      }
-      if (pathName === "/api/v1/cdss/evaluate" && method === "POST") {
-        calls.adnex.push(request.postDataJSON());
-        calls.mockedWrites.push(`${method} ${pathName}`);
-        return json(route, {
-          adnex_evaluation: {
-            status: "EVALUATED_RUO",
-            eligibility_status: "ELIGIBLE",
-            model_variant: "WITHOUT_CA125",
-            probabilities: {
-              benign: 0.8,
-              borderline: 0.1,
-              stage_i_primary_malignancy: 0.05,
-              stage_ii_iv_primary_malignancy: 0.03,
-              secondary_metastatic: 0.02,
-            },
-            total_malignancy_probability: 0.2,
-          },
         });
       }
       if (pathName === "/api/v1/segment/candidate" && method === "POST") {
@@ -869,7 +979,7 @@ async function main() {
         return json(route, {
           success: true,
           baseline_mask_rle: rectangleMaskRle(),
-          candidate_mask_rle: candidateMaskRle(),
+          candidate_mask_rle: rleMatNaUngVien(),
           candidate_parameters: {
             min_component_area: payload.min_component_area,
             closing_kernel_size: payload.closing_kernel_size,
@@ -999,65 +1109,29 @@ async function main() {
       window.__e2eState?.side === "R" && window.__e2eState.case.images.every((anh) => anh.seen === true),
     );
     await rightSideMeasurement;
+    // The save state updates after the measurement response; poll instead of sampling once.
+    await page.waitForFunction(() => !document.querySelector('[data-action="save-review"]').disabled);
     assert.equal(await page.locator('[data-action="save-review"]').isEnabled(), true);
     assert.equal(await page.locator('[data-action="sign"]').isDisabled(), true,
       "Preliminary sign-off stays disabled while the server capability is unavailable");
     assert.match(await page.locator('[data-action="sign"]').textContent(), /chưa khả dụng/);
     assert.equal(calls.mockedWrites.some((entry) => entry.includes("sign-preliminary")), false,
       "RUO mode must not submit a preliminary sign-off");
+
     await test_orads_quick_pick_is_empty_by_default_and_updates_existing_draft(page, calls);
     await test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_dirty_state(page, calls);
+    await test_measurement_description_button_fills_only_measured_numbers(page);
+    await test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(page);
     await test_neutral_note_phrases_are_local_and_restore_caret(page, calls);
     console.log("PASS: bilateral review gate and fail-closed sign-off");
 
     await page.locator('[data-action="side-L"]').click();
     await page.locator("#clinicalPanel").waitFor({ state: "visible" });
     await test_research_candidate_preview_apply_undo(page, calls, apiTrace);
-    await page.locator("#adnexPanel > summary").click();
-    await page.locator("#adnexVariant").selectOption("WITHOUT_CA125");
-    await page.locator("#adnexAge").fill("45");
-    await page.locator("#adnexOncology").selectOption("false");
-    await page.locator("#adnexPersistent").selectOption("true");
-    await page.locator("#adnexSurgery").selectOption("true");
-    await page.locator("#adnexComplete").selectOption("true");
-    await page.locator("#adnexPhysiologic").selectOption("false");
-    await page.locator("#adnexDiameter").fill("40");
-    await page.locator("#adnexSolidDiameter").fill("0");
-    await page.locator("#adnexLocules").fill("1");
-    await page.locator("#adnexPapillary").fill("0");
-    await page.locator("#adnexShadow").selectOption("true");
-    await page.locator("#adnexAscites").selectOption("false");
-    await page.locator("#adnexEvaluate").click();
-    await page.locator('#adnexResult[data-status="EVALUATED_RUO"]').waitFor();
-    assert.equal(calls.adnex.length, 1);
-    assert.deepEqual(calls.adnex[0].adnex_inputs, {
-      model_variant: "WITHOUT_CA125",
-      age_years: 45,
-      is_oncology_center: false,
-      is_persistent_adnexal_mass: true,
-      surgery_indicated: true,
-      assessment_source: "clinician",
-      modality: "ultrasound_2d",
-      ultrasound_exam_complete: true,
-      max_lesion_diameter_mm: 40,
-      largest_solid_component_mm: 0,
-      cyst_locules_count: 1,
-      papillary_projections_count: 0,
-      acoustic_shadowing: true,
-      has_ascites: false,
-      physiologic_follicle_confirmed: false,
-    });
-    assert.equal(await page.locator("#adnexTotalMalignancyProbability").isVisible(), true);
-    assert.match(await page.locator("#adnexTotalMalignancyProbability").textContent(), /20\s*%/);
-    await page.locator("#adnexVariant").selectOption("WITH_CA125");
-    await page.locator("#adnexEvaluate").click();
-    assert.equal(calls.adnex.length, 1, "CA-125 is required for the selected variant");
-    await page.locator("#adnexCa125").fill("25");
-    await page.locator("#adnexEvaluate").click();
-    await page.waitForFunction(() => document.querySelectorAll('#adnexResult[data-status="EVALUATED_RUO"]').length === 1);
-    assert.equal(calls.adnex.length, 2);
-    assert.equal(calls.adnex[1].adnex_inputs.ca125_u_ml, 25);
-    console.log("PASS: ADNEX inputs, CA-125 validation and research-only result rendering");
+    await page.locator("#doctorConclusion > summary").click();
+    assert.equal(await page.locator("#adnexPanel, #cdssPanel, #pcomAssessmentPanel").count(), 0,
+      "Manual ADNEX/CDSS/PCOM forms are removed from the clinical panel");
+    console.log("PASS: advanced section has no manual ADNEX/CDSS/PCOM forms");
 
     await page.locator("#clinicalPanel").waitFor({ state: "visible" });
     assert.equal(await page.locator("#clinicalPanel").isVisible(), true);
@@ -1478,6 +1552,7 @@ async function main() {
     await page.locator('[data-tool="reset"]').click();
     await page.locator('#modal button[value="confirm"]').click();
     assert.equal(await maskCount(), 4096, "Reset restores the original AI mask");
+    await page.locator('.clinical-mask-menu > summary').click();
     await page.locator('[data-action="no-lesion"]').click();
     await page.locator('#modal button[value="confirm"]').click();
     assert.equal(await maskCount(), 0, "No-lesion action only clears the current mask");
@@ -1502,7 +1577,7 @@ async function main() {
     assert.equal(await rangeValue("#contrast"), "140");
     await page.locator('[data-action="image-reset"]').click();
     assert.equal(await rangeValue("#contrast"), "100");
-    await page.locator('[data-action="calibrate"]').click();
+    await openRulerCalibration(page);
     await page.locator('#modal input[name="pixels"]').fill("20");
     await page.locator('#modal input[name="mm"]').fill("10");
     await page.locator('#modal button[type="submit"]').click();
@@ -1519,12 +1594,12 @@ async function main() {
     assert.equal(await maskCount(), 4096, "The error-path calibration check uses the restored synthetic mask.");
 
     rejectNextCalibration = true;
-    expectedCalibrationHttpError = true;
+    loiHttpHieuChuanKyVong = true;
     const measurementCountBeforeRejectedCalibration = calls.measurements.length;
     const rejectedCalibrationResponse = page.waitForResponse((phanHoi) =>
       phanHoi.request().method() === "POST" &&
       new URL(phanHoi.url()).pathname === "/api/images/synthetic-image-L/calibrate");
-    await page.locator('[data-action="calibrate"]').click();
+    await openRulerCalibration(page);
     await page.locator('#modal input[name="pixels"]').fill("40");
     await page.locator('#modal input[name="mm"]').fill("10");
     await page.locator('#modal button[type="submit"]').click();
@@ -1554,7 +1629,7 @@ async function main() {
       "The viewer keeps the server measurement returned for the previously confirmed calibration.");
     assert.match(calibrationAfterRejection.dmax, /mm/,
       "The existing clinician caliper remains visible with the last confirmed physical scale.");
-    expectedCalibrationHttpError = false;
+    loiHttpHieuChuanKyVong = false;
     await page.locator('#modal button[value="cancel"]').click();
     console.log("PASS: rejected manual calibration shows an error and retains the last confirmed measurements");
     await test_online_retry_updates_live_viewer_lease(page);
@@ -1680,7 +1755,9 @@ async function main() {
         assert.equal(await page.locator("#viewerImageSelectCurrent").textContent(), "Ảnh 1");
         assert.equal(await page.locator("#viewerImageSelectCurrent").isVisible(), false,
           "The duplicate visual label must not cover the selected option");
-        assert.match(await page.locator("#viewerImageSelect").getAttribute("aria-label"), /Trái · 1 · synthetic-image-L/);
+        assert.equal(await page.locator("#viewerImageSelect").getAttribute("aria-label"), "Trái · Ảnh 1");
+        assert.match(await page.locator("#viewerImageSelect").getAttribute("title"), /synthetic-image-L/,
+          "The technical file name stays available as a tooltip");
         for (const action of ["panel-toggle", "quick-print"]) {
           const button = page.locator(`[data-action="${action}"]`);
           const rect = await button.boundingBox();
@@ -1711,10 +1788,34 @@ async function main() {
     await page.setViewportSize({ width: 1440, height: 960 });
     await test_orads_quick_pick_respects_readonly_and_does_not_write(page, calls);
     await page.locator("#viewport").focus();
-    reportSnapshotReady = true;
+    banChupBaoCaoSanSang = true;
     await page.keyboard.press("Control+p");
     await page.waitForFunction(() => location.hash.startsWith(`#report/${window.__e2eStudyId}`));
-    await page.locator("#reportData .report").waitFor();
+    // The report template is the Vinmec page (article#vinmecPage); the legacy .report article is gone.
+    await page.locator("#reportData #vinmecPage").waitFor();
+    banChupBaoCaoSanSang = false;
+    await page.evaluate((id) => { location.hash = `#viewer/${id}`; }, caseId);
+    const imagePicker = page.locator("#viewerImageSelect");
+    await imagePicker.selectOption("synthetic-image-R");
+    await page.waitForFunction(() => window.__e2eState.side === "R" &&
+      !document.querySelector("#viewerImageSelect").disabled);
+    await page.locator('[data-action="add-viewer-image"]').click({ timeout: 3000 });
+    const imageDialog = page.locator("#modal");
+    assert.match(await imageDialog.innerText(), /buồng trứng phải/i);
+    await imageDialog.locator('input[type="file"]').setInputFiles(ensureSyntheticFixtures().right);
+    await imageDialog.getByRole("button", { name: "Tải và mở ảnh" }).click();
+    await imageDialog.getByText("Phản hồi tải ảnh không hợp lệ.").waitFor();
+    await imageDialog.getByRole("button", { name: "Tải và mở ảnh" }).click();
+    await page.waitForFunction(() => {
+      const picker = document.querySelector("#viewerImageSelect");
+      return picker?.value === "synthetic-image-new" && !picker.disabled;
+    });
+    assert.equal(await imagePicker.locator("option").count(), 3);
+    await imagePicker.selectOption("synthetic-image-R");
+    await page.waitForFunction(() => document.querySelector("#viewerImageSelect")?.value === "synthetic-image-R" &&
+      !document.querySelector("#viewerImageSelect").disabled);
+    console.log("PASS: select a new file for the current side and return to the previous image in the same viewer");
+
     assert.deepEqual(errors, [], errors.join("\n"));
     assert.deepEqual(calls.blockedWrites, [], calls.blockedWrites.join("\n"));
     assert.equal(calls.measurements.length > 0, true, "Viewer measurement calls were exercised");
@@ -1731,7 +1832,6 @@ async function main() {
       mockedClinicalWrites: calls.mockedWrites.length,
       blockedUnexpectedWrites: calls.blockedWrites.length,
       measurementCalls: calls.measurements.length,
-      adnexEvaluations: calls.adnex.length,
       calibrationCalls: calls.calibrations.length,
       calibrationRevisions: calls.calibrationRevisions,
       pageErrors: errors.length,
@@ -1742,7 +1842,7 @@ async function main() {
       await browser?.close();
     } finally {
       await stopChild(server.child);
-      removeRuntime(server.runtime);
+      goMoiTruongChay(server.runtime);
       assert.equal(fs.existsSync(server.runtime), false,
         "The synthetic workstation database, uploads, and reports must be removed after the test.");
     }

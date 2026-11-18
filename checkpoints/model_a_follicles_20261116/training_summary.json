@@ -1,0 +1,135 @@
+{
+  "model_architecture": "U-Net++ ResNet34 scSE",
+  "task": "Model A (Ovarian Follicle Specialist)",
+  "cohort": "dataset/processed_pcos_follicles",
+  "train_samples": 396,
+  "val_samples": 45,
+  "epochs": 15,
+  "best_epoch": 6,
+  "best_val_dice": 0.91203,
+  "total_training_sec": 7667.51,
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\model_a_follicles_20261116\\model_a_follicles_best.pth",
+  "checkpoint_sha256": "7e578271a64b18995d6c89a8167b3e7fbbbdd54cd641e0169d7286bff0213bee",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.08345,
+      "val_loss": 0.06959,
+      "val_dice": 0.90896,
+      "val_iou": 0.84033,
+      "duration_sec": 557.67
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.07363,
+      "val_loss": 0.06902,
+      "val_dice": 0.90921,
+      "val_iou": 0.84058,
+      "duration_sec": 773.29
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.06935,
+      "val_loss": 0.06987,
+      "val_dice": 0.90693,
+      "val_iou": 0.83622,
+      "duration_sec": 523.89
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.06689,
+      "val_loss": 0.06885,
+      "val_dice": 0.90908,
+      "val_iou": 0.83976,
+      "duration_sec": 525.88
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.06418,
+      "val_loss": 0.06737,
+      "val_dice": 0.91062,
+      "val_iou": 0.84234,
+      "duration_sec": 469.5
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.06268,
+      "val_loss": 0.06607,
+      "val_dice": 0.91203,
+      "val_iou": 0.84448,
+      "duration_sec": 468.97
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.05964,
+      "val_loss": 0.06774,
+      "val_dice": 0.90966,
+      "val_iou": 0.84035,
+      "duration_sec": 468.84
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.0564,
+      "val_loss": 0.06775,
+      "val_dice": 0.90967,
+      "val_iou": 0.84024,
+      "duration_sec": 492.82
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.05491,
+      "val_loss": 0.06877,
+      "val_dice": 0.91004,
+      "val_iou": 0.84074,
+      "duration_sec": 501.41
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.0531,
+      "val_loss": 0.06836,
+      "val_dice": 0.91,
+      "val_iou": 0.8408,
+      "duration_sec": 483.05
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.05209,
+      "val_loss": 0.06819,
+      "val_dice": 0.91036,
+      "val_iou": 0.84111,
+      "duration_sec": 491.64
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.05185,
+      "val_loss": 0.06801,
+      "val_dice": 0.91136,
+      "val_iou": 0.84235,
+      "duration_sec": 494.55
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.05057,
+      "val_loss": 0.0685,
+      "val_dice": 0.91051,
+      "val_iou": 0.84122,
+      "duration_sec": 471.79
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.04905,
+      "val_loss": 0.06784,
+      "val_dice": 0.91177,
+      "val_iou": 0.84342,
+      "duration_sec": 471.21
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.04962,
+      "val_loss": 0.06827,
+      "val_dice": 0.91089,
+      "val_iou": 0.84172,
+      "duration_sec": 471.26
+    }
+  ]
+}

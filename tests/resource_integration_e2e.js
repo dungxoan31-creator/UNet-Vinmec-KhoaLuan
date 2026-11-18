@@ -17,10 +17,6 @@ async function main() {
     page.on('dialog', dialog => dialog.accept());
     await signInWithGoogle(page, server.base, 'doctor');
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action=anonymous-study]').click();
-    if (await page.locator('[name=pid]').count() > 0) {
-      assert.equal(await page.locator('[name=pid]').inputValue(), '');
-    }
     // Simulate a committed reservation whose response is lost in transit.
     let reservedVisit;
     let createRequests = 0;
@@ -38,12 +34,25 @@ async function main() {
       assert.equal(result.visit_no, reservedVisit.visit_no);
       await route.fulfill({ response: phanHoi });
     });
-    await page.locator('[data-action=create-visit]').click();
-    await page.getByRole('button', { name: 'Thử lại tạo Visit', exact: true }).waitFor();
-    await page.locator('[data-action=create-visit]').click();
+    const selectFirst = page.locator('[data-select="0"]');
+    if (await selectFirst.count() > 0) {
+      await selectFirst.click();
+    } else {
+      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('#modal form').waitFor();
+      await page.locator('#modal [name="display_name"]').fill('Bệnh nhân tài nguyên');
+      await page.locator('#modal [name="birth_date"]').fill('1994-04-04');
+      await page.locator('#modal [name="gender"]').selectOption('female');
+      await page.locator('#modal [name="phone"]').fill('0912345678');
+      await page.locator('#modal [name="national_id"]').fill('001234567890');
+      await page.locator('#modal button[type="submit"]').click();
+    }
+    if (await page.locator('[name=pid]').count() > 0) {
+      assert.equal(await page.locator('[name=pid]').inputValue(), '');
+    }
     await page.waitForFunction(() => /^\d{6}$/.test(document.querySelector('[data-visit-no]').textContent));
     assert.equal(await page.locator('[data-visit-no]').innerText(), reservedVisit.visit_no);
-    assert.equal(await page.locator('[data-action=create-visit]').isVisible(), false);
+    assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
     assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
     await page.screenshot({ path: path.join(out, 'reserved-visit.png'), fullPage: true });
     const fixtures = ensureSyntheticFixtures();
@@ -56,9 +65,10 @@ async function main() {
     await page.locator('#startSegmentationBtn').click();
     const inferenceResponse = await inferenceResponsePromise;
     if (inferenceResponse.status() === 503 &&
-      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(await inferenceResponse.text())) {
-      await page.waitForFunction(async () => {
-        const { state } = await import('/static/app/state.js');
+      inferenceResponse.headers()['x-model-unavailability-reason']) {
+      await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
+      await page.waitForFunction(() => {
+        const state = window.__ovaState;
         return !state.busy;
       }, null, { timeout: 30000 });
       const detailResponse = await page.request.get(server.base + '/api/cases/' + reservedVisit.study_id, {
@@ -87,7 +97,9 @@ async function main() {
       });
       assert.equal(blockedUi.route, 'intake');
       assert.equal(blockedUi.busy, false);
-      assert.match(blockedUi.error, /Phân tích AI tạm thời không khả dụng/i);
+      assert.match(blockedUi.error, ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(inferenceResponse.headers()['x-model-unavailability-reason'])
+        ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
+        : /Phân tích AI tạm thời không khả dụng/i);
       assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
       assert.equal(blockedUi.predictionIds.some(Boolean), false);
       assert.doesNotMatch(Object.values(blockedUi.sideStages).join(' '), /Đang tải ảnh|AI đang phân đoạn/i);
@@ -106,12 +118,14 @@ async function main() {
       fs.writeFileSync(path.join(out, 'resource-integration-ai-blocked.json'), JSON.stringify(evidence, null, 2));
       await page.screenshot({ path: path.join(out, 'resource-integration-ai-blocked.png'), fullPage: true });
       console.log(JSON.stringify(evidence));
+      process.exitCode = 77; // BLOCKED by the model serving gate: not a PASS, not a code defect.
       return;
     }
     assert.equal(inferenceResponse.status(), 200, await inferenceResponse.text());
     await page.waitForFunction(() => location.hash.startsWith('#viewer/') && document.querySelector('#notes'), null, { timeout: 90000 });
-    await page.waitForFunction(async () => {
-      const {state} = await import('/static/app/state.js');
+    await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
+    await page.waitForFunction(() => {
+      const state = window.__ovaState;
       return state.editing?.allowed && !state.busy && !document.querySelector('#notes').disabled;
     });
     const id = await page.evaluate(() => location.hash.slice('#viewer/'.length));
@@ -172,6 +186,8 @@ async function main() {
     // Real synthetic classifier may abstain. This labelled fixture tests only
     // reviewer interaction; it is not an accuracy result or stored prediction.
     await page.locator('#notes').fill('Ghi chú của bác sĩ trên ảnh tổng hợp.');
+    // Morphology lives in the collapsed advanced section (assessment-layout.js #doctorConclusion).
+    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
     await page.locator('#morphology').fill('Mô tả hình thái đã nhập.');
     await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -184,6 +200,9 @@ async function main() {
       };
       await currentViewer().select('L', anh.image_id);
     });
+    // The AI result sits in its own collapsed "Kết quả phân tích AI" section.
+    const aiResults = page.locator('details:has(> #btnApplyAiDiagnosis)');
+    if (await aiResults.getAttribute('open') === null) await aiResults.locator('> summary').click();
     await page.locator('#btnApplyAiDiagnosis').click();
     const notes = await page.locator('#notes').inputValue();
     assert.match(notes, /^Ghi chú của bác sĩ/);

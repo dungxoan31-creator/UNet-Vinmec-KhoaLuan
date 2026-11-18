@@ -1,0 +1,42 @@
+{
+  "total_requested": 60,
+  "total_generated": 60,
+  "existing_preserved": 2,
+  "role_distribution": {
+    "DOCTOR": 60
+  },
+  "department_distribution": {
+    "Khoa Phụ sản": 15,
+    "Khoa Ung bướu": 2,
+    "Phòng Quản lý chất lượng": 3,
+    "Khoa Sản Phụ khoa": 8,
+    "Khoa Chẩn đoán Hình ảnh": 14,
+    "Khoa Nội tổng hợp": 3,
+    "Khoa Xét nghiệm": 1,
+    "Khoa Siêu âm": 8,
+    "Khoa Khám bệnh": 3,
+    "Khoa Nội tiết": 1,
+    "Phòng Công nghệ thông tin": 1,
+    "Khoa Ngoại tổng hợp": 1
+  },
+  "facility_distribution": {
+    "fac-vinmec-central-park": 10,
+    "fac-vinmec-times-city": 42,
+    "FAC-DEFAULT-TEST": 8
+  },
+  "status_distribution": {
+    "Đang hoạt động": 51,
+    "Đã khóa": 5,
+    "Chưa xác minh email": 4
+  },
+  "staff_category_distribution": {
+    "Doctors": 51,
+    "Department managers": 2,
+    "Imaging specialists": 3,
+    "Hospital administrators": 1,
+    "Other healthcare staff": 2
+  },
+  "email_uniqueness_verified": true,
+  "execution_duration_sec": 0.008014,
+  "seed_used": 777
+}

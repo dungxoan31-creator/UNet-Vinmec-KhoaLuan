@@ -11,7 +11,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from backend.core.calibration import suy_ra_khoang_cach_diem_anh_tu_caliper, chuan_hoa_khoang_cach_diem_anh
+from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh, suy_ra_khoang_cach_diem_anh_tu_caliper
 from backend.services.image_service import trich_xuat_khoang_cach_hieu_chuan_dicom
 
 
@@ -56,7 +56,7 @@ def detect_ruler_spacing_from_raster(np_anh: np.ndarray) -> tuple[float | None, 
     margin_w = max(15, int(w * 0.12))
     strips = [
         gray[:, :margin_w],
-        gray[:, w - margin_w:],
+        gray[:, w - margin_w :],
     ]
 
     best_spacing = None
@@ -65,9 +65,7 @@ def detect_ruler_spacing_from_raster(np_anh: np.ndarray) -> tuple[float | None, 
     for strip in strips:
         # Detect bright horizontal tick lines using a horizontal morphological filter
         # e.g., kernel 1x7
-        thresh = cv2.adaptiveThreshold(
-            strip, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, -5
-        )
+        thresh = cv2.adaptiveThreshold(strip, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, -5)
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 1))
         ticks = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
 
@@ -157,7 +155,7 @@ def get_automatic_calibration(
 
     # 3. Fallback Default (Uncalibrated)
     return {
-        "pixel_spacing_mm": 0.1,
+        "pixel_spacing_mm": None,
         "calibrated": False,
         "source": "default_uncalibrated",
         "confidence": 0.0,

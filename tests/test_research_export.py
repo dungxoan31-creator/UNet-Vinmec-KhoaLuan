@@ -17,6 +17,7 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 @pytest.fixture
 def auth_tokens():
     from backend.app.routers.auth import create_access_token
+
     doc_token = create_access_token({"sub": "doctor"})
     admin_token = create_access_token({"sub": "admin"})
     return {
@@ -67,7 +68,6 @@ def case_with_multiple_predictions(tmp_path):
         study = database.StudyModel(
             id=str(uuid.uuid4()),
             patient_id=benh_nhan.id,
-            study_code="STUDY_EXP_001",
             study_date="2026-10-16",
             status="REVIEWED",
             ovary_side="RIGHT",
@@ -152,6 +152,7 @@ def case_with_multiple_predictions(tmp_path):
 
 def test_research_export_is_disabled_even_for_self_attested_request(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
     payload = {
@@ -167,6 +168,7 @@ def test_research_export_is_disabled_even_for_self_attested_request(auth_tokens,
 
 def test_disabled_export_does_not_query_review_ids(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
     payload = {
@@ -182,6 +184,7 @@ def test_disabled_export_does_not_query_review_ids(auth_tokens, case_with_multip
 def test_disabled_export_ignores_caller_supplied_case_ids(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
     from backend.db import database
+
     client = TestClient(app)
     c = case_with_multiple_predictions
 
@@ -212,6 +215,7 @@ def test_disabled_export_ignores_caller_supplied_case_ids(auth_tokens, case_with
 
 def test_export_requires_authentication_and_remains_disabled(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
     payload = {
@@ -232,6 +236,7 @@ def test_export_requires_authentication_and_remains_disabled(auth_tokens, case_w
 
 def test_disabled_export_returns_no_bundle(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
     payload = {
@@ -247,6 +252,7 @@ def test_disabled_export_returns_no_bundle(auth_tokens, case_with_multiple_predi
 
 def test_disabled_export_does_not_disclose_revision_state(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
     # The disabled service responds before looking up study or review state.
@@ -262,23 +268,30 @@ def test_disabled_export_does_not_disclose_revision_state(auth_tokens, case_with
 
 def test_export_mask_explicit_pinned_ids(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
 
     # 1. Export AI mask pinning P1
-    resp_p1 = client.get(f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred1_id']}", headers=auth_tokens["doctor"])
+    resp_p1 = client.get(
+        f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred1_id']}", headers=auth_tokens["doctor"]
+    )
     assert resp_p1.status_code == 200
     p1_mask = cv2.imdecode(np.frombuffer(resp_p1.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert p1_mask[90, 90] == 255 and p1_mask[185, 185] == 0
 
     # 2. Export AI mask pinning P2
-    resp_p2 = client.get(f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred2_id']}", headers=auth_tokens["doctor"])
+    resp_p2 = client.get(
+        f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred2_id']}", headers=auth_tokens["doctor"]
+    )
     assert resp_p2.status_code == 200
     p2_mask = cv2.imdecode(np.frombuffer(resp_p2.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert p2_mask[185, 185] == 255 and p2_mask[90, 90] == 0
 
     # 3. Export reviewed mask pinning review_id
-    resp_rev = client.get(f"/api/images/{c['image_id']}/mask.png?kind=reviewed&review_id={c['review_id']}", headers=auth_tokens["doctor"])
+    resp_rev = client.get(
+        f"/api/images/{c['image_id']}/mask.png?kind=reviewed&review_id={c['review_id']}", headers=auth_tokens["doctor"]
+    )
     assert resp_rev.status_code == 200
     rev_mask = cv2.imdecode(np.frombuffer(resp_rev.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert rev_mask[90, 90] == 255 and rev_mask[185, 185] == 0
@@ -286,14 +299,19 @@ def test_export_mask_explicit_pinned_ids(auth_tokens, case_with_multiple_predict
 
 def test_export_mask_mismatched_kind_or_id_422(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
+
     client = TestClient(app)
     c = case_with_multiple_predictions
 
     # passing review_id when kind=ai -> 422
-    resp1 = client.get(f"/api/images/{c['image_id']}/mask.png?kind=ai&review_id={c['review_id']}", headers=auth_tokens["doctor"])
+    resp1 = client.get(
+        f"/api/images/{c['image_id']}/mask.png?kind=ai&review_id={c['review_id']}", headers=auth_tokens["doctor"]
+    )
     assert resp1.status_code == 422
 
     # passing prediction_id when kind=reviewed -> 422
-    resp2 = client.get(f"/api/images/{c['image_id']}/mask.png?kind=reviewed&prediction_id={c['pred1_id']}", headers=auth_tokens["doctor"])
+    resp2 = client.get(
+        f"/api/images/{c['image_id']}/mask.png?kind=reviewed&prediction_id={c['pred1_id']}",
+        headers=auth_tokens["doctor"],
+    )
     assert resp2.status_code == 422
-

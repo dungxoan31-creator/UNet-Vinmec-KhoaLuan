@@ -1,16 +1,28 @@
 import { state, setBusy } from "./state.js";
-import { request, uploadFile } from "./api.js";
+import { request, taiLenTep } from "./api.js";
 import { decode } from "./coordinates.js";
 import { $, errorBox, button, toast, modal } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
 import { acquireLease } from "./leases.js";
 let pending = null;
 
+export function thongBaoThatBaiSuyLuan(error) {
+  if (["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason))
+    return "AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định. Ảnh đã tải được giữ lại; có thể tiếp tục bằng vẽ tay. Quản trị viên cần hoàn tất bằng chứng kiểm định trước khi bật AI.";
+  if (error.modelUnavailabilityReason === "INVALID_MODEL_OUTPUT")
+    return "Kết quả AI cho ảnh này không hợp lệ và đã bị loại bỏ. Ảnh đã tải được giữ lại; hãy tiếp tục bằng vẽ tay.";
+  if (error.name === "AbortError")
+    return "Đã dừng chờ phản hồi. Ảnh đã tải được giữ để thử lại. Tác vụ trên máy chủ có thể vẫn đang chạy.";
+  return Number(error.status) >= 500
+    ? "Phân tích AI tạm thời không khả dụng. Ảnh đã tải được giữ lại. Hãy thử lại sau hoặc tiếp tục bằng vẽ tay."
+    : error.message;
+}
+
 export function resolveStudyPatientId(targetPid) {
   return targetPid && targetPid.trim() ? targetPid.trim() : null;
 }
 
-export function addUploadRevisionHeaders(headers, lease, entry) {
+export function themHeadersBanSuaDoiTaiLen(headers, lease, entry) {
   if (entry.replacesImageId) {
     headers["X-Replaces-Image-Id"] = entry.replacesImageId;
     if (Number.isInteger(entry.expectedRevision))
@@ -30,7 +42,7 @@ export function acknowledgeUploadRevision(result, lease, target) {
   target.review_revision = result.review_revision;
 }
 
-export async function startBilateral(danhSachTep, metadata) {
+export async function batDauHaiBen(danhSachTep, metadata) {
   if (state.busy) return;
   // Keep the legacy single-File contract while allowing ordered image lists per side.
   const imageEntries = Object.fromEntries(["L", "R"].map(side => [
@@ -59,7 +71,7 @@ export async function startBilateral(danhSachTep, metadata) {
   if (imageEntries.L.concat(imageEntries.R).some(entry => !entry.file || entry.file.size > 20 * 1024 * 1024))
     return toast("Mỗi ảnh phải có dữ liệu và không vượt quá 20 MB.", true);
   if (!metadata.study_date)
-    return toast("Chọn ngày khảo sát trước khi chạy.", true);
+    return toast("Chọn ngày khám trước khi chạy.", true);
 
   const identity = state.user?.id,
     operation = Symbol();
@@ -128,8 +140,8 @@ export async function startBilateral(danhSachTep, metadata) {
     if (!anh) {
       stage(side, `Đang tải ảnh ${entry.index + 1}/${imageEntries[side].length}…`);
       const uploadKey = uploadIdempotencyKey(side, entry);
-      const requestHeaders = addUploadRevisionHeaders(leaseHeaders(), pending.lease, entry);
-      const result = await uploadFile(
+      const requestHeaders = themHeadersBanSuaDoiTaiLen(leaseHeaders(), pending.lease, entry);
+      const result = await taiLenTep(
         entry.file,
         pending.study_id,
         side,
@@ -208,9 +220,10 @@ export async function startBilateral(danhSachTep, metadata) {
         body: {
           patient_id: targetPid && targetPid.trim() ? targetPid.trim() : null,
           patient_directory_id: targetDirectoryId || null,
-          patient_age: metadata.patient_age == null ? null : String(metadata.patient_age),
+          patient_age: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.patient_age == null ? null : String(metadata.patient_age)),
           active_ovary_side: activeOvarySide,
           contralateral_status: contralateralStatus || "UNKNOWN",
+          menopausal_status: metadata.menopausal_status || null,
           clinical_notes: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.reason || null),
           study_date: metadata.study_date,
         },
@@ -256,12 +269,13 @@ export async function startBilateral(danhSachTep, metadata) {
         body: {
           active_ovary_side: activeOvarySide,
           contralateral_status: contralateralStatus || "UNKNOWN",
+          menopausal_status: metadata.menopausal_status || null,
           expected_revision: expectedRevision,
         },
       });
       check();
       if (!pending.lease.acknowledgeRevision?.(intakeSides.review_revision))
-        throw new Error("Máy chủ không trả revision mới sau khi cập nhật bên khảo sát.");
+        throw new Error("Máy chủ không trả revision mới sau khi cập nhật bên khám.");
       pending.review_revision = intakeSides.review_revision;
       pending.intakeSidesReady = true;
     }
@@ -361,20 +375,17 @@ export async function startBilateral(danhSachTep, metadata) {
           stage(side, "Chưa tải ảnh · chưa hoàn tất");
         }
       }
-      const userMessage = error.name === "AbortError"
-        ? "Đã dừng chờ phản hồi hoặc quá 45 giây. Ảnh đã tải được giữ để thử lại. Tác vụ trên máy chủ có thể vẫn đang chạy."
-        : Number(error.status) >= 500
-          ? "Phân tích AI tạm thời không khả dụng. Chưa có kết quả mới được tạo. Hãy thử lại sau hoặc tiếp tục bằng vẽ tay."
-          : error.message;
+      const userMessage = thongBaoThatBaiSuyLuan(error);
+      const validationBlocked = ["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason);
       target.innerHTML =
-        errorBox(userMessage, "retry-upload-error") +
+        errorBox(userMessage, validationBlocked ? null : "retry-upload-error", validationBlocked ? "AI đang chờ kiểm định" : "Chưa hoàn tất khám") +
         `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Chuyển sang chế độ vẽ tay", "manual-fallback", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
       const intakeHint = $("#intakeHint");
-      if (intakeHint) intakeHint.textContent = "AI chưa tạo được kết quả mới. Xem thông báo bên dưới để thử lại hoặc tiếp tục bằng vẽ tay.";
+      if (intakeHint) intakeHint.textContent = validationBlocked ? "AI đang chờ kiểm định. Có thể tiếp tục khám bằng vẽ tay." : "Chưa hoàn tất khám. Xem thông báo bên dưới để thử lại hoặc tiếp tục bằng vẽ tay.";
       if (target.isConnected) target.scrollIntoView({ block: "center", behavior: "auto" });
       $("[data-action=retry-upload-error]")?.addEventListener("click", () => {
         if (metadata.onRetry) { metadata.onRetry(); return; }
-        startBilateral(danhSachTep, metadata);
+        batDauHaiBen(danhSachTep, metadata);
       });
       $("[data-action=manual-fallback]")?.addEventListener(
         "click",
@@ -425,7 +436,7 @@ export async function startBilateral(danhSachTep, metadata) {
               );
               error.qualityImage.iqaOverride = true;
               d.close();
-              startBilateral(danhSachTep, metadata);
+              batDauHaiBen(danhSachTep, metadata);
             } catch (err) {
               toast(err.message, true);
             }

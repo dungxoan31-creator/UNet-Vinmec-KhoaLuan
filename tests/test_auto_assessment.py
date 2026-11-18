@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from backend.core.mmotu_labels import DANH_SACH_LOP_MMOTU_8
+from backend.core.vinmec_labels import DANH_SACH_LOP_MMOTU_8, DANH_SACH_LOP_VINMEC_8
 from backend.services.auto_assessment_service import generate_auto_assessment
 
 
@@ -18,8 +18,7 @@ def _so_do(d1: float, d2: float = 20.0) -> dict:
     ("nhan", "d1", "iota", "orads"),
     [
         ("normal_ovary", 25, "", "O-RADS 1"),
-        ("simple_cyst", 29.9, "Nang đơn thùy dịch trong", "O-RADS 1"),
-        ("simple_cyst", 30, "Nang đơn thùy dịch trong", "O-RADS 2"),
+        ("simple_cyst", 30.1, "Nang đơn thùy dịch trong", "O-RADS 2"),
         ("simple_cyst", 99.9, "Nang đơn thùy dịch trong", "O-RADS 2"),
         ("simple_cyst", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
         ("teratoma", 99.9, "Nang đơn thùy có phần đặc", "O-RADS 2"),
@@ -47,8 +46,30 @@ def test_bang_luat_theo_nhan_va_d1(nhan, d1, iota, orads):
     assert len(ket_qua["suggested_morphology_desc"]) <= 100
 
 
-def test_moi_nhan_mmotu_deu_co_luat():
-    for nhan in DANH_SACH_LOP_MMOTU_8:
+@pytest.mark.parametrize(
+    ("d1", "man_kinh", "orads"),
+    [
+        (29.9, "PRE", "O-RADS 1"),
+        (30, "PRE", "O-RADS 1"),
+        (30, "POST", "O-RADS 2"),
+        (12, "POST", "O-RADS 2"),
+        (30, None, None),
+        (30, "UNKNOWN", None),
+        (30.1, None, "O-RADS 2"),
+    ],
+)
+def test_nang_don_gian_le_30mm_theo_tinh_trang_man_kinh(d1, man_kinh, orads):
+    ket_qua = generate_auto_assessment(_chan_doan("simple_cyst"), _so_do(d1), {"menopausal_status": man_kinh})
+    assert ket_qua is not None
+    assert ket_qua["suggested_orads"] == orads
+    if orads is None:
+        assert "tình trạng mãn kinh" in ket_qua["suggested_notes"]
+        assert not re.search(r"O-RADS\s*\d", ket_qua["suggested_notes"])
+
+
+def test_moi_nhan_vinmec_deu_co_luat():
+    assert DANH_SACH_LOP_MMOTU_8 == DANH_SACH_LOP_VINMEC_8
+    for nhan in DANH_SACH_LOP_VINMEC_8:
         assert generate_auto_assessment(_chan_doan(nhan), _so_do(150)) is not None
 
 
@@ -60,7 +81,7 @@ def test_van_ban_mau_chen_kich_thuoc():
 
 
 def test_canh_bao_do_chi_cho_ung_thu():
-    for nhan in DANH_SACH_LOP_MMOTU_8:
+    for nhan in DANH_SACH_LOP_VINMEC_8:
         ket_qua = generate_auto_assessment(_chan_doan(nhan), _so_do(50))
         assert ket_qua is not None
         la_ung_thu = nhan == "high_grade_serous_cystadenocarcinoma"

@@ -2,10 +2,11 @@
 
 import math
 
-TRUSTED_CALIBRATION_SOURCES = frozenset({"MANUAL", "DICOM"})
+NGUON_HIEU_CHUAN_DANG_TIN_CAY = frozenset({"MANUAL", "DICOM"})
+TRUSTED_CALIBRATION_SOURCES = NGUON_HIEU_CHUAN_DANG_TIN_CAY
 
 
-def is_finite_physical_value(value) -> bool:
+def la_gia_tri_vat_ly_huu_han(value) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     try:
@@ -14,9 +15,13 @@ def is_finite_physical_value(value) -> bool:
         return False
 
 
-def strip_unverified_physical_measurements(value):
+# Backward compatibility alias
+is_finite_physical_value = la_gia_tri_vat_ly_huu_han
+
+
+def loai_bo_phep_do_vat_ly_chua_xac_minh(value):
     if isinstance(value, list):
-        return [strip_unverified_physical_measurements(item) for item in value]
+        return [loai_bo_phep_do_vat_ly_chua_xac_minh(item) for item in value]
     if not isinstance(value, dict):
         return value
     sanitized = {}
@@ -28,11 +33,15 @@ def strip_unverified_physical_measurements(value):
         elif key == "calibration_source":
             sanitized[key] = item if item in ("NONE", "UNKNOWN") else "UNKNOWN"
         else:
-            sanitized[key] = strip_unverified_physical_measurements(item)
+            sanitized[key] = loai_bo_phep_do_vat_ly_chua_xac_minh(item)
     return sanitized
 
 
-def prediction_measurements_match_calibration(measurements, calibration, provenance) -> bool:
+# Backward compatibility alias
+strip_unverified_physical_measurements = loai_bo_phep_do_vat_ly_chua_xac_minh
+
+
+def phep_do_du_doan_khop_hieu_chuan(measurements, calibration, provenance) -> bool:
     """Trust prediction millimetres only when image, result and provenance agree."""
     if not isinstance(measurements, dict) or not isinstance(calibration, dict):
         return False
@@ -42,28 +51,28 @@ def prediction_measurements_match_calibration(measurements, calibration, provena
     recorded_spacing = provenance.get("pixel_spacing_mm")
     if (
         calibration.get("calibrated") is not True
-        or nguon not in TRUSTED_CALIBRATION_SOURCES
+        or nguon not in NGUON_HIEU_CHUAN_DANG_TIN_CAY
         or measurements.get("calibrated") is not True
         or measurements.get("calibration_source") != nguon
-        or not is_finite_physical_value(expected_spacing)
-        or not is_finite_physical_value(recorded_spacing)
+        or not la_gia_tri_vat_ly_huu_han(expected_spacing)
+        or not la_gia_tri_vat_ly_huu_han(recorded_spacing)
     ):
         return False
     if provenance.get("calibration_source") not in (None, nguon):
         return False
     try:
-        if not math.isclose(
-            float(expected_spacing), float(recorded_spacing), rel_tol=0.001, abs_tol=0.00005
-        ):
+        if not math.isclose(float(expected_spacing), float(recorded_spacing), rel_tol=0.001, abs_tol=0.00005):
             return False
         measurement_spacing = measurements.get("pixel_spacing_mm")
         if measurement_spacing is not None and (
-            not is_finite_physical_value(measurement_spacing)
-            or not math.isclose(
-                float(expected_spacing), float(measurement_spacing), rel_tol=0.001, abs_tol=0.00005
-            )
+            not la_gia_tri_vat_ly_huu_han(measurement_spacing)
+            or not math.isclose(float(expected_spacing), float(measurement_spacing), rel_tol=0.001, abs_tol=0.00005)
         ):
             return False
     except (OverflowError, TypeError, ValueError):
         return False
     return True
+
+
+# Backward compatibility alias
+prediction_measurements_match_calibration = phep_do_du_doan_khop_hieu_chuan

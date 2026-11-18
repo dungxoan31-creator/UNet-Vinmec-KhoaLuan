@@ -1,0 +1,12 @@
+{
+  "model_id": "nnunet",
+  "model_version": "vinmec-fold0-epoch36-letterbox512-research-v1",
+  "checkpoint": "../../nnUNet_results/Dataset101_VINMEC/nnUNetTrainer__nnUNetPlans__2d/fold_0/checkpoint_best.safetensors",
+  "checkpoint_sha256": "898ded6587feecbfd7a7763429943dfe4187ffed17531ff24d45d1852784cf24",
+  "plans": "../../nnUNet_results/Dataset101_VINMEC/nnUNetTrainer__nnUNetPlans__2d/plans.json",
+  "plans_sha256": "5b8efe5a8cc50ef31e13812997834d1a1279c1507fbf17c17573763e144905b2",
+  "input_profile": "letterbox_512_zscore_research_v1",
+  "research_only": true,
+  "source": "https://github.com/MIC-DKFZ/nnUNet",
+  "limitations": "Local technical adaptation to 512x512; not native sliding-window predictor parity. No accuracy or clinician validation; never activates clinical serving."
+}

@@ -26,9 +26,10 @@ def test_boundary_report_compares_current_cdss_to_acr_without_patient_data(tmp_p
         "RULE_MATCHED",
         "O-RADS 1",
     )
+    # ACR v2022 includes exactly 30 mm (<=3 cm) in the premenopausal follicle rule.
     assert (rows[1]["current_project_status"], rows[1]["current_project_category"]) == (
-        "UNSUPPORTED_PATTERN",
-        "",
+        "RULE_MATCHED",
+        "O-RADS 1",
     )
     assert "≤3 cm" in rows[1]["acr_v2022_descriptor"]
     assert "morphology-based" in rows[2]["acr_v2022_descriptor"]

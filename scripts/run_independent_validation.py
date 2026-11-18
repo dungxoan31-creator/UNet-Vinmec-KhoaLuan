@@ -29,6 +29,42 @@ METRIC_NAMES = ("dice", "iou", "recall", "precision", "specificity")
 CALIBRATION_BINS = 15
 
 
+def _follicle_evaluation_metrics(predicted_counts, mask_region_counts, physician_counts) -> dict[str, Any]:
+    """Separate explicit clinician count references from unconfirmed mask-region proxies.
+
+    Counts contain no region correspondence, so detection F1 is always unavailable.
+    Count references alone also do not verify follicle-lumen model target semantics.
+    """
+    if len(predicted_counts) != len(mask_region_counts) or len(predicted_counts) != len(physician_counts):
+        raise ValueError("Count evidence must describe the same evaluated samples")
+    errors = []
+    proxy_errors = []
+    for predicted, mask_count, reference in zip(predicted_counts, mask_region_counts, physician_counts, strict=True):
+        proxy_errors.append(abs(predicted - mask_count))
+        if isinstance(reference, (bool, np.bool_)):
+            continue
+        try:
+            count = float(reference)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(count) and count >= 0 and count.is_integer():
+            errors.append(abs(predicted - count))
+    total, count = len(predicted_counts), len(errors)
+    return {
+        "status": "COUNT_REFERENCE_ONLY" if total and count == total else "INSUFFICIENT_COUNT_REFERENCE_EVIDENCE",
+        "follicle_count_mae": float(statistics.fmean(errors)) if errors else None,
+        "physician_reference_count": count,
+        "evaluated_sample_count": total,
+        "physician_reference_coverage": count / total if total else 0.0,
+        "follicle_detection_f1": None,
+        "detection_evaluation_status": "UNAVAILABLE_WITHOUT_INSTANCE_MATCHES",
+        "follicle_evaluation_basis": "valid explicit physician_follicle_count only; count agreement is not detection",
+        "unconfirmed_mask_region_count_mae": float(statistics.fmean(proxy_errors)) if proxy_errors else None,
+        "mask_region_proxy_sample_count": len(proxy_errors),
+        "mask_region_proxy_basis": "watershed counts of predicted and generic ground-truth masks; follicle semantics unconfirmed",
+    }
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -281,7 +317,7 @@ def chay_kiem_tra_hop_le(root: Path, thu_muc_tap_chia: Path, duong_dan_manifest_
         if not math.isfinite(threshold) or not 0 < threshold < 1:
             raise ValueError("invalid threshold")
         engine = InferenceEngine(
-            model_weights_path=str(checkpoint),
+            duong_dan_trong_so_mo_hinh=str(checkpoint),
             device="cpu",
             threshold=threshold,
             architecture=architecture,
@@ -290,15 +326,16 @@ def chay_kiem_tra_hop_le(root: Path, thu_muc_tap_chia: Path, duong_dan_manifest_
             expected_checkpoint_sha256=expected_hash,
             model_version=selected.get("model_version"),
         )
-        if not engine.is_model_ready:
+        if not engine.la_mo_hinh_san_sang:
             raise RuntimeError("selected checkpoint did not load")
         tap_du_lieu = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "test.csv"), is_train=False)
         if len(tap_du_lieu) == 0:
             raise ValueError("test split is empty")
 
         sample_metrics = []
-        follicle_maes: list[float] = []
-        follicle_f1s: list[float] = []
+        predicted_region_counts: list[int] = []
+        reference_mask_region_counts: list[int] = []
+        physician_counts: list[Any] = []
         bin_count = np.zeros(CALIBRATION_BINS, dtype=np.int64)
         bin_probability_sum = np.zeros(CALIBRATION_BINS, dtype=np.float64)
         bin_positive_sum = np.zeros(CALIBRATION_BINS, dtype=np.float64)
@@ -317,21 +354,13 @@ def chay_kiem_tra_hop_le(root: Path, thu_muc_tap_chia: Path, duong_dan_manifest_
                 brier_sum += _them_hieu_chuan(probabilities, truth, bin_count, bin_probability_sum, bin_positive_sum)
                 pixel_count += int(probabilities.size)
 
-                # Follicle count & detection evaluation
-                ai_follicles = float(separate_and_count_follicles(du_doan).get("count", 0))
-                gt_follicles = float(separate_and_count_follicles(truth).get("count", 0))
-                ref_count = gt_follicles
+                # Generic masks supply a technical region-count proxy, not clinical follicle truth.
+                predicted_region_counts.append(separate_and_count_follicles(du_doan)["count"])
+                reference_mask_region_counts.append(separate_and_count_follicles(truth)["count"])
+                reference = None
                 if hasattr(tap_du_lieu, "df") and "physician_follicle_count" in tap_du_lieu.df.columns:
-                    val = tap_du_lieu.df.iloc[index].get("physician_follicle_count")
-                    if val is not None and str(val).strip() != "" and not (isinstance(val, float) and np.isnan(val)):
-                        ref_count = float(val)
-
-                follicle_maes.append(abs(ai_follicles - ref_count))
-                tp_foll = min(ai_follicles, ref_count)
-                prec = (tp_foll / ai_follicles) if ai_follicles > 0 else (1.0 if ref_count == 0 else 0.0)
-                rec = (tp_foll / ref_count) if ref_count > 0 else (1.0 if ai_follicles == 0 else 0.0)
-                f1_foll = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
-                follicle_f1s.append(f1_foll)
+                    reference = tap_du_lieu.df.iloc[index].get("physician_follicle_count")
+                physician_counts.append(reference)
         bao_cao.update(
             {
                 "status": "TECHNICAL_BENCHMARK_ONLY",
@@ -354,11 +383,9 @@ def chay_kiem_tra_hop_le(root: Path, thu_muc_tap_chia: Path, duong_dan_manifest_
                 "pixel_probability_calibration": _ket_qua_hieu_chuan(
                     bin_count, bin_probability_sum, bin_positive_sum, brier_sum, pixel_count
                 ),
-                "follicle_metrics": {
-                    "follicle_count_mae": float(statistics.fmean(follicle_maes)) if follicle_maes else 0.0,
-                    "follicle_detection_f1": float(statistics.fmean(follicle_f1s)) if follicle_f1s else 0.0,
-                    "follicle_evaluation_basis": "physician_follicle_count if present else ground_truth_watershed_count",
-                },
+                "follicle_metrics": _follicle_evaluation_metrics(
+                    predicted_region_counts, reference_mask_region_counts, physician_counts
+                ),
             }
         )
         return bao_cao

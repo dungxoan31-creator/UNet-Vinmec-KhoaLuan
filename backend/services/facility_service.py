@@ -17,20 +17,20 @@ if TYPE_CHECKING:
     from backend.db.database import UserModel
 
 
-def is_global_admin(user: UserModel) -> bool:
-    return (
-        co_vai_tro(user, "ADMIN")
-        and getattr(user, "is_global_admin", False) is True
-        and not getattr(user, "facility_id", None)
-    )
+def la_quan_tri_vien_toan_cuc(user: UserModel) -> bool:
+    return co_vai_tro(user, "ADMIN") and getattr(user, "is_global_admin", False) is True
+
+
+# Backward compatibility alias
+is_global_admin = la_quan_tri_vien_toan_cuc
 
 
 def kiem_tra_truy_cap_co_so(user: UserModel, ma_co_so_thuc_the: str | None) -> None:
     """Enforce fail-closed tenant isolation.
 
     Rules:
-    1. Global Admin (`role == "ADMIN"`, `is_global_admin is True`, no facility):
-       Full global access allowed across all facilities and unassigned records.
+    1. Global Admin (`role == "ADMIN"`, `is_global_admin is True`):
+       Full global access regardless of the user's workplace facility.
     2. Any non-global user without an assigned facility (`user.facility_id is None`):
        Fail-closed 403 error.
     3. Any entity without an assigned facility (`entity_facility_id is None`):

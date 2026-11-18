@@ -8,8 +8,8 @@ import torch
 import ai_training.train_classifier_8class as classifier
 
 
-def test_mmotu_class_ids_follow_global_category_annotation_order():
-    assert classifier.DANH_SACH_LOP_MMOTU_8 == (
+def test_vinmec_class_ids_follow_global_category_annotation_order():
+    assert classifier.DANH_SACH_LOP_VINMEC_8 == (
         "chocolate_cyst",
         "serous_cystadenoma",
         "teratoma",
@@ -19,6 +19,7 @@ def test_mmotu_class_ids_follow_global_category_annotation_order():
         "mucinous_cystadenoma",
         "high_grade_serous_cystadenocarcinoma",
     )
+    assert classifier.DANH_SACH_LOP_MMOTU_8 == classifier.DANH_SACH_LOP_VINMEC_8
 
 
 def test_build_classifier_model_accepts_color_images():
@@ -75,18 +76,16 @@ def test_parse_class_labels_rejects_missing_labeled_images(tmp_path):
     thu_muc_anh.mkdir()
     danh_sach_nhan = tmp_path / "labels.txt"
     danh_sach_nhan.write_text("missing.JPG 0\n", encoding="utf-8")
-    with pytest.raises(FileNotFoundError, match="Labeled MMOTU image"):
+    with pytest.raises(FileNotFoundError, match="Labeled VINMEC image"):
         classifier.phan_tich_danh_sach_nhan_lop(danh_sach_nhan, thu_muc_anh)
 
 
 def test_image_level_partition_audit_requires_unique_image_content(tmp_path):
     danh_sach_ban_ghi_huan_luyen = [
-        {"image_id": f"{index + 1}.JPG", "image_sha256": str(index), "label": index}
-        for index in range(8)
+        {"image_id": f"{index + 1}.JPG", "image_sha256": str(index), "label": index} for index in range(8)
     ]
     danh_sach_ban_ghi_kiem_dinh = [
-        {"image_id": f"val_{index + 1}.JPG", "image_sha256": f"val_{index}", "label": index}
-        for index in range(8)
+        {"image_id": f"val_{index + 1}.JPG", "image_sha256": f"val_{index}", "label": index} for index in range(8)
     ]
     audit = classifier.validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, danh_sach_ban_ghi_kiem_dinh)
     assert audit["split_level"] == "image-level"
@@ -94,16 +93,16 @@ def test_image_level_partition_audit_requires_unique_image_content(tmp_path):
 
     duplicate_image = dict(danh_sach_ban_ghi_huan_luyen[0], image_id="copy.JPG")
     with pytest.raises(ValueError, match="image-content overlap"):
-        classifier.validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, [duplicate_image, *danh_sach_ban_ghi_kiem_dinh[1:]])
+        classifier.validate_image_level_partitions(
+            danh_sach_ban_ghi_huan_luyen, [duplicate_image, *danh_sach_ban_ghi_kiem_dinh[1:]]
+        )
 
 
 def test_dataset_preserves_three_channels_and_reports_label(tmp_path):
     thu_muc_anh = tmp_path / "images"
     _tao_danh_sach_anh_mau_sac(thu_muc_anh)
-    danh_sach_ban_ghi = classifier.phan_tich_danh_sach_nhan_lop(
-        _ghi_danh_sach_nhan(tmp_path, "1.JPG 7\n"), thu_muc_anh
-    )
-    sample = classifier.TapDuLieuPhanLoaiMmotu(danh_sach_ban_ghi, kich_thuoc_anh=64)[0]
+    danh_sach_ban_ghi = classifier.phan_tich_danh_sach_nhan_lop(_ghi_danh_sach_nhan(tmp_path, "1.JPG 7\n"), thu_muc_anh)
+    sample = classifier.TapDuLieuPhanLoaiVinmec(danh_sach_ban_ghi, kich_thuoc_anh=64)[0]
 
     assert sample["image"].shape == (3, 64, 64)
     assert sample["target"].item() == 7

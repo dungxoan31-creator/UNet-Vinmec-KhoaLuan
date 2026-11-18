@@ -3,7 +3,7 @@ Enhanced U-Net++ Trainer for Ovarian Ultrasound Lesion Segmentation.
 Supports:
 - scSE (Spatial and Channel Squeeze & Excitation) attention decoder blocks
 - AdvancedHybridLoss (Focal-Tversky + SoftDice + BCE)
-- Domain-adapted pretraining initialization (from MMOTU Stage 1 ultrasound weights)
+- Domain-adapted pretraining initialization (from VINMEC Stage 1 ultrasound weights)
 - Differential learning rate schedule (Encoder LR vs Decoder LR)
 - Optimized for 4GB VRAM GPU with AMP FP16 and Gradient Accumulation
 - Horizontal-flip Test-Time Augmentation (TTA) and threshold calibration

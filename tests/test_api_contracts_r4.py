@@ -46,7 +46,6 @@ def r4_test_env():
 
     study = StudyModel(
         id=str(uuid.uuid4()),
-        study_code=f"STU-{prefix}",
         study_date="2026-10-31",
         status="PENDING",
         ovary_side="LEFT",
@@ -96,7 +95,6 @@ def test_case_item_schema_fields():
     item_data = {
         "id": "stu-1",
         "study_id": "stu-1",
-        "study_code": "STU-001",
         "visit_no": "000001",
         "patient_id": None,
         "patient_age": "30-39",
@@ -123,10 +121,7 @@ def test_case_item_schema_fields():
 
 def test_router_response_models_registered():
     """Verify router endpoints have response_model set to CaseItem contracts."""
-    routes = {
-        (route.path, tuple(route.methods)): route
-        for route in cases_router_module.router.routes
-    }
+    routes = {(route.path, tuple(route.methods)): route for route in cases_router_module.router.routes}
 
     get_cases_route = routes.get(("/api/cases", ("GET",)))
     assert get_cases_route is not None
@@ -138,10 +133,14 @@ def test_router_response_models_registered():
 
     post_workspace_search_route = routes.get(("/api/workspace/cases/search", ("POST",)))
     assert post_workspace_search_route is not None
-    assert post_workspace_search_route.response_model in (
-        WorkspaceCaseSearchResponse,
-        list[CaseItem],
-    ) or getattr(post_workspace_search_route.response_model, "__origin__", None) is not None
+    assert (
+        post_workspace_search_route.response_model
+        in (
+            WorkspaceCaseSearchResponse,
+            list[CaseItem],
+        )
+        or getattr(post_workspace_search_route.response_model, "__origin__", None) is not None
+    )
 
 
 def test_get_cases_contract(r4_test_env):
@@ -179,6 +178,8 @@ def test_case_detail_carries_facility_report_header_and_saved_laterality_status(
     assert payload["report_header"] == "R4 Imaging Unit"
     assert payload["ovary_side"] == "LEFT"
     assert payload["contralateral_status"] == "NOT_VISUALIZED"
+    assert payload["facility_address"] == "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
+    assert payload["department_name"] == "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
 
 
 def test_search_cases_contract(r4_test_env):
@@ -198,7 +199,7 @@ def test_search_cases_contract(r4_test_env):
     assert item is not None
     validated = CaseItem.model_validate(item)
     assert validated.study_id == r4_test_env["study"].id
-    assert validated.study_code == r4_test_env["study"].study_code
+    assert validated.visit_no == r4_test_env["study"].visit_no
 
 
 def test_workspace_cases_search_contract(r4_test_env):

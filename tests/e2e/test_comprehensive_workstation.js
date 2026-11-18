@@ -172,7 +172,14 @@ async function runComprehensiveTests() {
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="anonymous-study"]').click();
+      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('#modal form').waitFor();
+      await page.locator('#modal [name="display_name"]').fill('Bệnh nhân toàn diện');
+      await page.locator('#modal [name="birth_date"]').fill('1993-03-03');
+      await page.locator('#modal [name="gender"]').selectOption('female');
+      await page.locator('#modal [name="phone"]').fill('0912345678');
+      await page.locator('#modal [name="national_id"]').fill('001234567890');
+      await page.locator('#modal button[type="submit"]').click();
     }
     await page.locator("#startSegmentationBtn").waitFor({ timeout: 8000 });
 
@@ -225,7 +232,7 @@ async function runComprehensiveTests() {
     await page.locator('#startSegmentationBtn').click();
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
-      /Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn/i.test(await firstInferenceResponse.text())) {
+      firstInferenceResponse.headers()['x-model-unavailability-reason']) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: "AI readiness gate response settled" });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import("/static/app/state.js");
@@ -241,7 +248,9 @@ async function runComprehensiveTests() {
       assert.equal(blockedUi.busy, false);
       assert.equal(blockedUi.viewerVisible, false);
       assert.equal(blockedUi.predictionIds.some(Boolean), false);
-      assert.match(blockedUi.error, /Phân tích AI tạm thời không khả dụng/i);
+      assert.match(blockedUi.error, ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(firstInferenceResponse.headers()['x-model-unavailability-reason'])
+        ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
+        : /Phân tích AI tạm thời không khả dụng/i);
       assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
       assert.deepEqual(pageErrors, [], `Page errors encountered:\n${pageErrors.join("\n")}`);
       const evidence = {
@@ -256,6 +265,7 @@ async function runComprehensiveTests() {
       fs.writeFileSync(path.join(screenshotDir, "comprehensive-ai-readiness-blocked.json"), JSON.stringify(evidence, null, 2));
       await page.screenshot({ path: path.join(screenshotDir, "comprehensive-ai-readiness-blocked.png"), fullPage: true });
       console.log(JSON.stringify(evidence));
+      process.exitCode = 77; // BLOCKED by the model serving gate: not a PASS, not a code defect.
       return;
     }
     assert.equal(firstInferenceResponse.status(), 200, await firstInferenceResponse.text());
@@ -496,7 +506,7 @@ async function runComprehensiveTests() {
 
 if (require.main === module) {
   runComprehensiveTests()
-    .then(() => process.exit(0))
+    .then(() => process.exit(process.exitCode ?? 0))
     .catch((err) => {
       console.error("\n❌ [E2E FAILURE]:", err);
       process.exit(1);

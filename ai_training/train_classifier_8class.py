@@ -1,8 +1,8 @@
-"""Train an image-level MMOTU 8-class research classifier.
+"""Train an image-level VINMEC 8-class research classifier.
 
-The labels are the official MMOTU global category annotations. They are image-level
+The labels are the official VINMEC global category annotations. They are image-level
 reference labels, not a patient-level diagnosis or an independently verified
-histopathology endpoint. The official MMOTU train/val split is retained; patient
+histopathology endpoint. The official VINMEC train/val split is retained; patient
 identities are unavailable, so results must not be described as patient-independent.
 """
 
@@ -31,7 +31,24 @@ from sklearn.metrics import f1_score
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision.models import ResNet34_Weights, resnet34
 
-from ai_training.mmotu_label_schema import DANH_SACH_LOP_MMOTU_8
+from ai_training.vinmec_label_schema import (
+    DANH_SACH_LOP_MMOTU_8,
+    DANH_SACH_LOP_VINMEC_8,
+)
+
+DANH_SACH_LOP_8 = DANH_SACH_LOP_VINMEC_8
+
+__all__ = [
+    "DANH_SACH_LOP_VINMEC_8",
+    "DANH_SACH_LOP_MMOTU_8",
+    "DANH_SACH_LOP_8",
+    "TapDuLieuPhanLoaiVinmec",
+    "TapDuLieuPhanLoaiMmotu",
+    "huan_luyen_bo_phan_loai",
+    "phan_tich_danh_sach_nhan_lop",
+    "validate_image_level_partitions",
+    "xay_dung_mo_hinh_bo_phan_loai",
+]
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -50,9 +67,9 @@ def phan_tich_danh_sach_nhan_lop(labels_path: Path, images_dir: Path) -> list[di
     labels_path = Path(labels_path)
     images_dir = Path(images_dir)
     if not labels_path.is_file():
-        raise FileNotFoundError(f"MMOTU label file not found: {labels_path}")
+        raise FileNotFoundError(f"VINMEC label file not found: {labels_path}")
     if not images_dir.is_dir():
-        raise FileNotFoundError(f"MMOTU image directory not found: {images_dir}")
+        raise FileNotFoundError(f"VINMEC image directory not found: {images_dir}")
 
     danh_sach_ban_ghi: list[dict[str, Any]] = []
     seen_names: set[str] = set()
@@ -70,7 +87,7 @@ def phan_tich_danh_sach_nhan_lop(labels_path: Path, images_dir: Path) -> list[di
             class_id = int(raw_class_id)
         except ValueError as exc:
             raise ValueError(f"Invalid class ID at {labels_path}:{line_number}: {raw_class_id}") from exc
-        if not 0 <= class_id < len(DANH_SACH_LOP_MMOTU_8):
+        if not 0 <= class_id < len(DANH_SACH_LOP_8):
             raise ValueError(f"Class ID out of range at {labels_path}:{line_number}: {class_id}")
         normalized_name = filename.casefold()
         if normalized_name in seen_names:
@@ -78,13 +95,13 @@ def phan_tich_danh_sach_nhan_lop(labels_path: Path, images_dir: Path) -> list[di
         seen_names.add(normalized_name)
         duong_dan_anh = images_dir / filename
         if not duong_dan_anh.is_file():
-            raise FileNotFoundError(f"Labeled MMOTU image does not exist: {duong_dan_anh}")
+            raise FileNotFoundError(f"Labeled VINMEC image does not exist: {duong_dan_anh}")
         danh_sach_ban_ghi.append(
             {
                 "image_id": filename,
                 "image_path": duong_dan_anh.resolve(),
                 "label": class_id,
-                "label_name": DANH_SACH_LOP_MMOTU_8[class_id],
+                "label_name": DANH_SACH_LOP_8[class_id],
                 "image_sha256": _sha256_file(duong_dan_anh),
             }
         )
@@ -93,29 +110,31 @@ def phan_tich_danh_sach_nhan_lop(labels_path: Path, images_dir: Path) -> list[di
     return danh_sach_ban_ghi
 
 
-def validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen: list[dict[str, Any]], danh_sach_ban_ghi_kiem_dinh: list[dict[str, Any]]) -> dict[str, Any]:
+def validate_image_level_partitions(
+    danh_sach_ban_ghi_huan_luyen: list[dict[str, Any]], danh_sach_ban_ghi_kiem_dinh: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Verify image identity separation and label coverage without requiring patient IDs."""
     train_names = {record["image_id"].casefold() for record in danh_sach_ban_ghi_huan_luyen}
     val_names = {record["image_id"].casefold() for record in danh_sach_ban_ghi_kiem_dinh}
     if train_names & val_names:
-        raise ValueError("MMOTU train/validation filename overlap detected")
+        raise ValueError("VINMEC train/validation filename overlap detected")
     train_hashes = {record["image_sha256"] for record in danh_sach_ban_ghi_huan_luyen}
     val_hashes = {record["image_sha256"] for record in danh_sach_ban_ghi_kiem_dinh}
     if train_hashes & val_hashes:
-        raise ValueError("MMOTU train/validation image-content overlap detected")
+        raise ValueError("VINMEC train/validation image-content overlap detected")
 
     train_counts = Counter(record["label"] for record in danh_sach_ban_ghi_huan_luyen)
     val_counts = Counter(record["label"] for record in danh_sach_ban_ghi_kiem_dinh)
-    missing_train = [class_id for class_id in range(len(DANH_SACH_LOP_MMOTU_8)) if not train_counts[class_id]]
-    missing_val = [class_id for class_id in range(len(DANH_SACH_LOP_MMOTU_8)) if not val_counts[class_id]]
+    missing_train = [class_id for class_id in range(len(DANH_SACH_LOP_8)) if not train_counts[class_id]]
+    missing_val = [class_id for class_id in range(len(DANH_SACH_LOP_8)) if not val_counts[class_id]]
     if missing_train or missing_val:
         raise ValueError(
             "Every class must be present in both image-level partitions; "
             f"missing train={missing_train}, validation={missing_val}"
         )
     return {
-        "train_counts": {DANH_SACH_LOP_MMOTU_8[index]: train_counts[index] for index in range(len(DANH_SACH_LOP_MMOTU_8))},
-        "validation_counts": {DANH_SACH_LOP_MMOTU_8[index]: val_counts[index] for index in range(len(DANH_SACH_LOP_MMOTU_8))},
+        "train_counts": {DANH_SACH_LOP_8[index]: train_counts[index] for index in range(len(DANH_SACH_LOP_8))},
+        "validation_counts": {DANH_SACH_LOP_8[index]: val_counts[index] for index in range(len(DANH_SACH_LOP_8))},
         "train_validation_filename_overlap": 0,
         "train_validation_image_hash_overlap": 0,
         "split_level": "image-level",
@@ -125,14 +144,14 @@ def validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen: list[dict[str,
 
 
 def xay_dung_mo_hinh_bo_phan_loai(
-    so_luong_lop: int = len(DANH_SACH_LOP_MMOTU_8),
+    so_luong_lop: int = len(DANH_SACH_LOP_8),
     in_channels: int = 3,
     pretrained: bool = True,
 ) -> nn.Module:
     if so_luong_lop < 2:
         raise ValueError("num_classes must be at least 2")
     if in_channels not in (1, 3):
-        raise ValueError("The MMOTU classifier accepts one grayscale or three color channels")
+        raise ValueError("The VINMEC classifier accepts one grayscale or three color channels")
     weights = ResNet34_Weights.DEFAULT if pretrained else None
     mo_hinh = resnet34(weights=weights)
     if in_channels == 1:
@@ -153,7 +172,7 @@ def xay_dung_mo_hinh_bo_phan_loai(
     return mo_hinh
 
 
-class TapDuLieuPhanLoaiMmotu(Dataset):
+class TapDuLieuPhanLoaiVinmec(Dataset):
     def __init__(self, records: list[dict[str, Any]], kich_thuoc_anh: int = 384, la_huan_luyen: bool = False):
         if kich_thuoc_anh < 64:
             raise ValueError("image_size must be at least 64 pixels")
@@ -168,7 +187,7 @@ class TapDuLieuPhanLoaiMmotu(Dataset):
     def _load_image(self, path: Path) -> np.ndarray:
         image_bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
         if image_bgr is None:
-            raise ValueError(f"Could not decode MMOTU image: {path}")
+            raise ValueError(f"Could not decode VINMEC image: {path}")
         if image_bgr.ndim != 3 or image_bgr.shape[2] != 3:
             raise ValueError(f"Expected a 3-channel color image: {path}")
 
@@ -209,17 +228,21 @@ class TapDuLieuPhanLoaiMmotu(Dataset):
         }
 
 
+# Compatibility alias
+TapDuLieuPhanLoaiMmotu = TapDuLieuPhanLoaiVinmec
+
+
 def compute_multiclass_metrics(logits: torch.Tensor, targets: torch.Tensor) -> dict[str, Any]:
     danh_sach_du_doan = torch.argmax(logits, dim=1).detach().cpu().numpy().astype(np.int64)
     truth = targets.detach().cpu().numpy().astype(np.int64)
-    danh_sach_nhan = list(range(len(DANH_SACH_LOP_MMOTU_8)))
+    danh_sach_nhan = list(range(len(DANH_SACH_LOP_8)))
     if truth.size == 0:
         raise ValueError("Cannot calculate metrics for an empty sample set")
     per_class: dict[str, dict[str, int | float]] = {}
     confusion = np.zeros((len(danh_sach_nhan), len(danh_sach_nhan)), dtype=np.int64)
     for actual, du_doan in zip(truth, danh_sach_du_doan, strict=True):
         confusion[actual, du_doan] += 1
-    for class_id, class_name in enumerate(DANH_SACH_LOP_MMOTU_8):
+    for class_id, class_name in enumerate(DANH_SACH_LOP_8):
         tp = int(confusion[class_id, class_id])
         support = int(confusion[class_id, :].sum())
         predicted_count = int(confusion[:, class_id].sum())
@@ -234,10 +257,10 @@ def compute_multiclass_metrics(logits: torch.Tensor, targets: torch.Tensor) -> d
         }
     return {
         "accuracy": round(float(np.mean(danh_sach_du_doan == truth)), 4),
-        "macro_f1": round(float(f1_score(truth, danh_sach_du_doan, labels=danh_sach_nhan, average="macro", zero_division=0)), 4),
-        "balanced_accuracy": round(
-            float(np.mean([per_class[name]["recall"] for name in DANH_SACH_LOP_MMOTU_8])), 4
+        "macro_f1": round(
+            float(f1_score(truth, danh_sach_du_doan, labels=danh_sach_nhan, average="macro", zero_division=0)), 4
         ),
+        "balanced_accuracy": round(float(np.mean([per_class[name]["recall"] for name in DANH_SACH_LOP_8])), 4),
         "per_class": per_class,
         "confusion_matrix": confusion.tolist(),
         "sample_count": int(truth.size),
@@ -294,9 +317,9 @@ def _chay_epoch(
                     {
                         "image_id": ma_anh,
                         "target_id": actual,
-                        "target_category": DANH_SACH_LOP_MMOTU_8[actual],
+                        "target_category": DANH_SACH_LOP_8[actual],
                         "predicted_id": du_doan,
-                        "predicted_category": DANH_SACH_LOP_MMOTU_8[du_doan],
+                        "predicted_category": DANH_SACH_LOP_8[du_doan],
                         "predicted_probability": float(probabilities[row_index, du_doan]),
                     }
                 )
@@ -331,7 +354,11 @@ def huan_luyen_bo_phan_loai(
     selection_metric: str = "macro_f1",
     freeze_encoder: bool = False,
 ) -> dict[str, Any]:
-    if min(epochs, batch_size, patience) < 1 or learning_rate <= 0 or (head_learning_rate is not None and head_learning_rate <= 0):
+    if (
+        min(epochs, batch_size, patience) < 1
+        or learning_rate <= 0
+        or (head_learning_rate is not None and head_learning_rate <= 0)
+    ):
         raise ValueError("epochs, batch_size, patience and learning rates must be positive")
     if selection_metric not in {"accuracy", "macro_f1"}:
         raise ValueError("selection_metric must be 'accuracy' or 'macro_f1'")
@@ -345,11 +372,18 @@ def huan_luyen_bo_phan_loai(
     danh_sach_ban_ghi_huan_luyen = phan_tich_danh_sach_nhan_lop(train_labels, images_dir)
     danh_sach_ban_ghi_kiem_dinh = phan_tich_danh_sach_nhan_lop(val_labels, images_dir)
     split_audit = validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, danh_sach_ban_ghi_kiem_dinh)
-    tap_du_lieu_huan_luyen = TapDuLieuPhanLoaiMmotu(danh_sach_ban_ghi_huan_luyen, kich_thuoc_anh=image_size, la_huan_luyen=True)
-    tap_du_lieu_kiem_dinh = TapDuLieuPhanLoaiMmotu(danh_sach_ban_ghi_kiem_dinh, kich_thuoc_anh=image_size, la_huan_luyen=False)
+    tap_du_lieu_huan_luyen = TapDuLieuPhanLoaiVinmec(
+        danh_sach_ban_ghi_huan_luyen, kich_thuoc_anh=image_size, la_huan_luyen=True
+    )
+    tap_du_lieu_kiem_dinh = TapDuLieuPhanLoaiVinmec(
+        danh_sach_ban_ghi_kiem_dinh, kich_thuoc_anh=image_size, la_huan_luyen=False
+    )
     train_counts = Counter(record["label"] for record in danh_sach_ban_ghi_huan_luyen)
     class_weights = torch.tensor(
-        [len(danh_sach_ban_ghi_huan_luyen) / (len(DANH_SACH_LOP_MMOTU_8) * train_counts[index]) for index in range(len(DANH_SACH_LOP_MMOTU_8))],
+        [
+            len(danh_sach_ban_ghi_huan_luyen) / (len(DANH_SACH_LOP_8) * train_counts[index])
+            for index in range(len(DANH_SACH_LOP_8))
+        ],
         dtype=torch.float32,
     )
 
@@ -415,15 +449,15 @@ def huan_luyen_bo_phan_loai(
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    best_path = output_dir / "mmotu_resnet34_8class_best.pth"
-    last_path = output_dir / "mmotu_resnet34_8class_last.pth"
+    best_path = output_dir / "vinmec_resnet34_8class_best.pth"
+    last_path = output_dir / "vinmec_resnet34_8class_last.pth"
     best_selection_score = -1.0
     best_epoch = 0
     epochs_without_improvement = 0
     lich_su: list[dict[str, Any]] = []
     started = time.perf_counter()
     print(
-        f"Image-level MMOTU training: train={len(tap_du_lieu_huan_luyen)}, validation={len(tap_du_lieu_kiem_dinh)}, "
+        f"Image-level VINMEC training: train={len(tap_du_lieu_huan_luyen)}, validation={len(tap_du_lieu_kiem_dinh)}, "
         f"device={device}, gpu={torch.cuda.get_device_name(0) if device.type == 'cuda' else 'none'}, "
         f"batch={batch_size}, image_size={image_size}, balanced_sampling={balanced_sampling}, "
         f"encoder_lr={learning_rate}, head_lr={head_learning_rate or learning_rate}, "
@@ -479,7 +513,7 @@ def huan_luyen_bo_phan_loai(
         raise RuntimeError("Training ended without producing a validation-selected checkpoint")
     duration_seconds = round(time.perf_counter() - started, 2)
     run_config = {
-        "task": "MMOTU 2D image-level 8-class global category classification",
+        "task": "VINMEC 2D image-level 8-class global category classification",
         "intended_use": "research only; not a clinical diagnosis or care recommendation",
         "architecture": "ResNet34",
         "pretrained_imagenet": pretrained,
@@ -492,13 +526,13 @@ def huan_luyen_bo_phan_loai(
             "normalization": {"mean": IMAGENET_MEAN, "std": IMAGENET_STD},
             "manual_masks_used": False,
         },
-        "class_id_to_name": {str(index): name for index, name in enumerate(DANH_SACH_LOP_MMOTU_8)},
+        "class_id_to_name": {str(index): name for index, name in enumerate(DANH_SACH_LOP_8)},
         "inverse_frequency_weights": {
-            DANH_SACH_LOP_MMOTU_8[index]: float(class_weights[index]) for index in range(len(DANH_SACH_LOP_MMOTU_8))
+            DANH_SACH_LOP_8[index]: float(class_weights[index]) for index in range(len(DANH_SACH_LOP_8))
         },
-        "loss_class_weights": None if balanced_sampling else {
-            DANH_SACH_LOP_MMOTU_8[index]: float(class_weights[index]) for index in range(len(DANH_SACH_LOP_MMOTU_8))
-        },
+        "loss_class_weights": None
+        if balanced_sampling
+        else {DANH_SACH_LOP_8[index]: float(class_weights[index]) for index in range(len(DANH_SACH_LOP_8))},
         "split": split_audit,
         "train_label_file": str(Path(train_labels).resolve()),
         "train_label_file_sha256": _sha256_file(Path(train_labels)),
@@ -519,8 +553,12 @@ def huan_luyen_bo_phan_loai(
         "best_epoch": best_epoch,
         "best_selection_metric": selection_metric,
         "best_selection_score": best_selection_score,
-        "best_validation_accuracy": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8"))["accuracy"],
-        "best_validation_macro_f1": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8"))["macro_f1"],
+        "best_validation_accuracy": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8"))[
+            "accuracy"
+        ],
+        "best_validation_macro_f1": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8"))[
+            "macro_f1"
+        ],
         "best_validation_metrics": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8")),
         "optimizer": "AdamW",
         "loss": "CrossEntropyLoss" if balanced_sampling else "class-weighted CrossEntropyLoss",
@@ -543,23 +581,27 @@ def huan_luyen_bo_phan_loai(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Train an image-level MMOTU 8-class research classifier using official global category labels."
+        description="Train an image-level VINMEC 8-class research classifier using official global category labels."
     )
     parser.add_argument("--images-dir", type=Path, default=ROOT / "dataset/2d/images")
-    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/mmotu_2d_train_cls.txt")
-    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/mmotu_2d_val_cls.txt")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "checkpoints/mmotu_8class_classifier_2026-10-27")
+    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/vinmec_2d_train_cls.txt")
+    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/vinmec_2d_val_cls.txt")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "checkpoints/vinmec_8class_classifier_2026-10-27")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--head-learning-rate", type=float, default=None)
-    parser.add_argument("--balanced-sampling", action="store_true", help="Balance classes with a weighted image sampler")
+    parser.add_argument(
+        "--balanced-sampling", action="store_true", help="Balance classes with a weighted image sampler"
+    )
     parser.add_argument("--selection-metric", choices=("accuracy", "macro_f1"), default="macro_f1")
     parser.add_argument("--freeze-encoder", action="store_true", help="Train only the final classifier layer")
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--image-size", type=int, default=384)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--no-pretrained", action="store_true", help="Initialize ResNet34 randomly instead of ImageNet weights")
+    parser.add_argument(
+        "--no-pretrained", action="store_true", help="Initialize ResNet34 randomly instead of ImageNet weights"
+    )
     args = parser.parse_args()
     huan_luyen_bo_phan_loai(
         images_dir=args.images_dir,

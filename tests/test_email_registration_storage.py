@@ -1,5 +1,4 @@
 import sqlite3
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import create_engine
@@ -57,21 +56,15 @@ def test_email_unique_index_is_case_insensitive(tmp_path):
     database.Base.metadata.create_all(engine)
     with Session(engine) as session:
         session.add(
-            database.UserModel(
-                id="first", username="first-doctor", full_name="First", email="Doctor@Example.org"
-            )
+            database.UserModel(id="first", username="first-doctor", full_name="First", email="Doctor@Example.org")
         )
         session.commit()
         session.add(
-            database.UserModel(
-                id="second", username="second-doctor", full_name="Second", email="second@example.org"
-            )
+            database.UserModel(id="second", username="second-doctor", full_name="Second", email="second@example.org")
         )
         session.commit()
         session.add(
-            database.UserModel(
-                id="third", username="third-doctor", full_name="Third", email="doctor@example.org"
-            )
+            database.UserModel(id="third", username="third-doctor", full_name="Third", email="doctor@example.org")
         )
         with pytest.raises(IntegrityError):
             session.commit()
@@ -89,10 +82,7 @@ def test_email_migration_repairs_malformed_lower_email_index_without_deleting_us
             "UPDATE users SET email = ? WHERE id = ?",
             ("legacy@example.org", "legacy-id"),
         )
-        connection.execute(
-            "CREATE UNIQUE INDEX uq_users_email_lower "
-            "ON users(lower('email')) WHERE email IS NOT NULL"
-        )
+        connection.execute("CREATE UNIQUE INDEX uq_users_email_lower ON users(lower('email')) WHERE email IS NOT NULL")
 
     database.migrate_auth_email_schema(str(duong_dan))
 
@@ -101,9 +91,7 @@ def test_email_migration_repairs_malformed_lower_email_index_without_deleting_us
             "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
             ("uq_users_email_lower",),
         ).fetchone()[0]
-        danh_sach_nguoi_dung = connection.execute(
-            "SELECT id, username, email FROM users ORDER BY id"
-        ).fetchall()
+        danh_sach_nguoi_dung = connection.execute("SELECT id, username, email FROM users ORDER BY id").fetchall()
         connection.execute(
             "INSERT INTO users (id, username, full_name, email) VALUES (?, ?, ?, ?)",
             ("second", "second-doctor", "Second", "second@example.org"),
@@ -119,41 +107,10 @@ def test_email_migration_repairs_malformed_lower_email_index_without_deleting_us
     assert danh_sach_nguoi_dung == [("legacy-id", "legacy-doctor", "legacy@example.org")]
 
 
-def test_challenge_schema_stores_expiry_and_resend_state(tmp_path):
-    challenge_model = getattr(database, "EmailVerificationChallengeModel", None)
-    assert challenge_model is not None, "database must define persistent registration challenges"
-    engine = create_engine(f"sqlite:///{tmp_path / 'challenge.db'}")
-    database.Base.metadata.create_all(engine)
-    now = datetime.now(UTC).replace(tzinfo=None)
-    with Session(engine) as session:
-        session.add(
-            challenge_model(
-                id="challenge-id",
-                email="doctor@example.org",
-                code_digest="digest",
-                expires_at=now,
-                attempts=2,
-                resend_count=1,
-                last_sent_at=now,
-                created_at=now,
-            )
-        )
-        session.commit()
-        saved = session.get(challenge_model, "challenge-id")
-        assert saved.email == "doctor@example.org"
-        assert saved.code_digest == "digest"
-        assert saved.expires_at == now
-        assert (saved.attempts, saved.resend_count) == (2, 1)
-        assert saved.last_sent_at == now
-    engine.dispose()
-
-
 def test_email_migration_rolls_back_all_changes_on_unique_index_failure(tmp_path):
     duong_dan = tmp_path / "duplicate-email.db"
     with sqlite3.connect(duong_dan) as connection:
-        connection.execute(
-            "CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email VARCHAR(254))"
-        )
+        connection.execute("CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email VARCHAR(254))")
         connection.executemany(
             "INSERT INTO users (id, username, email) VALUES (?, ?, ?)",
             [
@@ -162,17 +119,13 @@ def test_email_migration_rolls_back_all_changes_on_unique_index_failure(tmp_path
             ],
         )
 
-    with pytest.raises(
-        RuntimeError, match="Duplicate case-insensitive user emails"
-    ):
+    with pytest.raises(RuntimeError, match="Duplicate case-insensitive user emails"):
         database.migrate_auth_email_schema(str(duong_dan))
 
     with sqlite3.connect(duong_dan) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
         indexes = {row[1] for row in connection.execute("PRAGMA index_list(users)")}
-        danh_sach_nguoi_dung = connection.execute(
-            "SELECT id, username, email FROM users ORDER BY id"
-        ).fetchall()
+        danh_sach_nguoi_dung = connection.execute("SELECT id, username, email FROM users ORDER BY id").fetchall()
     assert "email_verified" not in columns
     assert "uq_users_email_lower" not in indexes
     assert danh_sach_nguoi_dung == [

@@ -3,7 +3,7 @@ import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
 
-test("patient directory CRUD persists across browser sessions without local PID or demographic cache", { timeout: 120000 }, async () => {
+test("patient directory demographics persist across browser sessions without local PID or demographic cache", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const first = await server.browser.newPage();
@@ -16,24 +16,29 @@ test("patient directory CRUD persists across browser sessions without local PID 
     assert.equal(await first.locator("[name=pid]").count(), 0, "intake does not ask for or generate a patient ID");
 
     await first.locator('[data-action="add-patient"]').click();
-    assert.equal(await first.locator('#modal [name="birth_year"]').evaluate(input => input.required), false);
-    assert.equal(await first.locator('#modal [name="phone"]').count(), 0);
-    assert.equal(await first.locator('#modal [name="national_id"]').count(), 0);
+    assert.equal(await first.locator('#modal [name="birth_date"]').evaluate(input => input.required), true);
+    assert.equal(await first.locator('#modal [name="patient_code"]').count(), 0);
+    assert.equal(await first.locator('#modal [name="national_id"]').count(), 1);
+    // A new record defaults to female (ovarian ultrasound specialty); the clinician can edit if needed.
+    assert.equal(await first.locator('#modal [name="gender"]').inputValue(), 'female');
+    await first.locator('#modal [name="gender"]').selectOption('female');
+    await first.locator('#modal [name="phone"]').fill('0900000000');
     await first.locator('#modal [name="display_name"]').fill("Synthetic Directory Patient");
-    await first.locator('#modal [name="birth_year"]').fill("1994");
-    await first.locator('#modal button[type=submit]').click();
-    await first.locator('#startSegmentationBtn').waitFor();
-    assert.equal(await first.locator("[name=pid]").count(), 0);
-    await first.locator('[name="patient-age"]').fill("34");
+    await first.locator('#modal [name="birth_date"]').fill("1994-01-15");
+    await first.locator('#modal [name="national_id"]').fill("000000000002");
+    // Opening the new patient creates the visit automatically; age is derived from the birth year.
     const createCaseResponse = first.waitForResponse(phanHoi =>
       phanHoi.url().includes("/api/cases") && phanHoi.request().method() === "POST",
     );
-    await first.locator('[data-action="create-visit"]').click();
+    await first.locator('#modal button[type=submit]').click();
+    await first.locator('#startSegmentationBtn').waitFor();
+    assert.equal(await first.locator("[name=pid]").count(), 0);
     const createdCase = await (await createCaseResponse).json();
+    const expectedAge = String(new Date().getFullYear() - 1994);
     assert.ok(createdCase.patient_directory_id);
     const createdDirectoryId = createdCase.patient_directory_id;
     assert.equal(createdCase.patient_name, "Synthetic Directory Patient");
-    assert.equal(createdCase.patient_age, "34");
+    assert.equal(createdCase.patient_age, expectedAge);
     const studyId = createdCase.study_id;
     await first.locator('[data-action="change-patient"]').click();
     await first.locator("[data-edit-patient]").waitFor();
@@ -50,25 +55,30 @@ test("patient directory CRUD persists across browser sessions without local PID 
     const patientRow = second.locator(".intake-patient-list tr").filter({ hasText: "Synthetic Directory Patient" });
     await patientRow.waitFor();
     await patientRow.locator("[data-edit-patient]").click();
+    await second.locator("[data-edit-demographics]").click();
+    assert.equal(await second.locator('#modal [name="phone"]').inputValue(), '0900000000');
     await second.locator('#modal [name="display_name"]').fill("Synthetic Directory Patient Updated");
     await second.locator('#modal button[type=submit]').click();
     await second.locator(".intake-patient-list").getByText("Synthetic Directory Patient Updated").waitFor();
     const updatedRow = second.locator(".intake-patient-list tr").filter({ hasText: "Synthetic Directory Patient Updated" });
-    await updatedRow.locator("[data-delete-patient]").click();
-    await second.locator('#modal button[type=submit]').click();
-    await second.locator(".intake-patient-list").getByText("Chưa có hồ sơ trong danh bạ.").waitFor();
+    assert.equal(await updatedRow.locator("[data-delete-patient]").count(), 0);
     const directLookup = await second.evaluate(async id => {
       const phanHoi = await fetch(`/api/patient-directory/${encodeURIComponent(id)}`);
       return phanHoi.status;
     }, maBenhNhan);
-    assert.equal(directLookup, 404, "deactivated directory records are absent from normal lookups");
+    assert.equal(directLookup, 200, "patient records remain available without a delete action");
     const preservedCase = await second.evaluate(async id => {
       const phanHoi = await fetch(`/api/cases/${encodeURIComponent(id)}`);
       return { status: phanHoi.status, body: await phanHoi.json() };
     }, studyId);
     assert.equal(preservedCase.status, 200);
     assert.equal(preservedCase.body.patient_directory_id, maBenhNhan);
-    assert.equal(preservedCase.body.patient_age, "34");
+    assert.equal(preservedCase.body.patient_age, expectedAge);
+    await updatedRow.getByRole("link", { name: "Xem lịch sử của Synthetic Directory Patient Updated" }).click();
+    await second.getByRole("heading", { name: "Lịch sử khám" }).waitFor();
+    await second.locator(`#patientData a[href="#case/${studyId}"]`).waitFor();
+    await second.getByRole("link", { name: "Về tiếp nhận" }).click();
+    await updatedRow.waitFor();
     const legacyKey = await second.evaluate(async () => {
       const nguoiDung = await fetch("/api/auth/current-user").then(phanHoi => phanHoi.json());
       const key = `ova.demo-patients.v1.${encodeURIComponent(nguoiDung.id)}`;
