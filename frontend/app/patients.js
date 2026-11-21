@@ -1,6 +1,6 @@
 import { getCasesPage } from "./cases.js";
 import { renderComparison } from "./patient-compare.js";
-import { $, $$, esc, pageHead, loading, errorBox, empty } from "./ui.js";
+import { $, $$, badge, esc, pageHead, loading, errorBox, empty } from "./ui.js";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 export async function hienThiDanhSachBenhNhan(root, pid, { directoryId } = {}) {
   const directoryHistory = Boolean(directoryId);
@@ -62,7 +62,7 @@ export async function hienThiDanhSachBenhNhan(root, pid, { directoryId } = {}) {
         ? entries
             .map(
               ({ label: nhan, items, needsIdentityNotice }, index) =>
-                `<section class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>${esc(nhan)}</h2><span class="badge">${items.length} lượt trên trang</span></div><div class="panel-body">${needsIdentityNotice ? '<p class="muted">Mã định danh chưa thể hiển thị; lịch sử chưa được gộp tự động.</p>' : ""}<ol class="timeline">${items.map((c) => `<li><strong><a href="#case/${c.study_id}">${esc(c.visit_no || "Chưa cấp")}</a></strong><small>${esc(c.study_date)}</small></li>`).join("")}</ol>${items.length >= 2 ? `<details data-comparison="${index}"><summary>So sánh hai lần khám</summary><div class="comparison-content" style="margin-top:20px"></div></details>` : '<p class="muted">Cần ít nhất hai lần khám để so sánh.</p>'}</div></section>`,
+                `<section class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>${esc(nhan)}</h2><span class="badge">${items.length} lượt trên trang</span></div><div class="panel-body">${needsIdentityNotice ? '<p class="muted">Mã định danh chưa thể hiển thị; lịch sử chưa được gộp tự động.</p>' : ""}<ol class="timeline">${items.map((c) => `<li><div class="timeline-item"><div class="timeline-meta"><strong>${esc(c.visit_no || "Chưa cấp")}</strong><small>${esc(c.study_date)}</small>${badge(c.exam_status)}</div><div class="actions">${c.exam_status === "COMPLETED" ? `<a class="btn small" href="#report/${c.study_id}">Xem phiếu</a>` : ""}<a class="btn small" href="#viewer/${c.study_id}">Mở ảnh</a></div></div></li>`).join("")}</ol>${items.length >= 2 ? `<details data-comparison="${index}"><summary>So sánh hai lần khám</summary><div class="comparison-content" style="margin-top:20px"></div></details>` : '<p class="muted">Cần ít nhất hai lần khám để so sánh.</p>'}</div></section>`,
             )
             .join("")
         : empty("Chưa có ca khám phù hợp", directoryHistory ? "" : "Thử mã hồ sơ cơ sở hoặc mã nghiên cứu khác.");
