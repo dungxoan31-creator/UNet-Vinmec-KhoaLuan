@@ -63,3 +63,10 @@ test('admin metadata shows assigned physician and case assignment modal is clear
   assert.doesNotMatch(assignment, /modal\("Sửa hồ sơ"/);
   assert.match(assignment, /modal\("Đổi bác sĩ phụ trách"/);
 });
+
+test('cases.js renderDashboard omits static review guide panel (W2)', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const casesCode = fs.readFileSync(path.resolve('frontend/app/cases.js'), 'utf8');
+  assert.doesNotMatch(casesCode, /Quy trình rà soát/);
+});

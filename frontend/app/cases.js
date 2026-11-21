@@ -288,7 +288,7 @@ export async function renderDashboard(root) {
       )
       .join(
         "",
-      )}</div><div class="two-col"><section class="panel"><div class="panel-head"><h2>Tiếp tục công việc</h2><a href="#cases">Xem tất cả</a></div>${bangCaBenh(items.slice(0, 5))}</section><section class="panel"><div class="panel-head"><h2>Quy trình rà soát</h2></div><div class="panel-body"><ol class="timeline"><li><strong>Hai ảnh, hai bên</strong><small>Kiểm tra rõ nhãn Trái / Phải.</small></li><li><strong>Quan sát trước khi xác nhận</strong><small>Đối chiếu đường biên với ảnh gốc.</small></li><li><strong>Kiểm tra hiệu chuẩn</strong><small>Thiếu spacing chỉ hiển thị pixel.</small></li><li><strong>Lưu kết quả đánh giá</strong><small>Lưu vết thao tác và xác nhận của bác sĩ.</small></li></ol></div></section></div>`;
+      )}</div><section class="panel"><div class="panel-head"><h2>Tiếp tục công việc</h2><a href="#cases">Xem tất cả</a></div>${bangCaBenh(items.slice(0, 5))}</section>`;
     const byId = new Map(items.map(study => [study.study_id, study]));
     $$("[data-exam-row]", root).forEach(row => {
       const study = byId.get(row.dataset.examRow);
