@@ -14,7 +14,7 @@ import {
   errorBox,
   toast,
 } from "./ui.js";
-import { examStatusLabels } from "./i18n.js";
+import { examStatusFilters, examStatusLabels } from "./i18n.js";
 
 export function formatStudyDate(value) {
   if (!value) return "—";
@@ -56,9 +56,7 @@ export async function renderWorklist(root) {
       hasRole("ADMIN") ? "Danh sách ca khám tại cơ sở." : "Các ca khám được phân công cho bạn.",
       isDoctor ? '<a class="btn primary" href="#intake">Tiếp nhận</a>' : "",
     ) +
-    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Tất cả</option>${Object.entries(
-          examStatusLabels,
-        )
+    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái">${examStatusFilters
           .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
             "",
@@ -226,8 +224,11 @@ export async function renderWorklist(root) {
     target.innerHTML = loading();
     try {
       const f = filters();
+      const statusParams = f.status === "OPEN"
+        ? { exam_statuses: ["WAITING", "IN_PROGRESS"], status: null }
+        : { status: f.status };
       const result = await getCasesPage(
-        { search: f.q, status: f.status, date: f.date },
+        { search: f.q, ...statusParams, date: f.date },
         {
           signal: controller.signal,
           limit: 10,

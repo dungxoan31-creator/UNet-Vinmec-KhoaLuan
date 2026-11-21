@@ -880,25 +880,26 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             page.screenshot(path=str(tmp_path / "worklist-390.png"), full_page=True)
             for side in ("L", "R"):
                 assert api_calls[f"/api/images/wl-{env['prefix']}-{side}/source.png"] == 1
-            expect(page.locator("#caseStatus option")).to_have_text(["Tất cả", "Chờ khám", "Đang khám", "Đã khám"])
-            page.locator("#caseStatus").select_option("IN_PROGRESS")
-            expect(page.locator(".worklist-grid-card")).to_have_count(6)
-            assert payloads[-1]["exam_status"] == "IN_PROGRESS" and payloads[-1]["offset"] == 0
+            expect(page.locator("#caseStatus option")).to_have_text(["Tất cả", "Đang chờ khám", "Đã khám"])
+            with page.expect_response(lambda response: response.url.endswith("/api/workspace/cases/search")):
+                page.locator("#caseStatus").select_option("OPEN")
+            expect(page.locator(".worklist-grid-card")).to_have_count(10)
+            assert payloads[-1]["exam_statuses"] == ["WAITING", "IN_PROGRESS"] and payloads[-1]["offset"] == 0
             page.locator("#caseDate").fill("2026-11-02")
             expect(page.locator(".worklist-grid-card")).to_have_count(1)
             page.locator("#caseSearch").fill("no-matching-case")
             expect(page.locator("#caseResults")).to_contain_text("Không có ca phù hợp")
             page.locator("#caseSearch").fill("")
             page.locator("#caseDate").fill("")
-            page.locator("#caseStatus").select_option("WAITING")
+            page.locator("#caseStatus").select_option("OPEN")
             waiting_cards = page.locator(".worklist-grid-card")
-            expect(waiting_cards).to_have_count(6)
+            expect(waiting_cards).to_have_count(10)
             with page.expect_response(lambda response: response.url.endswith("/exam-status")) as transition:
-                waiting_cards.get_by_role("button", name="Bắt đầu khám").click()
+                waiting_cards.filter(has_text="Bắt đầu khám").first.get_by_role("button", name="Bắt đầu khám").click()
             assert transition.value.ok
             assert transition.value.json()["exam_status"] == "IN_PROGRESS"
-            page.locator("#caseStatus").select_option("IN_PROGRESS")
-            expect(waiting_cards).to_have_count(7)
+            page.locator("#caseStatus").select_option("OPEN")
+            expect(waiting_cards).to_have_count(10)
             # The same real UI/API must show a personal empty state for an unassigned doctor.
             headers = {"Authorization": f"Bearer {env['token_doc_a1']}"}
             html = html.replace(json.dumps(clinical_admin.id), json.dumps(env["doc_a1"].id)).replace(

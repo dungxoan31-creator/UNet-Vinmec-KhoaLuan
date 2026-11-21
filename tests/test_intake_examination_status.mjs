@@ -3,7 +3,7 @@ import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
 
-test("intake shows three exam statuses and matches the actions to the current exam", { timeout: 120000 }, async () => {
+test("intake filter offers two business statuses and matches the actions to the current exam", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
@@ -21,6 +21,9 @@ test("intake shows three exam statuses and matches the actions to the current ex
     await page.evaluate(() => { location.hash = "#intake"; });
     await page.locator(".intake-patient-list").waitFor();
     assert.equal(await page.locator(".panel-head h2").textContent(), "Danh sách bệnh nhân");
+
+    const filterOptions = await page.locator('[data-patient-filter="examination_status"] option').allInnerTexts();
+    assert.deepEqual(filterOptions, ["Tất cả", "Đang chờ khám", "Đã khám"]);
     const waiting = page.locator("tr").filter({ hasText: "Synthetic Waiting" });
     const active = page.locator("tr").filter({ hasText: "Synthetic Active" });
     const examined = page.locator("tr").filter({ hasText: "Synthetic Examined" });

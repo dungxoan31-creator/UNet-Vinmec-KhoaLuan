@@ -120,9 +120,13 @@ export async function layTrangCaBenh(
       search: params.search || params.q || null,
       patient_id: params.patient_id || null,
       ...(params.patient_directory_id ? { patient_directory_id: params.patient_directory_id } : {}),
-      exam_status: params.status && params.status !== "ALL" ? params.status : null,
+      ...(params.status === "OPEN"
+        ? { exam_statuses: ["WAITING", "IN_PROGRESS"], exam_status: null }
+        : {
+            exam_status: params.status && params.status !== "ALL" ? params.status : null,
+            ...(params.exam_statuses ? { exam_statuses: params.exam_statuses } : {}),
+          }),
       statuses: params.statuses || null,
-      ...(params.exam_statuses ? { exam_statuses: params.exam_statuses } : {}),
       ...(params.report_status ? { report_status: params.report_status } : {}),
       date: params.date || null,
       limit,
@@ -269,8 +273,7 @@ export async function renderDashboard(root) {
         counts.today,
         "Theo ngày khám",
       ],
-      ["Đang chờ khám", counts.waiting, ""],
-      ["Đang khám", counts.in_progress, ""],
+      ["Đang chờ khám", (counts.waiting || 0) + (counts.in_progress || 0), ""],
       ["Đã khám", counts.completed, ""],
     ]
       .map(

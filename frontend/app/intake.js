@@ -6,7 +6,7 @@ import { esc, badge, button, field, modal, pageHead, icon, toast } from "./ui.js
 import { batDauHaiBen } from "./upload.js?v=20261121-intake";
 import { request } from "./api.js";
 import { changeExamStatus } from "./cases.js";
-import { examStatusLabels } from "./i18n.js";
+import { examStatusFilters, examStatusLabels } from "./i18n.js";
 import { openCaseAssignment } from "./case-assignment.js";
 import { DEMO_PATIENTS, khoaTimKiemBenhNhan } from "./demo-patients.js";
 import { validateFullName, validateBirthYear, validatePhone, attachInlineValidation } from "./form-validator.js";
@@ -95,8 +95,14 @@ export function renderIntake(root) {
       const filtered = SYNTHETIC_FIXTURE_PATIENTS.filter(benhNhan => {
         const matches = (value, term) => khoaTimKiemBenhNhan(value || "").includes(khoaTimKiemBenhNhan(term.trim()));
         return (matches(benhNhan.name, search) || matches(benhNhan.patient_code, search)) &&
-          Object.entries(filters).every(([key, value]) => !value || matches(
-            key === "display_name" ? benhNhan.name : key === "examination_status" ? benhNhan.exam_status : benhNhan[key], value));
+          Object.entries(filters).every(([key, value]) => {
+            if (!value) return true;
+            if (key === "examination_status") {
+              if (value === "OPEN") return ["WAITING", "IN_PROGRESS"].includes(benhNhan.exam_status);
+              return benhNhan.exam_status === value;
+            }
+            return matches(key === "display_name" ? benhNhan.name : benhNhan[key], value);
+          });
       });
       total = filtered.length;
       danhSachBenhNhan = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -158,7 +164,7 @@ export function renderIntake(root) {
     const filterBar = `<section class="intake-filters" aria-label="Bộ lọc bệnh nhân">
       <div class="intake-filters-main">
         <label class="intake-filter-field intake-filter-search"><span>Tìm bệnh nhân</span><input id="patientSearch" type="search" maxlength="120" autocomplete="off" placeholder="${isSynthetic() ? "Nhập tên hoặc mã PID" : "Nhập họ tên, CCCD hoặc PID"}" value="${esc(search)}"></label>
-        <label class="intake-filter-field"><span>Trạng thái</span><select data-patient-filter="examination_status" aria-label="Lọc trạng thái"><option value="">Tất cả trạng thái</option>${Object.entries(examStatusLabels).map(([value, label]) => `<option value="${value}"${filters.examination_status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="intake-filter-field"><span>Trạng thái</span><select data-patient-filter="examination_status" aria-label="Lọc trạng thái">${examStatusFilters.map(([value, label]) => `<option value="${value}"${filters.examination_status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
         ${isSynthetic() ? "" : `<label class="intake-filter-field"><span>Bác sĩ</span><select id="intakeDoctorScope"><option value="mine"${doctorScope === "mine" ? " selected" : ""}>Ca của tôi</option><option value="all"${doctorScope === "all" ? " selected" : ""}>Tất cả bác sĩ</option></select></label>`}
         <button type="button" class="btn small" data-action="clear-patient-filters">Xóa bộ lọc</button>
       </div>

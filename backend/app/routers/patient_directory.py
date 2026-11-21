@@ -184,8 +184,8 @@ class _DirectoryFilters:
     phone: Annotated[str | None, Query(max_length=30)] = None
     received_date: date | None = None
     received_by: Annotated[str | None, Query(max_length=120)] = None
-    examination_status: ExamStatus | Literal["EXAMINED"] | None = None
-    exam_status: ExamStatus | None = None
+    examination_status: ExamStatus | Literal["EXAMINED", "OPEN"] | None = None
+    exam_status: ExamStatus | Literal["OPEN"] | None = None
     prefer_active: bool = False
     doctor_scope: Literal["all", "mine"] = "all"
     sort: Literal["priority", "patient_code", "display_name", "received_at"] = "priority"
@@ -320,9 +320,13 @@ def _directory_page(
         # Intake displays local dates in Vietnam; stored timestamps are UTC.
         start = datetime.combine(filters.received_date, time(), _LOCAL_TIME).astimezone(UTC)
         query = query.filter(received_at >= start, received_at < start + timedelta(days=1))
-    if filters.exam_status:
+    if filters.exam_status == "OPEN":
+        query = query.filter(status.in_((ExamStatus.WAITING, ExamStatus.IN_PROGRESS)))
+    elif filters.exam_status:
         query = query.filter(status == filters.exam_status)
-    if filters.examination_status in ("WAITING", "EXAMINED"):
+    if filters.examination_status == "OPEN":
+        query = query.filter(status.in_((ExamStatus.WAITING, ExamStatus.IN_PROGRESS)))
+    elif filters.examination_status in ("WAITING", "EXAMINED"):
         legacy_examined = func.coalesce(StudyModel.report_status.in_(REPORT_REVIEWED_STATUSES), False)
         query = query.filter(legacy_examined if filters.examination_status == "EXAMINED" else ~legacy_examined)
     elif filters.examination_status:

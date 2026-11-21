@@ -55,6 +55,11 @@ export const examStatusLabels = {
   IN_PROGRESS: "Đang khám",
   COMPLETED: "Đã khám",
 };
+export const examStatusFilters = [
+  ["", "Tất cả"],
+  ["OPEN", "Đang chờ khám"],
+  ["COMPLETED", "Đã khám"],
+];
 export const danhSachNhanTrangThai = {
   ...examStatusLabels,
   UPLOADED: "Đã tải lên",
