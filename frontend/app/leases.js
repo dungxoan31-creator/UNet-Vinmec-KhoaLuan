@@ -51,7 +51,7 @@ export async function acquireLease(maCaBenh, onLost) {
   if (heldByAnotherPage(existing))
     return {
       editable: false,
-      label: "Ca đang được chỉnh ở tab khác. Phiên này chỉ xem.",
+      label: "Ca đang mở ở cửa sổ/thiết bị khác của bạn",
       release: () => {},
     };
   const session = {
@@ -104,7 +104,9 @@ export async function acquireLease(maCaBenh, onLost) {
     if (!phanHoi.granted)
       return {
         editable: false,
-        label: "Ca đang được người khác chỉnh. Phiên này chỉ xem.",
+        label: phanHoi.owner_is_self
+          ? "Ca đang mở ở cửa sổ/thiết bị khác của bạn"
+          : "Ca đang được người khác chỉnh. Phiên này chỉ xem.",
         release: () => {},
       };
     serverLease = phanHoi;

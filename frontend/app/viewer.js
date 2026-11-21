@@ -361,8 +361,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
               <span>${lease && !lease.editable ? esc(lease.label) : "Mất kết nối hoặc quyền chỉnh sửa đã hết hạn."} Bản nháp được lưu trên thiết bị nếu trình duyệt cho phép. Tải lại sẽ thử cấp lease; bản nháp chỉ khôi phục tự động khi revision chưa đổi.</span>
               ${button("Tải lại ca và thử tiếp", "lease-reload", "small")}
             </div>
-            ${ c.report_status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
-            ${ lease && lease.label ? '<div class="banner info small">' + esc(lease.label) + "</div>" : ""}
+            ${ (!lease || lease.editable) && c.report_status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
             ${ c.reason ? '<div class="banner warning small">Yêu cầu sửa: ' + esc(c.reason) + "</div>" : ""}
             ${ state.draftConflict ? '<div class="banner warning small">Bản nháp cục bộ xung đột (gồm mask nếu có). Đang hiển thị bản máy chủ; chỉnh sửa bị khóa cho đến khi chọn xử lý.' + button("Tải bản nháp cục bộ xung đột", "download-conflict", "small") + button("Dùng bản máy chủ, lưu bản sao cục bộ", "keep-server", "small") + "</div>" : ""}
           </div>

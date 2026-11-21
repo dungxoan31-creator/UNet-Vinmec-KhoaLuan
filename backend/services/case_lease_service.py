@@ -38,11 +38,18 @@ def _phan_hoi_quyen_giu(token: str, expires_at: datetime, ban_sua_doi_ban_xem_xe
         "expires_at": expires_at.replace(tzinfo=UTC).isoformat(),
         "lease_seconds": GIAY_QUYEN_GIU,
         "expected_review_revision": ban_sua_doi_ban_xem_xet_ky_vong,
+        "owner_is_self": True,
     }
 
 
-def _deny() -> dict:
-    return {"granted": False, "lease_token": None, "expires_at": None, "lease_seconds": GIAY_QUYEN_GIU}
+def _deny(owner_is_self: bool = False) -> dict:
+    return {
+        "granted": False,
+        "lease_token": None,
+        "expires_at": None,
+        "lease_seconds": GIAY_QUYEN_GIU,
+        "owner_is_self": owner_is_self,
+    }
 
 
 def _abort_transaction(db: Session, operation: str):
@@ -323,7 +330,16 @@ def chiem_giu_quyen_giu_ca_benh(
                 # A heartbeat is renewal-only. It must not recreate a released or
                 # expired lease after a delayed request arrives.
                 _abort_transaction(db, "renew")
-                return _deny()
+                active = (
+                    db.query(CaseLeaseModel)
+                    .filter(
+                        CaseLeaseModel.study_id == ma_ca_chup,
+                        CaseLeaseModel.expires_at > now,
+                    )
+                    .first()
+                )
+                owner_is_self = bool(active and str(active.owner_user_id) == ma_nguoi_dung)
+                return _deny(owner_is_self=owner_is_self)
 
             new_token = secrets.token_urlsafe(32)
             candidate_token = new_token
@@ -352,7 +368,16 @@ def chiem_giu_quyen_giu_ca_benh(
             acquired = db.execute(statement)
             if acquired.rowcount != 1:
                 _abort_transaction(db, "acquire")
-                return _deny()
+                active = (
+                    db.query(CaseLeaseModel)
+                    .filter(
+                        CaseLeaseModel.study_id == ma_ca_chup,
+                        CaseLeaseModel.expires_at > now,
+                    )
+                    .first()
+                )
+                owner_is_self = bool(active and str(active.owner_user_id) == ma_nguoi_dung)
+                return _deny(owner_is_self=owner_is_self)
             db.commit()
             return _phan_hoi_quyen_giu(new_token, expires_at, expected_review_revision)
         except OperationalError as exc:

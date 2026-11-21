@@ -196,11 +196,13 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     assert first.status_code == 200
     owner = first.json()
     assert owner["granted"] is True
+    assert owner["owner_is_self"] is True
     assert len(owner["lease_token"]) >= 32
 
     contender = client.post(duong_dan, json=OTHER)
     assert contender.status_code == 200
     assert contender.json()["granted"] is False
+    assert contender.json()["owner_is_self"] is True
 
     bad_token = client.post(
         duong_dan,
@@ -227,6 +229,35 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     released = client.request("DELETE", duong_dan, json=payload_phat_hanh(OWNER, owner["lease_token"]))
     assert released.json()["released"] is True
     assert client.post(duong_dan, json=OTHER).json()["granted"] is True
+
+
+def test_case_lease_owner_is_self_distinguishes_other_users(lease_api):
+    client, current_user_holder, test_session = lease_api
+    with test_session() as db:
+        db.add(UserModel(id="other-doctor", username="other-doctor", full_name="Other Doctor", role="DOCTOR"))
+        db.commit()
+    duong_dan = duong_dan_quyen_giu()
+    first = client.post(duong_dan, json=OWNER).json()
+    assert first["granted"] is True
+    assert first["owner_is_self"] is True
+
+    # Same doctor, different tab
+    contender_self = client.post(duong_dan, json=OTHER).json()
+    assert contender_self["granted"] is False
+    assert contender_self["owner_is_self"] is True
+
+    # Switch current doctor to other-doctor
+    current_user_holder["value"] = UserModel(
+        id="other-doctor", username="other-doctor", full_name="Other Doctor", role="DOCTOR"
+    )
+    # Give other-doctor permission on case
+    with test_session() as db:
+        study = db.query(StudyModel).filter_by(id="lease-study").one()
+        study.assignee_id = "other-doctor"
+        db.commit()
+    contender_other = client.post(duong_dan, json=OTHER).json()
+    assert contender_other["granted"] is False
+    assert contender_other["owner_is_self"] is False
 
 
 def test_delayed_heartbeat_cannot_recreate_a_released_lease(lease_api):

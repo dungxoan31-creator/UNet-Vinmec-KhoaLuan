@@ -15,7 +15,8 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(await first.locator("[data-select]").count(), 0, "a new facility has an empty directory");
     assert.equal(await first.locator("[name=pid]").count(), 0, "intake does not ask for or generate a patient ID");
 
-    await first.locator('[data-action="add-patient"]').click();
+    await first.locator('[data-action="start-intake"]').click();
+    await first.locator('#modal [data-action="new-patient"]').click();
     await first.locator('#modal [name="display_name"]').waitFor();
     assert.equal(await first.locator('#modal [name="birth_date"]').evaluate(input => input.required), true);
     assert.equal(await first.locator('#modal [name="patient_code"]').count(), 0);
@@ -85,7 +86,7 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(preservedCase.body.patient_age, expectedAge);
     await updatedRow.getByRole("link", { name: "Xem lịch sử của Synthetic Directory Patient Updated" }).click();
     await second.getByRole("heading", { name: "Lịch sử khám" }).waitFor();
-    await second.locator(`#patientData a[href="#case/${studyId}"]`).waitFor();
+    await second.locator(`#patientData a[href="#viewer/${studyId}"]`).waitFor();
     await second.getByRole("link", { name: "Về tiếp nhận" }).click();
     await updatedRow.waitFor();
     const legacyKey = await second.evaluate(async () => {
