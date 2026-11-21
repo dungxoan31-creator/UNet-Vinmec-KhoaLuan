@@ -70,3 +70,16 @@ test('cases.js renderDashboard omits static review guide panel (W2)', async () =
   const casesCode = fs.readFileSync(path.resolve('frontend/app/cases.js'), 'utf8');
   assert.doesNotMatch(casesCode, /Quy trình rà soát/);
 });
+
+test('ADM-1: admin navigation includes models link and department deletion is in dropdown', async () => {
+  const { renderAdminNavigation } = await import('../frontend/app/admin-navigation.js');
+  const navHtml = renderAdminNavigation('reports');
+  assert.match(navHtml, /href="#admin\/models"/);
+  assert.match(navHtml, /Mô hình AI/);
+
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dirCode = fs.readFileSync(path.resolve('frontend/app/admin-directory.js'), 'utf8');
+  assert.match(dirCode, /<details class="dropdown"[\s\S]*?data-delete-dept/);
+  assert.match(dirCode, /xacNhanHanhDong\("Xóa khoa \/ phòng\?"/);
+});

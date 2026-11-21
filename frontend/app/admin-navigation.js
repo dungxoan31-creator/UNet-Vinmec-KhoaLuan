@@ -20,6 +20,7 @@ export function renderAdminNavigation(section) {
     link("users", "users") +
     link("facilities", "hospital") +
     link("departments", "list") +
+    link("models", "chip") +
     link("cases", "file") +
     link("audit", "history");
 }

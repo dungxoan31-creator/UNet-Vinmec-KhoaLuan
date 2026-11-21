@@ -36,7 +36,7 @@ export async function hienThiDanhSachKhoaPhong(target) {
       : `<p class="muted">${esc(ownFacility.name)}</p>`;
     target.innerHTML = location +
       button("Thêm khoa / phòng", "add-dept", "primary") +
-      `<section class="panel" style="margin-top:20px">${rows.map((d) => `<div class="list-row"><div><strong>${esc(d.name)}</strong><p class="muted">Mã ${esc(d.id)} · ${d.members ?? "—"} thành viên</p></div><div class="actions"><button class="btn small" data-edit-dept="${esc(d.id)}">Chỉnh sửa</button><button class="btn small danger" data-delete-dept="${esc(d.id)}" ${d.members ? "disabled" : ""}>Xóa khoa</button></div></div>`).join("") || empty()}</section>`;
+      `<section class="panel" style="margin-top:20px">${rows.map((d) => `<div class="list-row"><div><strong>${esc(d.name)}</strong><p class="muted">Mã ${esc(d.id)} · ${d.members ?? "—"} thành viên</p></div><div class="actions"><button class="btn small" data-edit-dept="${esc(d.id)}">Chỉnh sửa</button><details class="dropdown" style="display:inline-block"><summary class="btn small quiet" title="Thao tác khác">⋯</summary><div class="dropdown-menu"><button class="btn small danger" data-delete-dept="${esc(d.id)}" ${d.members ? "disabled" : ""}>Xóa khoa</button></div></details></div></div>`).join("") || empty()}</section>`;
 
     const selector = $("[data-department-facility]", target);
     if (selector) selector.onchange = () => {
