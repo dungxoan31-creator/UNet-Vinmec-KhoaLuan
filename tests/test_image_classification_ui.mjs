@@ -17,6 +17,13 @@ assert.match(note, /AI \(RUO, chưa xác nhận\)/);
 assert.equal(classificationNote(predicted, note), note);
 assert.equal(classificationNote({ ...predicted, status:'ABSTAIN' }), null);
 assert.equal(classificationNote({ ...predicted, suggested_label:'invented' }), null);
+const legacyNormal = {status:'PREDICTED', suggested_label:'normal_ovary',
+  suggested_label_vi:'Buồng trứng bình thường', probabilities:{normal_ovary:.999, simple_cyst:.001}};
+assert.match(classificationText(legacyNormal), /Chưa đủ cơ sở phân loại/);
+assert.doesNotMatch(classificationText(legacyNormal), /Buồng trứng bình thường/);
+assert.equal(classificationNote(legacyNormal), null);
+assert.match(classificationText({...legacyNormal, status:'ABSTAIN', suggested_label:null,
+  reason:'NORMAL_OVARY_OUTSIDE_CLINICAL_SCOPE'}), /Chưa đủ cơ sở phân loại/);
 const goiY = {suggested_iota:'Nang nhiều thùy', suggested_orads:'O-RADS 3', suggested_morphology_desc:'Nhiều vách',
   suggested_notes:'Gợi ý AI (RUO, chưa xác nhận): U nang, kích thước 40x30 mm. O-RADS 3.\nMẫu mô tả.'};
 const empty = autoAssessmentFill(goiY, {iotaMorphology:'', morphology:'', notes:''});

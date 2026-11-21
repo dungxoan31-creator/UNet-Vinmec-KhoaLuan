@@ -195,7 +195,10 @@ async def segment_image_v1(
         img_rec = db.query(ImageModel).filter(ImageModel.id == image_id).first()
         if not img_rec or not os.path.exists(img_rec.raw_path):
             raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ảnh y tế.")
-        if not image_id.startswith("sample_"):
+        if image_id.startswith("sample_"):
+            if img_rec.study_id:
+                yeu_cau_truy_cap_doc_ca_benh(db, current_user, db.get(StudyModel, img_rec.study_id))
+        else:
             if not img_rec.study_id:
                 raise HTTPException(status_code=409, detail="Ảnh chưa thuộc một ca khám có thể chỉnh sửa.")
             yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(

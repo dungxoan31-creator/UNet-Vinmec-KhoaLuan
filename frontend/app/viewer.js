@@ -3,8 +3,8 @@ import { organizeAssessment } from "./assessment-layout.js";
 import { classificationText, classificationNote, autoAssessmentFill } from "./image-classification.js";
 import { logout } from "./auth.js";
 import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
-import { moCaBenh } from "./cases.js";
-import { danhSachNhanTrangThai } from "./i18n.js";
+import { bindExamActions, caseActions, hasCaseWriteAccess, isReportFinal, moCaBenh, renderCaseDetail } from "./cases.js";
+import { renderExamIntake } from "./intake.js?v=20261121-intake";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 import { protectedImage, request, taiLenTep } from "./api.js";
 import { letterbox, screenToModel, encode, decode } from "./coordinates.js";
@@ -31,12 +31,10 @@ import { applyCalibrationAck, calibrationConflict, manualCaliperLength as measur
 import { HangDoiPhepDoMoiNhat } from "./latest-measurement-queue.js";
 import { bindResearchCandidate, researchCandidateMarkup } from "./research-candidate.js";
 import { rangBuocBanXemXetVung } from "./region-review.js";
-import { loadUncertaintyMap } from "./uncertainty-map.js";
 import { getReportShortcutHash, getOradsShortcutValue, isAutoZoomShortcut, isUndoShortcut } from "./viewer-shortcuts.js";
 import { expandDraftPhrase } from "./draft-phrases.js";
 import { reviewWarnings, consistencyKey } from "./review-content.js";
 let active = null;
-const EXAMINED_CASE_STATUSES = new Set(["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"]);
 const ORADS1_OPTION_LABEL =
   "O-RADS 1 - Không có tổn thương hoặc nang sinh lý do bác sĩ xác định (tiền mãn kinh: nang noãn/nang đơn giản ≤ 30 mm; hoàng thể ≤ 30 mm)";
 const ORADS0_OPTION_LABEL =
@@ -59,20 +57,22 @@ export function savedFollicleBundlePath(image) {
 }
 export function follicleCountDisplay(follicles, calibrated = false) {
   const failed = follicles?.analysis_status === "FAILED";
-  const available = (!follicles?.analysis_status || follicles.analysis_status === "SUCCEEDED") &&
+  const valid = (!follicles?.analysis_status || follicles.analysis_status === "SUCCEEDED") &&
     Number.isInteger(follicles?.count) && follicles.count >= 0;
-  const confirmed = follicles?.region_semantics === "CONFIRMED";
-  const status = confirmed ? "Bác sĩ đã xác nhận" : "AI · UNCONFIRMED · chờ bác sĩ xác nhận";
-  const unit = confirmed ? "nang" : "vùng ứng viên";
+  const available = valid && follicles.region_semantics === "CONFIRMED";
+  const unavailable = failed ? "Phân tích nang thất bại" : valid
+    ? "Tạm dừng số đếm tự động. Bác sĩ có thể rà soát ảnh và mask."
+    : "Chưa có kết quả đếm nang đã xác nhận";
   const count = available ? String(follicles.count) : "—";
-  const inRange = available && calibrated && Number.isInteger(follicles?.count_in_range) && follicles.count_in_range >= 0
+  const inRange = available && calibrated && Number.isInteger(follicles.count_in_range) &&
+    follicles.count_in_range >= 0 && follicles.count_in_range <= follicles.count
     ? String(follicles.count_in_range) : "—";
   return {
     available, count, inRange,
-    total: available ? `${count} ${unit} · ${status}` : failed ? "Phân tích nang thất bại" : "Chưa có kết quả phân tích nang",
-    range: inRange !== "—" ? `${inRange} ${unit} · ${status}` : calibrated ? "Chưa có kết quả" : "Chưa hiệu chuẩn mm",
-    empty: available ? (follicles.count === 0 ? "Không có vùng ứng viên trên mask" : "Chưa có chi tiết từng vùng")
-      : failed ? "Phân tích nang thất bại; cần bác sĩ rà soát" : "Chưa có kết quả phân tích nang",
+    total: available ? `${count} nang · Bác sĩ đã xác nhận` : unavailable,
+    range: inRange !== "—" ? `${inRange} nang · Bác sĩ đã xác nhận`
+      : !available || calibrated ? "Chưa có kết quả đã xác nhận" : "Chưa hiệu chuẩn mm",
+    empty: available ? (follicles.count === 0 ? "Số nang đã xác nhận: 0" : "Chưa có chi tiết từng nang") : unavailable,
   };
 }
 export function groundTruthSnapshotMatches(caseState, image, snapshot, dirty) {
@@ -86,6 +86,15 @@ export function groundTruthSnapshotMatches(caseState, image, snapshot, dirty) {
   } catch {
     return false;
   }
+}
+
+function savedFollicleMarks(image) {
+  const review = image?.review;
+  const saved = review?.follicle_review ?? review?.hitl_feedback?.follicle_review;
+  if (review?.review_status !== "COMPLETED" || review.disposition === "EXCLUDED" || image.disposition === "EXCLUDED" ||
+      !saved?.confirmed || !image.confirmFollicles ||
+      JSON.stringify(saved.marks) !== JSON.stringify(image.manualFollicles)) return null;
+  return saved;
 }
 // Official ground truth: only the assigned doctor, only for the saved, finalized, unedited mask.
 function groundTruthMarkup(anh) {
@@ -130,13 +139,12 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       toast("Phát hiện bản nháp mask cũ không ghi nhận người tạo; hệ thống không khôi phục để tránh dùng nhầm. Dữ liệu cũ vẫn được giữ trên thiết bị.", true);
     }
     const recordUiEvent = (...args) => { theoDoiSuKienGiaoDien(...args); };
-    const canOperateCase = !readonly && hasRole("DOCTOR") &&
-      (c.assignee_id === state.user?.id || hasRole("ADMIN"));
-    readonly =
-      readonly ||
-      !hasRole("DOCTOR") ||
-      (c.assignee_id !== state.user?.id && !hasRole("ADMIN")) ||
-      EXAMINED_CASE_STATUSES.has(c.status);
+    if (!c.images.length) {
+      if (!readonly && hasCaseWriteAccess(c) && c.exam_status === "IN_PROGRESS" && !isReportFinal(c))
+        return renderExamIntake(root, c);
+      return renderCaseDetail(root, c.study_id);
+    }
+    readonly = readonly || !hasCaseWriteAccess(c) || c.exam_status !== "IN_PROGRESS" || isReportFinal(c);
     readonly = readonly || state.draftConflict?.caseId === c.study_id;
     let lease = null;
     if (!readonly) {
@@ -229,7 +237,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <strong class="case-code">${ esc(c.visit_no || "Chưa cấp")}</strong>
           <span class="muted small case-pid">${esc(nhanBanGhiBenhNhan(c))}</span>
         </div>
-        ${ badge(c.status)}
+        ${ badge(c.exam_status)}
       </div>
       <div class="side-switch" role="group" aria-label="Buồng trứng đang xem">
         ${ button("Trái (T)", "side-L", "small primary")}
@@ -243,9 +251,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         <span id="imageStatusBadge" class="badge small" style="margin-left:6px; font-size:11px; vertical-align:middle; display:none;"></span>
       </div>
       <div class="viewer-head-actions actions">
+        ${caseActions(c, { inViewer: true })}
         ${ button("Lưu rồi in", "quick-print", "small primary viewer-quick-print-action", "print")}
         ${ button("Xem phiếu", "report", "small quiet viewer-report-action")}
-        ${ button("Khám xong", "lock-case", "small quiet viewer-lock-action", "lock")}
         ${ button("?", "shortcuts-help", "small quiet viewer-help-action")}
         <div class="viewer-save-action">
           ${ button("Lưu bản nháp", "save-draft", "quiet")}
@@ -291,8 +299,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 <div><small>d₁</small><strong id="d1">—</strong></div>
                 <div><small>d₂</small><strong id="d2">—</strong></div>
                 <div><small>Diện tích</small><strong id="area">—</strong></div>
-                <div title="Số vùng ứng viên trên mask, chờ bác sĩ xác nhận là nang"><small>Vùng ứng viên</small><strong id="follicleCount" style="color:#ffd166;">—</strong></div>
-                <div title="Số nang 2.0 - 9.0 mm trên lát cắt này (FNPS, cần hiệu chuẩn mm). PCOM ≠ PCOS."><small>2–9 mm</small><strong id="follicleInRange" style="color:#00f0ff;">—</strong></div>
+                <div><small>Nang đã xác nhận</small><strong id="follicleCount" style="color:#ffd166;">—</strong></div>
+                <div><small>Nang 2–9 mm</small><strong id="follicleInRange" style="color:#00f0ff;">—</strong></div>
               </div>
               <div class="calibration-controls">
                 <span class="badge" id="calibrationBadge" style="display:none"></span>
@@ -305,7 +313,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <div class="layer-controls" role="group" aria-label="Chế độ xem ảnh">
             ${ ["Gốc", "Mask", "Lớp phủ"].map((nhan, index) => button(nhan, "layer-" + index, "small")).join("")}
             <button type="button" class="btn small" data-action="overlay-visibility" aria-label="Hiện/ẩn lớp phủ AI" aria-pressed="false" title="Hiện hoặc ẩn lớp phủ AI">Lớp phủ AI</button>
-            <button type="button" class="btn small primary" data-action="follicle-visibility" id="btnToggleFollicles" aria-pressed="true" title="Hiện hoặc ẩn đánh số từng nang noãn trên ảnh">Nang noãn (FNPS)</button>
+            <button type="button" class="btn small primary" data-action="follicle-visibility" id="btnToggleFollicles" aria-pressed="true" hidden>Dấu nang của bác sĩ</button>
             <button type="button" class="btn small" data-action="rerun-ai-model" id="btnRerunAI" title="Chạy suy luận lại bằng mô hình và thiết lập tiền xử lý đã chọn">Chạy lại AI</button>
           </div>
           <details class="view-more">
@@ -353,7 +361,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
               <span>${lease && !lease.editable ? esc(lease.label) : "Mất kết nối hoặc quyền chỉnh sửa đã hết hạn."} Bản nháp được lưu trên thiết bị nếu trình duyệt cho phép. Tải lại sẽ thử cấp lease; bản nháp chỉ khôi phục tự động khi revision chưa đổi.</span>
               ${button("Tải lại ca và thử tiếp", "lease-reload", "small")}
             </div>
-            ${ c.status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
+            ${ c.report_status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
             ${ lease && lease.label ? '<div class="banner info small">' + esc(lease.label) + "</div>" : ""}
             ${ c.reason ? '<div class="banner warning small">Yêu cầu sửa: ' + esc(c.reason) + "</div>" : ""}
             ${ state.draftConflict ? '<div class="banner warning small">Bản nháp cục bộ xung đột (gồm mask nếu có). Đang hiển thị bản máy chủ; chỉnh sửa bị khóa cho đến khi chọn xử lý.' + button("Tải bản nháp cục bộ xung đột", "download-conflict", "small") + button("Dùng bản máy chủ, lưu bản sao cục bộ", "keep-server", "small") + "</div>" : ""}
@@ -414,14 +422,17 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
               <p id="modelHash" class="mono"></p>
           </details>
           <details id="folliclePanel">
-            <summary>Phân tích nang noãn (FNPS Proxy)</summary>
+            <summary>Đếm nang noãn</summary>
             <div class="follicle-panel-content" style="padding:6px 0;font-size:12px;">
+              <button type="button" class="btn small" id="addFollicleMark">Đánh dấu nang</button>
+              <label><input type="checkbox" id="confirmFollicleMarks"> Xác nhận danh sách nang trên lát cắt này</label>
+              <p class="muted" id="follicleEditStatus" role="status"></p>
               <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <span>Tổng số nang (FNPS, lát cắt này):</span>
+                <span>Số nang trên lát cắt:</span>
                 <strong id="folliclePanelTotal">—</strong>
               </div>
               <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <span>Nang 2–9 mm (FNPS):</span>
+                <span>Nang 2–9 mm:</span>
                 <strong id="folliclePanelRange">—</strong>
               </div>
               <div id="follicleListWrap" style="max-height:130px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;margin-top:6px;background:rgba(0,0,0,0.15);">
@@ -431,15 +442,16 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                       <th style="padding:2px 4px;">#</th>
                       <th style="padding:2px 4px;">Đường kính</th>
                       <th style="padding:2px 4px;">2–9 mm</th>
+                      <th></th>
                     </tr>
                   </thead>
                   <tbody id="follicleTableBody">
-                    <tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">Chưa có dữ liệu nang</td></tr>
+                    <tr><td colspan="4" style="text-align:center;color:#888;padding:4px;">Chưa có dữ liệu nang</td></tr>
                   </tbody>
                 </table>
               </div>
               <p class="muted small" style="margin-top:6px;font-size:11px;line-height:1.35;">
-                <em>Lưu ý lâm sàng:</em> Số đo dựa trên lát cắt 2D (FNPS proxy). Tiêu chuẩn PCOM (FNPO ≥20 nang) dựa trên toàn bộ buồng trứng qua nhiều lát cắt, không cộng từ một ảnh. PCOM (hình thái siêu âm) ≠ PCOS (hội chứng, cần thêm tiêu chuẩn lâm sàng/xét nghiệm theo Rotterdam/ESHRE 2023).
+                Số nang trên một lát cắt chỉ mô tả lát cắt đó. Đánh giá PCOM và PCOS cần dữ liệu phù hợp và xác nhận của bác sĩ.
               </p>
             </div>
           </details>
@@ -503,6 +515,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       ctx = canvas.getContext("2d"),
       second = $("#secondViewport"),
       secondCtx = second.getContext("2d");
+    const canSign = () => workflowEnabled && hasCaseWriteAccess(c) &&
+      c.exam_status === "COMPLETED" && c.report_status === "REVIEWED" &&
+      !state.busy && !state.dirty && canReviewFullCase();
     const canReviewFullCase = () =>
       c.images.length > 0 &&
       c.images.every((item) => item.seen) &&
@@ -529,30 +544,17 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       polygon = [],
       pendingCaliper = null,
       caliperPreviewPoint = null,
+      editingFollicleIndex = null,
       toolBeforeCalibration = "brush",
       ovaryVolumeD3Id = null,
       serial = 0,
       timer = null,
       frame = 0;
-    let uncertainty = null,
-      showUncertainty = false;
     const presetLabel = document.createElement("label");
     presetLabel.className = "range-row";
     presetLabel.innerHTML =
       'Hiển thị <select id="displayPreset" aria-label="Thiết lập sáng và tương phản"><option value="normal">Mặc định</option><option value="dim">Ít chói</option><option value="contrast">Tăng tương phản</option></select>';
     $("#viewerAdjustmentsPopover").prepend(presetLabel);
-    const uncertaintyLabel = document.createElement("label");
-    uncertaintyLabel.className = "field small";
-    uncertaintyLabel.hidden = true;
-    uncertaintyLabel.innerHTML =
-      '<span><input id="uncertaintyToggle" type="checkbox" disabled> Xem độ bất định của AI</span><small id="uncertaintyInfo" hidden>Độ bất định của mô hình không phải xác suất ác tính.</small>';
-    const targetAnalysis = $("#aiAnalysis") || $("#clinicalPanel") || root;
-    const footerRow = targetAnalysis.querySelector(".clinical-footer-row");
-    if (footerRow) {
-      targetAnalysis.insertBefore(uncertaintyLabel, footerRow);
-    } else {
-      targetAnalysis.append(uncertaintyLabel);
-    }
     const abort = new AbortController(),
       events = { signal: abort.signal };
     const popovers = $$(
@@ -664,9 +666,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const unseen = c.images.filter(i => !i.seen).length;
       $("#saveReviewHint").textContent = unseen ? `Còn ${unseen}/${c.images.length} ảnh chưa xem` : $("[data-action=save-review]").title;
       $("[data-action=calibrate]").disabled = blocked || !state.editing?.leaseToken;
-      if ($("[data-action=lock-case]"))
-        $("[data-action=lock-case]").disabled = !canLockCase();
-      $("[data-action=sign]").disabled = blocked || !workflowEnabled || !canReviewFullCase();
+      $("[data-action=sign]").disabled = !canSign();
       $("[data-action=manual]").hidden = !editable;
       $("[data-action=no-lesion]").hidden = !editable;
       $("[data-action=manual]").disabled = blocked;
@@ -679,11 +679,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       !readonly &&
       state.editing?.caseId === c.study_id &&
       state.editing.allowed &&
-      !EXAMINED_CASE_STATUSES.has(c.status);
-    const canLockCase = () =>
-      canOperateCase && !disposed && !state.busy && !state.dirty && !selecting &&
-      state.draftConflict?.caseId !== c.study_id &&
-      EXAMINED_CASE_STATUSES.has(c.status) && c.status !== "LOCKED";
+      c.exam_status === "IN_PROGRESS" && !isReportFinal(c);
     function renderClassification() {
       const result = anh?.prediction?.ai_diagnosis;
       $("#imageClassification").textContent = result ? classificationText(result) : 'Chưa có kết quả phân tích AI';
@@ -700,7 +696,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         notes.dispatchEvent(new Event("input", { bubbles: true }));
         toast("Đã thêm gợi ý AI chưa xác nhận vào ghi chú.");
       };
-      const goiY = anh?.prediction?.auto_assessment;
+      const savedSuggestion = anh?.prediction?.auto_assessment;
+      const goiY = savedSuggestion?.label === "normal_ovary" || result?.suggested_label === "normal_ovary"
+        ? null : savedSuggestion;
       const autoApply = $("#btnApplyAutoAssessment");
       autoApply.hidden = !goiY;
       autoApply.classList.toggle("danger", Boolean(goiY?.critical_alert));
@@ -733,9 +731,23 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         button.disabled = !anh || selecting || state.busy || (!canEditCanvas() && !viewOnlyTool);
       });
     };
+    bindExamActions(root, c, () => {
+      if (!disposed && state.case === c) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }, {
+      headers: lease?.editable ? {
+        "X-Case-Lease-Token": lease.leaseToken(),
+        "X-Case-Page-Instance-Id": lease.pageInstanceId,
+      } : undefined,
+      beforeComplete: () => {
+        if (!state.busy && !state.dirty) return true;
+        toast("Lưu thay đổi đang chỉnh sửa trước khi hoàn tất khám.", true);
+        return false;
+      },
+    });
     const addImageButton = $("[data-action=add-viewer-image]");
     addImageButton.title = "Tải ảnh khác";
-    const canAddImage = () => state.case === c && canEditCanvas();
+    const canAddImage = () => state.case === c && canEditCanvas() &&
+      c.images.filter(image => !c.images.some(other => other.replaces_image_id === image.image_id)).length < 2;
     let closeAddImageDialog;
     const updateImagePicker = () => {
       const picker = $("#viewerImageSelect");
@@ -773,7 +785,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       syncToolButtons();
       syncImageSelectionControls();
     }, events);
-    window.addEventListener("ova:review-draft-state-changed", syncDraftNotice, events);
+    window.addEventListener("ova:review-draft-state-changed", () => {
+      syncDraftNotice();
+      if (anh) displayMeasurements(anh.measurements);
+      schedule();
+    }, events);
     const canEditRegion = () =>
       hasRole("DOCTOR") &&
       !disposed &&
@@ -886,17 +902,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           context.drawImage(regionHighlightCanvas, 0, 0);
           context.restore();
         }
-        if (
-          !peek &&
-          !isSecond &&
-          layer === 2 &&
-          showUncertainty &&
-          uncertainty
-        ) {
-          context.globalAlpha = 0.35;
-          context.drawImage(uncertainty, 0, 0, 512, 512);
-          context.globalAlpha = 1;
-        }
         const danhSachPhepDo = anh?.measurements;
         const measuredLesion =
           danhSachPhepDo?.lesions?.[0] || danhSachPhepDo?.filtered_components?.[0];
@@ -958,16 +963,16 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           }
           context.restore();
         }
-        const danhSachNangNoan = anh?.measurements?.follicles;
-        const follicleItems = Array.isArray(danhSachNangNoan?.items) ? danhSachNangNoan.items : [];
-        if (!peek && !isSecond && layer === 2 && showFollicles && follicleItems.length > 0) {
+        const follicleItems = anh?.manualFollicles || [];
+        if (!peek && !isSecond && showFollicles && follicleItems.length > 0) {
           context.save();
           context.lineCap = "round";
           context.lineJoin = "round";
-          for (const item of follicleItems) {
-            const center = item.viewer_center || item.center;
-            const radius = item.viewer_radius || (item.diameter_px ? item.diameter_px / 2 : 10);
-            if (!Array.isArray(center) || center.length < 2 || !Number.isFinite(center[0]) || !Number.isFinite(center[1])) continue;
+          for (const [index, item] of follicleItems.entries()) {
+            const [width, height] = anh.dimensions || [512, 512];
+            const [a, b] = item.points.map(([x, y]) => [box.left + x * box.width / width, box.top + y * box.height / height]);
+            const center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            const radius = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
             const cx = center[0];
             const cy = center[1];
             const r = Math.max(radius, 4 / view.scale);
@@ -978,7 +983,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             context.strokeStyle = "#101820";
             context.lineWidth = 3.5 / view.scale;
             context.stroke();
-            context.strokeStyle = item.in_pcos_range ? "#00f0ff" : "#ffd166";
+            context.strokeStyle = "#ffd166";
             context.lineWidth = 1.8 / view.scale;
             context.stroke();
 
@@ -988,7 +993,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             context.arc(cx, cy, badgeRadius, 0, Math.PI * 2);
             context.fillStyle = "rgba(16, 24, 32, 0.85)";
             context.fill();
-            context.strokeStyle = item.in_pcos_range ? "#00f0ff" : "#ffd166";
+            context.strokeStyle = "#ffd166";
             context.lineWidth = 1.2 / view.scale;
             context.stroke();
 
@@ -997,7 +1002,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             context.textAlign = "center";
             context.textBaseline = "middle";
             context.fillStyle = "#ffffff";
-            context.fillText(String(item.id), cx, cy + 0.5 / view.scale);
+            context.fillText(String(index + 1), cx, cy + 0.5 / view.scale);
           }
           context.restore();
         }
@@ -1310,6 +1315,44 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       host.innerHTML = html;
       if (wasOpen && host.querySelector("details")) host.querySelector("details").open = true;
     };
+    let fillingMeasurementDesc = false;
+    const fillMeasurementDesc = (silent = false) => {
+      const m = anh?.measurements;
+      const morphology = $("#morphology");
+      if (!morphology) return false;
+      if (!anh || !m || m._pending) {
+        if (!silent) toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
+        return false;
+      }
+      if (!(m.total_area_px > 0)) {
+        if (!silent) toast("Chưa có số đo AI cho mask hiện tại.", true);
+        return false;
+      }
+      if (!canEditCanvas() || state.busy || morphology.disabled) {
+        if (!silent) toast("Không có quyền sửa mô tả ở trạng thái này.", true);
+        return false;
+      }
+      if (morphology.value.trim()) {
+        if (!silent) toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
+        return false;
+      }
+      if (fillingMeasurementDesc) return false;
+      fillingMeasurementDesc = true;
+      try {
+        const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
+        const regions = anh.mask ? components(anh.mask).length : 0;
+        const n = (value, digits) => Number(value).toFixed(digits);
+        morphology.value = (m.calibrated && m.max_diameter_mm != null
+          ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
+          : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
+          (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
+        anh.morphologyDesc = morphology.value;
+        morphology.dispatchEvent(new Event("input"));
+        return true;
+      } finally {
+        fillingMeasurementDesc = false;
+      }
+    };
     const displayMeasurements = (m) => {
       if (!m) return;
       const physical = m.calibrated === true;
@@ -1337,8 +1380,20 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
       $("#measureValues").classList.toggle("pixel", !physical);
       updateImageStatusBadge();
-      const fol = m.follicles;
-      const follicleDisplay = follicleCountDisplay(fol, physical);
+      const marks = anh.manualFollicles ?? [];
+      const saved = savedFollicleMarks(anh);
+      const spacing = saved?.pixel_spacing_mm;
+      const calibratedFollicles = Number.isFinite(spacing) && spacing > 0;
+      const diameters = marks.map(({points: [a, b]}) => Math.hypot(b[0] - a[0], b[1] - a[1]));
+      const inRange = (px) => calibratedFollicles && px * spacing >= 2 && px * spacing <= 9;
+      const follicleDisplay = follicleCountDisplay(saved ? {
+        region_semantics: "CONFIRMED", count: marks.length, count_in_range: diameters.filter(inRange).length,
+      } : m.follicles?.analysis_status === "FAILED" ? m.follicles
+        : m.follicles ? { count: 0 } : null, calibratedFollicles);
+      $("#btnToggleFollicles").hidden = marks.length === 0;
+      $("#confirmFollicleMarks").checked = anh.confirmFollicles === true;
+      $("#follicleEditStatus").textContent = !saved && Array.isArray(anh.manualFollicles)
+        ? "Hoàn tất rà soát để lưu xác nhận số nang." : "";
       const fCountEl = $("#follicleCount");
       const fRangeEl = $("#follicleInRange");
       if (fCountEl) {
@@ -1357,22 +1412,22 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
 
       const fTbody = $("#follicleTableBody");
       if (fTbody) {
-        const items = follicleDisplay.available && Array.isArray(fol?.items) ? fol.items : [];
-        if (items.length === 0) {
-          const emptyText = follicleDisplay.available && fol.count > 0 ? "Chưa có chi tiết từng nang" : follicleDisplay.empty;
-          fTbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#888;padding:4px;">${esc(emptyText)}</td></tr>`;
+        if (marks.length === 0) {
+          fTbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#888;padding:4px;">${esc(follicleDisplay.empty)}</td></tr>`;
         } else {
-          fTbody.innerHTML = items.map((item) => {
-            const diam = item.diameter_mm != null ? `${item.diameter_mm.toFixed(1)} mm` : `${item.diameter_px.toFixed(0)} px`;
-            const badge = item.in_pcos_range ? '<span style="color:#00f0ff;font-weight:bold;">Đạt</span>' : '<span style="color:#888;">—</span>';
+          fTbody.innerHTML = diameters.map((px, index) => {
+            const diam = calibratedFollicles ? `${(px * spacing).toFixed(1)} mm` : `${px.toFixed(0)} px`;
             return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-              <td style="padding:2px 4px;font-weight:bold;color:#ffd166;">Nang ${item.id}</td>
+              <td style="padding:2px 4px;font-weight:bold;color:#ffd166;">Nang ${index + 1}</td>
               <td style="padding:2px 4px;">${diam}</td>
-              <td style="padding:2px 4px;">${badge}</td>
+              <td style="padding:2px 4px;">${inRange(px) ? "Có" : "—"}</td>
+              <td><button type="button" class="btn small" data-follicle-edit="${index}">Đặt lại</button>
+                <button type="button" class="btn small" data-follicle-delete="${index}">Xóa</button></td>
             </tr>`;
           }).join("");
         }
       }
+      syncToolButtons();
       const calBadge = $("#calibrationBadge");
       if (calBadge) {
         calBadge.textContent = manual.length
@@ -1394,6 +1449,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       updateAccessibleImageSummary(m);
       updateViewerWarnings();
       renderOvaryVolume();
+      fillMeasurementDesc(true);
     };
     const calibratedCaliperMm = (item, nhan) => {
       const caliper = item.manualCalipers?.find((value) => value.label === nhan);
@@ -1636,7 +1692,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
       anh.seen = true;
       $("[data-action=sign]").disabled =
-        readonly || !workflowEnabled || !canReviewFullCase();
+        !canSign();
       $("[data-action=save-review]").disabled =
         readonly || state.busy || !c.images.every((i) => i.seen);
 
@@ -1697,14 +1753,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           : "Chưa đồng bộ – bản nháp trên thiết bị"
         : "Chưa lưu rà soát";
       anh.userEdited = true;
-      if (["SIGNED_PRELIM", "REVIEWED", "APPROVED"].includes(c.status)) {
-        c.status = "PENDING_RECONFIRMATION";
-        const caseBadge = $(".viewer-id .badge");
-        if (caseBadge) {
-          caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-          caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
-        }
-      }
+      if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
       updateImageStatusBadge();
       lichSu();
       if (refreshMeasurements) measure();
@@ -1841,6 +1890,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       polygon = [];
       pendingCaliper = null;
       caliperPreviewPoint = null;
+      editingFollicleIndex = null;
+      if (tool === "caliper-follicle") tool = "pan";
       let bitmap;
       let decodedSourceUrl = null;
       let sourceIsModel = item.sourceIsModel;
@@ -1928,11 +1979,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           outlineCtx.clearRect(0, 0, 512, 512);
           regionHighlightCtx.clearRect(0, 0, 512, 512);
           $("#secondPane").hidden = true;
-          uncertainty?.close();
-          uncertainty = null;
-          showUncertainty = false;
-          $("#uncertaintyToggle").checked = false;
-          $("#uncertaintyToggle").disabled = true;
           $("#sideLabel").textContent = "Ảnh chưa hiển thị";
           $("#viewerImageSummary").textContent = "Không hiển thị được ảnh. Chọn lại ảnh để thử.";
           const imageSelect = $("#viewerImageSelect");
@@ -1951,33 +1997,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         bitmap.close();
         if (decodedSourceUrl) URL.revokeObjectURL(decodedSourceUrl);
       }
-      uncertainty?.close();
-      uncertainty = null;
-      showUncertainty = false;
-      $("#uncertaintyToggle").checked = false;
-      $("#uncertaintyToggle").disabled = true;
-      uncertaintyLabel.hidden = true;
-      $("#uncertaintyInfo").textContent =
-        "Chưa có bản đồ entropy; lớp phủ mặc định tắt và không ảnh hưởng mask.";
-      if (anh.prediction?.uncertainty_map_base64) {
-        const map = await loadUncertaintyMap(
-          anh.prediction.uncertainty_map_base64,
-          window,
-        );
-        if (version !== selectionSerial || disposed) {
-          map?.close();
-          return;
-        }
-        if (map) {
-          uncertainty = map;
-          $("#uncertaintyToggle").disabled = false;
-          uncertaintyLabel.hidden = false;
-          $("#uncertaintyInfo").textContent =
-            "Bản đồ entropy biểu thị độ bất định của mô hình AI; khác với xác suất chẩn đoán.";
-        } else
-          $("#uncertaintyInfo").textContent =
-            "Bản đồ 512×512 đang tải lại; mask gốc được giữ nguyên.";
-      }
       anh.mask ??= new Uint8Array(262144);
       anh.aiMask ??= anh.mask.slice();
       $("#sideLabel").textContent =
@@ -1991,6 +2010,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("#morphology").value = anh.morphologyDesc || "";
       if ($("#iotaMorphology")) $("#iotaMorphology").value = anh.morphology || "";
       if ($("#oradsScore")) $("#oradsScore").value = anh.orads || "";
+      fillMeasurementDesc(true);
       selecting = false;
       selectionActive = false;
       if (imageSelect) imageSelect.disabled = state.busy;
@@ -2001,7 +2021,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       for (const s of ["L", "R"])
         $(`[data-action=side-${s}]`).classList.toggle("primary", s === side);
       $("[data-action=sign]").disabled =
-        !canEditCanvas() || state.busy || !workflowEnabled || !canReviewFullCase();
+        !canSign();
       $("[data-action=save-review]").disabled =
         readonly || state.busy || !c.images.every((i) => i.seen);
       syncContentWarning();
@@ -2076,8 +2096,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           openCalibrationModal(pixels.toFixed(2));
           return;
         }
-        if (tool === "caliper-d1" || tool === "caliper-d2") {
-          const nhan = tool === "caliper-d1" ? "D1" : "D2";
+        if (tool === "caliper-d1" || tool === "caliper-d2" || tool === "caliper-follicle") {
+          const nhan = tool === "caliper-follicle" ? "nang" : tool === "caliper-d1" ? "D1" : "D2";
           if (!pendingCaliper || pendingCaliper.label !== nhan) {
             pendingCaliper = { label: nhan, point: p };
             caliperPreviewPoint = null;
@@ -2091,7 +2111,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             (point.x - box.left) * chieuRong / box.width,
             (point.y - box.top) * chieuCao / box.height,
           ];
-      const points = [toSource(pendingCaliper.point), toSource(p)];
+          const points = [toSource(pendingCaliper.point), toSource(p)];
           pendingCaliper = null;
           caliperPreviewPoint = null;
           if (points.some(([x, y]) => x < 0 || y < 0 || x >= chieuRong || y >= chieuCao)) {
@@ -2104,6 +2124,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             schedule();
             return;
           }
+          if (tool === "caliper-follicle") {
+            const marks = [...(anh.manualFollicles ?? [])];
+            marks[editingFollicleIndex ?? marks.length] = { points, coordinate_space: "decoded-source-image" };
+            anh.manualFollicles = marks;
+            anh.confirmFollicles = false;
+            void act("pan");
+            saveFollicleEdit();
+            return;
+          }
           if (activeRegionContext) {
             saveSelectedRegionCaliper(nhan, points);
             schedule();
@@ -2112,14 +2141,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           anh.manualCalipers = (anh.manualCalipers || []).filter((caliper) => caliper.label !== nhan);
           anh.manualCalipers.push({ label: nhan, points });
           anh.userEdited = true;
-          if (["SIGNED_PRELIM", "REVIEWED", "APPROVED"].includes(c.status)) {
-            c.status = "PENDING_RECONFIRMATION";
-            const caseBadge = $(".viewer-id .badge");
-            if (caseBadge) {
-              caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-              caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
-            }
-          }
+          if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
           state.dirty = true;
           saveDraft();
           saveMaskDraft(c, anh);
@@ -2253,10 +2275,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     );
     const act = async (action) => {
       if (selecting || state.busy) return;
-      if (['brush', 'erase', 'polygon', 'caliper-d1', 'caliper-d2'].includes(action) &&
+      if (['brush', 'erase', 'polygon', 'caliper-d1', 'caliper-d2', 'caliper-follicle'].includes(action) &&
           !canEditCanvas()) return;
       recordUiEvent(c.study_id, "tool_select", { tool: action });
-      if (["brush", "erase", "polygon", "pan", "caliper-d1", "caliper-d2"].includes(action)) {
+      if (["brush", "erase", "polygon", "pan", "caliper-d1", "caliper-d2", "caliper-follicle"].includes(action)) {
         tool = action;
         pendingCaliper = null;
         $$("[data-tool]").forEach(
@@ -2539,12 +2561,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       opacity = Number(e.target.value) / 100;
       schedule();
     };
-    $("#uncertaintyToggle").onchange = (e) => {
-      showUncertainty = e.target.checked;
-      $('#uncertaintyInfo').hidden = !showUncertainty;
-      $('#uncertaintyInfo').textContent = 'Độ bất định của mô hình không phải xác suất ác tính.';
-      schedule();
-    };
     $("#displayPreset").onchange = (e) => {
       const values = {
         normal: [100, 100],
@@ -2763,22 +2779,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         changed({ refreshMeasurements: id !== "notes" });
       };
     // Fills only numbers the server measured; never a diagnosis, and never overwrites doctor text.
-    $("#btnFillMeasurementDesc").onclick = () => {
-      const m = anh?.measurements;
-      const morphology = $("#morphology");
-      if (!anh || !m || m._pending) return toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
-      if (!(m.total_area_px > 0)) return toast("Chưa có số đo AI cho mask hiện tại.", true);
-      if (!canEditCanvas() || state.busy || morphology.disabled) return toast("Không có quyền sửa mô tả ở trạng thái này.", true);
-      if (morphology.value.trim()) return toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
-      const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
-      const regions = anh.mask ? components(anh.mask).length : 0;
-      const n = (value, digits) => Number(value).toFixed(digits);
-      morphology.value = (m.calibrated && m.max_diameter_mm != null
-        ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
-        : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
-        (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
-      morphology.dispatchEvent(new Event("input"));
-    };
+    if ($("#btnFillMeasurementDesc")) {
+      $("#btnFillMeasurementDesc").onclick = () => {
+        fillMeasurementDesc(false);
+      };
+    }
     if ($("#iotaMorphology")) {
       const handleIota = (e) => {
         if (state.busy || !canEditCanvas() || selecting || !anh) {
@@ -2888,6 +2893,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("#excludeReviewImage").onchange = (event) => {
       anh.disposition = event.target.checked ? "EXCLUDED" : "INCLUDED";
       state.dirty = true; saveDraft(); syncClinicalInputs();
+      displayMeasurements(anh.measurements);
     };
     $("#reviewExclusionReason").oninput = (event) => {
       anh.exclusionReason = event.target.value;
@@ -2916,9 +2922,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       contour = false;
       opacity = 0.4;
       $("#opacity").value = "40";
-      showUncertainty = false;
-      $("#uncertaintyToggle").checked = false;
-      $("#uncertaintyInfo").hidden = true;
       highlightedRegionIndex = null;
       showFollicles = false;
       follicleVisibilityButton?.setAttribute("aria-pressed", "false");
@@ -2954,11 +2957,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("[data-action=save-review]").onclick = async () => {
       const savedCase = state.case;
       if (!savedCase || state.busy) return;
-      if (savedCase.status === "REVIEWED" && !state.dirty) {
-        window.dispatchEvent(new CustomEvent("ova:next-case", { detail: 1 }));
-        return;
-      }
-      const startingRevision = savedCase.review_revision ?? 0;
+      if (savedCase.report_status === "REVIEWED" && !state.dirty) return;
       const saveStatus = $('#assessmentSaveStatus');
       saveStatus.dataset.saving = 'true'; saveStatus.dataset.error = '';
       saveStatus.textContent = 'Đang lưu';
@@ -2973,14 +2972,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         saveStatus.dataset.saving = 'false';
         root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
       }
-      if (
-        state.case === savedCase &&
-        savedCase.status === "REVIEWED" &&
-        (savedCase.review_revision ?? 0) > startingRevision &&
-        !state.dirty &&
-        !state.busy
-      )
-        window.dispatchEvent(new CustomEvent("ova:next-case", { detail: 1 }));
     };
     $("[data-action=shortcuts-help]").onclick = () => {
       location.hash = "#help/shortcuts";
@@ -3008,7 +2999,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const outcome = await saveReviewAndAcknowledge(lease, c);
         if (outcome?.status !== "saved" || !outcome.clean || state.case !== c ||
             state.dirty || disposed || !root.isConnected || outcome.studyId !== c.study_id) return;
-        // Printing never locks the case; only the explicit "Khám xong" action does.
+        // Printing never locks the case.
         recordUiEvent(c.study_id, "print_click");
         location.hash = "#report/" + encodeURIComponent(c.study_id) + "?print=1&revision=" + outcome.revision;
       } finally {
@@ -3017,43 +3008,51 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     };
     $("[data-action=quick-print]").disabled = !canEditCanvas();
     $("[data-action=quick-print]").onclick = triggerQuickPrint;
-    const lockButton = $("[data-action=lock-case]");
-    if (lockButton) {
-      lockButton.disabled = !canLockCase();
-      lockButton.onclick = () => {
-        if (!canLockCase()) return;
-        const unseen = c.images.find((img) => !img.seen);
-        if (unseen) {
-          toast("Cần xem đủ các ảnh hai bên trước khi bấm Khám xong.", true);
-          return;
-        }
-        modal(
-          "Khám xong",
-          '<p>Xác nhận đã khám xong ca này? Hồ sơ sẽ được khóa: sau khi khóa, toàn bộ kết quả phân đoạn, đo đạc caliper và nhận định O-RADS sẽ được niêm phong ở chế độ chỉ đọc.</p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">Xác nhận khóa</button></div>',
-          async (event, dialog) => {
-            dialog.close();
-            lockButton.disabled = true;
-            try {
-              state.busy = true;
-              await request(`/api/cases/${encodeURIComponent(c.study_id)}/lock`, { method: "POST" });
-              c.status = "LOCKED";
-              toast("Đã ghi nhận khám xong và khóa hồ sơ ca bệnh.");
-            } catch (err) {
-              lockButton.disabled = false;
-              toast(err.message || "Không thể khóa ca bệnh.", true);
-              return;
-            } finally {
-              state.busy = false;
-            }
-            if (!disposed && root.isConnected) {
-              window.dispatchEvent(new CustomEvent("ova:rerender"));
-            }
-          }
-        );
-      };
-    }
     $("[data-action=report]").onclick = () => {
       location.hash = "#report/" + encodeURIComponent(c.study_id);
+    };
+    const canEditFollicles = () => anh && canEditCanvas() && !selecting && !state.busy;
+    const saveFollicleEdit = () => {
+      anh.userEdited = true;
+      state.dirty = true;
+      if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
+      saveDraft();
+      syncDraftNotice();
+      displayMeasurements(anh.measurements);
+      schedule();
+    };
+    const startFollicleMark = (index = null) => {
+      if (!canEditFollicles()) return;
+      if (index === null && (anh.manualFollicles?.length ?? 0) >= 128)
+        return toast("Đã đạt tối đa 128 dấu nang trên ảnh.", true);
+      editingFollicleIndex = index;
+      showFollicles = true;
+      $("#btnToggleFollicles").setAttribute("aria-pressed", "true");
+      $("#btnToggleFollicles").classList.add("primary");
+      void act("caliper-follicle");
+      toast("Chọn hai đầu đường kính nang trên ảnh.");
+    };
+    $("#addFollicleMark").onclick = () => startFollicleMark();
+    $("#confirmFollicleMarks").onchange = (event) => {
+      if (!canEditFollicles() || anh.disposition === "EXCLUDED") return;
+      if (event.target.checked && !anh.manualFollicles?.length &&
+          !window.confirm("Xác nhận bác sĩ đã rà soát lát cắt này và ghi nhận 0 nang?")) {
+        event.target.checked = false;
+        return;
+      }
+      anh.manualFollicles ??= [];
+      anh.confirmFollicles = event.target.checked;
+      saveFollicleEdit();
+    };
+    $("#follicleTableBody").onclick = (event) => {
+      const button = event.target.closest("button");
+      if (!button || !canEditFollicles()) return;
+      if (button.dataset.follicleEdit !== undefined) startFollicleMark(Number(button.dataset.follicleEdit));
+      if (button.dataset.follicleDelete === undefined) return;
+      void act("pan");
+      anh.manualFollicles = anh.manualFollicles.filter((_, index) => index !== Number(button.dataset.follicleDelete));
+      anh.confirmFollicles = false;
+      saveFollicleEdit();
     };
     $("[data-action=download-follicle-masks]").onclick = async (event) => {
       const selectedImage = anh;
@@ -3070,7 +3069,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const anchor = document.createElement("a");
         anchor.href = objectUrl;
         anchor.download = "follicle_masks.zip";
+        document.body.append(anchor);
         anchor.click();
+        anchor.remove();
       } catch (error) {
         toast(error.message || "Không thể tải gói mask.", true);
       } finally {
@@ -3267,19 +3268,12 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         pendingCaliper = null;
         caliperPreviewPoint = null;
         schedule();
-      } else if (k === "backspace" && tool.startsWith("caliper")) {
+      } else if (k === "backspace" && ["caliper-d1", "caliper-d2"].includes(tool)) {
         e.preventDefault();
         const nhan = tool === "caliper-d1" ? "D1" : "D2";
         anh.manualCalipers = (anh.manualCalipers || []).filter((caliper) => caliper.label !== nhan);
         anh.userEdited = true;
-        if (["SIGNED_PRELIM", "REVIEWED", "APPROVED"].includes(c.status)) {
-          c.status = "PENDING_RECONFIRMATION";
-          const caseBadge = $(".viewer-id .badge");
-          if (caseBadge) {
-            caseBadge.className = "badge status-PENDING_RECONFIRMATION";
-            caseBadge.textContent = danhSachNhanTrangThai.PENDING_RECONFIRMATION || "Cần xác nhận lại";
-          }
-        }
+        if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
         state.dirty = true;
         saveDraft();
         saveMaskDraft(c, anh);
@@ -3423,7 +3417,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         item.source = null;
         item.sourceIsObjectUrl = false;
       }
-      uncertainty?.close();
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       active = null;

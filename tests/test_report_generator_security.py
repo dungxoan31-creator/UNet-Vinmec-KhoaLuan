@@ -3,6 +3,23 @@ import pytest
 from backend.services.report_generator import MedicalReportGenerator
 
 
+def test_pdf_measurement_rows_keep_left_right_and_calibration_separate():
+    calibrated = {"calibrated": True, "calibration_source": "MANUAL", "pixel_spacing_mm": 0.1}
+    normalized = MedicalReportGenerator()._normalize_report_data(
+        {
+            "imageMeasurements": [
+                {"laterality": "L", "measurements": {**calibrated, "max_diameter_mm": 15.0}},
+                {"laterality": "R", "measurements": {**calibrated, "max_diameter_mm": 30.0}},
+                {"laterality": "R", "measurements": {"max_diameter_mm": 99.0}},
+            ],
+        }
+    )
+    left, right, uncalibrated = normalized["imageMeasurements"]
+    assert "trái" in left and "15.0 mm" in left
+    assert "phải" in right and "30.0 mm" in right
+    assert "phải" in uncalibrated and "chờ ghi nhận" in uncalibrated and "99" not in uncalibrated
+
+
 def test_untrusted_report_text_cannot_create_pdf_link_annotations():
     bao_cao = MedicalReportGenerator().sinh_bao_cao_pdf(
         {
@@ -201,7 +218,6 @@ def test_generated_pdf_labels_draft_and_omits_unverified_signature(monkeypatch):
 
 
 def test_linux_unicode_font_is_available_for_pdf_generation(monkeypatch):
-
     import backend.services.report_generator as report_generator
 
     registered_fonts = []

@@ -80,6 +80,7 @@ def test_study():
             id=study_id,
             patient_id=None,
             facility_id="FAC-DEFAULT-TEST",
+            assignee_id="user-telemetry-test",
             status="PENDING",
             study_date="2026-10-25T14:00",
             created_at=datetime.now(UTC),

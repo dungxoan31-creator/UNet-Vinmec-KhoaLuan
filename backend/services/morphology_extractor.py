@@ -325,10 +325,8 @@ def separate_and_count_follicles_gradient(
     d_max = float(distance.max()) if distance.max() > 0 else 1.0
     dist_norm = distance / d_max
 
-    # Marker score balances distance from outer boundary with low gradient (avoiding placement on septa)
-    marker_score = dist_norm * (1.0 - 0.5 * grad_norm)
-    # Scale back to pixels so the saddle depth means the same as in the baseline counter.
-    markers_arr = _watershed_markers(marker_score * d_max, fm, min_saddle_depth_px)
+    # Seed from mask geometry so intensity speckle cannot create new regions.
+    markers_arr = _watershed_markers(distance, fm, min_saddle_depth_px)
 
     # Watershed topography: ridges along gradients (septa), basins at distance peaks
     topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)

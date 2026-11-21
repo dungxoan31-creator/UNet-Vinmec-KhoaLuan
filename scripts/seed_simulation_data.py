@@ -605,7 +605,7 @@ def seed_simulation_cohort(
         cur.execute(
             """
             INSERT INTO patients (id, anonymized_pid, source_pid_hmac, pid_hmac_key_id, pid_hmac_scope_version, facility_id, age_bucket, menopausal_status, created_at)
-            VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 menopausal_status = excluded.menopausal_status,
                 pid_hmac_key_id = excluded.pid_hmac_key_id,
@@ -795,10 +795,10 @@ def seed_simulation_cohort(
             """
             INSERT INTO studies (
                 id, is_demo, visit_no, patient_id, patient_directory_id, patient_age,
-                study_date, status, device_vendor, probe_type, ovary_side, contralateral_status,
+                study_date, status, report_status, device_vendor, probe_type, ovary_side, contralateral_status,
                 clinical_indication, review_revision, facility_id, assignee_id, created_at
             )
-            VALUES (?, 0, ?, ?, ?, ?, ?, ?, 'GE Voluson E10', 'Transvaginal RIC5-9-D', ?, ?, ?, 1, ?, ?, ?)
+            VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 'GE Voluson E10', 'Transvaginal RIC5-9-D', ?, ?, ?, 1, ?, ?, ?)
             """,
             (
                 study_id,
@@ -807,6 +807,13 @@ def seed_simulation_cohort(
                 pat["directory_id"],
                 f"{pat['age']} tuổi",
                 study_date,
+                (
+                    "COMPLETED"
+                    if status in {"REVIEWED", "APPROVED"}
+                    else "IN_PROGRESS"
+                    if status == "PARTIALLY_REVIEWED"
+                    else "WAITING"
+                ),
                 status,
                 side_mode,
                 contra_status,

@@ -14,23 +14,22 @@ test('missing and failed follicle analyses never appear as zero follicles', () =
   assert.match(follicleCountDisplay({ analysis_status: 'FAILED' }).total, /thất bại/);
 });
 
-test('successful zero and positive counts await clinician confirmation', () => {
-  for (const count of [0, 3]) {
-    const display = follicleCountDisplay({ analysis_status: 'SUCCEEDED', count, count_in_range: count }, true);
-    assert.equal(display.count, String(count));
-    assert.equal(display.inRange, String(count));
-    assert.match(display.total, /AI · UNCONFIRMED · chờ bác sĩ xác nhận/);
+test('withholds automatic candidate counts including saved and calibrated results', () => {
+  for (const count of [0, 235]) {
+    for (const region_semantics of [undefined, 'UNCONFIRMED']) {
+      const display = follicleCountDisplay({ analysis_status: 'SUCCEEDED', count, count_in_range: count, region_semantics }, true);
+      assert.equal(display.available, false);
+      assert.equal(display.count, '—');
+      assert.equal(display.inRange, '—');
+      assert.match(display.total, /Tạm dừng số đếm tự động/);
+    }
   }
-  const empty = follicleCountDisplay({ count: 0 });
-  assert.match(empty.empty, /Không có vùng ứng viên trên mask/);
-  assert.doesNotMatch(empty.empty, /Không có nang/);
-  assert.match(follicleCountDisplay({ count: 3 }).empty, /Chưa có chi tiết từng vùng/);
-  assert.match(follicleCountDisplay({ count: 3 }).total, /3 vùng ứng viên/);
 });
 
 test('range counts require calibration and explicit data; confirmation is never assumed', () => {
-  assert.equal(follicleCountDisplay({ count: 2, count_in_range: 2 }, false).inRange, '—');
-  assert.equal(follicleCountDisplay({ count: 2 }, true).inRange, '—');
-  assert.match(follicleCountDisplay({ count: 2 }).total, /UNCONFIRMED/);
-  assert.match(follicleCountDisplay({ count: 2, region_semantics: 'CONFIRMED' }).total, /Bác sĩ đã xác nhận/);
+  const confirmed = { count: 2, count_in_range: 2, region_semantics: 'CONFIRMED' };
+  assert.equal(follicleCountDisplay(confirmed, false).inRange, '—');
+  assert.equal(follicleCountDisplay({ ...confirmed, count_in_range: null }, true).inRange, '—');
+  assert.equal(follicleCountDisplay(confirmed, true).inRange, '2');
+  assert.match(follicleCountDisplay(confirmed).total, /Bác sĩ đã xác nhận/);
 });

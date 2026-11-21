@@ -522,6 +522,17 @@ tr > td > small {
   color: var(--danger);
   border-color: transparent;
 }
+.status-WAITING {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: transparent;
+}
+.status-IN_PROGRESS {
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+  border-color: transparent;
+}
+.status-COMPLETED,
 .status-APPROVED,
 .status-LOCKED {
   background: var(--success-soft);
@@ -2380,7 +2391,17 @@ body.viewer-mode > .statusbar .model-status {
 .case-results-table .case-images-col { width: 120px; }
 .case-results-table .case-status-col { width: 136px; }
 .case-results-table .case-date-col { width: 136px; }
-.case-results-table .case-action-col { width: 84px; }
+.case-results-table .case-action-col { width: 132px; }
+.case-results-table .case-row-actions {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+.case-results-table .case-row-actions .btn {
+  min-height: 20px;
+  padding: 2px 7px;
+  line-height: 1.25;
+}
 .case-results-table th,
 .case-results-table td {
   padding: 8px 10px;
@@ -2393,6 +2414,7 @@ body.viewer-mode > .statusbar .model-status {
   letter-spacing: 0;
 }
 .case-results-table td { height: 56px; }
+.case-results-table td:last-child { padding-block: 4px; }
 .case-results-table th,
 .case-results-table td { overflow: hidden; text-overflow: ellipsis; }
 .case-results-table td > small { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -2442,10 +2464,10 @@ body.viewer-mode > .statusbar .model-status {
   .case-results-table .case-images-col { width: 112px; }
   .case-results-table .case-status-col { width: 128px; }
   .case-results-table .case-date-col { width: 124px; }
-  .case-results-table .case-action-col { width: 76px; }
+  .case-results-table .case-action-col { width: 124px; }
 }
 @media (max-width: 620px) {
-  #caseResults .worklist-grid-card > .btn,
+  #caseResults .worklist-grid-card .case-row-actions .btn,
   #caseResults .pagination .btn { min-height: 44px; }
 }
 .case-thumb {

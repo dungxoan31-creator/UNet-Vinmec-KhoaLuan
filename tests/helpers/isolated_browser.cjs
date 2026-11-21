@@ -65,6 +65,34 @@ function goMoiTruongChay(runtime) {
   });
 }
 
+exports.dropFirstCommittedIntakeResponse = async function (page) {
+  const attempts = [];
+  await page.exposeFunction('recordIntakeAttempt', attempt => { attempts.push(attempt); });
+  // Chromium sends the original multipart body. Playwright route.fetch()
+  // reconstructs intercepted requests and omits local File contents.
+  await page.evaluate(() => {
+    const originalFetch = window.fetch.bind(window);
+    let dropped = false;
+    window.fetch = async (input, options) => {
+      const response = await originalFetch(input, options);
+      if (new URL(input, location.origin).pathname === '/api/intake/cases') {
+        const body = await response.clone().json();
+        await window.recordIntakeAttempt({
+          status: response.status,
+          body,
+          key: new Headers(options?.headers).get('Idempotency-Key'),
+        });
+        if (response.ok && !dropped) {
+          dropped = true;
+          throw new TypeError('Synthetic disconnect after intake commit');
+        }
+      }
+      return response;
+    };
+  });
+  return attempts;
+};
+
 exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
   const root = path.resolve(__dirname, '../..');
   const runtime = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ova-safety-e2e-')));

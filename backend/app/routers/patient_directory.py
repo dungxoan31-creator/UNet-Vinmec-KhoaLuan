@@ -1,21 +1,65 @@
 """Tenant-scoped, minimal patient directory for intake workflows."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import case, func, select
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Response
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.app.security import require_clinical
+from backend.core.case_idempotency import case_create_idempotency_digest, case_create_payload_digest
 from backend.core.patient_identity import bi_mat_pid_benh_nhan, ma_bam_ma_benh_nhan
-from backend.db.database import AuditLogModel, PatientDirectoryModel, StudyModel, UserModel, lay_db, sinh_ma_benh_nhan
-from backend.schemas.schemas import PatientDirectoryCreateRequest, PatientDirectoryItem, PatientDirectoryUpdateRequest
+from backend.core.study_domains import REPORT_REVIEWED_STATUSES, ExamStatus
+from backend.db.database import (
+    AuditLogModel,
+    FacilityModel,
+    PatientDirectoryModel,
+    StudyModel,
+    UserModel,
+    lay_db,
+    sinh_ma_benh_nhan,
+)
+from backend.schemas.schemas import (
+    CreateCaseRequest,
+    PatientDirectoryCreateRequest,
+    PatientDirectoryItem,
+    PatientDirectoryUpdateRequest,
+)
+from backend.services.correction_access import directory_exam_doctor, yeu_cau_truy_cap_doc_ca_benh
 from backend.services.user_roles import co_vai_tro
 
 router = APIRouter(tags=["Patient Directory"])
+_LOCAL_TIME = timezone(timedelta(hours=7))
+
+
+def _national_id_digest(national_id: str, facility_id: str) -> str:
+    try:
+        secret = bi_mat_pid_benh_nhan(create_if_missing=False)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Chưa cấu hình khóa bảo vệ CCCD. Liên hệ quản trị viên.") from exc
+    return ma_bam_ma_benh_nhan("CCCD:" + national_id, secret, ma_co_so=facility_id)
+
+
+def _lock_directory(db: Session, facility_id: str) -> None:
+    # Serialize duplicate checks with directory writes for this facility on SQLite and PostgreSQL.
+    db.execute(update(FacilityModel).where(FacilityModel.id == facility_id).values(name=FacilityModel.name))
+
+
+def _reject_duplicate(db: Session, facility_id: str, *conditions, exclude_id: str | None = None) -> None:
+    query = db.query(PatientDirectoryModel.id).filter(
+        PatientDirectoryModel.facility_id == facility_id, or_(*conditions)
+    )
+    if exclude_id is not None:
+        query = query.filter(PatientDirectoryModel.id != exclude_id)
+    if query.first():
+        raise HTTPException(
+            status_code=409,
+            detail="Có hồ sơ có thể trùng CCCD hoặc thông tin cá nhân. Kiểm tra lại hoặc chọn Khách hàng cũ để tìm hồ sơ.",
+        )
 
 
 def _ma_co_so(nguoi_dung_hien_tai: UserModel) -> str:
@@ -25,7 +69,11 @@ def _ma_co_so(nguoi_dung_hien_tai: UserModel) -> str:
 
 
 def _item(
-    row: PatientDirectoryModel, *, received_by: str | None = None, visit: StudyModel | None = None
+    row: PatientDirectoryModel,
+    *,
+    received_by: str | None = None,
+    visit: StudyModel | None = None,
+    intake_doctor_id: str | None = None,
 ) -> PatientDirectoryItem:
     received_at = visit.created_at if visit else row.created_at
     if received_at is not None and received_at.tzinfo is None:
@@ -43,10 +91,10 @@ def _item(
         received_by=received_by,
         responsible_doctor_id=visit.assignee_id if visit else row.received_by_id,
         directory_doctor_id=row.received_by_id,
+        intake_doctor_id=row.received_by_id or intake_doctor_id,
         assignment_revision=visit.review_revision or 0 if visit else 0,
-        examination_status=(
-            "EXAMINED" if visit and visit.status in {"REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"} else "WAITING"
-        ),
+        examination_status="EXAMINED" if visit and visit.report_status in REPORT_REVIEWED_STATUSES else "WAITING",
+        exam_status=visit.exam_status if visit else ExamStatus.WAITING,
         visit_no=visit.visit_no if visit else None,
         study_id=visit.id if visit else None,
         received_at=received_at,
@@ -85,13 +133,7 @@ def _demographics(payload: PatientDirectoryCreateRequest, facility_id: str, *, c
     if payload.birth_date is not None and not creating:
         changes["birth_year"] = payload.birth_date.year
     if payload.national_id:
-        try:
-            secret = bi_mat_pid_benh_nhan(create_if_missing=False)
-        except RuntimeError as exc:
-            raise HTTPException(
-                status_code=503, detail="Chưa cấu hình khóa bảo vệ CCCD. Liên hệ quản trị viên."
-            ) from exc
-        changes["national_id_hmac"] = ma_bam_ma_benh_nhan("CCCD:" + payload.national_id, secret, ma_co_so=facility_id)
+        changes["national_id_hmac"] = _national_id_digest(payload.national_id, facility_id)
     elif "national_id" in payload.model_fields_set:
         changes["national_id_hmac"] = None
     return changes
@@ -101,12 +143,17 @@ def _muc_phan_hoi(db: Session, row: PatientDirectoryModel) -> PatientDirectoryIt
     visit = (
         db.query(StudyModel)
         .filter(StudyModel.patient_directory_id == row.id, StudyModel.facility_id == row.facility_id)
-        .order_by(StudyModel.created_at.desc(), StudyModel.id.desc())
+        .order_by(StudyModel.created_at.desc().nulls_last(), StudyModel.id.desc())
         .first()
     )
     doctor_id = visit.assignee_id if visit else row.received_by_id
     doctor = db.get(UserModel, doctor_id) if doctor_id else None
-    return _item(row, received_by=doctor.full_name or doctor.username if doctor else None, visit=visit)
+    return _item(
+        row,
+        received_by=doctor.full_name or doctor.username if doctor else None,
+        visit=visit,
+        intake_doctor_id=doctor_id,
+    )
 
 
 def _ghi_nhan_kiem_toan(
@@ -124,116 +171,183 @@ def _ghi_nhan_kiem_toan(
     )
 
 
+@dataclass
+class _DirectoryFilters:
+    limit: Annotated[int, Query(ge=1, le=500)] = 100
+    offset: Annotated[int, Query(ge=0)] = 0
+    search: Annotated[str | None, Query(max_length=120)] = None
+    patient_code: Annotated[str | None, Query(max_length=120)] = None
+    visit_no: Annotated[str | None, Query(max_length=120)] = None
+    display_name: Annotated[str | None, Query(max_length=120)] = None
+    birth_year: Annotated[int | None, Query(ge=1900, le=2100)] = None
+    birth_date: date | None = None
+    phone: Annotated[str | None, Query(max_length=30)] = None
+    received_date: date | None = None
+    received_by: Annotated[str | None, Query(max_length=120)] = None
+    examination_status: ExamStatus | Literal["EXAMINED"] | None = None
+    exam_status: ExamStatus | None = None
+    prefer_active: bool = False
+    doctor_scope: Literal["all", "mine"] = "all"
+    sort: Literal["priority", "patient_code", "display_name", "received_at"] = "priority"
+    direction: Literal["asc", "desc"] = "asc"
+
+
+def _latest_exam_event(*actions: str):
+    return (
+        select(AuditLogModel.timestamp)
+        .where(
+            AuditLogModel.entity_name == "study",
+            AuditLogModel.entity_id == StudyModel.id,
+            AuditLogModel.action_type.in_(actions),
+            AuditLogModel.timestamp.is_not(None),
+        )
+        .order_by(AuditLogModel.timestamp.desc(), AuditLogModel.id.desc())
+        .limit(1)
+        .correlate(StudyModel)
+        .scalar_subquery()
+    )
+
+
 @router.get("/api/patient-directory")
 def list_patient_directory(
-    limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
-    search: str | None = Query(None, max_length=120),
-    patient_code: str | None = Query(None, max_length=120),
-    visit_no: str | None = Query(None, max_length=120),
-    display_name: str | None = Query(None, max_length=120),
-    birth_year: int | None = Query(None, ge=1900, le=2100),
-    birth_date: date | None = Query(None),
-    phone: str | None = Query(None, max_length=30),
-    received_date: date | None = Query(None),
-    received_by: str | None = Query(None, max_length=120),
-    examination_status: Literal["WAITING", "EXAMINED"] | None = Query(None),
+    filters: _DirectoryFilters = Depends(),
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
+):
+    return _directory_page(filters, current_user, db)
+
+
+@router.post("/api/patient-directory/search")
+def search_patient_directory(
+    search_text: Annotated[str, Body(embed=True, min_length=1, max_length=120)],
+    filters: _DirectoryFilters = Depends(),
+    current_user: UserModel = Depends(require_clinical),
+    db: Session = Depends(lay_db),
+):
+    return _directory_page(filters, current_user, db, protected_search=search_text)
+
+
+def _directory_page(
+    filters: _DirectoryFilters,
+    current_user: UserModel,
+    db: Session,
+    *,
+    protected_search: str = "",
 ):
     ma_co_so = _ma_co_so(current_user)
     query = db.query(PatientDirectoryModel).filter(
         PatientDirectoryModel.facility_id == ma_co_so,
         PatientDirectoryModel.is_active.is_(True),
     )
-    if search and search.strip():
-        term = f"%{search.strip()}%"
-        query = query.filter(
-            (PatientDirectoryModel.display_name.ilike(term)) | (PatientDirectoryModel.patient_code.ilike(term))
-        )
+    term = (protected_search or filters.search or "").strip()
+    if term:
+        matches = [
+            PatientDirectoryModel.display_name.icontains(term, autoescape=True),
+            PatientDirectoryModel.patient_code.icontains(term, autoescape=True),
+        ]
+        if protected_search and len(term) == 12 and term.isascii() and term.isdecimal():
+            matches.append(PatientDirectoryModel.national_id_hmac == _national_id_digest(term, ma_co_so))
+        pid = term.upper()
+        if pid.startswith("PID-2610-"):
+            matches.append(PatientDirectoryModel.patient_code.icontains("BN-2026-" + term[9:], autoescape=True))
+        if pid.startswith("PID-"):
+            matches.append(PatientDirectoryModel.patient_code.icontains("BN-" + term[4:], autoescape=True))
+        query = query.filter(or_(*matches))
     for column, value in (
-        (PatientDirectoryModel.patient_code, patient_code),
-        (PatientDirectoryModel.display_name, display_name),
-        (PatientDirectoryModel.phone, phone),
+        (PatientDirectoryModel.patient_code, filters.patient_code),
+        (PatientDirectoryModel.display_name, filters.display_name),
+        (PatientDirectoryModel.phone, filters.phone),
     ):
         if value and value.strip():
             query = query.filter(column.icontains(value.strip(), autoescape=True))
-    if birth_year is not None:
-        query = query.filter(PatientDirectoryModel.birth_year == birth_year)
-    if birth_date is not None:
-        query = query.filter(PatientDirectoryModel.birth_date == birth_date.isoformat())
+    if filters.birth_year is not None:
+        query = query.filter(PatientDirectoryModel.birth_year == filters.birth_year)
+    if filters.birth_date is not None:
+        query = query.filter(PatientDirectoryModel.birth_date == filters.birth_date.isoformat())
+    status = func.coalesce(StudyModel.exam_status, ExamStatus.WAITING)
+    assignee = case(
+        (StudyModel.id.is_not(None), StudyModel.assignee_id),
+        else_=PatientDirectoryModel.received_by_id,
+    )
+    in_progress = status == ExamStatus.IN_PROGRESS
+    completed = status == ExamStatus.COMPLETED
+    mine = assignee == current_user.id
+    received_at = func.coalesce(StudyModel.created_at, PatientDirectoryModel.created_at)
+    started_at = func.coalesce(_latest_exam_event("EXAM_STARTED", "EXAM_REOPENED"), received_at)
+    completed_at = func.coalesce(
+        _latest_exam_event("EXAM_COMPLETED"),
+        StudyModel.visit_updated_at,
+        received_at,
+    )
+    priority = case(
+        (completed, 5),
+        (mine & in_progress, 0),
+        (mine, 1),
+        (assignee.is_(None) & (status == ExamStatus.WAITING), 2),
+        (in_progress, 3),
+        else_=4,
+    )
+    queue_order = [
+        priority.asc(),
+        case((in_progress, started_at), (~completed, received_at)).asc().nulls_last(),
+        case((completed, completed_at)).desc().nulls_last(),
+        func.coalesce(StudyModel.id, PatientDirectoryModel.id).asc(),
+    ]
+    visit_order = [StudyModel.created_at.desc().nulls_last(), StudyModel.id.desc()]
+    if filters.prefer_active:
+        visit_order = queue_order
     latest_id = (
         select(StudyModel.id)
         .where(StudyModel.patient_directory_id == PatientDirectoryModel.id, StudyModel.facility_id == ma_co_so)
-        .order_by(StudyModel.created_at.desc(), StudyModel.id.desc())
+        .order_by(*visit_order)
         .limit(1)
         .correlate(PatientDirectoryModel)
         .scalar_subquery()
     )
     query = query.outerjoin(StudyModel, StudyModel.id == latest_id)
-    examined = func.coalesce(StudyModel.status.in_(["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"]), False)
-    received_at = func.coalesce(StudyModel.created_at, PatientDirectoryModel.created_at)
-    if visit_no and visit_no.strip():
-        query = query.filter(StudyModel.visit_no.icontains(visit_no.strip(), autoescape=True))
-    if received_by and received_by.strip():
-        query = query.outerjoin(
-            UserModel,
-            UserModel.id
-            == case((StudyModel.id.is_not(None), StudyModel.assignee_id), else_=PatientDirectoryModel.received_by_id),
-        )
+    if filters.doctor_scope == "mine":
+        query = query.filter(mine)
+    if filters.visit_no and filters.visit_no.strip():
+        query = query.filter(StudyModel.visit_no.icontains(filters.visit_no.strip(), autoescape=True))
+    if filters.received_by and filters.received_by.strip():
+        query = query.outerjoin(UserModel, UserModel.id == assignee)
         query = query.filter(
             func.coalesce(func.nullif(UserModel.full_name, ""), UserModel.username).icontains(
-                received_by.strip(), autoescape=True
+                filters.received_by.strip(), autoescape=True
             )
         )
-    if received_date:
+    if filters.received_date:
         # Intake displays local dates in Vietnam; stored timestamps are UTC.
-        start = datetime.combine(received_date, time(), timezone(timedelta(hours=7))).astimezone(UTC)
+        start = datetime.combine(filters.received_date, time(), _LOCAL_TIME).astimezone(UTC)
         query = query.filter(received_at >= start, received_at < start + timedelta(days=1))
-    if examination_status:
-        query = query.filter(examined if examination_status == "EXAMINED" else ~examined)
+    if filters.exam_status:
+        query = query.filter(status == filters.exam_status)
+    if filters.examination_status in ("WAITING", "EXAMINED"):
+        legacy_examined = func.coalesce(StudyModel.report_status.in_(REPORT_REVIEWED_STATUSES), False)
+        query = query.filter(legacy_examined if filters.examination_status == "EXAMINED" else ~legacy_examined)
+    elif filters.examination_status:
+        query = query.filter(status == filters.examination_status)
+    columns = {
+        "patient_code": func.lower(PatientDirectoryModel.patient_code),
+        "display_name": func.lower(PatientDirectoryModel.display_name),
+        "received_at": received_at,
+    }
+    column = columns.get(filters.sort)
+    order = queue_order
+    if column is not None:
+        manual_order = column.desc() if filters.direction == "desc" else column.asc()
+        order = [priority.asc(), manual_order.nulls_last(), *queue_order[1:]]
     total = query.count()
     rows = (
-        query.order_by(
-            case((examined, 1), else_=0).asc(),
-            # Only pending cases get assignment priority; completed ordering stays unchanged.
-            case(
-                (
-                    ~examined
-                    & (
-                        case(
-                            (StudyModel.id.is_not(None), StudyModel.assignee_id),
-                            else_=PatientDirectoryModel.received_by_id,
-                        )
-                        == current_user.id
-                    )
-                    & co_vai_tro(current_user, "DOCTOR"),
-                    0,
-                ),
-                else_=1,
-            ).asc(),
-            case((~examined, received_at), else_=None).asc(),
-            case((examined, received_at), else_=None).desc(),
-            StudyModel.visit_no.asc().nulls_last(),
-            PatientDirectoryModel.patient_code.asc().nulls_last(),
-            PatientDirectoryModel.id.asc(),
-        )
-        .offset(offset)
-        .limit(limit)
+        query.add_entity(StudyModel)
+        .add_columns(directory_exam_doctor())
+        .order_by(*order)
+        .offset(filters.offset)
+        .limit(filters.limit)
         .all()
     )
-    latest = {}
-    if rows:
-        visits = (
-            db.query(StudyModel)
-            .filter(StudyModel.patient_directory_id.in_([row.id for row in rows]), StudyModel.facility_id == ma_co_so)
-            .order_by(StudyModel.created_at.desc(), StudyModel.id.desc())
-            .all()
-        )
-        for visit in visits:
-            latest.setdefault(visit.patient_directory_id, visit)
     # Look up receivers by stored id: role grants (not the legacy role column) define doctors.
-    receiver_ids = {row.received_by_id for row in rows} | {visit.assignee_id for visit in latest.values()}
+    receiver_ids = {visit.assignee_id if visit else row.received_by_id for row, visit, _ in rows}
     receiver_ids.discard(None)
     doctors = (
         {
@@ -244,11 +358,17 @@ def list_patient_directory(
         else {}
     )
     items = []
-    for row in rows:
-        visit = latest.get(row.id)
+    for row, visit, intake_doctor_id in rows:
         doctor_id = visit.assignee_id if visit else row.received_by_id
-        items.append(_item(row, received_by=doctors.get(doctor_id), visit=visit).model_dump(mode="json"))
-    return {"items": items, "total": total, "limit": limit, "offset": offset}
+        items.append(
+            _item(
+                row,
+                received_by=doctors.get(doctor_id),
+                visit=visit,
+                intake_doctor_id=intake_doctor_id,
+            ).model_dump(mode="json")
+        )
+    return {"items": items, "total": total, "limit": filters.limit, "offset": filters.offset}
 
 
 @router.get("/api/patient-directory/doctors")
@@ -275,11 +395,49 @@ def list_intake_doctors(
 @router.post("/api/patient-directory", response_model=PatientDirectoryItem, status_code=201)
 def create_patient_directory_entry(
     payload: PatientDirectoryCreateRequest,
+    start_exam: bool = Query(False),
+    idempotency_key: uuid.UUID | None = Header(None, alias="Idempotency-Key"),
     current_user: UserModel = Depends(require_clinical),
     db: Session = Depends(lay_db),
 ):
     ma_co_so = _ma_co_so(current_user)
     _require_patient_details(payload)
+    _lock_directory(db, ma_co_so)
+    demographics = _demographics(payload, ma_co_so, creating=True)
+    registration = None
+    if start_exam:
+        if idempotency_key is None:
+            raise HTTPException(status_code=422, detail="Thiếu khóa xác nhận tiếp nhận.")
+        registration = {**payload.model_dump(mode="json"), "national_id_hmac": demographics["national_id_hmac"]}
+        previous = (
+            db.query(StudyModel)
+            .filter(
+                StudyModel.idempotency_key_digest == case_create_idempotency_digest(idempotency_key, current_user.id)
+            )
+            .first()
+        )
+        if previous is not None:
+            yeu_cau_truy_cap_doc_ca_benh(db, current_user, previous)
+            if previous.idempotency_request_digest != case_create_payload_digest(
+                {"registration": registration}, current_user.id
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Khóa tiếp nhận đã dùng cho thông tin khác. Mở lại biểu mẫu để tiếp tục."
+                )
+            doctor = db.get(UserModel, previous.assignee_id)
+            return _item(
+                previous.directory_patient,
+                received_by=(doctor.full_name or doctor.username) if doctor else None,
+                visit=previous,
+            )
+    _reject_duplicate(
+        db,
+        ma_co_so,
+        PatientDirectoryModel.national_id_hmac == demographics["national_id_hmac"],
+        (func.lower(PatientDirectoryModel.display_name) == func.lower(payload.display_name))
+        & (PatientDirectoryModel.birth_date == demographics["birth_date"])
+        & (PatientDirectoryModel.phone == demographics["phone"]),
+    )
     doctor_id = current_user.id if co_vai_tro(current_user, "DOCTOR") else None
     if payload.responsible_doctor_id:
         doctor = db.get(UserModel, payload.responsible_doctor_id)
@@ -295,7 +453,7 @@ def create_patient_directory_entry(
         display_name=payload.display_name,
         birth_year=payload.birth_date.year if payload.birth_date else payload.birth_year,
         received_by_id=doctor_id,
-        **_demographics(payload, ma_co_so, creating=True),
+        **demographics,
         version=1,
         is_active=True,
         created_at=now,
@@ -306,8 +464,30 @@ def create_patient_directory_entry(
         db, row, "PATIENT_DIRECTORY_CREATED", current_user, ["patient_code", "display_name", "birth_year"]
     )
     try:
+        if start_exam:
+            from backend.app.routers.cases import create_study
+
+            db.flush()
+            local_now = now.astimezone(_LOCAL_TIME)
+            result = create_study(
+                CreateCaseRequest(
+                    patient_directory_id=row.id,
+                    study_date=local_now.strftime("%Y-%m-%d %H:%M"),
+                    patient_age=str(local_now.year - row.birth_year),
+                ),
+                idempotency_key,
+                current_user,
+                db,
+                registration_payload=registration,
+            )
+            study = db.get(StudyModel, result["study_id"])
+            doctor = db.get(UserModel, study.assignee_id)
+            return _item(row, received_by=doctor.full_name or doctor.username, visit=study)
         db.commit()
         db.refresh(row)
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail="Không thể lưu hồ sơ trong danh sách cơ sở.") from exc
@@ -342,6 +522,8 @@ def update_patient_directory_entry(
     db: Session = Depends(lay_db),
 ):
     ma_co_so = _ma_co_so(current_user)
+    if payload.national_id:
+        _lock_directory(db, ma_co_so)
     existing_patient = (
         db.query(PatientDirectoryModel)
         .filter(
@@ -353,7 +535,8 @@ def update_patient_directory_entry(
     )
     if existing_patient is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ trong cơ sở hiện tại.")
-    if _muc_phan_hoi(db, existing_patient).examination_status == "EXAMINED":
+    progress = _muc_phan_hoi(db, existing_patient)
+    if progress.exam_status == ExamStatus.COMPLETED or progress.examination_status == "EXAMINED":
         raise HTTPException(status_code=403, detail="Bệnh nhân đã khám xong; không thể sửa hồ sơ.")
     _require_patient_details(payload, existing_patient)
     now = datetime.now(UTC)
@@ -399,6 +582,13 @@ def update_patient_directory_entry(
         changes["birth_year"] = payload.birth_year
         fields.append("birth_year")
     demographic_changes = _demographics(payload, ma_co_so)
+    if payload.national_id and demographic_changes["national_id_hmac"] != existing_patient.national_id_hmac:
+        _reject_duplicate(
+            db,
+            ma_co_so,
+            PatientDirectoryModel.national_id_hmac == demographic_changes["national_id_hmac"],
+            exclude_id=existing_patient.id,
+        )
     changes.update(demographic_changes)
     fields.extend(demographic_changes)
     try:

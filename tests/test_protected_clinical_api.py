@@ -173,10 +173,10 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
                 phan_hoi = client.get(duong_dan, headers=admin_headers)
                 assert phan_hoi.status_code == 503, f"{duong_dan}: {phan_hoi.status_code} {phan_hoi.text}"
 
-            assert client.get("/api/cases/any-study-id", headers=admin_headers).status_code == 404
-            assert client.get("/api/images/any-image-id/source.png", headers=admin_headers).status_code == 404
-            assert client.get("/api/images/any-image-id/viewer-source", headers=admin_headers).status_code == 404
-            assert client.get("/api/images/any-image-id/mask.png", headers=admin_headers).status_code == 404
+            assert client.get("/api/cases/any-study-id", headers=admin_headers).status_code == 403
+            assert client.get("/api/images/any-image-id/source.png", headers=admin_headers).status_code == 403
+            assert client.get("/api/images/any-image-id/viewer-source", headers=admin_headers).status_code == 403
+            assert client.get("/api/images/any-image-id/mask.png", headers=admin_headers).status_code == 403
             valid_mask_rle = {"shape": [512, 512], "counts": [512 * 512], "first_val": 0}
             assert (
                 client.post(
@@ -379,7 +379,7 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
                 f"/api/cases/{study_id}",
                 headers={"Authorization": f"Bearer {admin_token}"},
             )
-            assert phan_hoi_quan_tri_vien.status_code == 200, phan_hoi_quan_tri_vien.text
+            assert phan_hoi_quan_tri_vien.status_code == 403, phan_hoi_quan_tri_vien.text
     finally:
         if previous_override is None:
             app.dependency_overrides.pop(lay_db, None)
@@ -396,4 +396,4 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
         assert by_action["CLINICAL_IMAGE_READ"].entity_id == ma_anh
         assert by_action["CLINICAL_CASE_ACCESS_DENIED"].entity_id == study_id
         assert by_action["CLINICAL_CASE_ACCESS_DENIED"].details["outcome"] == "DENIED"
-        assert "CLINICAL_API_ACCESS_DENIED" not in by_action
+        assert by_action["CLINICAL_API_ACCESS_DENIED"].details["outcome"] == "DENIED"

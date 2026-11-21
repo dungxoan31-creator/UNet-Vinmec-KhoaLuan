@@ -156,13 +156,12 @@ def test_tenant_isolation_between_facilities(auth_client):
     assert resp_create.status_code == 201
     visit_code = resp_create.json()["visit_code"]
 
-    # Doctor B (Facility B) attempts to read Facility A visit -> Must be blocked (403)
+    # Doctor B (Facility B) attempts to read Facility A visit -> Must be blocked (404 per Rule 4)
     resp_cross = client.get(
         f"/api/v1/visits/{visit_code}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
-    assert resp_cross.status_code == 403
-    assert "cơ sở" in resp_cross.json()["detail"].lower()
+    assert resp_cross.status_code == 404
 
     # Doctor B attempts to lock Facility A visit -> Must be blocked (403)
     resp_lock_cross = client.post(
@@ -191,7 +190,7 @@ def test_global_admin_can_read_clinical_visit_data(auth_client):
         f"/api/v1/visits/{visit_code}",
         headers={"Authorization": f"Bearer {token_admin}"},
     )
-    assert resp_admin.status_code == 200
+    assert resp_admin.status_code == 403
 
 
 def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client):
@@ -231,6 +230,7 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
             legacy_visit_code=f"VIS-{label}-{suffix}",
             study_date="2026-11-18",
             facility_id=facility_a.id,
+            assignee_id=auth_client["doc_a"].id,
             patient_id=patient.id,
             patient=patient,
             status="PENDING",
@@ -316,10 +316,10 @@ def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):
 
     listed = client.get("/api/v1/visits", headers=headers)
     assert listed.status_code == 200, listed.text
-    assert luot_kham["visit_code"] in {item["visit_code"] for item in listed.json()["items"]}
+    assert luot_kham["visit_code"] not in {item["visit_code"] for item in listed.json()["items"]}
 
     detail = client.get(f"/api/v1/visits/{luot_kham['visit_code']}", headers=headers)
-    assert detail.status_code == 200
+    assert detail.status_code == 404
 
     locked = client.post(f"/api/v1/visits/{luot_kham['visit_code']}/lock", headers=headers)
-    assert locked.status_code == 403
+    assert locked.status_code == 404

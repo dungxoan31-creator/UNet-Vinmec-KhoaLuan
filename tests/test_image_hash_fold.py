@@ -73,7 +73,7 @@ def _legacy_db(tmp_path, file_hash, sha, data=b"legacy-image-bytes"):
         c.execute("INSERT INTO facilities (id, facility_code, name, is_active) VALUES ('f1', 'F1', 'F', 1)")
         c.execute(
             "INSERT INTO studies (id, study_date, status, ovary_side, contralateral_status, review_revision, facility_id) "
-            "VALUES ('s1', '2026-11-01', 'PENDING', 'LEFT', 'NORMAL', 0, 'f1')"
+            "VALUES ('s1', '2026-11-01', 'WAITING', 'LEFT', 'NORMAL', 0, 'f1')"
         )
         c.execute(
             "INSERT INTO images (id, study_id, filename, raw_path, file_hash, source_content_sha256, quality_status) "

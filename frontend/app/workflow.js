@@ -8,7 +8,7 @@ export async function nextCase(direction = 1) {
     let ids = state.queue;
     if (!ids?.length) {
       const { items } = await getCasesPage(
-        { statuses: ["PENDING", "ANALYZED", "PARTIALLY_REVIEWED", "REVIEWED"] },
+        { exam_statuses: ["WAITING", "IN_PROGRESS"] },
         { limit: 50 },
       );
       ids = items.map((c) => c.study_id);

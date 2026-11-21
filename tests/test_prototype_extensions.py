@@ -81,6 +81,7 @@ def source_case(tmp_path, doctor_access):
                 patient_id="patient",
                 study_date="2026-10-08",
                 facility_id="FAC-DEFAULT-TEST",
+                assignee_id="test-doctor",
             )
         )
         db.add(
@@ -510,7 +511,7 @@ def test_feedback_migration_is_idempotent_and_preserves_old_rows(tmp_path, monke
         db.execute(
             "INSERT INTO studies "
             "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-            "VALUES ('study', 'patient', '2026-10-21', 'PENDING', 'RIGHT', 'NOT_VISUALIZED', 0)"
+            "VALUES ('study', 'patient', '2026-10-21', 'WAITING', 'RIGHT', 'NOT_VISUALIZED', 0)"
         )
         db.execute(
             "INSERT INTO images(id, study_id, filename, raw_path) VALUES ('image', 'study', 'legacy.png', 'legacy.png')"

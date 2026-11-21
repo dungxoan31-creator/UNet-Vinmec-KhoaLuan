@@ -94,13 +94,12 @@ export function analyticsShare(count, total) {
 
 // AI agreement lives in chart 4; total images/inferences sit under the IQA card they qualify.
 export function renderExecutiveMetrics(summary) {
-  const completionRate = analyticsShare(summary.completed_cases, summary.total_cases);
   return `
     <div class="metrics">
       <div class="metric">
         <span>Tổng ca khám</span>
         <strong>${summary.total_cases}</strong>
-        <small>${summary.completed_cases} hoàn thành (${formatAdminMetric(completionRate, "%")})</small>
+        <small>Chờ khám ${summary.waiting_cases ?? 0} · Đang khám ${summary.in_progress_cases ?? 0} · Đã khám ${summary.completed_cases}</small>
       </div>
       <div class="metric">
         <span>Điểm IQA trung bình</span>
@@ -158,7 +157,7 @@ export async function hienThiDanhSachBaoCao(target) {
     };
 
     const actionMeta = {
-      ACCEPTED_RAW: { key: "Chấp thuận nguyên bản", tone: "good" },
+      ACCEPTED_RAW: { key: "Chấp nhận", tone: "good" },
       MODIFIED: { key: "Tinh chỉnh mask / caliper", tone: "warn" },
       REJECTED_ALL: { key: "Từ chối kết quả AI", tone: "crit" },
     };
@@ -217,8 +216,8 @@ export async function hienThiDanhSachBaoCao(target) {
             <span>Trạng thái ca</span>
             <select id="filterStatus" title="Tất cả trạng thái">
               <option value="">Tất cả trạng thái</option>
-              <option value="REVIEWED">Đã hoàn tất / Ký duyệt</option>
-              <option value="PENDING">Chờ xử lý / Chưa ký</option>
+              <option value="NOT_COMPLETED">Chưa hoàn tất</option>
+              <option value="COMPLETED">Đã hoàn tất</option>
             </select>
           </label>
           <label class="admin-report-filter admin-report-filter--facility" for="filterFacility">
@@ -255,7 +254,7 @@ export async function hienThiDanhSachBaoCao(target) {
         <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center;">
           <div>
             <h2 style="margin:0;">Báo cáo Năng suất Bác sĩ & Tỷ lệ Đồng thuận AI</h2>
-            <small class="muted">Lượt ký duyệt trên ảnh của các ca khớp bộ lọc ngày, trạng thái và cơ sở. Đồng thuận = chấp thuận / (chấp thuận + chỉnh sửa + từ chối).</small>
+            <small class="muted">Lượt rà soát trên ảnh của các ca khớp bộ lọc ngày, trạng thái và cơ sở. Đồng thuận = chấp nhận / (chấp nhận + chỉnh sửa + từ chối).</small>
           </div>
           <span class="badge" style="background:#e0f2fe; color:#0369a1; padding:4px 8px; border-radius:4px; font-weight:600; font-size:12px;" id="doctorCountBadge">
             ${initialDoctors.length} Bác sĩ
@@ -278,8 +277,8 @@ export async function hienThiDanhSachBaoCao(target) {
             <tr style="border-bottom:2px solid var(--vm-border, #e2e8f0); text-align:left;">
               <th style="padding:10px 12px;">Bác sĩ</th>
               <th style="padding:10px 12px;">Khoa / Đơn vị</th>
-              <th style="padding:10px 12px; text-align:center;">Lượt ký duyệt</th>
-              <th style="padding:10px 12px; text-align:center;">Chấp thuận thô</th>
+              <th style="padding:10px 12px; text-align:center;">Lượt rà soát</th>
+              <th style="padding:10px 12px; text-align:center;">Chấp nhận</th>
               <th style="padding:10px 12px; text-align:center;">Chỉnh sửa</th>
               <th style="padding:10px 12px; text-align:center;">Từ chối</th>
               <th style="padding:10px 12px;">Tỷ lệ đồng thuận AI</th>
@@ -328,10 +327,10 @@ export async function hienThiDanhSachBaoCao(target) {
       const top = [...active].sort((a, b) => b.signed_count - a.signed_count).slice(0, 10)
         .map(d => ({ key: d.doctor_name, count: d.signed_count }));
       return `<div id="topDoctorsPanel">${renderChartPanel(
-        "6. Top 10 Bác sĩ theo Lượt ký duyệt",
-        `Cùng phạm vi lọc với bảng năng suất; % là tỷ trọng trên ${total} lượt ký duyệt.`,
+        "6. Top 10 Bác sĩ theo Lượt rà soát",
+        `Cùng phạm vi lọc với bảng năng suất; % là tỷ trọng trên ${total} lượt rà soát.`,
         renderLollipop(top, total, "lượt"),
-        renderTableView(["Hạng", "Bác sĩ", "Lượt ký duyệt"], top.map((d, i) => [i + 1, d.key, d.count])),
+        renderTableView(["Hạng", "Bác sĩ", "Lượt rà soát"], top.map((d, i) => [i + 1, d.key, d.count])),
       )}</div>`;
     };
 
@@ -457,7 +456,7 @@ export async function hienThiDanhSachBaoCao(target) {
           ),
           renderChartPanel(
             "4. Đồng thuận AI khi bác sĩ rà soát",
-            `Trên ${aiCount} lượt rà soát có kết quả AI; tỷ lệ chấp thuận nguyên bản là tỷ lệ đồng thuận AI.`,
+            `Trên ${aiCount} lượt rà soát có kết quả AI; tỷ lệ chấp nhận là tỷ lệ đồng thuận AI.`,
             renderDonutChart(actions, aiCount, "đồng thuận", "lượt"),
             renderTableView(["Quyết định", "Số lượt"], actions.map(a => [a.key, a.count])),
           ),

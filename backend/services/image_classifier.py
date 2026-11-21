@@ -20,6 +20,19 @@ CHECKPOINT = (
 CHECKSUM = "35737b75c89b983a5b51846aba45aebea3144b8d09f70f1e3cfc1f08b1118a92"
 
 
+def withhold_normal_ovary_suggestion(result: dict | None) -> dict | None:
+    """Apply the current scope to fresh and previously saved classifier output."""
+    if not isinstance(result, dict) or result.get("suggested_label") != "normal_ovary":
+        return result
+    return {
+        **result,
+        "status": "ABSTAIN",
+        "suggested_label": None,
+        "suggested_label_vi": None,
+        "reason": "NORMAL_OVARY_OUTSIDE_CLINICAL_SCOPE",
+    }
+
+
 def tensor_phan_loai(image):
     if not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8:
         raise ValueError("Expected nonempty uint8 image")
@@ -73,7 +86,7 @@ class ResearchImageClassifier:
                 raise ValueError("Nonfinite classifier output")
             values, indices = probs.topk(2)
             abstain = values[0].item() < 0.60 or (values[0] - values[1]).item() < 0.15
-            return {
+            result = {
                 "status": "ABSTAIN" if abstain else "PREDICTED",
                 "suggested_label": None if abstain else DANH_SACH_LOP_VINMEC_8[indices[0].item()],
                 "probabilities": dict(zip(DANH_SACH_LOP_VINMEC_8, probs.tolist(), strict=True)),
@@ -87,6 +100,7 @@ class ResearchImageClassifier:
                     "device": "cpu",
                 },
             }
+            return withhold_normal_ovary_suggestion(result)
         except (OSError, ValueError, RuntimeError):
             return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_LOAD_OR_INFERENCE_FAILED", "research_use_only": True}
         finally:

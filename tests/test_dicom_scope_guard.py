@@ -11,9 +11,16 @@ from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, ge
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.db.database import Base, lay_db
+from backend.db.database import Base, UserModel, lay_db
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
+
+
+def _seed_dicom_uploader(engine):
+    # These endpoints use an isolated write database with the mocked doctor's identity.
+    with Session(engine) as db:
+        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.commit()
 
 
 def tao_dicom(
@@ -128,6 +135,7 @@ def test_upload_minimizes_patient_tags_and_private_data_without_changing_pixels_
 
     engine = create_engine(f"sqlite:///{tmp_path / 'dicom-privacy.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
+    _seed_dicom_uploader(engine)
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
 
     def temporary_db():
@@ -246,6 +254,7 @@ def test_upload_rejects_dicom_outside_2d_ultrasound_scope(tmp_path, monkeypatch,
 
     engine = create_engine(f"sqlite:///{tmp_path / 'dicom.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
+    _seed_dicom_uploader(engine)
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
 
     def temporary_db():
@@ -588,7 +597,7 @@ def test_synthetic_zero_pixel_spacing_stays_uncalibrated(tmp_path):
 
     assert trich_xuat_khoang_cach_hieu_chuan_dicom(str(duong_dan_tep)) is None
     assert get_automatic_calibration(str(duong_dan_tep)) == {
-        "pixel_spacing_mm": 0.1,
+        "pixel_spacing_mm": None,
         "calibrated": False,
         "source": "default_uncalibrated",
         "confidence": 0.0,
@@ -1020,6 +1029,7 @@ def test_upload_keeps_unverified_dicom_calibration_unset(tmp_path, monkeypatch, 
         connect_args={"check_same_thread": False},
     )
     Base.metadata.create_all(engine)
+    _seed_dicom_uploader(engine)
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(upload_dir))

@@ -72,6 +72,7 @@ def case_with_multiple_predictions(tmp_path):
             status="REVIEWED",
             ovary_side="RIGHT",
             review_revision=1,
+            assignee_id="test-doctor",
         )
         db.add(study)
 

@@ -1,10 +1,11 @@
 import { state, setBusy } from "./state.js";
-import { request, taiLenTep } from "./api.js";
+import { request } from "./api.js";
 import { decode } from "./coordinates.js";
 import { $, errorBox, button, toast, modal } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
 import { acquireLease } from "./leases.js";
 let pending = null;
+const MAX_INTAKE_IMAGE_BYTES = 24 * 1024 * 1024;
 
 export function thongBaoThatBaiSuyLuan(error) {
   if (["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason))
@@ -38,7 +39,7 @@ export function themHeadersBanSuaDoiTaiLen(headers, lease, entry) {
 
 export function acknowledgeUploadRevision(result, lease, target) {
   if (!lease?.acknowledgeRevision?.(result?.review_revision))
-    throw new Error("Máy chủ không trả revision mới sau khi tải ảnh.");
+    throw new Error("Máy chủ không trả revision mới sau khi lưu thay đổi.");
   target.review_revision = result.review_revision;
 }
 
@@ -49,12 +50,6 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     side,
     (Array.isArray(danhSachTep?.[side]) ? danhSachTep[side] : danhSachTep?.[side] ? [danhSachTep[side]] : []).map((item, index) => ({
       file: item && typeof item === "object" && "file" in item ? item.file : item,
-      dicom: item && typeof item === "object" && "file" in item ? item.dicom : metadata.dicom?.[side],
-      intakeKey: item && typeof item === "object" && typeof item.id === "string"
-        ? item.id
-        : `${item?.name || item?.file?.name || "image"}:${item?.size || item?.file?.size || 0}:${item?.lastModified || item?.file?.lastModified || 0}:${index}`,
-      replacesImageId: item?.replaces_image_id ?? item?.replacesImageId ?? null,
-      expectedRevision: item?.expected_revision ?? item?.expectedRevision ?? null,
       index,
     })),
   ]));
@@ -66,10 +61,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     return toast("Cần ít nhất một ảnh buồng trứng trước khi chạy.", true);
   if (uploadSides.length === 1 && !["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(contralateralStatus))
     return toast("Cần ghi nhận đúng tình trạng bên không có ảnh trước khi chạy.", true);
-  if (imageCount > 40 || ["L", "R"].some(side => imageEntries[side].length > 20))
-    return toast("Mỗi bên chỉ được tải tối đa 20 ảnh.", true);
+  if (imageCount > 2)
+    return toast("Mỗi ca khám chỉ được tải tối đa 2 ảnh.", true);
   if (imageEntries.L.concat(imageEntries.R).some(entry => !entry.file || entry.file.size > 20 * 1024 * 1024))
     return toast("Mỗi ảnh phải có dữ liệu và không vượt quá 20 MB.", true);
+  if (imageEntries.L.concat(imageEntries.R).reduce((total, entry) => total + entry.file.size, 0) > MAX_INTAKE_IMAGE_BYTES)
+    return toast("Tổng dung lượng ảnh của một lượt tiếp nhận không được vượt quá 24 MiB.", true);
   if (!metadata.study_date)
     return toast("Chọn ngày khám trước khi chạy.", true);
 
@@ -106,15 +103,6 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       "X-Case-Page-Instance-Id": pageInstanceId,
     };
   };
-  const uploadIdempotencyKey = (side, entry) => {
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(entry.intakeKey))
-      return entry.intakeKey;
-    pending.uploadIdempotencyKeys ??= new Map();
-    const entryKey = `${side}\0${entry.intakeKey}`;
-    if (!pending.uploadIdempotencyKeys.has(entryKey))
-      pending.uploadIdempotencyKeys.set(entryKey, crypto.randomUUID());
-    return pending.uploadIdempotencyKeys.get(entryKey);
-  };
   const ensureCaseLease = async () => {
     if (pending.lease?.editable && pending.lease.leaseToken?.()) return;
     pending.lease?.release();
@@ -134,54 +122,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     target.lease = lease;
     target.leaseLost = false;
   };
-  async function upload(side, entry) {
-    check();
-    let anh = pending.images.find((i) => i.laterality === side && i.intakeKey === entry.intakeKey);
-    if (!anh) {
-      stage(side, `Đang tải ảnh ${entry.index + 1}/${imageEntries[side].length}…`);
-      const uploadKey = uploadIdempotencyKey(side, entry);
-      const requestHeaders = themHeadersBanSuaDoiTaiLen(leaseHeaders(), pending.lease, entry);
-      const result = await taiLenTep(
-        entry.file,
-        pending.study_id,
-        side,
-        (p) => {
-          const el = $("#progress-" + side);
-          if (el) el.value = p;
-        },
-        signal,
-        entry.dicom,
-        requestHeaders,
-        uploadKey,
-      );
-      check();
-      acknowledgeUploadRevision(result, pending.lease, pending);
-      anh = {
-        ...result,
-        laterality: side,
-        intakeKey: entry.intakeKey,
-        inferenceIdempotencyKey: uploadKey,
-        intakeIndex: entry.index,
-        viewLabel: `Ảnh ${entry.index + 1}/${imageEntries[side].length}`,
-        history: [],
-        redo: [],
-        seen: false,
-        notes: "",
-        morphology: "",
-      };
-      pending.images.push(anh);
-      tracker.startTask(anh.image_id, null);
-    }
-    return anh;
-  }
   function open() {
     check();
     state.case = {
       ...pending,
       images: pending.images,
-      status: pending.images.every((i) => i.prediction)
-        ? "AI_DONE"
-        : "IN_REVIEW",
+      report_status: pending.images.some(i => i.prediction) ? "ANALYZED" : "PENDING",
     };
     delete state.case.files;
     pending.lease?.handoff?.();
@@ -195,6 +141,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     if (
       !pending ||
       pending.owner !== identity ||
+      (metadata.study_id && pending.study_id !== metadata.study_id) ||
       pending.files.L !== danhSachTep.L ||
       pending.files.R !== danhSachTep.R ||
       pending.active_ovary_side !== activeOvarySide ||
@@ -202,50 +149,74 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       (pending.requested_patient_ref !== undefined && pending.requested_patient_ref !== targetPatientRef)
     ) {
       pending = null;
-      // Validate the entire selection before creating any persistent case.
-      for (const side of uploadSides) {
-        for (const entry of imageEntries[side]) {
-          check();
-          const body = new FormData();
-          body.append("file", entry.file);
-          stage(side, `Kiểm tra ảnh ${entry.index + 1}/${imageEntries[side].length} trước khi tạo ca…`);
-          await request("/api/intake/extract-metadata?validate_quality=true", {
-            method: "POST", body, signal,
-          });
-          check();
-        }
+      const entries = uploadSides.flatMap(side => imageEntries[side].map(entry => ({ ...entry, side })));
+      const body = new FormData();
+      if (metadata.study_id) {
+        body.append("study_id", metadata.study_id);
+        body.append("expected_revision", String(metadata.expected_revision));
       }
-      const result = metadata.prepared_case || await request("/api/cases", {
-        method: "POST",
-        body: {
-          patient_id: targetPid && targetPid.trim() ? targetPid.trim() : null,
-          patient_directory_id: targetDirectoryId || null,
-          patient_age: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.patient_age == null ? null : String(metadata.patient_age)),
-          active_ovary_side: activeOvarySide,
-          contralateral_status: contralateralStatus || "UNKNOWN",
-          menopausal_status: metadata.menopausal_status || null,
-          clinical_notes: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.reason || null),
-          study_date: metadata.study_date,
-        },
-        headers: metadata.idempotency_key
-          ? { "Idempotency-Key": metadata.idempotency_key }
-          : {},
-        signal,
-      });
+      body.append("case", JSON.stringify({
+        patient_id: targetPid && targetPid.trim() ? targetPid.trim() : null,
+        patient_directory_id: targetDirectoryId || null,
+        patient_age: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.patient_age == null ? null : String(metadata.patient_age)),
+        active_ovary_side: activeOvarySide,
+        contralateral_status: contralateralStatus || "UNKNOWN",
+        menopausal_status: metadata.menopausal_status || null,
+        clinical_notes: state.capabilities?.synthetic_demo_mode === true ? null : (metadata.reason || null),
+        study_date: metadata.study_date,
+      }));
+      for (const entry of entries) {
+        body.append("files", entry.file);
+        body.append("lateralities", entry.side);
+      }
+      for (const side of uploadSides) stage(side, `Đang kiểm tra và tải ${imageEntries[side].length} ảnh…`);
+      let result;
+      try {
+        metadata.idempotency_key ??= crypto.randomUUID();
+        result = await request("/api/intake/cases", {
+          method: "POST",
+          body,
+          headers: { "Idempotency-Key": metadata.idempotency_key },
+          signal,
+          timeoutMs: 30 * 60 * 1000,
+        });
+      } catch (error) {
+        if (!error.status || error.status === 408 || error.status >= 500) {
+          metadata.onCommitUncertain?.();
+          error.intakeCommitUncertain = true;
+        } else if ([400, 413, 422].includes(error.status)) {
+          metadata.onIntakeRejected?.();
+          if (error.status === 413 && error.message === "Yêu cầu thất bại (413).")
+            error.message = "Yêu cầu tiếp nhận vượt quá 25 MiB. Giảm dung lượng bộ ảnh rồi thử lại.";
+        }
+        throw error;
+      }
       check();
+      if (!Array.isArray(result.images) || result.images.length !== entries.length ||
+          result.images.some((image, index) => image.laterality !== entries[index].side || !image.image_id)) {
+        metadata.onCommitUncertain?.();
+        throw new Error("Phản hồi lưu ca chưa đủ ảnh. Thử lại để đối soát kết quả.");
+      }
       pending = {
         ...result,
         owner: identity,
         files: { ...danhSachTep },
-        images: [],
+        images: result.images.map((image, index) => ({
+          ...image,
+          intakeIndex: entries[index].index,
+          viewLabel: `Ảnh ${entries[index].index + 1}/${imageEntries[image.laterality].length}`,
+          history: [],
+          redo: [],
+          seen: false,
+          notes: "",
+          morphology: "",
+        })),
         requested_patient_ref: targetPatientRef,
         active_ovary_side: activeOvarySide,
-        contralateral_status: contralateralStatus || "UNKNOWN",
-        intakeSidesReady: !metadata.prepared_case,
+        contralateral_status: contralateralStatus,
       };
       document.querySelectorAll(".intake-images .dropzone").forEach(zone => { zone.dataset.uploadLocked = "true"; });
-      const visitNumber = document.querySelector("[data-visit-no]");
-      if (visitNumber) visitNumber.textContent = /^\d{6}$/.test(result.visit_no || "") ? result.visit_no : "Chưa cấp";
+      metadata.onCaseReady?.(result.visit_no);
       await ensureCaseLease();
       try {
         await tracker.startSession(pending.study_id, {
@@ -255,30 +226,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
           local_owner_id: identity,
         }, leaseHeaders());
         state.hitl_session = tracker.getSessionId();
+        for (const image of pending.images) tracker.startTask(image.image_id, null);
       } catch (e) {
         console.warn("HITL session init notice:", e);
       }
     }
     await ensureCaseLease();
-    if (!pending.intakeSidesReady) {
-      const expectedRevision = pending.lease.expectedRevision?.();
-      if (!Number.isInteger(expectedRevision))
-        throw new Error("Máy chủ chưa xác nhận revision hiện tại của ca.");
-      const intakeSides = await request(`/api/cases/${pending.study_id}/intake-sides`, {
-        method: "PUT", headers: leaseHeaders(), signal,
-        body: {
-          active_ovary_side: activeOvarySide,
-          contralateral_status: contralateralStatus || "UNKNOWN",
-          menopausal_status: metadata.menopausal_status || null,
-          expected_revision: expectedRevision,
-        },
-      });
-      check();
-      if (!pending.lease.acknowledgeRevision?.(intakeSides.review_revision))
-        throw new Error("Máy chủ không trả revision mới sau khi cập nhật bên khám.");
-      pending.review_revision = intakeSides.review_revision;
-      pending.intakeSidesReady = true;
-    }
     const setStep = (stepNum) => {
       const spans = document.querySelectorAll(".stepper span");
       spans.forEach((s, idx) => {
@@ -286,11 +239,6 @@ export async function batDauHaiBen(danhSachTep, metadata) {
         s.classList.toggle("done", idx < stepNum - 1);
       });
     };
-    setStep(1);
-    // Upload each selected still frame before inference so failures preserve the full study.
-    for (const side of uploadSides) {
-      for (const entry of imageEntries[side]) await upload(side, entry);
-    }
     let completedImages = 0;
     for (const side of uploadSides) for (const anh of pending.images.filter(item => item.laterality === side)) {
       check();
@@ -302,24 +250,21 @@ export async function batDauHaiBen(danhSachTep, metadata) {
         { method: "POST", signal, headers: leaseHeaders() },
       );
       anh.iqa = quality;
-      if (!quality.is_acceptable && !anh.iqaOverride) {
+      if (!quality.is_acceptable || quality.warning_override_required) {
         const iqaPct = quality.iqa_score != null ? Math.round(quality.iqa_score * 100) : 0;
+        const warning = quality.details?.find((item) => item.status === "WARN")?.desc;
         throw Object.assign(
           Error(
-            `Ảnh buồng trứng ${side === "L" ? "trái" : "phải"} chưa đạt kiểm chuẩn chất lượng (IQA: ${iqaPct}%): ${quality.message || "Ảnh bị mờ, thiếu tương phản hoặc có bóng cản lớn. Khuyến nghị chỉnh máy siêu âm và chụp lại."}`,
+            `Ảnh buồng trứng ${side === "L" ? "trái" : "phải"} có vấn đề chất lượng (IQA: ${iqaPct}%): ${warning || quality.message || "Kiểm tra lại ảnh nguồn."}`,
           ),
-          { qualityImage: anh, qualityReport: quality },
+          { qualityImage: quality.warning_override_required ? anh : null },
         );
       }
       setStep(3);
       stage(side, `AI đang phân đoạn ảnh ${anh.intakeIndex + 1}/${imageEntries[side].length}…`);
       tracker.track(anh.image_id, "INFERENCE_START");
       let duDoan;
-      anh.inferenceIdempotencyKey ??= uploadIdempotencyKey(side, imageEntries[side].find(entry => entry.intakeKey === anh.intakeKey));
       try {
-        const expectedRevision = pending.lease.expectedRevision?.();
-        if (!Number.isInteger(expectedRevision))
-          throw new Error("Máy chủ chưa xác nhận revision hiện tại của ca.");
         duDoan = await request(
           "/api/predict/" + encodeURIComponent(anh.image_id),
           {
@@ -327,16 +272,13 @@ export async function batDauHaiBen(danhSachTep, metadata) {
             signal,
             timeoutMs: 120_000,
             headers: {
-              ...leaseHeaders(),
-              "Idempotency-Key": anh.inferenceIdempotencyKey,
-              "X-Case-Expected-Revision": String(expectedRevision),
+              ...themHeadersBanSuaDoiTaiLen(leaseHeaders(), pending.lease, {}),
+              "Idempotency-Key": anh.image_id,
             },
           },
         );
         check();
-        if (!pending.lease.acknowledgeRevision?.(duDoan.review_revision))
-          throw new Error("Máy chủ không trả revision mới sau khi lưu dự đoán.");
-        pending.review_revision = duDoan.review_revision;
+        acknowledgeUploadRevision(duDoan, pending.lease, pending);
         tracker.track(anh.image_id, "INFERENCE_END");
       } catch (err) {
         tracker.track(anh.image_id, "INFERENCE_FAILED", {
@@ -375,7 +317,9 @@ export async function batDauHaiBen(danhSachTep, metadata) {
           stage(side, "Chưa tải ảnh · chưa hoàn tất");
         }
       }
-      const userMessage = thongBaoThatBaiSuyLuan(error);
+      const userMessage = error.intakeCommitUncertain
+        ? "Chưa xác nhận được kết quả lưu ca và ảnh. Thử lại với cùng bộ ảnh để đối soát."
+        : thongBaoThatBaiSuyLuan(error);
       const validationBlocked = ["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason);
       target.innerHTML =
         errorBox(userMessage, validationBlocked ? null : "retry-upload-error", validationBlocked ? "AI đang chờ kiểm định" : "Chưa hoàn tất khám") +
@@ -408,7 +352,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
               anh.aiMask ??= anh.mask.slice();
             }
             if (state.user?.id !== identity) return;
-            state.case = { ...current, status: "IN_REVIEW" };
+            state.case = { ...current };
             delete state.case.files;
             current.lease?.handoff?.();
             pending = null;
@@ -423,22 +367,39 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       $("[data-action=iqa-override]")?.addEventListener("click", () =>
         modal(
           "Tiếp tục dù IQA cảnh báo",
-          '<p>Thông tin chất lượng ảnh được giữ trong workstation. Máy chủ ghi nhận lý do xác nhận trước khi tiếp tục.</p><label class="field">Lý do<textarea name="reason" required minlength="5"></textarea></label><button class="btn primary" type="submit">Ghi nhận và tiếp tục</button>',
+          '<p>Máy chủ ghi nhận lý do xác nhận trước khi tiếp tục.</p><label class="field">Lý do<textarea name="reason" required minlength="5" maxlength="240"></textarea></label><button class="btn primary" type="submit">Ghi nhận và tiếp tục</button>',
           async (e, d) => {
             const reason = new FormData(e.target).get("reason").trim();
-            if (reason.length < 5) return;
+            const target = pending;
+            if (reason.length < 5 || state.busy || target?.owner !== identity ||
+                !target.images.includes(error.qualityImage)) return;
+            setBusy(true);
+            let succeeded = false;
             try {
-              await request(
+              await ensureCaseLease();
+              if (pending !== target || state.user?.id !== identity || metadata.isCurrent?.() === false) return;
+              const result = await request(
                 "/api/images/" +
                   encodeURIComponent(error.qualityImage.image_id) +
                   "/iqa-override",
-                { method: "POST", body: { reason } },
+                {
+                  method: "POST",
+                  body: { reason },
+                  headers: themHeadersBanSuaDoiTaiLen(leaseHeaders(), target.lease, {}),
+                },
               );
-              error.qualityImage.iqaOverride = true;
+              if (pending !== target || state.user?.id !== identity) return;
+              acknowledgeUploadRevision(result, target.lease, target);
               d.close();
-              batDauHaiBen(danhSachTep, metadata);
+              succeeded = true;
             } catch (err) {
               toast(err.message, true);
+            } finally {
+              setBusy(false);
+            }
+            if (succeeded) {
+              if (metadata.onRetry) metadata.onRetry();
+              else batDauHaiBen(danhSachTep, metadata);
             }
           },
         ),

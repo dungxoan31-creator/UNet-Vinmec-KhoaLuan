@@ -17,7 +17,6 @@ def _so_do(d1: float, d2: float = 20.0) -> dict:
 @pytest.mark.parametrize(
     ("nhan", "d1", "iota", "orads"),
     [
-        ("normal_ovary", 25, "", "O-RADS 1"),
         ("simple_cyst", 30.1, "Nang đơn thùy dịch trong", "O-RADS 2"),
         ("simple_cyst", 99.9, "Nang đơn thùy dịch trong", "O-RADS 2"),
         ("simple_cyst", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
@@ -67,10 +66,9 @@ def test_nang_don_gian_le_30mm_theo_tinh_trang_man_kinh(d1, man_kinh, orads):
         assert not re.search(r"O-RADS\s*\d", ket_qua["suggested_notes"])
 
 
-def test_moi_nhan_vinmec_deu_co_luat():
+def test_auto_assessment_withholds_legacy_normal_ovary_label():
     assert DANH_SACH_LOP_MMOTU_8 == DANH_SACH_LOP_VINMEC_8
-    for nhan in DANH_SACH_LOP_VINMEC_8:
-        assert generate_auto_assessment(_chan_doan(nhan), _so_do(150)) is not None
+    assert generate_auto_assessment(_chan_doan("normal_ovary", 0.999), _so_do(150)) is None
 
 
 def test_van_ban_mau_chen_kich_thuoc():
@@ -82,6 +80,8 @@ def test_van_ban_mau_chen_kich_thuoc():
 
 def test_canh_bao_do_chi_cho_ung_thu():
     for nhan in DANH_SACH_LOP_VINMEC_8:
+        if nhan == "normal_ovary":
+            continue
         ket_qua = generate_auto_assessment(_chan_doan(nhan), _so_do(50))
         assert ket_qua is not None
         la_ung_thu = nhan == "high_grade_serous_cystadenocarcinoma"

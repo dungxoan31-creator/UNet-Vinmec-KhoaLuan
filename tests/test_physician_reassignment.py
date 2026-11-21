@@ -28,34 +28,35 @@ def headers(env, who):
     return {"Authorization": f"Bearer {env['token_' + who]}"}
 
 
-def assign(env, study, who="doc_a2", target=None, revision=0):
+def assign(env, study, who="admin_a", target=None, revision=0):
     return env["client"].post(
         f"/api/cases/{study.id}/assign",
         headers=headers(env, who),
-        json={"assignee_id": target or env[who].id, "expected_revision": revision},
+        json={"assignee_id": target or env["doc_a2"].id, "expected_revision": revision},
     )
 
 
-def test_explicit_self_reassignment_revokes_old_owner_and_audits(encounter):
+def test_admin_reassignment_revokes_old_owner_and_audits(encounter):
     env, study = encounter
     client = env["client"]
-    for who in ("doc_a1", "doc_a2", "admin_a"):
-        assert client.get(f"/api/cases/{study.id}", headers=headers(env, who)).status_code == 200
+    for who, status in (("doc_a1", 200), ("doc_a2", 404), ("admin_a", 403)):
+        assert client.get(f"/api/cases/{study.id}", headers=headers(env, who)).status_code == status
+    assert assign(env, study, who="doc_a2").status_code == 409
     response = assign(env, study)
     assert response.status_code == 200, response.text
     assert response.json()["review_revision"] == 1
     env["db"].refresh(study)
     assert study.assignee_id == env["doc_a2"].id
-    for who, status in [("doc_a1", 403), ("doc_a2", 200)]:
+    for who, status in [("doc_a1", 404), ("doc_a2", 200)]:
         result = client.post(
             f"/api/workspace/cases/{study.id}/lease",
             headers=headers(env, who),
             json={"tab_id": "ownership-tab-00001", "page_instance_id": "ownership-page-00001"},
         )
         assert result.status_code == status, result.text
-    assert client.get(f"/api/cases/{study.id}", headers=headers(env, "doc_a1")).status_code == 200
+    assert client.get(f"/api/cases/{study.id}", headers=headers(env, "doc_a1")).status_code == 404
     audit = env["db"].query(AuditLogModel).filter_by(entity_id=study.id, action_type="CASE_REASSIGNED").one()
-    assert audit.actor_id == env["doc_a2"].id
+    assert audit.actor_id == env["admin_fac_a"].id
     assert audit.details["previous_assignee_id"] == env["doc_a1"].id
     assert audit.details["assignee_id"] == env["doc_a2"].id
     assert audit.details["facility_id"] == study.facility_id
@@ -64,7 +65,7 @@ def test_explicit_self_reassignment_revokes_old_owner_and_audits(encounter):
 def test_stale_reassignment_cannot_overwrite_new_assignment(encounter):
     env, study = encounter
     assert assign(env, study).status_code == 200
-    response = assign(env, study, who="doc_a1", revision=0)
+    response = assign(env, study, target=env["doc_a1"].id, revision=0)
     assert response.status_code == 409, response.text
     env["db"].refresh(study)
     assert study.assignee_id == env["doc_a2"].id
@@ -76,8 +77,8 @@ def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state):
     env, study = encounter
     study.status = state
     env["db"].commit()
-    assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a2")).status_code == 200
-    assert assign(env, study).status_code == 409
+    assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a2")).status_code == 404
+    assert assign(env, study, who="doc_a2").status_code == 409
     response = assign(env, study, who="admin_a", target=env["doc_a2"].id)
     assert response.status_code == 200, response.text
     env["db"].refresh(study)
@@ -87,13 +88,13 @@ def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state):
         headers=headers(env, "doc_a2"),
         json={"tab_id": "completed-tab-00001", "page_instance_id": "completed-page-00001"},
     )
-    assert response.status_code == 409, response.text
+    assert response.status_code == (200 if state == "REVIEWED" else 409), response.text
 
 
 def test_reassignment_rejects_arbitrary_target_scope_and_anonymous(encounter):
     env, study = encounter
-    assert assign(env, study, target=env["doc_a1"].id).status_code == 403
-    assert assign(env, study, who="doc_b").status_code in (403, 404)
+    assert assign(env, study, who="doc_a2", target=env["doc_a1"].id).status_code == 403
+    assert assign(env, study, who="doc_b", target=env["doc_b"].id).status_code in (403, 404)
     assert (
         env["client"].post(f"/api/cases/{study.id}/assign", json={"assignee_id": env["doc_a2"].id}).status_code == 401
     )
@@ -133,8 +134,8 @@ def test_unassigned_is_readonly_until_explicit_assignment(encounter):
         headers=headers(env, "doc_a2"),
         json={"tab_id": "unassigned-tab-00001", "page_instance_id": "unassigned-page-00001"},
     )
-    assert result.status_code == 403, result.text
-    assert assign(env, study).status_code == 200
+    assert result.status_code == 404, result.text
+    assert assign(env, study, who="doc_a2").status_code == 200
 
 
 def test_simultaneous_takeovers_commit_exactly_once(encounter):
@@ -157,7 +158,7 @@ def test_simultaneous_takeovers_commit_exactly_once(encounter):
 
     # Both requests carry the same version; the second must not overwrite it.
     def attempt(who):
-        return assign(env, study, who=who, revision=0).status_code
+        return assign(env, study, target=env[who].id, revision=0).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses = list(pool.map(attempt, ["doc_a2", "doc_a3"]))
@@ -213,14 +214,14 @@ def test_previous_owner_cannot_use_expired_token_or_upload(encounter):
             "reviews": [],
         },
     )
-    assert rejected.status_code == 403, rejected.text
+    assert rejected.status_code == 404, rejected.text
     rejected = env["client"].post(
         "/api/upload",
         headers=headers(env, "doc_a1"),
         data={"study_id": study.id, "laterality": "L"},
         files={"file": ("synthetic.png", b"not-decoded-because-forbidden", "image/png")},
     )
-    assert rejected.status_code == 403, rejected.text
+    assert rejected.status_code == 404, rejected.text
 
 
 def test_separate_visits_and_legacy_reception_are_preserved(encounter):
@@ -265,14 +266,15 @@ def test_account_deactivation_and_scope_changes_revoke_next_request(encounter):
 
 def test_assignment_options_are_scoped_to_self_or_admin(encounter):
     env, study = encounter
-    for who, expected in [("doc_a2", {env["doc_a2"].id}), ("admin_a", {env["doc_a1"].id, env["doc_a2"].id})]:
+    for who, expected in [("doc_a1", {env["doc_a1"].id}), ("admin_a", {env["doc_a1"].id, env["doc_a2"].id})]:
         response = env["client"].get(f"/api/cases/{study.id}/assignment-options", headers=headers(env, who))
         assert response.status_code == 200, response.text
         assert {doctor["id"] for doctor in response.json()["doctors"]} == expected
         assert response.json()["assignee_id"] == env["doc_a1"].id
-    assert (
-        env["client"].get(f"/api/cases/{study.id}/assignment-options", headers=headers(env, "doc_b")).status_code == 404
-    )
+    for who in ("doc_a2", "doc_b"):
+        assert (
+            env["client"].get(f"/api/cases/{study.id}/assignment-options", headers=headers(env, who)).status_code == 404
+        )
 
 
 def test_assignment_and_audit_rollback_together(encounter):
@@ -310,7 +312,7 @@ def test_initial_upload_rejects_assignment_change_away_and_back(encounter, monke
     def decode_then_reassign(*args, **kwargs):
         decoded = original_decode(*args, **kwargs)
         assert assign(env, study).status_code == 200
-        assert assign(env, study, who="doc_a1", revision=1).status_code == 200
+        assert assign(env, study, target=env["doc_a1"].id, revision=1).status_code == 200
         return decoded
 
     monkeypatch.setattr(inference, "decode_ultrasound_image", decode_then_reassign)

@@ -60,11 +60,13 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
                 facility_id="FAC-DEFAULT-TEST",
             )
             db.add(doc)
+            db.flush()
         benh_nhan = PatientModel(id="PAT-001", anonymized_pid="ANON-PID-001")
         study = StudyModel(
             id="ST-001",
             patient_id=benh_nhan.id,
             facility_id="FAC-DEFAULT-TEST",
+            assignee_id=doc.id,
             status="ANALYZED",
             study_date=date.today(),
         )

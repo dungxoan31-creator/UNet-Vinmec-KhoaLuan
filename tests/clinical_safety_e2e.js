@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
-const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { startIsolatedBrowser, dropFirstCommittedIntakeResponse } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
@@ -312,7 +312,7 @@ async function main() {
     let createCaseRequests = 0, releaseCreateCase, notifyCreateCase;
     const createCaseStarted = new Promise(resolve => { notifyCreateCase = resolve; });
     const createCaseHeld = new Promise(resolve => { releaseCreateCase = resolve; });
-    await page.route('**/api/cases', async route => {
+    await page.route('**/api/intake/cases', async route => {
       if (route.request().method() !== 'POST') return route.continue();
       createCaseRequests++;
       notifyCreateCase();
@@ -320,7 +320,7 @@ async function main() {
       return json(route, { detail: 'Synthetic case-create failure' }, 503);
     });
     const failedCaseCreateResponsePromise = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases');
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
     await page.locator('#startSegmentationBtn').dblclick();
     await createCaseStarted;
     await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled);
@@ -331,113 +331,36 @@ async function main() {
     assert.equal(failedCaseCreateResponse.status(), 503);
     await page.locator('[data-action=retry-upload-error]').waitFor();
     assert.equal(createCaseRequests, 1);
-    await page.unroute('**/api/cases');
+    await page.unroute('**/api/intake/cases');
     checks.push('QA-007 double-click during a pending case-create request sends one request and retains an actionable error');
 
-    const committedStudyIds = [], createIdempotencyKeys = [];
-    let notifyFirstCaseCommit;
-    const firstCaseCommitted = new Promise(resolve => { notifyFirstCaseCommit = resolve; });
-    await page.route('**/api/cases', async route => {
-      if (route.request().method() !== 'POST') return route.continue();
-      const upstream = await route.fetch();
-      const upstreamStatus = upstream.status();
-      const upstreamHeaders = upstream.headers();
-      const upstreamBody = await upstream.text();
-      assert.equal(upstreamStatus, 200, upstreamBody);
-      const created = JSON.parse(upstreamBody);
-      committedStudyIds.push(created.study_id);
-      createIdempotencyKeys.push(route.request().headers()['idempotency-key'] || null);
-      if (committedStudyIds.length === 1) {
-        notifyFirstCaseCommit(created.study_id);
-        return route.abort('connectionreset');
-      }
-      return route.fulfill({ status: upstreamStatus, headers: upstreamHeaders, body: upstreamBody });
-    });
-    await page.route('**/api/upload', route => json(route, { detail: 'Synthetic upload failure after case creation' }, 503));
+    const intakeAttempts = await dropFirstCommittedIntakeResponse(page);
+    await page.route('**/api/validate-image?*', route => json(route, { detail: 'Synthetic IQA stop after intake replay' }, 503));
     await page.locator('[data-action=retry-upload-error]').click();
-    await firstCaseCommitted;
-    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'synthetic case creation settled' });
-    const intakeAfterLostResponse = await page.evaluate(async () => {
-      const { state } = await import('/static/app/state.js');
-      return { busy: state.busy, hint: document.querySelector('#intakeHint')?.textContent,
-        startDisabled: document.querySelector('#startSegmentationBtn')?.disabled,
-        patientDirectoryId: state.case?.patient_directory_id,
-        date: document.querySelector('[name=study-date]')?.value,
-        files: [...document.querySelectorAll('.intake-file-item')].map(row => ({
-          name: row.querySelector('strong')?.textContent,
-          confirmed: row.querySelector('[data-confirm-file]')?.checked,
-        })),
-        unavailable: [...document.querySelectorAll('[data-unavailable-status]')].map(input => input.value),
-        error: document.querySelector('#intakeError')?.innerText };
-    });
-    assert.equal(committedStudyIds.length, 1,
-      `The upstream create must commit even though its browser response was lost; state=${JSON.stringify(intakeAfterLostResponse)}`);
-    const uploadFailureResponse = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/upload');
+    await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === 'Chờ đối soát');
+    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'lost intake response settled' });
+    assert.equal(intakeAttempts.length, 1);
+    assert.equal(intakeAttempts[0].status, 200, JSON.stringify(intakeAttempts[0].body));
+    const committed = intakeAttempts[0].body;
+    assert.equal(committed.images.length, 1, 'Case commit includes the selected image.');
     await page.locator('[data-action=retry-upload-error]').click();
-    const actualUploadFailure = await uploadFailureResponse;
-    assert.equal(actualUploadFailure.status(), 503);
-    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'image upload retry settled' });
-    assert.equal(committedStudyIds.length, 2, 'Retry must reach the real create endpoint after the lost response.');
-    assert.equal(new Set(committedStudyIds).size, 1,
-      `A response lost after commit must replay the same case, got ${JSON.stringify(committedStudyIds)}.`);
-    assert.ok(createIdempotencyKeys[0], 'Case creation must send a stable Idempotency-Key.');
-    assert.equal(createIdempotencyKeys[1], createIdempotencyKeys[0], 'Retry must reuse the original idempotency key.');
+    await page.waitForFunction(() => /^\d{6}$/.test(document.querySelector('[data-visit-no]')?.textContent || ''));
+    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'atomic intake replay settled' });
+    assert.equal(intakeAttempts.length, 2);
+    assert.equal(intakeAttempts[1].body.study_id, committed.study_id);
+    assert.deepEqual(intakeAttempts[1].body.images, committed.images);
+    assert.ok(intakeAttempts[0].key, 'Case creation must send a stable Idempotency-Key.');
+    assert.equal(intakeAttempts[1].key, intakeAttempts[0].key, 'Retry must reuse the original idempotency key.');
     const auth = await apiBearerToken(page, server);
-    const replayedCase = await page.request.get(server.base + `/api/cases/${committedStudyIds[0]}`, {
+    const replayedCase = await page.request.get(server.base + `/api/cases/${committed.study_id}`, {
       headers: { Authorization: `Bearer ${auth}` },
     });
     assert.equal(replayedCase.status(), 200, await replayedCase.text());
-    await page.unroute('**/api/cases');
-    await page.unroute('**/api/upload');
-    checks.push('P0 retry after a lost post-commit response reuses the same persisted case and idempotency key');
-
-    const committedUploadIds = [];
-    let notifyFirstUploadCommit;
-    const firstUploadCommitted = new Promise(resolve => { notifyFirstUploadCommit = resolve; });
-    await page.route('**/api/upload', async route => {
-      const upstream = await route.fetch();
-      const upstreamStatus = upstream.status();
-      const upstreamHeaders = upstream.headers();
-      const upstreamBody = await upstream.text();
-      assert.equal(upstreamStatus, 200, upstreamBody);
-      committedUploadIds.push(JSON.parse(upstreamBody).image_id);
-      if (committedUploadIds.length === 1) {
-        notifyFirstUploadCommit(committedUploadIds[0]);
-        return route.abort('connectionreset');
-      }
-      return route.fulfill({ status: upstreamStatus, headers: upstreamHeaders, body: upstreamBody });
-    });
-    await page.route('**/api/validate-image', route => json(route, { detail: 'Synthetic IQA stop after upload replay' }, 503));
-    await page.locator('[data-action=retry-upload-error]').click();
-    await firstUploadCommitted;
-    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'image upload replay settled' });
-    const committedCaseWithImage = await page.request.get(server.base + `/api/cases/${committedStudyIds[0]}`, {
-      headers: { Authorization: `Bearer ${auth}` },
-    });
-    assert.equal(committedCaseWithImage.status(), 200, await committedCaseWithImage.text());
-    assert.equal((await committedCaseWithImage.json()).images.length, 1,
-      'The first upload must have committed even though its browser response was dropped.');
-    const uploadReplayResponsePromise = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/upload');
-    await page.locator('[data-action=retry-upload-error]').click();
-    const uploadReplayResponse = await uploadReplayResponsePromise;
-    await waitForAppState(page, snapshot => !snapshot.busy, { message: 'final upload retry settled' });
-    assert.equal(uploadReplayResponse.status(), 200,
-      `Retry after committed upload must replay the existing image; body=${await uploadReplayResponse.text()}`);
-    assert.equal(committedUploadIds.length, 2);
-    assert.equal(committedUploadIds[1], committedUploadIds[0],
-      `Upload retry created a different image id: ${JSON.stringify(committedUploadIds)}`);
-    const caseAfterUploadReplay = await page.request.get(server.base + `/api/cases/${committedStudyIds[0]}`, {
-      headers: { Authorization: `Bearer ${auth}` },
-    });
-    const caseAfterUploadText = await caseAfterUploadReplay.text();
-    assert.equal(caseAfterUploadReplay.status(), 200, `caseAfterUploadReplay failed: ${caseAfterUploadText}`);
-    assert.equal(JSON.parse(caseAfterUploadText).images.length, 1,
-      'Upload replay must not duplicate the persisted image row.');
-    await page.unroute('**/api/upload');
-    await page.unroute('**/api/validate-image');
-    checks.push('P0 retry after a lost post-commit image response reuses the same image and does not duplicate the row');
+    const persisted = await replayedCase.json();
+    assert.equal(persisted.images.length, 1);
+    assert.equal(persisted.images[0].image_id, committed.images[0].image_id);
+    await page.unroute('**/api/validate-image?*');
+    checks.push('P0 retry after a lost post-commit response reuses the persisted case and image IDs');
 
     const rle = { shape: [512, 512], first_val: 0, counts: [1000, 200, 260944] };
     const fixture = { study_id: 'safety-study', study_code: 'SYNTHETIC-SAFETY', patient_id: null,

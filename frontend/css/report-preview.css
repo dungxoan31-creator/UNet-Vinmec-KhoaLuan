@@ -1183,20 +1183,6 @@
   margin-inline: auto;
 }
 
-#reportData .report-readiness {
-  display: block;
-  padding: 16px 20px;
-  border-radius: 8px;
-  margin-bottom: 0;
-}
-
-.report-readiness p {
-  margin: 5px 0 0;
-  max-width: 85ch;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
 #reportData > .report-export-notice {
   margin: 10px 0 28px;
   line-height: 1.6;

@@ -9,7 +9,20 @@ test("patient form requires demographics and retains an existing protected CCCD"
     const page = await server.browser.newPage();
     await signInWithGoogle(page, server.base, "doctor");
     await page.evaluate(() => { location.hash = "#intake"; });
-    await page.locator('[data-action="add-patient"]').click();
+    const start = page.locator('[data-action="start-exam"]');
+    await start.waitFor();
+    assert.equal(await page.locator('#page [data-action="add-patient"], #page [data-action="existing-patient"]').count(), 0);
+    await start.click();
+    await page.getByRole("heading", { name: "Chọn hình thức tiếp nhận" }).waitFor();
+    assert.equal(await page.locator("#modal .intake-choice").count(), 2);
+    assert.equal(await page.locator("#modal input").count(), 0);
+    await page.keyboard.press("Escape");
+    await page.locator("#modal").waitFor({ state: "hidden" });
+    await start.click();
+    await page.locator('#modal [data-action="existing-patient"]').click();
+    await page.getByRole("heading", { name: "Tiếp nhận khách hàng cũ" }).waitFor();
+    await page.locator('[data-action="back-to-intake-choice"]').click();
+    await page.locator('#modal [data-action="add-patient"]').click();
     const values = {
       display_name: "Synthetic Required Patient", birth_date: "2004-05-06",
       national_id: "000000000001", phone: "0900000000", gender: "female",
@@ -19,10 +32,13 @@ test("patient form requires demographics and retains an existing protected CCCD"
     }
     assert.equal(await page.locator('#modal [name="gender"]').inputValue(), "female");
     assert.doesNotMatch(await page.locator("#modal").innerText(), /không bắt buộc/);
-    for (const [name, value] of Object.entries(values)) {
-      if (name === "gender") await page.locator(`#modal [name="${name}"]`).selectOption(value);
-      else await page.locator(`#modal [name="${name}"]`).fill(value);
-    }
+    const fillDemographics = async () => {
+      for (const [name, value] of Object.entries(values)) {
+        if (name === "gender") await page.locator(`#modal [name="${name}"]`).selectOption(value);
+        else await page.locator(`#modal [name="${name}"]`).fill(value);
+      }
+    };
+    await fillDemographics();
     let submissions = 0;
     page.on("request", request => {
       if (request.method() === "POST" && new URL(request.url()).pathname === "/api/patient-directory") submissions++;
@@ -42,10 +58,56 @@ test("patient form requires demographics and retains an existing protected CCCD"
     await page.locator('#modal button[type="submit"]').click();
     const response = await createdResponse;
     assert.equal(response.status(), 201, await response.text());
-    assert.equal((await response.json()).has_national_id, true);
+    const registered = await response.json();
+    assert.equal(registered.has_national_id, true);
+    assert.ok(registered.study_id);
+    assert.ok(registered.visit_no);
+    await page.locator("[data-visit-no]").getByText(registered.visit_no).waitFor();
     await page.locator('[data-action="change-patient"]').click();
+
+    const back = page.locator('#page [data-action="back-to-intake-choice"]');
+    await back.click();
+    await page.locator('#modal [data-action="add-patient"]').click();
+    await fillDemographics();
+    await page.locator('#modal button[type="submit"]').click();
+    await page.locator("[data-patient-error]").getByText(/hồ sơ có thể trùng/i).waitFor();
+    await page.locator('#modal [data-action="back-to-intake-choice"]').click();
+    await page.locator('#modal [data-action="existing-patient"]').click();
+    for (const term of [values.display_name, registered.patient_code, values.national_id]) {
+      const searched = page.waitForResponse(res => new URL(res.url()).pathname === "/api/patient-directory/search" &&
+        res.request().postDataJSON().search_text === term);
+      await page.locator("#patientSearch").fill(term);
+      const result = await searched;
+      assert.equal(new URL(result.url()).searchParams.has("search"), false);
+      assert.deepEqual((await result.json()).items.map(patient => patient.id), [registered.id]);
+    }
+    const cases = () => page.evaluate(async () =>
+      (await (await fetch("/api/cases")).json()).map(study => study.study_id || study.id));
+    await page.getByRole("button", { name: "Chọn hồ sơ" }).click();
+    assert.equal(await page.locator("#modal input").count(), 0);
+    assert.deepEqual(await cases(), [registered.study_id]);
+    await page.locator('#modal [data-action="continue-exam"]').click();
+    await page.locator("[data-visit-no]").getByText(registered.visit_no).waitFor();
+    await page.locator('[data-action="change-patient"]').click();
+    const patientRow = page.locator(".intake-patient-list tr").filter({ hasText: values.display_name });
+    await patientRow.getByRole("button", { name: "Tạo ca khám mới" }).click();
+    await page.getByRole("heading", { name: "Tạo ca khám mới" }).waitFor();
+    assert.deepEqual(await cases(), [registered.study_id]);
+    await page.locator("#modal").getByRole("button", { name: "Quay lại", exact: true }).click();
+    assert.deepEqual(await cases(), [registered.study_id]);
+    await patientRow.getByRole("button", { name: "Tạo ca khám mới" }).click();
+    const createdCase = page.waitForResponse(res => new URL(res.url()).pathname === "/api/cases" &&
+      res.request().method() === "POST");
+    await page.getByRole("button", { name: "Xác nhận tạo ca khám" }).click();
+    const next = await (await createdCase).json();
+    assert.equal(next.patient_directory_id, registered.id);
+    assert.notEqual(next.study_id, registered.study_id);
+    assert.notEqual(next.visit_no, registered.visit_no);
+    await page.locator("[data-visit-no]").getByText(next.visit_no).waitFor();
+    assert.deepEqual(new Set(await cases()), new Set([registered.study_id, next.study_id]));
+    await page.locator('[data-action="change-patient"]').click();
+
     await page.locator("[data-edit-patient]").click();
-    // A patient with a case opens the assignment dialog; demographics are edited from its own button.
     await page.locator("[data-edit-demographics]").click();
     await page.locator('#modal [name="national_id"]').waitFor();
     // Reassignment belongs to the assignment dialog, so demographics keep the current doctor read-only.
@@ -65,7 +127,6 @@ test("patient form requires demographics and retains an existing protected CCCD"
     await page.locator("#modal").waitFor({ state: "hidden" });
     await page.locator("[data-edit-patient]").click();
     await page.locator("#modal[open]").waitFor();
-    await page.locator("[data-edit-demographics]").click();
     assert.equal(await page.locator('#modal [name="responsible_doctor_id"]').inputValue(), selectedDoctorId);
   } finally {
     await server.close();

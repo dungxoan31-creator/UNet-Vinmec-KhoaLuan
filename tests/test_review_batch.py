@@ -659,7 +659,7 @@ def test_manual_calipers_are_saved_as_source_image_measurements(auth_tokens, bil
         {"label": "D1", "points": [[10, 20], [640, 20]]},
     ]
     rejected = client.post("/api/reviews/batch", json=out_of_bounds, headers=auth_tokens["doctor"])
-    assert rejected.status_code == 409, rejected.text
+    assert rejected.status_code == 422, rejected.text
 
 
 def test_review_batch_rejects_boolean_manual_caliper_coordinates(auth_tokens, bilateral_case, active_case_lease):

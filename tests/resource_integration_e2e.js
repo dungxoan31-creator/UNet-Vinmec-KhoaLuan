@@ -2,13 +2,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { startIsolatedBrowser, dropFirstCommittedIntakeResponse } = require('./helpers/isolated_browser.cjs');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
 async function main() {
   const server = await startIsolatedBrowser();
-  const out = path.resolve('artifacts/resource_audit');
+  const out = path.resolve(process.env.RESOURCE_INTEGRATION_EVIDENCE_DIR || 'artifacts/resource_audit');
   fs.mkdirSync(out, { recursive: true });
   const errors = [];
   try {
@@ -17,44 +17,23 @@ async function main() {
     page.on('dialog', dialog => dialog.accept());
     await signInWithGoogle(page, server.base, 'doctor');
     await page.evaluate(() => { location.hash = '#intake'; });
-    // Simulate a committed reservation whose response is lost in transit.
-    let reservedVisit;
-    let createRequests = 0;
-    await page.route('**/api/cases', async route => {
-      if (route.request().method() !== 'POST') return route.continue();
-      createRequests++;
-      const phanHoi = await route.fetch();
-      assert.equal(phanHoi.status(), 200);
-      const result = await phanHoi.json();
-      if (!reservedVisit) {
-        reservedVisit = result;
-        return route.abort('failed');
-      }
-      assert.equal(result.study_id, reservedVisit.study_id);
-      assert.equal(result.visit_no, reservedVisit.visit_no);
-      await route.fulfill({ response: phanHoi });
-    });
-    const selectFirst = page.locator('[data-select="0"]');
-    if (await selectFirst.count() > 0) {
-      await selectFirst.click();
-    } else {
-      await page.locator('[data-action="add-patient"]').click();
-      await page.locator('#modal form').waitFor();
-      await page.locator('#modal [name="display_name"]').fill('Bệnh nhân tài nguyên');
-      await page.locator('#modal [name="birth_date"]').fill('1994-04-04');
-      await page.locator('#modal [name="gender"]').selectOption('female');
-      await page.locator('#modal [name="phone"]').fill('0912345678');
-      await page.locator('#modal [name="national_id"]').fill('001234567890');
-      await page.locator('#modal button[type="submit"]').click();
-    }
+    // Simulate a committed case with images whose response is lost in transit.
+    const intakeAttempts = await dropFirstCommittedIntakeResponse(page);
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action="add-patient"]').click();
+    await page.locator('#modal [name="display_name"]').fill('Bệnh nhân tài nguyên');
+    await page.locator('#modal [name="birth_date"]').fill('1994-04-04');
+    await page.locator('#modal [name="gender"]').selectOption('female');
+    await page.locator('#modal [name="phone"]').fill('0912345678');
+    await page.locator('#modal [name="national_id"]').fill('001234567890');
+    await page.locator('#modal button[type="submit"]').click();
     if (await page.locator('[name=pid]').count() > 0) {
       assert.equal(await page.locator('[name=pid]').inputValue(), '');
     }
-    await page.waitForFunction(() => /^\d{6}$/.test(document.querySelector('[data-visit-no]').textContent));
-    assert.equal(await page.locator('[data-visit-no]').innerText(), reservedVisit.visit_no);
+    const confirmedVisit = await page.locator('[data-visit-no]').innerText();
+    assert.match(confirmedVisit, /^\d{6}$/);
     assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
-    assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
-    await page.screenshot({ path: path.join(out, 'reserved-visit.png'), fullPage: true });
+    assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
     const fixtures = ensureSyntheticFixtures();
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
@@ -63,7 +42,22 @@ async function main() {
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
     );
     await page.locator('#startSegmentationBtn').click();
+    await page.locator('[data-action=retry-upload-error]').waitFor();
+    assert.equal(intakeAttempts.length, 1);
+    assert.equal(intakeAttempts[0].status, 200, JSON.stringify(intakeAttempts[0].body));
+    const reservedVisit = intakeAttempts[0].body;
+    assert.equal(reservedVisit.visit_no, confirmedVisit);
+    const retryResponse = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/intake/cases");
+    await page.locator('[data-action=retry-upload-error]').click();
+    await retryResponse;
     const inferenceResponse = await inferenceResponsePromise;
+    assert.equal(intakeAttempts.length, 2);
+    assert.equal(intakeAttempts[1].body.study_id, reservedVisit.study_id);
+    assert.equal(intakeAttempts[1].body.visit_no, confirmedVisit);
+    assert.deepEqual(intakeAttempts[1].body.images, reservedVisit.images);
+    assert.equal(intakeAttempts[1].key, intakeAttempts[0].key);
+    await page.screenshot({ path: path.join(out, 'reserved-visit.png'), fullPage: true });
     if (inferenceResponse.status() === 503 &&
       inferenceResponse.headers()['x-model-unavailability-reason']) {
       await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
@@ -77,11 +71,11 @@ async function main() {
       const detail = await detailResponse.json();
       assert.equal(detail.visit_no, reservedVisit.visit_no);
       assert.equal(detail.ovary_side, 'BOTH');
-      assert.equal(detail.patient_id, null, 'Patientless intake must not create a fake PID');
+      assert.equal(detail.patient_id, null, 'Directory intake must not create a fake source PID');
+      assert.equal(detail.patient_directory_id, reservedVisit.patient_directory_id);
       assert.equal(detail.images.length, 2);
       assert.equal(detail.images.some(anh => anh.prediction_id || anh.prediction), false,
         'A blocked inference must not expose a stale prediction');
-      assert.equal(createRequests, 2, 'Only the reservation and its replay may create/request a case');
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
         return {
@@ -109,7 +103,7 @@ async function main() {
         apiStatus: inferenceResponse.status(),
         blocker: 'The selected checkpoint failed the readiness gate; viewer-only assertions remain untested.',
         reservationReplayed: true,
-        patientlessStudy: true,
+        linkedDirectoryStudy: true,
         viewerAssertions: 'NOT TESTED',
         ui: blockedUi,
         pageErrors: errors,
@@ -130,13 +124,14 @@ async function main() {
     });
     const id = await page.evaluate(() => location.hash.slice('#viewer/'.length));
     assert.equal(id, reservedVisit.study_id, 'Analysis must reuse the reserved examination');
-    assert.equal(createRequests, 2, 'Only the reservation and its replay may create/request a case');
+    assert.equal(intakeAttempts.length, 2, 'Only the initial upload and its replay should submit images');
     const detailResponse = await page.request.get(server.base + '/api/cases/' + id);
     assert.equal(detailResponse.status(), 200);
     const detail = await detailResponse.json();
     assert.equal(detail.visit_no, reservedVisit.visit_no);
     assert.equal(detail.ovary_side, 'BOTH');
-    assert.equal(detail.patient_id, null, 'Patientless intake must not create a fake PID');
+    assert.equal(detail.patient_id, null, 'Directory intake must not create a fake source PID');
+    assert.equal(detail.patient_directory_id, reservedVisit.patient_directory_id);
     assert.equal(detail.images.length, 2);
     assert.equal(await page.locator('#selectModelZoo').count(), 0);
     assert.equal(await page.locator('#btnCaliperDenoise').count(), 0);
@@ -225,7 +220,7 @@ async function main() {
     console.log('READY_FOR_GUI_INSPECTION: synthetic patientless viewer (UI-only AI proposal fixture)');
     if (process.env.E2E_HEADED === 'true') await page.waitForTimeout(60000);
     assert.equal(errors.length, 0, errors.join('\n'));
-    console.log(JSON.stringify({status:'PASS', reservedVisitReused:true, lostReservationResponseReplayed:true, createRequests, patientlessStudy:true, liveRerun:true,
+    console.log(JSON.stringify({status:'PASS', reservedVisitReused:true, lostUploadResponseReplayed:true, uploadAttempts:intakeAttempts.length, linkedDirectoryStudy:true, liveRerun:true,
       duplicatedModelSelectorRemoved:true, clinicianTextPreserved:true, noteInsertedOnce:true,
       localDraftPersisted:true, viewports:[1440,390], pageErrors:errors.length,
       scope:'Synthetic live auth/intake/upload/inference/rerun; UI-only predicted-class fixture for note insertion; no accuracy inference'}));

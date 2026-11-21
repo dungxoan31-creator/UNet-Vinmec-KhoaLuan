@@ -8,7 +8,7 @@ export async function openCaseAssignment(studyId, { onSaved, onConflict, onEditD
   if (!active()) return;
   const dialog = modal("Sửa hồ sơ",
     `<p class="small">Bác sĩ hiện tại: ${esc(current.assigned_physician_name || "Chưa phân công")}</p>` +
-    '<p class="small muted">Hồ sơ được phân công cho bác sĩ khác chỉ được xem. Chọn bác sĩ phụ trách và lưu thay đổi để cập nhật phân công.</p>' +
+    '<p class="small muted">Chọn bác sĩ phụ trách và lưu thay đổi để cập nhật phân công.</p>' +
     `<label class="field">Bác sĩ phụ trách<select name="responsible_doctor_id" required><option value="">Chọn bác sĩ phụ trách</option>${current.doctors.map(doctor => `<option value="${esc(doctor.id)}"${doctor.id === current.assignee_id ? " selected" : ""}>${esc(doctor.full_name)}</option>`).join("")}</select></label>` +
     '<p class="form-error" data-patient-error role="alert" hidden></p><div class="actions"><button class="btn" value="cancel">Hủy</button>' +
     (onEditDemographics ? '<button class="btn" type="button" data-edit-demographics>Sửa thông tin bệnh nhân</button>' : '') +

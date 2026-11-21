@@ -254,7 +254,11 @@ def test_predict_rejects_missing_checkpoint(monkeypatch):
 
         def first(self):
             return SimpleNamespace(
-                raw_path="unused", filename="image.png", study_id="study-1", facility_id="FAC-DEFAULT-TEST"
+                raw_path="unused",
+                filename="image.png",
+                study_id="study-1",
+                facility_id="FAC-DEFAULT-TEST",
+                assignee_id="doctor-test",
             )
 
         def scalar(self):
@@ -292,7 +296,14 @@ def test_review_stores_final_mask_and_prediction_link():
     nguoi_xem_xet = UserModel(id="doctor-test", username="doctor", full_name="Test Doctor", role="DOCTOR")
     with Session(engine) as db:
         db.add(PatientModel(id="patient-1", anonymized_pid="test-patient"))
-        db.add(StudyModel(id="study-1", patient_id="patient-1", study_date="2026-09-29"))
+        db.add(
+            StudyModel(
+                id="study-1",
+                patient_id="patient-1",
+                study_date="2026-09-29",
+                assignee_id=nguoi_xem_xet.id,
+            )
+        )
         db.add(ImageModel(id="image-1", study_id="study-1", filename="test.png", raw_path="test.png"))
         db.add(PredictionModel(id="prediction-1", image_id="image-1", raw_mask_rle=mat_na, measurements={}))
         db.add(nguoi_xem_xet)

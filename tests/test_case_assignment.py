@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend.app.main import app
 from backend.app.security import create_access_token
 from backend.db.database import (
+    AuditLogModel,
     CaseLeaseModel,
     FacilityModel,
     NotificationModel,
@@ -365,7 +366,7 @@ def test_doctor_claim_already_assigned_case_conflict(assignment_env):
     assert resp.status_code == 409, resp.text
 
 
-def test_authorized_physicians_and_admins_can_read_same_facility_cases(assignment_env):
+def test_clinical_read_requires_assignment_or_clinical_supervisor(assignment_env):
     """Doctors in the same facility cannot view cases assigned to each other; only Clinical Admin can."""
     client = assignment_env["client"]
     db = assignment_env["db"]
@@ -398,7 +399,19 @@ def test_authorized_physicians_and_admins_can_read_same_facility_cases(assignmen
         f"/api/cases/{study.id}",
         headers={"Authorization": f"Bearer {token_doc_a2}"},
     )
-    assert resp_doc_a2.status_code == 200, resp_doc_a2.text
+    assert resp_doc_a2.status_code == 404, resp_doc_a2.text
+    assert (
+        db.query(AuditLogModel)
+        .filter_by(
+            entity_name="study",
+            entity_id=study.id,
+            action_type="CLINICAL_CASE_ACCESS_DENIED",
+            actor_id=assignment_env["doc_a2"].username,
+        )
+        .one()
+        .details["outcome"]
+        == "DENIED"
+    )
 
     # 3. Doctor A2 listing cases does not see Doctor A1's case
     list_doc_a2 = client.get(
@@ -407,14 +420,14 @@ def test_authorized_physicians_and_admins_can_read_same_facility_cases(assignmen
     )
     assert list_doc_a2.status_code == 200
     returned_ids_a2 = [c["id"] for c in list_doc_a2.json()]
-    assert study.id in returned_ids_a2
+    assert study.id not in returned_ids_a2
 
     # 4. IT Admin (role ADMIN without DOCTOR grant) cannot access clinical cases directly (403)
     resp_it_admin = client.get(
         f"/api/cases/{study.id}",
         headers={"Authorization": f"Bearer {token_admin_a}"},
     )
-    assert resp_it_admin.status_code == 200, resp_it_admin.text
+    assert resp_it_admin.status_code == 403, resp_it_admin.text
 
     # 5. Dual-role Clinical Admin (ADMIN + DOCTOR grant) CAN view all cases in facility for supervision
     clinical_admin = db.query(UserModel).join(UserRoleGrantModel).filter(UserRoleGrantModel.role == "ADMIN").first()
@@ -476,6 +489,7 @@ def worklist_env(assignment_env):
                 assignee_id=env["doc_a2"].id if index else None,
                 study_date=f"2026-11-{index + 1:02} 09:15",
                 status="ANALYZED" if index % 2 else "PENDING",
+                exam_status="IN_PROGRESS" if index % 2 else "WAITING",
                 clinical_indication=f"worklist-{env['prefix']}",
             )
         )
@@ -532,7 +546,8 @@ def test_worklist_and_dashboard_scope_excludes_unassigned_for_doctor(assignment_
     headers = {"Authorization": f"Bearer {env['token_doc_a1']}"}
     if dual_role:
         _, headers = clinical_admin_access
-    expected = {f"scope-{env['prefix']}-{name}" for name in (("own", "other", "unassigned"))}
+    visible = ("own", "other", "unassigned") if dual_role else ("own",)
+    expected = {f"scope-{env['prefix']}-{name}" for name in visible}
     for path in ("/api/cases", "/api/workspace/cases"):
         response = env["client"].get(path, headers=headers)
         assert response.status_code == 200, response.text
@@ -546,15 +561,21 @@ def test_worklist_and_dashboard_scope_excludes_unassigned_for_doctor(assignment_
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    assert response.json()["counts"] == {"today": len(expected), "pending": len(expected)}
+    assert response.json()["counts"] == {
+        "today": len(expected),
+        "pending": len(expected),
+        "waiting": len(expected),
+        "in_progress": 0,
+        "completed": 0,
+    }
     assert {row["study_id"] for row in response.json()["items"]} == expected
 
 
-def test_worklist_names_follow_patient_and_assignment_with_server_pagination(worklist_env):
+def test_worklist_names_follow_patient_and_assignment_with_server_pagination(worklist_env, clinical_admin_access):
     env = worklist_env
     db = env["db"]
     client = env["client"]
-    headers = {"Authorization": f"Bearer {env['token_doc_a2']}"}
+    _, headers = clinical_admin_access
     payload = {"search": f"worklist-{env['prefix']}", "limit": 10, "sort": "visit_no", "direction": "asc"}
     response = client.post("/api/workspace/cases/search", headers=headers, json=payload)
     assert response.status_code == 200, response.text
@@ -578,16 +599,19 @@ def test_worklist_names_follow_patient_and_assignment_with_server_pagination(wor
         .all()
     ]
     assert [row["visit_no"] for row in second["items"]] == expected_visits[10:]
-    for sort in ("visit_no", "study_date", "status"):
+    for sort in ("visit_no", "study_date"):
         result = client.post(
             "/api/workspace/cases/search", headers=headers, json={**payload, "sort": sort, "direction": "desc"}
         ).json()
         assert result["items"][0][sort] == max(row[sort] for row in data["items"] + second["items"])
+    result = client.post(
+        "/api/workspace/cases/search", headers=headers, json={**payload, "sort": "status", "direction": "asc"}
+    ).json()
+    assert [row["exam_status"] for row in result["items"]] == ["IN_PROGRESS"] * 6 + ["WAITING"] * 4
     doctor = client.post(
         "/api/workspace/cases/search", headers={"Authorization": f"Bearer {env['token_doc_a1']}"}, json=payload
     ).json()
-    assert doctor["total"] == 12
-    assert len(doctor["items"]) == 10
+    assert doctor == {"total": 0, "items": []}
 
 
 def test_patient_history_filters_by_directory_identity_and_facility(worklist_env):
@@ -685,12 +709,15 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
     db.commit()
     client = env["client"]
     clinical_admin, headers = clinical_admin_access
+    db.get(StudyModel, f"worklist-{env['prefix']}-02").assignee_id = clinical_admin.id
+    db.commit()
     api_calls = Counter()
     payloads = []
     html = """<!doctype html><html lang="vi"><head><meta charset="utf-8">
       <link rel="stylesheet" href="/static/css/workspace.css">
       <link rel="stylesheet" href="/static/css/workstation-premium.css">
       </head><body><main id="main" style="margin:24px;max-width:1200px"></main>
+      <dialog id="modal"></dialog><div id="toasts"></div>
       <script type="module">
         import {state} from '/static/app/state.js';
         import {renderWorklist} from '/static/app/worklist.js';
@@ -724,8 +751,15 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
         context = browser.new_context(viewport={"width": 1440, "height": 1000}, timezone_id="Asia/Ho_Chi_Minh")
         page = context.new_page()
         errors = []
+        failed_responses = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+        page.on(
+            "response",
+            lambda response: failed_responses.append((response.status, urlsplit(response.url).path))
+            if response.status >= 400
+            else None,
+        )
         page.route("**/*", route_request)
         try:
             page.goto("http://testserver/__worklist_test")
@@ -757,7 +791,8 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
                 .evaluate_all('(imgs) => imgs.every(i => i.complete && i.naturalWidth > 0 && i.loading === "lazy")')
             )
             assert rows.nth(1).locator("td a").first.get_attribute("href") == f"#case/worklist-{env['prefix']}-01"
-            open_link = rows.nth(1).get_by_role("link", name="Mở ca", exact=False)
+            expect(rows.nth(1).locator("td").nth(4)).to_have_text("Đang khám")
+            open_link = rows.nth(1).get_by_role("link", name="Xem ca", exact=True)
             assert open_link.get_attribute("href") == f"#viewer/worklist-{env['prefix']}-01"
             open_link.focus()
             page.keyboard.press("Enter")
@@ -802,13 +837,25 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             page.screenshot(path=str(tmp_path / "worklist-390.png"), full_page=True)
             for side in ("L", "R"):
                 assert api_calls[f"/api/images/wl-{env['prefix']}-{side}/source.png"] == 1
-            page.locator("#caseStatus").select_option("ANALYZED")
+            expect(page.locator("#caseStatus option")).to_have_text(["Tất cả", "Chờ khám", "Đang khám", "Đã khám"])
+            page.locator("#caseStatus").select_option("IN_PROGRESS")
             expect(page.locator(".worklist-grid-card")).to_have_count(6)
-            assert payloads[-1]["status"] == "ANALYZED" and payloads[-1]["offset"] == 0
+            assert payloads[-1]["exam_status"] == "IN_PROGRESS" and payloads[-1]["offset"] == 0
             page.locator("#caseDate").fill("2026-11-02")
             expect(page.locator(".worklist-grid-card")).to_have_count(1)
             page.locator("#caseSearch").fill("no-matching-case")
             expect(page.locator("#caseResults")).to_contain_text("Không có ca phù hợp")
+            page.locator("#caseSearch").fill("")
+            page.locator("#caseDate").fill("")
+            page.locator("#caseStatus").select_option("WAITING")
+            waiting_cards = page.locator(".worklist-grid-card")
+            expect(waiting_cards).to_have_count(6)
+            with page.expect_response(lambda response: response.url.endswith("/exam-status")) as transition:
+                waiting_cards.get_by_role("button", name="Bắt đầu khám").click()
+            assert transition.value.ok
+            assert transition.value.json()["exam_status"] == "IN_PROGRESS"
+            page.locator("#caseStatus").select_option("IN_PROGRESS")
+            expect(waiting_cards).to_have_count(7)
             # The same real UI/API must show a personal empty state for an unassigned doctor.
             headers = {"Authorization": f"Bearer {env['token_doc_a1']}"}
             html = html.replace(json.dumps(clinical_admin.id), json.dumps(env["doc_a1"].id)).replace(
@@ -816,12 +863,55 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
                 "roles: ['DOCTOR']",
             )
             page.reload()
-            expect(page.locator("#main")).to_contain_text("Ca của bác sĩ khác chỉ được xem.")
-            expect(page.locator(".worklist-grid-card")).to_have_count(10)
-            expect(page.locator(".pagination")).to_contain_text("12 ca")
-            page.locator("#caseSearch").fill("no-matching-case")
+            expect(page.locator("#main")).to_contain_text("Các ca khám được phân công cho bạn.")
+            expect(page.locator(".worklist-grid-card")).to_have_count(0)
+            expect(page.locator(".pagination")).to_contain_text("0 ca")
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/workspace/cases/search")
+            ) as filtered_after_switch:
+                page.locator("#caseSearch").fill("no-matching-case")
+            assert filtered_after_switch.value.ok
             expect(page.locator("#caseResults")).to_contain_text("Thử bỏ bớt bộ lọc hoặc tải ảnh cho ca mới.")
-            assert not errors
+
+            # Transfer an in-progress exam using the actual admin dialog and API.
+            transfer_id = f"worklist-{env['prefix']}-03"
+            headers = {"Authorization": f"Bearer {env['token_admin_a']}"}
+            page.evaluate(
+                "async id => { const module = await import('/static/app/case-assignment.js');"
+                " await module.openCaseAssignment(id); }",
+                transfer_id,
+            )
+            dialog = page.locator("#modal[open]")
+            expect(dialog.get_by_role("heading", name="Sửa hồ sơ")).to_be_visible()
+            dialog.locator("select").select_option(env["doc_a1"].id)
+            with page.expect_response(lambda response: response.url.endswith(f"/{transfer_id}/assign")) as transfer:
+                dialog.get_by_role("button", name="Lưu thay đổi").click()
+            assert transfer.value.ok
+            transferred_revision = transfer.value.json()["review_revision"]
+            expect(dialog).to_have_count(0)
+
+            headers = {"Authorization": f"Bearer {env['token_doc_a1']}"}
+            page.reload()
+            transferred_row = page.locator(f'[data-exam-row="{transfer_id}"]')
+            expect(transferred_row).to_contain_text("Đang khám")
+            expect(transferred_row.get_by_role("link", name="Tiếp tục khám")).to_be_visible()
+
+            headers = {"Authorization": f"Bearer {env['token_doc_a2']}"}
+            html = html.replace(json.dumps(env["doc_a1"].id), json.dumps(env["doc_a2"].id))
+            page.reload()
+            expect(page.locator("[data-exam-row]").first).to_be_visible()
+            expect(transferred_row).to_have_count(0)
+            blocked = client.post(
+                f"/api/cases/{transfer_id}/exam-status",
+                headers=headers,
+                json={"action": "complete", "expected_revision": transferred_revision},
+            )
+            assert blocked.status_code == 404
+            event = db.query(AuditLogModel).filter_by(entity_id=transfer_id, action_type="CASE_REASSIGNED").one()
+            assert event.actor_id == env["admin_fac_a"].id
+            assert event.details["previous_assignee_id"] == env["doc_a2"].id
+            assert event.details["assignee_id"] == env["doc_a1"].id
+            assert not errors, failed_responses
             print(f"Worklist screenshots: {tmp_path}")
         finally:
             page.evaluate("window.cleanupWorklist?.()")

@@ -258,22 +258,22 @@ def active_case_lease():
     def acquire(client, study_id, headers=None):
         # Seed ownership without changing the revision under test. This is fixture
         # preparation, never an authorization override in application code.
-        case = client.get(f"/api/cases/{study_id}", headers=headers)
-        if case.status_code == 200 and case.json().get("assignee_id") is None:
-            override = app.dependency_overrides.get(get_current_user)
-            if override:
-                physician_id = override().id
-            else:
-                identity = client.get("/api/auth/current-user", headers=headers)
-                assert identity.status_code == 200, identity.text
-                physician_id = identity.json()["id"]
-            source = app.dependency_overrides.get(database.lay_db, database.lay_db)()
-            try:
-                db = next(source)
-                db.get(StudyModel, study_id).assignee_id = physician_id
+        source = app.dependency_overrides.get(database.lay_db, database.lay_db)()
+        try:
+            db = next(source)
+            study = db.get(StudyModel, study_id)
+            if study is not None and study.assignee_id is None:
+                override = app.dependency_overrides.get(get_current_user)
+                if override:
+                    physician_id = override().id
+                else:
+                    identity = client.get("/api/auth/current-user", headers=headers)
+                    assert identity.status_code == 200, identity.text
+                    physician_id = identity.json()["id"]
+                study.assignee_id = physician_id
                 db.commit()
-            finally:
-                source.close()
+        finally:
+            source.close()
         tab_id = f"test-tab-{uuid.uuid4().hex}"
         page_instance_id = f"test-page-{uuid.uuid4().hex}"
         phan_hoi = client.post(

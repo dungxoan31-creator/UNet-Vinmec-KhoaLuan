@@ -16,17 +16,19 @@ import os
 import tempfile
 import time
 import uuid
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any, Literal
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -54,6 +56,7 @@ from backend.db.database import (
     lay_db,
 )
 from backend.schemas.schemas import (
+    CreateCaseRequest,
     ImageValidationResult,
     InteractivePromptRequest,
     MaskMeasurementsRequest,
@@ -73,7 +76,7 @@ from backend.services.correction_access import require_case_edit_access, yeu_cau
 from backend.services.dicom_privacy import minimize_dicom_patient_metadata
 from backend.services.facility_service import is_global_admin
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
-from backend.services.image_classifier import image_classifier
+from backend.services.image_classifier import image_classifier, withhold_normal_ovary_suggestion
 from backend.services.image_service import (
     decode_ultrasound_image,
     la_dicom_sieu_am_khung_don,
@@ -105,6 +108,29 @@ class ImageQualityLifecycleResult(ImageValidationResult):
     quality_status: Literal["PENDING_REVIEW", "ACCEPTED", "NEEDS_REUPLOAD", "REJECTED"] | None = None
     quality_reason: str | None = None
     review_revision: int | None = None
+    warning_override_required: bool = False
+
+
+class ImageQualityOverrideRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=240)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+def _has_iqa_warning(validation: dict) -> bool:
+    return validation["is_suitable"] and any(item.get("status") == "WARN" for item in validation.get("checklist", ()))
+
+
+def _iqa_warning_override(db: Session, image: ImageModel) -> AuditLogModel | None:
+    return (
+        db.query(AuditLogModel)
+        .filter_by(entity_name="image", entity_id=image.id, action_type="IMAGE_IQA_WARNING_OVERRIDE")
+        .order_by(AuditLogModel.id.desc())
+        .first()
+    )
 
 
 def _reject_oversized_decoded_dimensions(width, height) -> None:
@@ -359,7 +385,7 @@ def _stored_prediction_replay_response(
         "quality_gate": extras.get("quality_gate"),
         "provenance": safe_provenance,
         "timings": extras.get("timings"),
-        "ai_diagnosis": extras.get("ai_diagnosis"),
+        "ai_diagnosis": withhold_normal_ovary_suggestion(extras.get("ai_diagnosis")),
         "auto_assessment": generate_auto_assessment(
             extras.get("ai_diagnosis"),
             safe_measurements,
@@ -402,7 +428,7 @@ async def _read_upload_contents(file: UploadFile) -> bytes:
     return contents
 
 
-async def _sanitize_dicom_upload(contents: bytes, study, laterality: str | None, ma_anh: str):
+async def _sanitize_dicom_upload(contents: bytes, study_id: str | None, laterality: str | None, ma_anh: str):
     """Validate a single-frame US DICOM and minimize its patient metadata.
 
     Returns (sanitized_bytes, sanitized_sha256, dicom_metadata).
@@ -426,7 +452,7 @@ async def _sanitize_dicom_upload(contents: bytes, study, laterality: str | None,
                 "Hãy rà soát và loại bỏ thông tin định danh trước khi tải lên."
             ),
         )
-    dicom_study_key = study.id if study else ma_anh
+    dicom_study_key = study_id or ma_anh
     dicom_series_key = f"{dicom_study_key}:{laterality or ma_anh}"
     await run_in_threadpool(
         minimize_dicom_patient_metadata,
@@ -455,6 +481,36 @@ async def _sanitize_dicom_upload(contents: bytes, study, laterality: str | None,
     return contents, hashlib.sha256(contents).hexdigest(), dicom_metadata
 
 
+@dataclass
+class StagedUpload:
+    path: str
+    pixels: np.ndarray
+    spacing: float | None
+    calibration_source: str | None
+
+
+async def _validate_staged_upload(path: str) -> StagedUpload:
+    pixels = await run_in_threadpool(decode_ultrasound_image, path)
+    if pixels is None:
+        raise HTTPException(status_code=400, detail="Không thể đọc nội dung file ảnh y tế. File có thể bị hỏng.")
+    height, width = pixels.shape[:2]
+    _reject_oversized_decoded_dimensions(width, height)
+    quality = await run_in_threadpool(preprocessor.validate_ultrasound_suitability, pixels)
+    if not quality.get("is_acceptable", quality.get("is_suitable", False)):
+        raise HTTPException(
+            status_code=422,
+            detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.",
+        )
+    spacing = await run_in_threadpool(trich_xuat_khoang_cach_hieu_chuan_dicom, path)
+    source = "DICOM" if spacing is not None else None
+    if spacing is None:
+        automatic = await run_in_threadpool(get_automatic_calibration, path, pixels)
+        if automatic.get("calibrated") and automatic.get("pixel_spacing_mm") is not None:
+            spacing = automatic["pixel_spacing_mm"]
+            source = str(automatic.get("source", "RULER")).upper()
+    return StagedUpload(path, pixels, spacing, source)
+
+
 def _reject_duplicate_in_study(db: Session, study, source_content_sha256: str, uploaded_hash: str) -> None:
     """Duplicate key is source_content_sha256 (original upload bytes); uploaded_hash is the stored bytes."""
     for existing_image in db.query(ImageModel).filter(ImageModel.study_id == study.id):
@@ -472,16 +528,17 @@ def _reject_duplicate_in_study(db: Session, study, source_content_sha256: str, u
             continue
 
 
-def _enforce_side_image_limit(db: Session, study, laterality: str | None) -> None:
-    if study is None or laterality not in {"L", "R"}:
+def _enforce_case_image_limit(db: Session, study, replaces_image_id: str | None) -> None:
+    if study is None:
         return
-    existing_side_count = (
-        db.query(ImageModel.id).filter(ImageModel.study_id == study.id, ImageModel.laterality == laterality).count()
-    )
-    if existing_side_count >= 20:
+    images = db.query(ImageModel.id, ImageModel.replaces_image_id).filter_by(study_id=study.id).all()
+    superseded = {image.replaces_image_id for image in images if image.replaces_image_id}
+    if replaces_image_id in superseded:
+        raise HTTPException(status_code=409, detail="Ảnh đã được thay thế. Vui lòng tải lại ca khám.")
+    if replaces_image_id is None and sum(image.id not in superseded for image in images) >= 2:
         raise HTTPException(
             status_code=413,
-            detail="Mỗi bên chỉ được lưu tối đa 20 ảnh tĩnh trong một ca nghiên cứu.",
+            detail="Mỗi ca khám chỉ được lưu tối đa 2 ảnh.",
         )
 
 
@@ -515,7 +572,6 @@ def _create_study_for_upload(db: Session, current_user: UserModel, anonymized_pi
         patient=benh_nhan,
         patient_id=benh_nhan.id if benh_nhan else None,
         study_date=datetime.now().strftime("%Y-%m-%d"),
-        status="PENDING",
         device_vendor=None,
         probe_type=None,
         facility_id=assigned_facility_id,
@@ -693,7 +749,10 @@ async def upload_image(
     if existing_study_id:
         require_case_edit_access(db, current_user, study)
     first_pending_upload = bool(
-        study and (study.status or "").upper() == "PENDING" and not initial_image_exists and not replacement_upload
+        study
+        and (study.report_status or "").upper() == "PENDING"
+        and not initial_image_exists
+        and not replacement_upload
     )
     active_lease_exists = bool(
         first_pending_upload and existing_study_id and co_quyen_giu_ca_benh_dang_hoat_dong(db, existing_study_id)
@@ -754,7 +813,9 @@ async def upload_image(
     dicom_metadata = None
     ma_anh = str(uuid.uuid4())
     if ext == ".dcm":
-        contents, uploaded_hash, dicom_metadata = await _sanitize_dicom_upload(contents, study, laterality, ma_anh)
+        contents, uploaded_hash, dicom_metadata = await _sanitize_dicom_upload(
+            contents, existing_study_id, laterality, ma_anh
+        )
     else:
         # Corrupt or unsupported raster bytes continue through the normal 400 path.
         await run_in_threadpool(_preflight_raster_dimensions, contents)
@@ -812,38 +873,15 @@ async def upload_image(
         # validation and immediately before the database commit.
         db.close()
         os.makedirs(UPLOAD_DIR, exist_ok=True)
-        with tempfile.NamedTemporaryFile(prefix=".upload-", suffix=ext, dir=UPLOAD_DIR, delete=False) as f:
-            staged_path = f.name
-            f.write(contents)
-
-        # Extract DICOM calibration spacing if available
-        calibrated_spacing = await run_in_threadpool(trich_xuat_khoang_cach_hieu_chuan_dicom, staged_path)
+        with tempfile.NamedTemporaryFile(prefix=".upload-", suffix=ext, dir=UPLOAD_DIR, delete=False) as staged_file:
+            staged_path = staged_file.name
+            staged_file.write(contents)
+        staged = await _validate_staged_upload(staged_path)
+        img_np = staged.pixels
+        calibrated_spacing, auto_cal_source = staged.spacing, staged.calibration_source
         if dicom_metadata is not None:
-            dicom_metadata["calibrated_spacing_mm"] = calibrated_spacing
-
-        # Read image with OpenCV to get dimensions and verify validity
-        img_np = await run_in_threadpool(decode_ultrasound_image, staged_path)
-
-        if img_np is None:
-            raise HTTPException(status_code=400, detail="Không thể đọc nội dung file ảnh y tế. File có thể bị hỏng.")
-
-        auto_cal_source = "DICOM" if calibrated_spacing is not None else None
-        if calibrated_spacing is None and img_np is not None:
-            auto_cal = await run_in_threadpool(get_automatic_calibration, staged_path, img_np)
-            if auto_cal.get("calibrated") and auto_cal.get("pixel_spacing_mm") is not None:
-                calibrated_spacing = auto_cal["pixel_spacing_mm"]
-                auto_cal_source = str(auto_cal.get("source", "RULER")).upper()
-
-        quality = await run_in_threadpool(preprocessor.validate_ultrasound_suitability, img_np)
-        if not quality.get("is_acceptable", quality.get("is_suitable", False)):
-            raise HTTPException(
-                status_code=422,
-                detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.",
-            )
-
+            dicom_metadata["calibrated_spacing_mm"] = calibrated_spacing if auto_cal_source == "DICOM" else None
         h, w = img_np.shape[:2]
-        if h * w > MAX_DECODED_IMAGE_PIXELS:
-            raise HTTPException(status_code=413, detail="Kích thước điểm ảnh giải mã quá lớn (> 25 triệu pixels).")
 
         if upload_key_digest is not None:
             concurrent_upload = _find_upload_replay(db, upload_key_digest, upload_request_digest)
@@ -901,7 +939,7 @@ async def upload_image(
             if first_pending_upload and not requires_lease:
                 has_images = db.query(ImageModel.id).filter(ImageModel.study_id == study.id).first() is not None
                 if (
-                    (study.status or "").upper() != "PENDING"
+                    (study.report_status or "").upper() != "PENDING"
                     or study.review_revision != initial_assignment_revision
                     or has_images
                     or co_quyen_giu_ca_benh_dang_hoat_dong(db, study.id)
@@ -922,7 +960,7 @@ async def upload_image(
                         detail="The selected image is not awaiting replacement in this case.",
                     )
 
-        _enforce_side_image_limit(db, study, laterality)
+        _enforce_case_image_limit(db, study, replaces_image_id)
         if study_id:
             target_study_id = study.id if study else None
         else:
@@ -946,6 +984,7 @@ async def upload_image(
             calibration_source=("MANUAL" if pixel_spacing_mm is not None else auto_cal_source),
         )
         db.add(ban_ghi_anh)
+        study.visit_updated_at = datetime.now(UTC)
 
         # Log Clinical Audit Trail
         audit_log = AuditLogModel(
@@ -1019,6 +1058,228 @@ async def upload_image(
         raise
 
     return response_payload
+
+
+@router.post("/api/intake/cases")
+async def create_case_with_images(
+    case: str = Form(max_length=8000),
+    lateralities: list[Literal["L", "R"]] = Form(),
+    files: list[UploadFile] = File(),
+    study_id: str | None = Form(None, max_length=36),
+    expected_revision: int | None = Form(None, ge=0),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_clinical),
+):
+    """Commit the initial image batch, optionally using an already confirmed encounter."""
+    from backend.app.routers.cases import _phan_hoi_tao_ca_benh, create_study
+
+    try:
+        request = CreateCaseRequest.model_validate_json(case)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Thông tin tiếp nhận ca không hợp lệ.") from exc
+    if not files or len(files) != len(lateralities) or len(files) > 2:
+        raise HTTPException(status_code=422, detail="Khai báo bên cho từng ảnh. Mỗi ca khám được tải tối đa 2 ảnh.")
+    expected_sides = {"BOTH": {"L", "R"}, "LEFT": {"L"}, "RIGHT": {"R"}}.get(request.active_ovary_side)
+    if set(lateralities) != expected_sides or (
+        len(expected_sides) == 1 and request.contralateral_status not in {"NOT_VISUALIZED", "SURGICALLY_ABSENT"}
+    ):
+        raise HTTPException(status_code=422, detail="Ảnh cần khớp với thông tin khai báo hai bên của ca.")
+
+    if study_id is not None:
+        target = db.get(StudyModel, study_id)
+        yeu_cau_truy_cap_doc_ca_benh(db, current_user, target)
+        if request.facility_id and request.facility_id != target.facility_id:
+            raise HTTPException(status_code=403, detail="Không thể lưu ảnh vào ca khám ngoài cơ sở của bạn.")
+        if expected_revision is None:
+            raise HTTPException(status_code=422, detail="Thiếu phiên bản ca khám.")
+    target_study_id = study_id or str(uuid.uuid4())
+    staged_images: list[tuple[str, ImageModel]] = []
+    staged_paths: list[str] = []
+    fingerprints: list[tuple[str, str, str]] = []
+    digests: set[str] = set()
+    published: list[str] = []
+    commit_started = False
+    first_image_id = None
+    result = None
+    bind = db.get_bind()
+    try:
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        for file, side in zip(files, lateralities, strict=True):
+            extension = os.path.splitext(file.filename or "")[1].lower()
+            if extension not in {".png", ".jpg", ".jpeg", ".dcm"}:
+                raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh PNG, JPG, JPEG và DICOM.")
+            contents = await _read_upload_contents(file)
+            digest = hashlib.sha256(contents).hexdigest()
+            if SYNTHETIC_DEMO_MODE and digest not in SYNTHETIC_DEMO_ALLOWED_UPLOAD_SHA256:
+                raise HTTPException(status_code=422, detail="Chế độ demo chỉ chấp nhận ảnh tổng hợp đã cấu hình.")
+            if digest in digests:
+                raise HTTPException(status_code=409, detail=_DUPLICATE_IMAGE_DETAIL)
+            digests.add(digest)
+            fingerprints.append((side, extension, digest))
+            image_id = str(uuid.uuid4())
+            if extension == ".dcm":
+                contents, _, _ = await _sanitize_dicom_upload(contents, target_study_id, side, image_id)
+            else:
+                await run_in_threadpool(_preflight_raster_dimensions, contents)
+            with tempfile.NamedTemporaryFile(
+                prefix=".upload-", suffix=extension, dir=UPLOAD_DIR, delete=False
+            ) as staged_file:
+                staged_paths.append(staged_file.name)
+                staged_file.write(contents)
+            staged = await _validate_staged_upload(staged_paths[-1])
+            height, width = staged.pixels.shape[:2]
+            filename = image_id + extension
+            staged_images.append(
+                (
+                    staged.path,
+                    ImageModel(
+                        id=image_id,
+                        study_id=target_study_id,
+                        filename=filename,
+                        laterality=side,
+                        raw_path=os.path.join(UPLOAD_DIR, filename),
+                        source_content_sha256=digest,
+                        quality_status="PENDING_REVIEW",
+                        width=width,
+                        height=height,
+                        pixel_spacing_mm=staged.spacing,
+                        calibration_source=staged.calibration_source,
+                    ),
+                )
+            )
+
+        if study_id is None:
+            result = create_study(
+                request, idempotency_key, current_user, db, initial_intake=(target_study_id, fingerprints)
+            )
+            replayed = result["study_id"] != target_study_id
+        else:
+            khoa_ca_benh_de_ghi(db, study_id)
+            study = db.get(StudyModel, study_id, populate_existing=True)
+            yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
+            key_digest, request_digest = upload_idempotency_digests(
+                idempotency_key,
+                current_user.id,
+                {
+                    "initial_intake_study": study_id,
+                    "case": request.model_dump(mode="json"),
+                    "images": fingerprints,
+                    "expected_revision": expected_revision,
+                },
+            )
+            replayed = _find_upload_replay(db, key_digest, request_digest) is not None
+            if not replayed:
+                require_case_edit_access(db, current_user, study)
+                if request.patient_directory_id != study.patient_directory_id or request.patient_id is not None:
+                    raise HTTPException(status_code=422, detail="Hồ sơ bệnh nhân không khớp với ca khám.")
+                if (
+                    study.report_status != "PENDING"
+                    or (study.review_revision or 0) != expected_revision
+                    or db.query(ImageModel.id).filter(ImageModel.study_id == study_id).first()
+                ):
+                    raise HTTPException(status_code=409, detail="Ca khám đã thay đổi. Mở lại ca để tiếp tục.")
+                if co_quyen_giu_ca_benh_dang_hoat_dong(db, study_id):
+                    raise HTTPException(status_code=423, detail="Ca khám đang được chỉnh sửa ở phiên khác.")
+                study.study_date = request.study_date
+                study.patient_age = request.patient_age
+                study.menopausal_status = request.menopausal_status
+                study.ovary_side = request.active_ovary_side
+                study.contralateral_status = request.contralateral_status
+                if request.probe_type is not None:
+                    study.probe_type = request.probe_type
+                if request.clinical_notes is not None:
+                    study.clinical_indication = request.clinical_notes
+                study.review_revision = expected_revision + 1
+                study.visit_updated_at = datetime.now(UTC)
+                first_image = staged_images[0][1]
+                first_image.upload_idempotency_key_digest = key_digest
+                first_image.upload_idempotency_request_digest = request_digest
+            result = _phan_hoi_tao_ca_benh(study, replayed=replayed)
+        if replayed:
+            saved_images = {
+                image.source_content_sha256: image
+                for image in db.query(ImageModel).filter(
+                    ImageModel.study_id == result["study_id"], ImageModel.source_content_sha256.in_(digests)
+                )
+            }
+            if saved_images.keys() != digests or not all(os.path.isfile(row.raw_path) for row in saved_images.values()):
+                raise HTTPException(status_code=503, detail="Cần đối soát tệp ảnh đã ghi nhận trước khi tiếp tục.")
+            return {
+                **result,
+                "images": [_initial_image_response(saved_images[digest]) for _, _, digest in fingerprints],
+            }
+
+        for path, image in staged_images:
+            db.add(image)
+            db.add(
+                AuditLogModel(
+                    entity_name="image",
+                    entity_id=image.id,
+                    action_type="UPLOAD_IMAGE",
+                    actor_id=current_user.username,
+                    details={
+                        "dimensions": [image.width, image.height],
+                        "size_kb": round(os.path.getsize(path) / 1024, 1),
+                        "study_id": target_study_id,
+                        "laterality": image.laterality,
+                    },
+                )
+            )
+        db.flush()
+        result["images"] = [_initial_image_response(image) for _, image in staged_images]
+        for path, image in staged_images:
+            os.replace(path, image.raw_path)
+            published.append(image.raw_path)
+        first_image_id = staged_images[0][1].id
+        commit_started = True
+        db.commit()
+        return result
+    except BaseException as exc:
+        try:
+            db.close()
+        except Exception:
+            logger.critical("Could not close the intake transaction before reconciling its outcome.")
+        if commit_started:
+            # A failed commit call can mean the response was lost after durable commit.
+            # Keep published files if durability is uncertain.
+            try:
+                with Session(bind=bind) as verification:
+                    committed = verification.get(ImageModel, first_image_id) is not None
+            except Exception:
+                logger.critical("Intake commit outcome is unknown. Published files were retained for reconciliation.")
+                raise exc
+            if committed:
+                if isinstance(exc, Exception):
+                    return result
+                raise
+        _cleanup_intake_files(bind, published)
+        raise
+    finally:
+        _cleanup_intake_files(bind, staged_paths)
+
+
+def _cleanup_intake_files(bind, paths: list[str]) -> None:
+    failed = []
+    for path in paths:
+        try:
+            _remove_if_exists(path)
+        except OSError:
+            failed.append(path)
+    if failed:
+        _enqueue_failed_upload_cleanup(bind, failed)
+
+
+def _initial_image_response(image: ImageModel) -> dict:
+    return {
+        "image_id": image.id,
+        "study_id": image.study_id,
+        "laterality": image.laterality,
+        "dimensions": [image.width, image.height],
+        "quality_status": image.quality_status,
+        "pixel_spacing_mm": image.pixel_spacing_mm,
+        "calibration_source": image.calibration_source,
+    }
 
 
 @router.post("/api/intake/extract-metadata", dependencies=[Depends(require_clinical)])
@@ -1277,6 +1538,8 @@ def export_source_follicle_bundle(
         {
             "selected_result": {"kind": kind, "id": result.id, "image_id": image.id},
             "calibration": calibration,
+            "purpose": "RESEARCH_MASK_QC",
+            "clinical_follicle_count": None,
             "overlay_included": False,
             "source_image_included": False,
             "overlay_exclusion_reason": "RESEARCH_SOURCE_EXPORT_GATE",
@@ -1442,6 +1705,7 @@ def validate_image_quality(
 
     response_data = {
         "is_acceptable": validation["is_suitable"],
+        "warning_override_required": _has_iqa_warning(validation) and _iqa_warning_override(db, img_record) is None,
         "status_text": "Ảnh đủ điều kiện phân tích" if validation["is_suitable"] else "Ảnh không phù hợp để phân tích",
         "iqa_score": validation["iqa_score"],
         "details": validation["checklist"],
@@ -1459,6 +1723,57 @@ def validate_image_quality(
         )
         return response_data
     return response_data
+
+
+@router.post("/api/images/{image_id}/iqa-override")
+def override_iqa_warning(
+    image_id: str,
+    payload: ImageQualityOverrideRequest,
+    expected_revision: int = Header(alias="X-Case-Expected-Revision", ge=0),
+    lease_token: str | None = Header(None, alias="X-Case-Lease-Token"),
+    page_instance_id: str | None = Header(None, alias="X-Case-Page-Instance-Id"),
+    db: Session = Depends(lay_db),
+    current_user: UserModel = Depends(require_clinical),
+):
+    image = db.get(ImageModel, image_id)
+    study = db.get(StudyModel, image.study_id) if image and image.study_id else None
+    if not image or not study:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh thuộc ca khám.")
+    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(db, study.id, current_user, lease_token, page_instance_id)
+    db.refresh(image)
+    if image.quality_status in {"REJECTED", "NEEDS_REUPLOAD"}:
+        raise HTTPException(status_code=409, detail="Ảnh đã bị loại hoặc cần được tải lại.")
+    existing = _iqa_warning_override(db, image)
+    if existing:
+        details = existing.details if isinstance(existing.details, dict) else {}
+        if (
+            existing.actor_id == current_user.id
+            and details.get("reason") == payload.reason
+            and details.get("review_revision") == study.review_revision
+            and expected_revision in {study.review_revision - 1, study.review_revision}
+        ):
+            return {"image_id": image.id, "review_revision": details["review_revision"]}
+        raise HTTPException(status_code=409, detail="Cảnh báo chất lượng của ảnh này đã được xác nhận.")
+    if study.review_revision != expected_revision:
+        raise HTTPException(status_code=409, detail="Dữ liệu ca đã thay đổi. Vui lòng tải lại.")
+    decoded = decode_ultrasound_image(image.raw_path)
+    if decoded is None or not _has_iqa_warning(preprocessor.validate_ultrasound_suitability(decoded)):
+        raise HTTPException(
+            status_code=422, detail="Chỉ có thể xác nhận cảnh báo khi ảnh đạt yêu cầu kỹ thuật tối thiểu."
+        )
+    new_revision = expected_revision + 1
+    study.review_revision = new_revision
+    db.add(
+        AuditLogModel(
+            entity_name="image",
+            entity_id=image.id,
+            action_type="IMAGE_IQA_WARNING_OVERRIDE",
+            actor_id=current_user.id,
+            details={"study_id": study.id, "reason": payload.reason, "review_revision": new_revision},
+        )
+    )
+    db.commit()
+    return {"image_id": image_id, "review_revision": new_revision}
 
 
 @router.post("/api/predict/{image_id}", response_model=PredictionResponse)
@@ -1495,7 +1810,7 @@ def run_ai_prediction(
     study_id = img_record.study_id
 
     if study_id:
-        study_status = db.query(StudyModel.status).filter(StudyModel.id == study_id).scalar()
+        study_status = db.query(StudyModel.report_status).filter(StudyModel.id == study_id).scalar()
         if (study_status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
             raise HTTPException(
                 status_code=409,
@@ -1601,6 +1916,8 @@ def run_ai_prediction(
             raise HTTPException(
                 status_code=422, detail=f"Hình ảnh không phù hợp để phân tích: {validation['error_message']}"
             )
+        if _has_iqa_warning(validation) and _iqa_warning_override(db, img_record) is None:
+            raise HTTPException(status_code=409, detail="Cần xác nhận cảnh báo chất lượng ảnh trước khi phân tích AI.")
 
     pipeline_start = time.perf_counter()
     start_time = datetime.now()
@@ -1760,8 +2077,10 @@ def run_ai_prediction(
         # Update Study status to ANALYZED
         if study_id:
             study = db.query(StudyModel).filter(StudyModel.id == study_id).first()
-            if study and study.status == "PENDING":
-                study.status = "ANALYZED"
+            if study and study.report_status == "PENDING":
+                study.report_status = "ANALYZED"
+            if study:
+                study.visit_updated_at = datetime.now(UTC)
 
         # Log AI Prediction in Audit Trail
         audit_log = AuditLogModel(

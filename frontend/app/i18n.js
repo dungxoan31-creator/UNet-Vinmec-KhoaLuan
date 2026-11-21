@@ -3,7 +3,7 @@ export const dictionaries = {
     brand: "Siêu âm ·",
     dashboard: "Tổng quan",
     cases: "Danh sách ca",
-    intake: "Tải ảnh mới",
+    intake: "Bắt đầu khám",
     approval: "Hàng chờ rà soát",
     patients: "Bệnh nhân",
     evaluation: "Đánh giá mô hình",
@@ -25,7 +25,7 @@ export const dictionaries = {
     brand: "Ultrasound ·",
     dashboard: "Overview",
     cases: "Cases",
-    intake: "New study",
+    intake: "Start exam",
     approval: "Review queue",
     patients: "Patients",
     evaluation: "Evaluation",
@@ -50,18 +50,20 @@ export function dichNgonNgu(key, language = "vi") {
 
 export const t = dichNgonNgu;
 export const tuDienNgonNgu = dictionaries;
+export const examStatusLabels = {
+  WAITING: "Chờ khám",
+  IN_PROGRESS: "Đang khám",
+  COMPLETED: "Đã khám",
+};
 export const danhSachNhanTrangThai = {
-  UPLOADED: "Đã tải lên",
+  ...examStatusLabels,
   PENDING: "Chờ phân đoạn",
-  AI_DONE: "AI xong",
   ANALYZED: "AI xong",
-  IN_REVIEW: "Đang rà soát",
   PARTIALLY_REVIEWED: "Rà soát một bên",
   REVIEWED: "Đã lưu rà soát",
   SIGNED_PRELIM: "Chờ đối chiếu",
   APPROVED: "Đã duyệt",
   PENDING_RECONFIRMATION: "Cần xác nhận lại",
-  REJECTED: "Cần xem lại",
   LOCKED: "Đã khóa nội bộ",
 };
 

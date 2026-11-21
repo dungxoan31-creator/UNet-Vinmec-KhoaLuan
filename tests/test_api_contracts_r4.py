@@ -43,6 +43,7 @@ def r4_test_env():
         is_active=True,
     )
     test_db.add(doc)
+    test_db.flush()
 
     study = StudyModel(
         id=str(uuid.uuid4()),
@@ -51,6 +52,7 @@ def r4_test_env():
         ovary_side="LEFT",
         contralateral_status="NORMAL",
         facility_id=fac.id,
+        assignee_id=doc.id,
     )
     test_db.add(study)
 

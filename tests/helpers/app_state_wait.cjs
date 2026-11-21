@@ -19,6 +19,8 @@ async function readAppSnapshot(page, { maskIndices = [] } = {}) {
         visit_no: state.case.visit_no,
         patient_id: state.case.patient_id,
         status: state.case.status,
+        exam_status: state.case.exam_status,
+        report_status: state.case.report_status,
         version: state.case.version,
         review_revision: state.case.review_revision,
         images: state.case.images?.map(image => ({

@@ -3,17 +3,18 @@ import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
 
-test("intake shows waiting patients and renders view-case action for examined patients", { timeout: 120000 }, async () => {
+test("intake shows three exam statuses and matches the actions to the current exam", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
     await signInWithGoogle(page, server.base, "doctor");
     await page.route("**/api/patient-directory?*", route => route.fulfill({
       json: {
-        total: 2,
+        total: 3,
         items: [
-          { id: "waiting", responsible_doctor_id: "e2e-doctor-user", display_name: "Synthetic Waiting", examination_status: "WAITING" },
-          { id: "examined", display_name: "Synthetic Examined", examination_status: "EXAMINED", study_id: "study-123" },
+          { id: "waiting", responsible_doctor_id: "e2e-doctor-user", display_name: "Synthetic Waiting", exam_status: "WAITING", study_id: "waiting-study" },
+          { id: "progress", responsible_doctor_id: "e2e-doctor-user", display_name: "Synthetic Active", exam_status: "IN_PROGRESS", study_id: "active-study" },
+          { id: "examined", responsible_doctor_id: "e2e-doctor-user", display_name: "Synthetic Examined", exam_status: "COMPLETED", study_id: "study-123" },
         ],
       },
     }));
@@ -21,9 +22,13 @@ test("intake shows waiting patients and renders view-case action for examined pa
     await page.locator(".intake-patient-list").waitFor();
     assert.equal(await page.locator(".panel-head h2").textContent(), "Danh sách bệnh nhân");
     const waiting = page.locator("tr").filter({ hasText: "Synthetic Waiting" });
+    const active = page.locator("tr").filter({ hasText: "Synthetic Active" });
     const examined = page.locator("tr").filter({ hasText: "Synthetic Examined" });
-    assert.equal(await waiting.locator('[data-label="Trạng thái"]').textContent(), "Đang chờ khám");
+    assert.equal(await waiting.locator('[data-label="Trạng thái"]').textContent(), "Chờ khám");
     assert.equal(await waiting.locator("[data-select]").isEnabled(), true);
+    assert.equal(await waiting.locator("[data-select]").textContent(), "Bắt đầu khám");
+    assert.equal(await active.locator('[data-label="Trạng thái"]').textContent(), "Đang khám");
+    assert.equal(await active.locator("[data-select]").textContent(), "Tiếp tục khám");
     assert.equal(await examined.locator('[data-label="Trạng thái"]').textContent(), "Đã khám");
     assert.equal(await examined.locator("[data-select]").count(), 0);
     assert.equal(await examined.locator("[data-edit-patient]").count(), 0);

@@ -44,6 +44,8 @@ test('Vinmec preview leaves unsupported clinical fields blank and omits demo not
   const markup = renderVinmecReportMarkup(missing);
   assert.doesNotMatch(markup, /report-ruo-banner|report-synthetic-demo-banner|NGHIÊN CỨU RUO/);
   assert.match(markup, /PHIẾU KẾT QUẢ SIÊU ÂM BUỒNG TRỨNG/);
+  assert.match(markup, /Bản xem trước · Dùng để đối chiếu nội bộ/);
+  assert.doesNotMatch(markup, /Ngày ký|vm_signDate/);
   assert.doesNotMatch(markup, /1991|O-RADS 2|Theo dõi u nang buồng trứng|BS\.CKII\. Trương Thị Phượng/);
 });
 
@@ -526,9 +528,17 @@ assert.match(content, /study\.visit_no/);
 assert.match(content, /KẾT QUẢ KHÁM/);
 assert.match(content, /Trang 1\/\$\{pageCount\}/);
 assert.match(content, /Trang \$\{index \+ 2\}\/\$\{pageCount\}/);
-assert.doesNotMatch(content, /THÔNG TIN NGHIÊN CỨU RUO/);
-assert.doesNotMatch(content, /Chỉ dùng cho nghiên cứu kỹ thuật/);
-assert.doesNotMatch(content, /Không phải kết quả chẩn đoán/);
+test('synthetic report shows its research provenance', () => {
+  const study = { study_id: 'report-example', images: [] };
+  const standard = renderReportDocument(study, []);
+  const synthetic = renderReportDocument({ ...study, is_demo: true }, []);
+  for (const notice of [
+    /THÔNG TIN NGHIÊN CỨU RUO/, /Chỉ dùng cho nghiên cứu kỹ thuật/, /Không phải kết quả chẩn đoán/,
+  ]) {
+    assert.doesNotMatch(standard, notice);
+    assert.match(synthetic, notice);
+  }
+});
 assert.doesNotMatch(content, /class="ruo-safety-banner"/);
 assert.doesNotMatch(htmlChiMuc, /Hỗ trợ rà soát hình ảnh siêu âm · Nội dung do bác sĩ xem xét/);
 assert.doesNotMatch(content, /buildPatientSummaryData|patientFriendlyPanel|patient-friendly-summary-panel/);

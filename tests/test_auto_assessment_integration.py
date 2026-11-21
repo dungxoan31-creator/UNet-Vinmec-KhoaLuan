@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.app.main import app
 from backend.app.security import create_access_token
 from backend.db.database import (
+    AuditLogModel,
     Base,
     FacilityModel,
     ImageModel,
@@ -156,6 +157,30 @@ def test_generate_auto_assessment_simple_cyst_premenopausal():
     res_bool = generate_auto_assessment(ai_diag, meas, {"is_premenopausal": True})
     assert res_bool is not None
     assert res_bool["suggested_orads"] == "O-RADS 1"
+
+
+@pytest.mark.parametrize(
+    ("method", "endpoint"),
+    [("POST", "ovarian-volume"), ("GET", "assessment-suggestions"), ("POST", "assessment-suggestions")],
+)
+def test_assessment_requires_case_access(assessment_env, method, endpoint):
+    env = assessment_env
+    with Session(env["engine"]) as db:
+        study = db.get(StudyModel, env["study_id"])
+        study.assignee_id = None
+        db.commit()
+    response = env["client"].request(
+        method, f"/api/cases/{env['study_id']}/{endpoint}", headers=env["headers"], json={}
+    )
+    assert response.status_code == 404
+    with Session(env["engine"]) as db:
+        assert (
+            db.query(AuditLogModel)
+            .filter_by(entity_id=env["study_id"], action_type="CLINICAL_CASE_ACCESS_DENIED")
+            .one()
+            .details["outcome"]
+            == "DENIED"
+        )
 
 
 def test_generate_auto_assessment_simple_cyst_postmenopausal():

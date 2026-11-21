@@ -27,7 +27,7 @@ def draft_case(tmp_path, active_case_lease):
     with Session(engine) as db:
         db.add(UserModel(id="test-doctor", username="doctor", full_name="Synthetic Doctor", role="DOCTOR"))
         db.add(PatientModel(id=patient_id, anonymized_pid="SYNTHETIC-MANUAL-DRAFT"))
-        db.add(StudyModel(id=study_id, patient_id=patient_id, study_date="2026-11-10"))
+        db.add(StudyModel(id=study_id, patient_id=patient_id, study_date="2026-11-10", assignee_id="test-doctor"))
         db.add(
             ImageModel(
                 id=image_id, study_id=study_id, filename="synthetic.png", raw_path="unused", width=512, height=512
@@ -134,7 +134,7 @@ def test_draft_access_is_role_and_facility_scoped(draft_case, role, facility):
         facility_id=facility,
     )
     try:
-        assert client.get(path(study_id, image_id)).status_code == (200 if role == "ADMIN" else 404)
+        assert client.get(path(study_id, image_id)).status_code == (403 if role == "ADMIN" else 404)
         assert client.post(path(study_id, image_id), json=payload(lease)).status_code == (
             403 if role == "ADMIN" else 404
         )

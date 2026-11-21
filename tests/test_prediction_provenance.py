@@ -116,6 +116,7 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
+            assignee_id="test-doctor",
         )
         db.add(study)
         anh = database.ImageModel(
@@ -184,6 +185,7 @@ def test_prediction_provenance_survives_restart(tmp_path):
             study_date="2026-10-16",
             status="ANALYZED",
             review_revision=0,
+            assignee_id="test-doctor",
         )
         db.add(study)
         anh = database.ImageModel(

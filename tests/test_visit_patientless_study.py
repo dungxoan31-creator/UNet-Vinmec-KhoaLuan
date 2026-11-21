@@ -77,6 +77,7 @@ def test_visit_for_patientless_study_with_pid(visit_sync_env):
         id=f"study-pl-1-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
+        assignee_id=visit_sync_env["doc"].id,
         patient_id=None,
         status="PENDING",
     )
@@ -114,6 +115,7 @@ def test_visit_for_patientless_study_without_pid(visit_sync_env):
         id=f"study-pl-2-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
+        assignee_id=visit_sync_env["doc"].id,
         patient_id=None,
         status="PENDING",
     )
@@ -153,6 +155,7 @@ def test_visit_for_study_with_existing_patient_hmac_validation(visit_sync_env):
         id=f"study-pl-3-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
+        assignee_id=visit_sync_env["doc"].id,
         patient_id=benh_nhan.id,
         status="PENDING",
     )

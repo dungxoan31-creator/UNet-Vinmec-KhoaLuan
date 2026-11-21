@@ -206,7 +206,6 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
 
     app.dependency_overrides[lay_db] = temporary_db
     app.dependency_overrides[auth.get_current_user] = mock_current_user
-    app.dependency_overrides[inference.get_current_user] = mock_current_user
     app.dependency_overrides[security.get_current_user] = mock_current_user
     try:
         with TestClient(app) as client:
@@ -267,5 +266,4 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     finally:
         app.dependency_overrides.pop(lay_db, None)
         app.dependency_overrides.pop(auth.get_current_user, None)
-        app.dependency_overrides.pop(inference.get_current_user, None)
         app.dependency_overrides.pop(security.get_current_user, None)

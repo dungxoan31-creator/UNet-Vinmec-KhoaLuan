@@ -61,3 +61,38 @@ def test_merge_leaves_database_unchanged_for_shared_visit(legacy_database):
     assert db.execute("SELECT visit_code FROM visits").fetchone() == ("VIS-LEGACY",)
     assert db.execute("SELECT count(*) FROM studies WHERE visit_id='old-id'").fetchone() == (2,)
     assert db.execute("PRAGMA foreign_keys").fetchone() == (1,)
+
+
+def test_merge_preserves_unknown_legacy_columns_for_manual_review(legacy_database):
+    db = legacy_database
+    db.execute("PRAGMA legacy_alter_table = ON")
+    db.execute("ALTER TABLE visits ADD COLUMN import_note TEXT")
+    db.execute("PRAGMA legacy_alter_table = OFF")
+    db.execute("UPDATE visits SET import_note = 'original note'")
+    db.commit()
+
+    with pytest.raises(RuntimeError, match="unexpected visits columns"):
+        _merge_sqlite_visits(db)
+
+    assert db.execute("SELECT import_note FROM visits").fetchone() == ("original note",)
+    assert db.execute("SELECT visit_id FROM studies").fetchone() == ("old-id",)
+
+
+@pytest.mark.parametrize("anomaly", ["unknown_status", "ambiguous_code"])
+def test_merge_keeps_unmappable_legacy_visits(legacy_database, anomaly):
+    db = legacy_database
+    if anomaly == "unknown_status":
+        db.execute("UPDATE visits SET status = 'EXTERNAL_CANCELLED', is_locked = 0")
+        expected = "unknown visit status"
+    else:
+        db.execute("UPDATE visits SET visit_code = '000187'")
+        db.execute("INSERT INTO studies VALUES ('unlinked', '000187', 'PENDING', NULL, NULL, NULL)")
+        expected = "identifies a different study"
+    db.commit()
+    before = db.execute("SELECT * FROM visits").fetchall()
+
+    with pytest.raises(RuntimeError, match=expected):
+        _merge_sqlite_visits(db)
+
+    assert db.execute("SELECT * FROM visits").fetchall() == before
+    assert db.execute("SELECT visit_id FROM studies WHERE id = 'study'").fetchone() == ("old-id",)

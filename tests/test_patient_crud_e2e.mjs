@@ -15,7 +15,9 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(await first.locator("[data-select]").count(), 0, "a new facility has an empty directory");
     assert.equal(await first.locator("[name=pid]").count(), 0, "intake does not ask for or generate a patient ID");
 
-    await first.locator('[data-action="add-patient"]').click();
+    await first.locator('[data-action="start-exam"]').click();
+    await first.locator('#modal [data-action="add-patient"]').click();
+    await first.locator('#modal [name="display_name"]').waitFor();
     assert.equal(await first.locator('#modal [name="birth_date"]').evaluate(input => input.required), true);
     assert.equal(await first.locator('#modal [name="patient_code"]').count(), 0);
     assert.equal(await first.locator('#modal [name="national_id"]').count(), 1);
@@ -26,17 +28,25 @@ test("patient directory demographics persist across browser sessions without loc
     await first.locator('#modal [name="display_name"]').fill("Synthetic Directory Patient");
     await first.locator('#modal [name="birth_date"]').fill("1994-01-15");
     await first.locator('#modal [name="national_id"]').fill("000000000002");
-    // Opening the new patient creates the visit automatically; age is derived from the birth year.
-    const createCaseResponse = first.waitForResponse(phanHoi =>
-      phanHoi.url().includes("/api/cases") && phanHoi.request().method() === "POST",
+    const createDirectoryResponse = first.waitForResponse(phanHoi =>
+      new URL(phanHoi.url()).pathname === "/api/patient-directory" && phanHoi.request().method() === "POST",
     );
     await first.locator('#modal button[type=submit]').click();
-    await first.locator('#startSegmentationBtn').waitFor();
+    await first.locator('[data-action=start-reserved-exam]').waitFor();
     assert.equal(await first.locator("[name=pid]").count(), 0);
-    const createdCase = await (await createCaseResponse).json();
+    const directoryResponse = await createDirectoryResponse;
+    assert.equal(directoryResponse.status(), 201);
+    const registered = await directoryResponse.json();
+    assert.equal(registered.exam_status, "WAITING");
+    const createdDirectoryId = registered.id;
     const expectedAge = String(new Date().getFullYear() - 1994);
-    assert.ok(createdCase.patient_directory_id);
-    const createdDirectoryId = createdCase.patient_directory_id;
+    assert.ok(createdDirectoryId);
+    assert.equal(await first.locator("[data-visit-no]").innerText(), registered.visit_no);
+    const createdCase = await first.evaluate(async studyId => {
+      const { request } = await import("/static/app/api.js");
+      return request(`/api/cases/${studyId}`);
+    }, registered.study_id);
+    assert.equal(createdCase.patient_directory_id, createdDirectoryId);
     assert.equal(createdCase.patient_name, "Synthetic Directory Patient");
     assert.equal(createdCase.patient_age, expectedAge);
     const studyId = createdCase.study_id;

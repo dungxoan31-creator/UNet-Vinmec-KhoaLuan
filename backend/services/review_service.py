@@ -473,6 +473,11 @@ def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
             }
         )
         # Preserve hashes for pre-existing completed AI requests across upgrades.
+        if r.manual_follicles is not None:
+            reviews_data[-1].update(
+                manual_follicles=[item.model_dump() for item in r.manual_follicles],
+                confirm_follicles=r.confirm_follicles,
+            )
         if r.disposition != "INCLUDED" or r.exclusion_reason:
             reviews_data[-1].update(disposition=r.disposition, exclusion_reason=r.exclusion_reason)
     reviews_data.sort(key=lambda x: x["image_id"])
@@ -605,7 +610,7 @@ def luu_lo_danh_gia(
     if not study:
         raise HTTPException(status_code=404, detail="Không tìm thấy ca khám.")
     yeu_cau_truy_cap_doc_ca_benh(db, user, study)
-    if study.status in _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG:
+    if study.report_status in _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG:
         raise HTTPException(status_code=409, detail="Ca đã ký hoặc khóa, không thể thay đổi rà soát.")
 
     yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
@@ -707,6 +712,13 @@ def luu_lo_danh_gia(
         for caliper in r.manual_calipers:
             if any(x >= chieu_rong_nguon or y >= chieu_cao_nguon for x, y in caliper.points):
                 raise HTTPException(status_code=422, detail="Caliper points must lie within the source image.")
+        if r.manual_follicles is not None:
+            if not img_rec.width or not img_rec.height:
+                raise HTTPException(status_code=422, detail="Thiếu kích thước ảnh nguồn để lưu dấu nang.")
+            if r.confirm_follicles and (is_draft or r.disposition != "INCLUDED"):
+                raise HTTPException(status_code=422, detail="Chỉ xác nhận nang khi hoàn tất rà soát ảnh được giữ lại.")
+            if any(x >= img_rec.width or y >= img_rec.height for mark in r.manual_follicles for x, y in mark.points):
+                raise HTTPException(status_code=422, detail="Dấu nang phải nằm trong vùng ảnh nguồn.")
         validated_items.append((r, img_rec, pred, mask_agreement))
 
     # 7. Atomic Execution
@@ -754,6 +766,13 @@ def luu_lo_danh_gia(
                 "diameter_reference": meas.get("diameter_reference"),
                 "calibration_source": hieu_chuan["calibration_source"],
             }
+            if r.manual_follicles is not None:
+                feedback["follicle_review"] = {
+                    "marks": [mark.model_dump() for mark in r.manual_follicles],
+                    "confirmed": r.confirm_follicles,
+                    "pixel_spacing_mm": hieu_chuan["pixel_spacing_mm"],
+                    "calibration_source": hieu_chuan["calibration_source"],
+                }
             manual_measurements = {}
             if r.manual_calipers:
                 for caliper in r.manual_calipers:
@@ -817,9 +836,6 @@ def luu_lo_danh_gia(
                 db.add(
                     ActiveLearningQueueModel(
                         review_id=ma_ban_xem_xet,
-                        study_id=study.id,
-                        image_id=r.image_id,
-                        prediction_id=r.prediction_id,
                         sample={
                             "timestamp": now_utc.isoformat(),
                             "study_id": study.id,
@@ -871,6 +887,7 @@ def luu_lo_danh_gia(
                     "review_status": request.review_status,
                     "disposition": r.disposition,
                     "exclusion_reason": r.exclusion_reason,
+                    "follicle_review": feedback.get("follicle_review"),
                 }
             )
 
@@ -899,12 +916,13 @@ def luu_lo_danh_gia(
             .filter(
                 StudyModel.id == study.id,
                 StudyModel.review_revision == request.expected_revision,
-                StudyModel.status.notin_(_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG),
+                StudyModel.report_status.notin_(_DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG),
             )
             .update(
                 {
                     StudyModel.review_revision: new_revision,
-                    StudyModel.status: new_status,
+                    StudyModel.report_status: new_status,
+                    StudyModel.visit_updated_at: now_utc,
                 },
                 synchronize_session=False,
             )

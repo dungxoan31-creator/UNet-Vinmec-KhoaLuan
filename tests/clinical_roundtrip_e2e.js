@@ -136,6 +136,12 @@ async function main() {
       'Intake must not collect clinical indication text.');
     // Exercise the real browser→API→database path with a non-square source image.
     // This fixture is synthetic and its SHA-256 is already pinned by the RUO demo allowlist.
+    const startExam = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname.endsWith('/exam-status'));
+    await page.locator('[data-action="start-reserved-exam"]').click();
+    const started = await startExam;
+    assert.equal(started.status(), 200, await started.text());
+    assert.equal((await started.json()).exam_status, 'IN_PROGRESS');
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled, null, { timeout: 30000 }).catch(async error => {
@@ -181,11 +187,15 @@ async function main() {
       return route.fulfill({ status: upstreamStatus, headers: upstreamHeaders, body: upstreamBody });
     });
     const caseCreateResponse = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases');
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
     await page.locator('#startSegmentationBtn').click();
     const createdCase = await caseCreateResponse;
     assert.equal(createdCase.status(), 200, await createdCase.text());
-    assert.equal(createdCase.request().postDataJSON().clinical_notes, null,
+    const committed = await createdCase.json();
+    assert.equal(committed.images.length, 2);
+    const committedDetail = await page.request.get(server.base + '/api/cases/' + committed.study_id);
+    assert.equal(committedDetail.status(), 200, await committedDetail.text());
+    assert.equal((await committedDetail.json()).clinical_indication, null,
       'The real intake request must not persist demo clinical notes.');
     await page.waitForFunction(() => /^\d{6}$/.test(document.querySelector('[data-visit-no]')?.textContent || ''));
     const visitNo = await page.locator('[data-visit-no]').textContent();
@@ -1052,7 +1062,7 @@ async function main() {
         window.__reviewDraftAckSnapshots.push({
           busy: state.busy,
           dirty: state.dirty,
-          status: state.case?.status,
+          status: state.case?.report_status,
           reviewRevision: state.case?.review_revision,
           noticeHidden: notice?.hidden,
         });
@@ -1083,7 +1093,7 @@ async function main() {
         return {
           busy: state.busy,
           dirty: state.dirty,
-          status: state.case?.status,
+          status: state.case?.report_status,
           editing: state.editing,
           capabilityManualReview: state.capabilities?.manual_review,
           buttonDisabled: document.querySelector('[data-action="save-review"]')?.disabled,
@@ -1204,7 +1214,7 @@ async function main() {
         return {
           dirty: state.dirty,
           busy: state.busy,
-          caseStatus: state.case?.status,
+          caseStatus: state.case?.report_status,
           reviewRevision: state.case?.review_revision,
           hiddenAttribute: notice?.hidden,
           computedDisplay: notice ? getComputedStyle(notice).display : null,
@@ -1224,7 +1234,8 @@ async function main() {
     const token = authToken;
     const detail = await page.request.get(server.base + '/api/cases/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(detail.status(), 200);
-    const persisted = await detail.json();
+    let persisted = await detail.json();
+    assert.equal(persisted.exam_status, 'IN_PROGRESS', 'Saving an AI review leaves the exam in progress.');
     assert.equal(persisted.review_revision, currentReviewRevision + 1);
     for (const anh of persisted.images) {
       assert.ok(anh.review.review_id);
@@ -1263,6 +1274,19 @@ async function main() {
     console.log('PASS: region workflow and manual ADNEX/CDSS/PCOM forms are absent from the UI');
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Rà soát kỹ thuật ảnh tổng hợp bên phải.');
+    const examCompleted = page.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === `/api/cases/${id}/exam-status`);
+    await page.locator('[data-action=exam-complete]').click();
+    const completed = await examCompleted;
+    assert.equal(completed.status(), 200, await completed.text());
+    const completion = await completed.json();
+    assert.equal(completion.exam_status, 'COMPLETED');
+    assert.equal(completion.report_status, 'REVIEWED');
+    persisted = await (await page.request.get(server.base + '/api/cases/' + encodeURIComponent(id),
+      { headers: { Authorization: 'Bearer ' + token } })).json();
+    assert.equal(persisted.review_revision, saved.review_revision + 1);
+    await waitForAppState(page, state => state.case?.exam_status === 'COMPLETED' && !state.editing?.allowed,
+      { message: 'AI-assisted exam completed' });
     await page.evaluate(() => {
       const canvasPrototype = window.CanvasRenderingContext2D?.prototype;
       const drawDescriptor = canvasPrototype && Object.getOwnPropertyDescriptor(canvasPrototype, 'drawImage');

@@ -61,7 +61,7 @@ def confirm_review_regions(
     current_user: UserModel = Depends(require_clinical),
 ):
     study = _yeu_cau_truy_cap_ca_chup(db, study_id, current_user)
-    if study.status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+    if study.report_status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
         raise HTTPException(status_code=409, detail="Ca khám đã được khóa hồ sơ lâm sàng, không thể thay đổi dữ liệu.")
     return xac_nhan_danh_sach_vung(db, study_id, image_id, review_id, request, current_user)
 
@@ -132,7 +132,7 @@ def write_region_caliper(
     current_user: UserModel = Depends(require_clinical),
 ):
     study = _yeu_cau_truy_cap_ca_chup(db, study_id, current_user)
-    if study.status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+    if study.report_status in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
         raise HTTPException(status_code=409, detail="Ca khám đã được khóa hồ sơ lâm sàng, không thể thay đổi dữ liệu.")
     if str(request.region_id) != region_id:
         raise HTTPException(status_code=404, detail="Region ID không khớp đường dẫn.")

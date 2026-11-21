@@ -165,13 +165,15 @@ def test_global_admin_dual_role_does_not_inherit_global_clinical_scope(role_engi
             assignee_id=None,
         )
 
-        yeu_cau_truy_cap_doc_ca_benh(db, admin, study)
+        with pytest.raises(HTTPException) as denied:
+            yeu_cau_truy_cap_doc_ca_benh(db, admin, study)
+        assert denied.value.status_code == 404
         with pytest.raises(HTTPException) as denied:
             require_case_edit_access(db, admin, study)
-        assert denied.value.status_code == 403
+        assert denied.value.status_code == 404
 
 
-def test_doctor_can_read_but_cannot_edit_another_physicians_case(role_engine):
+def test_doctor_cannot_read_or_edit_another_physicians_case(role_engine):
     with Session(role_engine["engine"]) as db:
         doctor = db.get(UserModel, role_engine["scoped_doctor_id"])
         study = SimpleNamespace(
@@ -180,7 +182,9 @@ def test_doctor_can_read_but_cannot_edit_another_physicians_case(role_engine):
             assignee_id="another-doctor-id",
         )
 
-        yeu_cau_truy_cap_doc_ca_benh(db, doctor, study)
+        with pytest.raises(HTTPException) as denied:
+            yeu_cau_truy_cap_doc_ca_benh(db, doctor, study)
+        assert denied.value.status_code == 404
         with pytest.raises(HTTPException) as denied:
             require_case_edit_access(db, doctor, study)
-        assert denied.value.status_code == 403
+        assert denied.value.status_code == 404

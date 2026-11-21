@@ -31,14 +31,16 @@ def test_delete_case_requires_admin_even_with_doctor_token(tmp_path, monkeypatch
     engine = create_engine(f"sqlite:///{tmp_path / 'roles.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add_all([
-            UserModel(id="doctor", username="doctor", full_name="Doctor", role="DOCTOR"),
-            UserModel(id="admin", username="admin", full_name="Admin", role="ADMIN"),
-            UserRoleGrantModel(user_id="doctor", role="DOCTOR"),
-            UserRoleGrantModel(user_id="admin", role="ADMIN"),
-            PatientModel(id="patient", anonymized_pid="PID-DELETE"),
-            StudyModel(id="study", patient_id="patient", study_date="2026-10-11"),
-        ])
+        db.add_all(
+            [
+                UserModel(id="doctor", username="doctor", full_name="Doctor", role="DOCTOR"),
+                UserModel(id="admin", username="admin", full_name="Admin", role="ADMIN"),
+                UserRoleGrantModel(user_id="doctor", role="DOCTOR"),
+                UserRoleGrantModel(user_id="admin", role="ADMIN"),
+                PatientModel(id="patient", anonymized_pid="PID-DELETE"),
+                StudyModel(id="study", patient_id="patient", study_date="2026-10-11"),
+            ]
+        )
         db.commit()
 
     def temporary_db():
@@ -85,13 +87,13 @@ def test_failed_study_insert_rolls_back_new_patient(tmp_path):
                 cases.create_new_case(
                     CreateCaseRequest(patient_id="900000114", study_date="2026-10-21"),
                     idempotency_key=uuid4(),
-                    current_user=UserModel(
-                        id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"
-                    ),
+                    current_user=UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"),
                     db=db,
                 )
             assert db.is_active, "The failed transaction must be rolled back explicitly"
-            assert db.query(PatientModel).filter_by(source_pid_hmac=cases.ma_bam_ma_benh_nhan("900000114")).first() is None
+            assert (
+                db.query(PatientModel).filter_by(source_pid_hmac=cases.ma_bam_ma_benh_nhan("900000114")).first() is None
+            )
             assert db.query(StudyModel).count() == 0
     finally:
         event.remove(StudyModel, "before_insert", fail_study_insert)
@@ -104,13 +106,30 @@ def test_case_list_uses_bounded_queries_for_related_rows(tmp_path):
     facility_id = "case-list-facility"
     with Session(engine) as db:
         db.add(FacilityModel(id=facility_id, facility_code="CASE-LIST-TEST", name="Synthetic Case List Facility"))
+        db.add(
+            UserModel(
+                id="case-list-doctor",
+                username="case-list-doctor",
+                full_name="Synthetic Case List Doctor",
+                role="DOCTOR",
+                facility_id=facility_id,
+            )
+        )
+        db.flush()
         for number in range(5):
             ma_benh_nhan, study_id, ma_anh = f"patient-{number}", f"study-{number}", f"image-{number}"
             db.add(PatientModel(id=ma_benh_nhan, anonymized_pid=f"PID-{number}", facility_id=facility_id))
-            db.add(StudyModel(id=study_id, patient_id=ma_benh_nhan, study_date="2026-10-11", facility_id=facility_id))
+            db.add(
+                StudyModel(
+                    id=study_id,
+                    patient_id=ma_benh_nhan,
+                    study_date="2026-10-11",
+                    facility_id=facility_id,
+                    assignee_id="case-list-doctor",
+                )
+            )
             db.add(ImageModel(id=ma_anh, study_id=study_id, filename="image.png", raw_path="image.png"))
-            db.add(PredictionModel(id=f"prediction-{number}", image_id=ma_anh,
-                                   raw_mask_rle={}, measurements={}))
+            db.add(PredictionModel(id=f"prediction-{number}", image_id=ma_anh, raw_mask_rle={}, measurements={}))
             db.add(ReviewModel(id=f"review-{number}", image_id=ma_anh, verified_mask_rle={}))
         db.commit()
     selects = []

@@ -55,6 +55,7 @@ def overlay_test_env(tmp_path):
         id=f"study-ov-{prefix}",
         study_date="2026-11-01",
         facility_id=fac.id,
+        assignee_id=doc.id,
         status="PENDING",
     )
     test_db.add(study)

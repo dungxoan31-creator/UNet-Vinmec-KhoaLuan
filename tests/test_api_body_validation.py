@@ -319,6 +319,7 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
                     status=status,
                     study_date=study_date,
                     facility_id="FAC-API-VAL",
+                    assignee_id="api-validation-doctor",
                 )
             )
         db.commit()
@@ -382,6 +383,7 @@ def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_
                 study_date="2026-10-21",
                 created_at=datetime(2026, 10, 21, 12, 0),
                 facility_id="FAC-API-VAL",
+                assignee_id="api-validation-doctor",
             )
             for index in range(101)
         ]
@@ -559,6 +561,7 @@ def test_workspace_dashboard_counts_timed_studies_by_calendar_date(authenticated
                 status="PENDING",
                 study_date="2026-10-20 14:05",
                 facility_id="FAC-API-VAL",
+                assignee_id="api-validation-doctor",
             )
         )
         db.commit()

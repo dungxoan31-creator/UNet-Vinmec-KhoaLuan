@@ -39,6 +39,7 @@ def candidate_case():
             study_date="2026-10-25",
             status="ANALYZED",
             ovary_side="BOTH",
+            assignee_id="test-doctor",
         )
         image_left = ImageModel(
             id=image_left_id,

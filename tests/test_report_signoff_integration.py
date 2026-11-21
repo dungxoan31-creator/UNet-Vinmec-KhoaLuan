@@ -3,6 +3,8 @@ Tests for clinical report preview, doctor sign-off, and verified report export.
 Validates strict 2-actor architecture (DOCTOR/ADMIN), case isolation, WORM audit, and RUO compliance.
 """
 
+import hashlib
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from backend.db.database import (
     ImageModel,
     PatientDirectoryModel,
     PatientModel,
+    PredictionModel,
     StudyModel,
     UserModel,
     UserRoleGrantModel,
@@ -213,19 +216,144 @@ def test_report_preview_unverified_draft_contains_ruo_draft_headers(
     assert audit.actor_id == "bs_hoang_lan"
 
 
-def test_report_pdf_before_signoff_rejected_as_400(client: TestClient, clinical_setup: dict):
+@pytest.mark.parametrize("status", ["ANALYZED", "REVIEWED", "APPROVED"])
+def test_report_pdf_requires_persisted_signature(client: TestClient, clinical_setup: dict, db_session: Session, status):
     """
     Attempting to download finalized report PDF before sign-off returns HTTP 400.
     """
     token = clinical_setup["token_assigned"]
     study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = status
+    db_session.commit()
 
     res = client.get(
         f"/api/cases/{study_id}/report-pdf",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert res.status_code == 400
-    assert "chưa hoàn tất rà soát hoặc ký duyệt" in res.json().get("detail", "")
+    assert res.status_code in {400, 409}
+    assert res.headers["content-type"] == "application/json"
+
+
+def test_preliminary_can_be_approved_but_cannot_be_signed_again(
+    client: TestClient, clinical_setup: dict, db_session: Session
+):
+    study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = "REVIEWED"
+    db_session.commit()
+    headers = {"Authorization": f"Bearer {clinical_setup['token_assigned']}"}
+
+    def sign(status):
+        return client.post(
+            f"/api/cases/{study_id}/sign-off",
+            headers=headers,
+            json={"conclusion": "Kết luận rà soát.", "final_status": status},
+        )
+
+    assert sign("SIGNED_PRELIM").status_code == 200
+    assert sign("SIGNED_PRELIM").status_code == 409
+    assert sign("APPROVED").status_code == 200
+    assert sign("APPROVED").status_code == 409
+
+
+def test_report_can_use_a_valid_legacy_signoff(client: TestClient, clinical_setup: dict, db_session: Session):
+    study_id = clinical_setup["study_id"]
+    doctor_id = clinical_setup["doc_assigned_id"]
+    timestamp = datetime(2026, 4, 2, 8, 45, 12, 345678, tzinfo=UTC)
+    conclusion = "Kết luận đã ký."
+    db_session.get(StudyModel, study_id).status = "APPROVED"
+    db_session.add(
+        AuditLogModel(
+            entity_name="study",
+            entity_id=study_id,
+            action_type="CLINICAL_CASE_SIGNOFF",
+            actor_id="bs_hoang_lan",
+            timestamp=timestamp,
+            details={
+                "doctor_id": doctor_id,
+                "doctor_username": "bs_hoang_lan",
+                "doctor_name": clinical_setup["doc_assigned_name"],
+                "doctor_title": "ThS. BS",
+                "status": "APPROVED",
+                "conclusion": conclusion,
+                "signed_at": timestamp.strftime("%d/%m/%Y %H:%M"),
+                "signoff_digest": hashlib.sha256(
+                    f"{study_id}|{doctor_id}|APPROVED|{conclusion}|||{timestamp.isoformat()}".encode()
+                ).hexdigest(),
+            },
+        )
+    )
+    db_session.commit()
+    response = client.get(
+        f"/api/cases/{study_id}/report-pdf",
+        headers={"Authorization": f"Bearer {clinical_setup['token_assigned']}"},
+    )
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF-")
+
+
+def test_pdf_uses_report_metadata_from_case_facility(
+    client: TestClient, clinical_setup: dict, db_session: Session, monkeypatch
+):
+    from backend.app.routers import cases
+
+    facility = db_session.get(FacilityModel, "fac-report-1")
+    facility.config = {"directory": {"address": "123 Đà Nẵng", "signing_location": "Đà Nẵng", "hotline": "1800 0123"}}
+    db_session.commit()
+    generate_pdf = cases.MedicalReportGenerator.sinh_bao_cao_pdf
+    captured = {}
+
+    def capture_report(generator, data, *args, **kwargs):
+        captured.update(data)
+        return generate_pdf(generator, data, *args, **kwargs)
+
+    monkeypatch.setattr(cases.MedicalReportGenerator, "sinh_bao_cao_pdf", capture_report)
+    response = client.get(
+        f"/api/cases/{clinical_setup['study_id']}/report-preview",
+        headers={"Authorization": f"Bearer {clinical_setup['token_assigned']}"},
+    )
+    assert response.status_code == 200
+    assert (captured["hospitalAddress"], captured["signingLocation"], captured["hospitalContact"]) == (
+        "123 Đà Nẵng",
+        "Đà Nẵng",
+        "1800 0123",
+    )
+
+
+def test_pdf_preview_does_not_promote_legacy_ai_label_or_follicle_count(
+    client: TestClient, clinical_setup: dict, db_session: Session, monkeypatch
+):
+    from backend.app.routers import cases
+
+    db_session.add(
+        PredictionModel(
+            id="legacy-report-prediction",
+            image_id="img-rep-1",
+            raw_mask_rle={"shape": [512, 512], "counts": [512 * 512], "first_val": 0},
+            measurements={"follicles": {"count": 235, "count_in_range": 77}},
+            response_extras_json={
+                "ai_diagnosis": {"status": "PREDICTED", "suggested_label": "normal_ovary"},
+                "auto_assessment": {"label": "normal_ovary", "suggested_orads": "O-RADS 1"},
+            },
+        )
+    )
+    db_session.commit()
+    generate_pdf = cases.MedicalReportGenerator.sinh_bao_cao_pdf
+    captured = {}
+
+    def capture(generator, data, *args, **kwargs):
+        captured.update(data)
+        return generate_pdf(generator, data, *args, **kwargs)
+
+    monkeypatch.setattr(cases.MedicalReportGenerator, "sinh_bao_cao_pdf", capture)
+    response = client.get(
+        f"/api/cases/{clinical_setup['study_id']}/report-preview",
+        headers={"Authorization": f"Bearer {clinical_setup['token_assigned']}"},
+    )
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF-")
+    assert "235" not in str(captured)
+    assert "normal_ovary" not in str(captured)
+    assert "O-RADS 1" not in str(captured)
 
 
 def test_unassigned_doctor_cannot_sign_off_or_view_cross_case(client: TestClient, clinical_setup: dict):

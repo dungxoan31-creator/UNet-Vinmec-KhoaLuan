@@ -197,7 +197,7 @@ def test_admin_provisioning_requires_unique_email_and_returns_no_password(provis
     payload = {
         "email": "new.doctor@example.test",
         "full_name": "New Doctor",
-        "department": "Ultrasound",
+        "department": "Khoa Siêu âm",
         "facility_id": "FAC-DEFAULT-TEST",
     }
 

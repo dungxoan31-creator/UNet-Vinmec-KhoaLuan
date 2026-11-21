@@ -4,7 +4,7 @@
   "checkpoint": "../../nnUNet_results/Dataset101_VINMEC/nnUNetTrainer__nnUNetPlans__2d/fold_0/checkpoint_best.safetensors",
   "checkpoint_sha256": "898ded6587feecbfd7a7763429943dfe4187ffed17531ff24d45d1852784cf24",
   "plans": "../../nnUNet_results/Dataset101_VINMEC/nnUNetTrainer__nnUNetPlans__2d/plans.json",
-  "plans_sha256": "5b8efe5a8cc50ef31e13812997834d1a1279c1507fbf17c17573763e144905b2",
+  "plans_sha256": "2a3ba30569bcba7affeaba8884dc337ea836ba745ae7dd4be8bb80c4d86bb9c9",
   "input_profile": "letterbox_512_zscore_research_v1",
   "research_only": true,
   "source": "https://github.com/MIC-DKFZ/nnUNet",

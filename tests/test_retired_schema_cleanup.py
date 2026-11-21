@@ -65,6 +65,8 @@ def test_init_db_cleans_empty_legacy_tables_and_keeps_nonempty(tmp_path):
         connection.execute("CREATE TABLE email_verification_challenges (id VARCHAR(36) PRIMARY KEY)")
         connection.execute("CREATE TABLE correction_requests (id VARCHAR(36) PRIMARY KEY, study_id VARCHAR(36))")
         connection.execute("INSERT INTO correction_requests VALUES ('keep-me', 's1')")
+        connection.execute("CREATE TABLE consumed_password_reset_tokens (id VARCHAR(36) PRIMARY KEY)")
+        connection.execute("INSERT INTO consumed_password_reset_tokens VALUES ('historical-marker')")
     env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
     env.update(APP_DB_PATH=str(db_path), APP_DATA_DIR=str(tmp_path / "data"), PYTHONPATH=str(GOC_DU_AN))
     script = "from backend.db import database; database.init_db(); database.init_db(); print('INIT_OK')"
@@ -74,3 +76,6 @@ def test_init_db_cleans_empty_legacy_tables_and_keeps_nonempty(tmp_path):
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "email_verification_challenges" not in tables
         assert connection.execute("SELECT id FROM correction_requests").fetchall() == [("keep-me",)]
+        assert connection.execute("SELECT id FROM consumed_password_reset_tokens").fetchall() == [
+            ("historical-marker",)
+        ]

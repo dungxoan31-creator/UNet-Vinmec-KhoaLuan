@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import delete, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -166,7 +167,7 @@ def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         _abort_transaction(db, "revision")
         raise HTTPException(status_code=409, detail="The case changed; refresh it before applying this update.")
     blocked_statuses = _NON_REVIEWED_FINAL_STATUSES if allow_reviewed else _DANH_SACH_TRANG_THAI_CUOI_CUNG
-    if (study.status or "").upper() in blocked_statuses:
+    if (study.report_status or "").upper() in blocked_statuses:
         _abort_transaction(db, "validate")
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
@@ -190,7 +191,7 @@ def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         revision_result = db.execute(
             update(StudyModel)
             .where(StudyModel.id == study_id, StudyModel.review_revision == expected_revision)
-            .values(review_revision=expected_revision + 1)
+            .values(review_revision=expected_revision + 1, visit_updated_at=now)
         )
         if revision_result.rowcount != 1:
             _abort_transaction(db, "revision")
@@ -246,7 +247,7 @@ def verify_active_case_lease_readonly(
         if not study:
             raise HTTPException(status_code=404, detail="Case not found.")
         require_case_edit_access(read_db, user, study)
-        if (study.status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
+        if (study.report_status or "").upper() in _DANH_SACH_TRANG_THAI_CUOI_CUNG:
             raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
 
         lease = (
@@ -277,7 +278,7 @@ def chiem_giu_quyen_giu_ca_benh(
     if not study:
         raise HTTPException(status_code=404, detail="Case not found.")
     require_case_edit_access(db, user, study)
-    if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
+    if (study.report_status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
         raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
     expected_review_revision = study.review_revision or 0
 
@@ -292,7 +293,7 @@ def chiem_giu_quyen_giu_ca_benh(
                 if not study:
                     raise HTTPException(status_code=404, detail="Case not found.")
                 require_case_edit_access(db, user, study)
-                if (study.status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
+                if (study.report_status or "").upper() in _NON_REVIEWED_FINAL_STATUSES:
                     raise HTTPException(status_code=409, detail="Finalized cases are read-only.")
                 expected_review_revision = study.review_revision or 0
 
@@ -326,7 +327,8 @@ def chiem_giu_quyen_giu_ca_benh(
 
             new_token = secrets.token_urlsafe(32)
             candidate_token = new_token
-            statement = sqlite_insert(CaseLeaseModel).values(
+            insert = postgresql_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+            statement = insert(CaseLeaseModel).values(
                 study_id=ma_ca_chup,
                 owner_user_id=ma_nguoi_dung,
                 tab_id=tab_id,

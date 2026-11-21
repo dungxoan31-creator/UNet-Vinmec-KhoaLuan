@@ -12,20 +12,37 @@ const chromePath = process.env.CHROME_PATH || [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
 ].find(candidate => fs.existsSync(candidate));
 
-test("Visit is issued automatically and a lost response is retried with the same reservation", async t => {
+test("Visit is issued with the submitted images and retry reuses the same intake", async t => {
   const browser = await chromium.launch({ headless: true, executablePath: chromePath });
   t.after(() => browser.close());
   const page = await browser.newPage();
   const reservations = [];
+  const transitions = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://localhost/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/patient-directory') return route.fulfill({ json: { items: [{ id: 'synthetic-patient', display_name: 'Synthetic Patient', responsible_doctor_id: 'synthetic-doctor' }], total: 1 } });
-    if (url.pathname === '/api/cases') {
-      reservations.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
+    if (url.pathname === '/api/cases') return route.fulfill({ json: {
+      study_id: 'reserved-study', visit_no: '000090', exam_status: 'WAITING', review_revision: 0,
+    } });
+    if (url.pathname === '/api/cases/reserved-study/exam-status') {
+      transitions.push(route.request().postDataJSON());
+      return route.fulfill({ json: { study_id: 'reserved-study', exam_status: 'IN_PROGRESS', review_revision: 1 } });
+    }
+    if (url.pathname === '/api/intake/extract-metadata') return route.fulfill({ json: { metadata: {} } });
+    if (url.pathname.endsWith('/lease')) return route.fulfill({ json: { granted: false, reason: 'test stop' } });
+    if (url.pathname === '/api/intake/cases') {
+      const request = route.request();
+      const headers = request.headers();
+      const boundary = headers['content-type'].split('boundary=')[1];
+      const body = request.postDataBuffer().toString('latin1').split(boundary).join('<boundary>');
+      reservations.push({ key: headers['idempotency-key'], body });
       if (reservations.length === 1) return route.abort('failed');
-      return route.fulfill({ json: { study_id: 'reserved-study', visit_no: '000090' } });
+      return route.fulfill({ json: {
+        study_id: 'reserved-study', visit_no: '000090',
+        images: [{ image_id: 'left-image', laterality: 'L' }, { image_id: 'right-image', laterality: 'R' }],
+      } });
     }
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="page"></div><div id="toasts"></div>' });
     const filename = path.resolve('.', '.' + url.pathname.replace(/^\/static\//, '/frontend/'));
@@ -41,25 +58,35 @@ test("Visit is issued automatically and a lost response is retried with the same
     window.cleanupIntake = renderIntake(document.querySelector('#page'));
   });
   await page.locator('[data-select="0"]').click();
+  assert.equal(await page.locator('[data-visit-no]').textContent(), "Chưa cấp");
+  assert.equal(reservations.length, 0);
+  assert.equal(transitions.length, 0);
+  const files = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    return ["white", "black"].map(color => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+  });
+  for (const [index, side, name] of [[0, "L", "left"], [1, "R", "right"]]) {
+    await page.locator(`[data-file=${side}]`).setInputFiles({
+      name: `scan-${name}.png`, mimeType: "image/png", buffer: Buffer.from(files[index], "base64"),
+    });
+  }
+  await page.locator("[data-action=start-reserved-exam]").click();
+  await page.locator("#startSegmentationBtn").click();
+  await page.locator('[data-action=retry-upload-error]').waitFor();
+  assert.equal(await page.locator('[data-visit-no]').textContent(), "000090");
+  assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
+  await page.locator('[data-action=retry-upload-error]').click();
   await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === '000090');
   assert.equal(reservations.length, 2);
   assert.ok(reservations[0].key);
-  assert.deepEqual(reservations[0], reservations[1], 'A retry must reuse the key and payload of the committed Visit');
-  assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
+  assert.deepEqual(reservations[0], reservations[1], 'A retry must reuse the key and full multipart payload');
+  assert.deepEqual(transitions, [{ action: "start", expected_revision: 0 }]);
   assert.equal(await page.locator('[data-visit-no]').getAttribute('aria-busy'), 'false');
-
-  // Leaving an intake must cancel its scheduled automatic retry.
-  await page.route('**/api/cases', async route => {
-    reservations.push({ cancelledIntake: true });
-    return route.abort('failed');
-  });
-  await page.locator('[data-action=change-patient]').click();
-  await page.locator('[data-select="0"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === 'Đang chờ cấp lại…');
-  const beforeCleanup = reservations.length;
-  await page.evaluate(() => window.cleanupIntake());
-  await page.waitForTimeout(1300);
-  assert.equal(reservations.length, beforeCleanup, 'Disposed intake must not retry');
   assert.deepEqual(errors, []);
 });
 
@@ -106,7 +133,7 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
     if (url.pathname.startsWith('/api/patient-directory')) {
       if (route.request().method() === 'POST') {
         saved = route.request().postDataJSON();
-        return route.fulfill({ json: { ...row, ...saved } });
+        return route.fulfill({ json: { ...row, ...saved, study_id: 'synthetic-study', assignment_revision: 0 } });
       }
       return route.fulfill({ json: { items: [row], total: 1 } });
     }
@@ -124,11 +151,13 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
     const { renderIntake } = await import('/frontend/app/intake.js');
     renderIntake(document.querySelector('#page'));
   });
-  await page.waitForSelector('[data-action="add-patient"]');
+  await page.waitForSelector('.intake-patient-list');
   assert.match(await page.locator('table').innerText(), /123456/);
   assert.match(await page.locator('table').innerText(), /Synthetic Doctor/);
   assert.equal(await page.locator('[data-delete-patient]').count(), 0);
-  await page.locator('[data-action="add-patient"]').click();
+  await page.locator('[data-action="start-exam"]').click();
+  await page.locator('#modal [data-action="add-patient"]').click();
+  await page.locator('#modal [name="display_name"]').waitFor();
   assert.equal(await page.locator('[name="patient_code"]').count(), 0);
   // A new record defaults to female (ovarian ultrasound specialty); the clinician can edit if needed.
   assert.equal(await page.locator('[name="gender"]').inputValue(), 'female');
@@ -162,7 +191,7 @@ test("patient search keeps every keystroke while directory requests are in fligh
   await page.route('http://localhost/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/patient-directory')) {
-      searches.push(url.searchParams.get('search'));
+      searches.push(route.request().postDataJSON()?.search_text ?? null);
       await new Promise(resolve => setTimeout(resolve, 300)); // slower than the typing cadence
       return route.fulfill({ json: { items: [], total: 0 } });
     }

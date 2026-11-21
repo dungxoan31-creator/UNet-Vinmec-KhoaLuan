@@ -17,7 +17,7 @@ import {
   renderCaseDetail,
   getCasesPage,
 } from "./cases.js";
-import { renderIntake } from "./intake.js?v=20261104-directory";
+import { renderIntake } from "./intake.js?v=20261121-intake";
 import { hienThiDanhSachBenhNhan } from "./patients.js";
 import { renderViewer } from "./viewer.js";
 import { renderEvaluation } from "./evaluation.js";
@@ -31,7 +31,8 @@ import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 import { showCapabilitiesModal } from "./capabilities-modal.js";
 import { needsClinicalFacility, renderClinicalFacility, clinicalFacilityHeader, bindClinicalFacilityHeader } from "./clinical-facility.js";
 const routes = {
-  intake: "upload",
+  dashboard: "grid",
+  intake: "stethoscope",
   cases: "list",
   admin: "settings",
   notifications: "bell",
@@ -42,6 +43,31 @@ const routes = {
 const authRoutes = ["login", "expired"];
 let generation = 0;
 let noticeLayoutBound = false;
+
+export function brandLinkInfo(context = activeContext()) {
+  const isAdmin = context === "admin";
+  return {
+    href: isAdmin ? "#admin" : "#dashboard",
+    ariaLabel: isAdmin
+      ? `${BRAND_NAME} — Quản trị hệ thống`
+      : `${BRAND_NAME} — Siêu âm Buồng trứng — Tổng quan`,
+  };
+}
+
+export function resolveRoute(hash = (typeof location !== "undefined" ? location.hash : ""), context = activeContext()) {
+  const raw = String(hash || "").replace(/^#/, "").split("?")[0];
+  let [route = "", id] = raw ? raw.split("/") : ["", undefined];
+  if (!route && typeof location !== "undefined" && location.pathname?.endsWith("/admin")) {
+    route = "admin";
+  }
+  if (!route) {
+    route = context === "admin" ? "admin" : "dashboard";
+  }
+  if (route === "dashboard" && context === "admin") {
+    route = "admin";
+  }
+  return { route, id };
+}
 function syncNoticeStackHeight() {
   const notices = [
     document.querySelector(".ruo-safety-banner"),
@@ -97,7 +123,7 @@ function shell(route, section) {
   const isPureAdmin = activeContext() === "admin" && !can("cases");
   const navLinks = Object.entries(routes)
     .filter(
-      ([key]) => can(key) && !["preferences", "profile"].includes(key),
+      ([key]) => (activeContext() === "admin" ? key !== "dashboard" : true) && can(key) && !["preferences", "profile"].includes(key),
     )
     .map(
       ([key, ico]) =>
@@ -106,10 +132,14 @@ function shell(route, section) {
           : `<a href="#${key}" title="${esc(t(key, language))}" class="${route === key ? "active" : ""}"${route === key ? ' aria-current="page"' : ""}>${icon(ico)}<span>${esc(t(key, language))}</span></a>`,
     )
     .join("");
+  const brandInfo = brandLinkInfo();
+  const brandAriaAttr = activeContext() === "admin"
+    ? `aria-label="${esc(brandInfo.ariaLabel)}"`
+    : `aria-label="${BRAND_NAME} — Siêu âm Buồng trứng — Tổng quan"`;
   $("#app").innerHTML = `
     <header class="topbar">
       <button class="icon-btn" id="collapseNav" type="button" aria-label="Thu gọn điều hướng" aria-expanded="true" aria-controls="primaryNav" title="Điều hướng">${icon("menu")}</button>
-      <a class="brand" href="#dashboard" aria-label="${BRAND_NAME} — Siêu âm Buồng trứng — Tổng quan">
+      <a class="brand" href="${brandInfo.href}" ${brandAriaAttr}>
         <img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async">
         <span class="brand-product">Siêu âm<small>Buồng trứng</small></span>
       </a>
@@ -130,8 +160,9 @@ function shell(route, section) {
     <main class="main" id="main" tabindex="-1"><div id="globalBanners"></div><div id="page"></div></main>`;
   const navToggle = $("#collapseNav");
   void bindClinicalFacilityHeader($(".topbar"), () => {
-    if (location.hash === "#dashboard") void navigate();
-    else location.hash = "#dashboard";
+    const targetHash = activeContext() === "admin" ? "#admin" : "#dashboard";
+    if (location.hash === targetHash) void navigate();
+    else location.hash = targetHash;
   });
   const navScrim = $("#navScrim");
   const primaryNav = $("#primaryNav");
@@ -236,8 +267,9 @@ function bindContextSwitcher() {
           toast("Ngữ cảnh này không còn được cấp cho tài khoản.", true);
           return;
         }
-        if (location.hash === "#dashboard") void navigate();
-        else location.hash = "#dashboard";
+        const targetHash = nextContext === "admin" ? "#admin" : "#dashboard";
+        if (location.hash === targetHash) void navigate();
+        else location.hash = targetHash;
       };
       if (!state.dirty) {
         applyContext();
@@ -317,22 +349,20 @@ export async function navigate() {
   state.routeController = new AbortController();
   state.cleanup?.();
   state.cleanup = () => {};
-  let [route = "dashboard", id] = location.hash
-    .slice(1)
-    .split("?")[0]
-    .split("/");
-  if (!location.hash && typeof location !== "undefined" && location.pathname.endsWith("/admin")) {
+  const context = activeContext();
+  let { route, id } = resolveRoute(location.hash, context);
+  if (route === "dashboard" && context === "admin") {
+    history.replaceState(null, "", "#admin");
     route = "admin";
   }
   let triggerCapabilities = false;
   if (route === "capabilities") {
-    route = "dashboard";
+    route = context === "admin" ? "admin" : "dashboard";
     triggerCapabilities = true;
-    history.replaceState(null, "", "#dashboard");
+    history.replaceState(null, "", route === "admin" ? "#admin" : "#dashboard");
   }
-  route = route || "dashboard";
   if (route === "evaluation" && !can("evaluation")) {
-    location.hash = "#dashboard";
+    location.hash = context === "admin" ? "#admin" : "#dashboard";
     return;
   }
   state.route = route;
@@ -358,7 +388,9 @@ export async function navigate() {
         : route === "403" || Object.hasOwn(routes, route)
           ? "403"
           : "404";
-    root.innerHTML = `<div class="error-page"><div class="error-code">${code}</div><h1>${code === "403" ? "Không có quyền truy cập" : code === "503" ? "Hệ thống đang bảo trì" : "Không tìm thấy trang"}</h1><p class="muted">${code === "403" ? "Vai trò hiện tại không được sử dụng chức năng này." : "Bạn có thể quay lại tổng quan hoặc thử tải lại."}</p><a class="btn primary" href="#dashboard">Về tổng quan</a></div>`;
+    const returnHash = context === "admin" ? "#admin" : "#dashboard";
+    const returnLabel = context === "admin" ? "Về trang quản trị" : "Về tổng quan";
+    root.innerHTML = `<div class="error-page"><div class="error-code">${code}</div><h1>${code === "403" ? "Không có quyền truy cập" : code === "503" ? "Hệ thống đang bảo trì" : "Không tìm thấy trang"}</h1><p class="muted">${code === "403" ? "Vai trò hiện tại không được sử dụng chức năng này." : "Bạn có thể quay lại trang chủ hoặc thử tải lại."}</p><a class="btn primary" href="${returnHash}">${returnLabel}</a></div>`;
     return;
   }
   if (!can(route)) {

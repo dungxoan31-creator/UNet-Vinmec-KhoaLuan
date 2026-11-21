@@ -19,8 +19,6 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS
-
 
 @dataclass(frozen=True)
 class VerifiedSignoffContext:
@@ -145,17 +143,7 @@ class MedicalReportGenerator:
 
         danh_sach_phep_do_tho = raw_data.get("measurements")
         meas = danh_sach_phep_do_tho if isinstance(danh_sach_phep_do_tho, dict) else {}
-        d1 = meas.get("max_diameter_mm")
-        d2 = meas.get("ortho_diameter_mm")
-        area = meas.get("total_area_cm2")
-        has_usable_calibration_metadata = (
-            meas.get("calibrated") is True
-            and meas.get("calibration_source") in {"DICOM", "MANUAL"}
-            and _co_khoang_cach_diem_anh_hop_le(meas.get("pixel_spacing_mm"))
-        )
-        d1_text = _van_ban_phep_do_bao_cao(d1, "mm") if has_usable_calibration_metadata else None
-        d2_text = _van_ban_phep_do_bao_cao(d2, "mm") if has_usable_calibration_metadata else None
-        area_text = _van_ban_phep_do_bao_cao(area, "cm²") if has_usable_calibration_metadata else None
+        d1_text, d2_text, area_text = _report_measurement_values(meas)
         d1_str = d1_text or "Chưa ghi nhận"
         d2_str = d2_text or "Chưa ghi nhận"
         area_str = area_text or "Chưa ghi nhận"
@@ -166,11 +154,31 @@ class MedicalReportGenerator:
             if has_measurements
             else "- Số đo: chờ ghi nhận."
         )
+        image_measurements = []
+        rows = raw_data.get("imageMeasurements")
+        if isinstance(rows, list):
+            side_labels = {"L": "trái", "R": "phải"}
+            for index, row in enumerate(rows, 1):
+                if not isinstance(row, dict) or not isinstance(row.get("measurements"), dict):
+                    continue
+                side = row.get("laterality")
+                side_label = (
+                    side_labels.get(side, "chưa xác định bên") if isinstance(side, str) else "chưa xác định bên"
+                )
+                d1, d2, area = _report_measurement_values(row["measurements"], saved_review=row.get("reviewed") is True)
+                values = (
+                    f"D1 = {d1 or 'chưa ghi nhận'}, D2 = {d2 or 'chưa ghi nhận'}, "
+                    f"diện tích = {area or 'chưa ghi nhận'}."
+                    if any((d1, d2, area))
+                    else "Số đo: chờ ghi nhận."
+                )
+                provenance = "Rà soát" if row.get("reviewed") is True else "AI đề xuất"
+                image_measurements.append(f"Ảnh {index} · {side_label} · {provenance} · {values}")
         ruo_clinical_notice = "Mục mô tả được bác sĩ phụ trách hoàn thiện theo hồ sơ rà soát."
         clin_diag = "Phần ghi nhận chuyên môn do bác sĩ phụ trách hoàn thiện."
         ovary_r1 = ruo_clinical_notice
         ovary_r2 = ruo_clinical_notice
-        ovary_r3 = measurement_text
+        ovary_r3 = "" if isinstance(rows, list) else measurement_text
         ovary_r4 = ruo_clinical_notice
         ovary_l1 = ruo_clinical_notice
         douglas = ruo_clinical_notice
@@ -246,7 +254,10 @@ class MedicalReportGenerator:
             "doctorName": doc_name,
             "signingContext": ", ".join(
                 str(value).strip()
-                for value in (raw_data.get("signingLocation"), raw_data.get("signedDate"))
+                for value in (
+                    raw_data.get("signingLocation"),
+                    verified_signoff.signed_at if verified_signoff is not None else None,
+                )
                 if value and str(value).strip()
             ),
             # Approval must come from a persisted server-side workflow, never
@@ -265,6 +276,7 @@ class MedicalReportGenerator:
         for key, value in normalized.items():
             if key not in {"imageBefore", "imageAfter"}:
                 normalized[key] = escape(value) if isinstance(value, str) else "Chưa ghi nhận"
+        normalized["imageMeasurements"] = [escape(row) for row in image_measurements]
         return normalized
 
     def sinh_bao_cao_pdf(
@@ -296,6 +308,11 @@ class MedicalReportGenerator:
         # 1. Header
         story.append(Paragraph(data["hospitalName"], self.title_style))
         story.append(Paragraph(data["departmentName"], self.subtitle_style))
+        facility_details = " · ".join(
+            data[field] for field in ("hospitalAddress", "hospitalContact") if data[field] != "Chưa ghi nhận"
+        )
+        if facility_details:
+            story.append(Paragraph(facility_details, self.body_style))
         story.append(Paragraph(escape(REPORT_RUO_DISCLAIMER), self.kieu_thong_bao_ban_nhap))
         story.append(Spacer(1, 2 * mm))
 
@@ -359,10 +376,14 @@ class MedicalReportGenerator:
         story.append(Paragraph("<b>1. BUỒNG TRỨNG PHẢI:</b>", self.bold_body_style))
         story.append(Paragraph(data["ovary_r1"], self.body_style))
         story.append(Paragraph(data["ovary_r2"], self.body_style))
-        story.append(Paragraph(data["ovary_r3"], self.body_style))
+        if data["ovary_r3"]:
+            story.append(Paragraph(data["ovary_r3"], self.body_style))
         story.append(Paragraph(data["ovary_r4"], self.body_style))
         story.append(Paragraph(f"<b>2. BUỒNG TRỨNG TRÁI:</b> {data['ovary_l1']}", self.body_style))
         story.append(Paragraph(f"<b>3. TÚI CÙNG DOUGLAS:</b> {data['douglas']}", self.body_style))
+        if data["imageMeasurements"]:
+            story.append(Paragraph("SỐ ĐO THEO ẢNH", self.section_heading))
+            story.extend(Paragraph(row, self.body_style) for row in data["imageMeasurements"])
         story.append(Spacer(1, 3 * mm))
 
         # 5. Conclusion
@@ -371,6 +392,8 @@ class MedicalReportGenerator:
         story.append(Paragraph(data["conclusion_l2"], self.body_style))
         if data.get("cdss_explanation"):
             story.append(Paragraph(data["cdss_explanation"], self.kieu_thong_bao_ban_nhap))
+        if data["signingContext"]:
+            story.append(Paragraph(data["signingContext"], self.body_style))
         story.append(Spacer(1, 4 * mm))
 
         doc.build(story)
@@ -443,6 +466,22 @@ def _van_ban_phep_do_bao_cao(value: Any, unit: str) -> str | None:
     return f"{raw_text} {unit}"
 
 
+def _report_measurement_values(
+    measurements: dict, *, saved_review: bool = False
+) -> tuple[str | None, str | None, str | None]:
+    if (
+        measurements.get("calibrated") is not True
+        or measurements.get("calibration_source") not in {"DICOM", "MANUAL"}
+        or (not saved_review and not _co_khoang_cach_diem_anh_hop_le(measurements.get("pixel_spacing_mm")))
+    ):
+        return None, None, None
+    return (
+        _van_ban_phep_do_bao_cao(measurements.get("max_diameter_mm"), "mm"),
+        _van_ban_phep_do_bao_cao(measurements.get("ortho_diameter_mm"), "mm"),
+        _van_ban_phep_do_bao_cao(measurements.get("total_area_cm2"), "cm²"),
+    )
+
+
 def _fmt(val, unit="", nd=1):
     normalized = _so_huu_han(val)
     if normalized is None or normalized < 0:
@@ -483,19 +522,6 @@ def build_structured_findings_report(f: dict) -> str:
         fo = {}
     if fo.get("analysis_status") == "FAILED":
         lines.append("- Không thể phân tích các vùng trên mask; cần bác sĩ kiểm tra.")
-    elif type(fo.get("count")) is int and fo["count"] == 0:
-        pass
-    elif type(fo.get("count")) is int and 0 < fo["count"] <= MAX_DECODED_IMAGE_PIXELS:
-        count = fo["count"]
-        in_range = fo.get("count_in_range")
-        if not pixel_spacing_valid or type(in_range) is not int or not 0 <= in_range <= count:
-            in_range = None
-        lines.append(
-            f"- Số vùng ứng viên trên mask (chưa xác nhận là nang): {count} "
-            f"(trong khoảng kích thước cấu hình: {in_range if in_range is not None else 'không xác định'})."
-        )
-    elif fo.get("count") is not None:
-        lines.append("- Số vùng ứng viên trên mask: không xác định do dữ liệu đếm không hợp lệ.")
 
     le = findings.get("lesion")
     if isinstance(le, dict) and le.get("present") is True:

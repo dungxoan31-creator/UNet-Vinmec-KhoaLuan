@@ -30,7 +30,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
 
     assert.equal(datNguCanhDangHoatDong('admin'), true);
     assert.equal(activeContext(), 'admin');
-    assert.equal(can('dashboard'), true);
+    assert.equal(can('dashboard'), false);
     assert.equal(can('evaluation'), true);
     assert.equal(can('admin'), true);
     assert.equal(can('cases'), false);

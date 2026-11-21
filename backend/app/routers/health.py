@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 def get_system_capabilities() -> dict[str, Any]:
     return {
         "case_workflow": False,
+        "iqa_override": True,
         "research_review": True,
         "research_export": False,
         "hitl_events": True,

@@ -14,6 +14,9 @@ export async function hienThiQuanTriVien(root, section = "reports") {
     pageHead(
       sections[section],
       "Quản lý vận hành & Báo cáo điều hành; không truy cập ảnh lâm sàng.",
+      section === "reports" || section === "models"
+        ? '<a class="btn" href="#capabilities">Ma trận năng lực AI</a>'
+        : "",
     ) +
     `<div id="adminData">${loading()}</div>`;
   const target = $("#adminData");

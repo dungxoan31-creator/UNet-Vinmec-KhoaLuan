@@ -15,11 +15,13 @@ from backend.db.database import (
     AuditLogModel,
     Base,
     ImageModel,
+    NotificationModel,
     PatientModel,
     PredictionModel,
     ReviewModel,
     StudyModel,
     UIEventModel,
+    UserModel,
 )
 
 
@@ -69,6 +71,41 @@ def _xoa_ca_benh(ma_ca_chup, db):
     )
 
 
+def test_delete_rejects_locked_case(tmp_path, monkeypatch):
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [], monkeypatch)
+    with sessions() as db:
+        db.get(StudyModel, study_id).status = "LOCKED"
+        db.commit()
+        with pytest.raises(HTTPException) as error:
+            _xoa_ca_benh(study_id, db)
+        assert error.value.status_code == 409
+        assert db.get(StudyModel, study_id).status == "LOCKED"
+    engine.dispose()
+
+
+def test_delete_draft_preserves_assignment_notification(tmp_path, monkeypatch):
+    engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [], monkeypatch)
+    try:
+        with sessions() as db:
+            db.add(UserModel(id="doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+            db.flush()
+            db.add(
+                NotificationModel(
+                    id="assignment-notification",
+                    recipient_id="doctor",
+                    study_id=study_id,
+                    event_type="CASE_ASSIGNED",
+                    title="Draft assignment",
+                    message="Synthetic notification",
+                )
+            )
+            db.commit()
+            assert _xoa_ca_benh(study_id, db)["status"] == "SUCCESS"
+            assert db.get(NotificationModel, "assignment-notification").study_id is None
+    finally:
+        engine.dispose()
+
+
 def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
@@ -86,6 +123,7 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
     monkeypatch.setattr(review_service, "_LEGACY_ACTIVE_LEARNING_QUEUE_PATH", legacy_queue)
     try:
         with sessions() as db:
+
             def fail_commit():
                 raise RuntimeError("simulated commit failure")
 
@@ -97,12 +135,7 @@ def test_delete_preserves_case_and_upload_when_database_commit_fails(tmp_path, m
         with sessions() as db:
             assert db.get(StudyModel, study_id) is not None
             assert db.query(ImageModel).filter(ImageModel.study_id == study_id).count() == 1
-            assert (
-                db.query(AuditLogModel)
-                .filter(AuditLogModel.action_type == "CLINICAL_CASE_DELETE")
-                .count()
-                == 0
-            )
+            assert db.query(AuditLogModel).filter(AuditLogModel.action_type == "CLINICAL_CASE_DELETE").count() == 0
         assert anh.exists()
         assert runtime_queue.read_text(encoding="utf-8") == sample
         assert legacy_queue.read_text(encoding="utf-8") == sample
@@ -118,6 +151,7 @@ def test_delete_rollback_failure_does_not_mask_uncommitted_commit_error(tmp_path
     engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [anh], monkeypatch)
     try:
         with sessions() as db:
+
             def fail_commit():
                 raise RuntimeError("simulated commit failure")
 
@@ -179,9 +213,9 @@ def test_delete_commit_acknowledgement_failure_reconciles_persisted_delete(tmp_p
         assert not list(tmp_path.glob("*active-learning.jsonl.*.tmp"))
         with sessions() as db:
             assert db.get(StudyModel, study_id) is None
-            assert db.query(AuditLogModel).filter_by(
-                entity_id=study_id, action_type="CLINICAL_CASE_DELETE"
-            ).count() == 1
+            assert (
+                db.query(AuditLogModel).filter_by(entity_id=study_id, action_type="CLINICAL_CASE_DELETE").count() == 1
+            )
     finally:
         engine.dispose()
 
@@ -223,7 +257,7 @@ def test_delete_removes_owned_upload_after_database_commit(tmp_path, monkeypatch
         engine.dispose()
 
 
-def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkeypatch):
+def test_delete_preserves_active_learning_samples_for_reviewed_case(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
     anh = upload_dir / "reviewed.png"
@@ -234,13 +268,11 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
     runtime_queue = tmp_path / "runtime-active-learning.jsonl"
     legacy_queue = tmp_path / "legacy-active-learning.jsonl"
     runtime_queue.write_text(
-        '{"image_id":"image-0","actor_id":"doctor"}\n'
-        '{"image_id":"runtime-another-case-image","actor_id":"doctor"}\n',
+        '{"image_id":"image-0","actor_id":"doctor"}\n{"image_id":"runtime-another-case-image","actor_id":"doctor"}\n',
         encoding="utf-8",
     )
     legacy_queue.write_text(
-        '{"image_id":"image-0","actor_id":"doctor"}\n'
-        '{"image_id":"another-case-image","actor_id":"doctor"}\n',
+        '{"image_id":"image-0","actor_id":"doctor"}\n{"image_id":"another-case-image","actor_id":"doctor"}\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(review_service, "ACTIVE_LEARNING_QUEUE_PATH", runtime_queue)
@@ -273,20 +305,22 @@ def test_delete_removes_active_learning_samples_with_their_case(tmp_path, monkey
             assert db.query(ActiveLearningQueueModel).count() == 1
 
         with sessions() as db:
-            result = _xoa_ca_benh(study_id, db)
-            assert result["status"] == "SUCCESS"
-            assert result["active_learning_cleanup"] == "COMPLETE"
+            with pytest.raises(HTTPException) as error:
+                _xoa_ca_benh(study_id, db)
+            assert error.value.status_code == 409
 
         with sessions() as db:
-            assert db.query(ActiveLearningQueueModel).count() == 0
-            assert db.query(ReviewModel).count() == 0
+            assert db.query(ActiveLearningQueueModel).count() == 1
+            assert db.query(ReviewModel).count() == 1
         assert legacy_queue.read_text(encoding="utf-8").splitlines() == [
-            '{"image_id":"another-case-image","actor_id":"doctor"}'
+            '{"image_id":"image-0","actor_id":"doctor"}',
+            '{"image_id":"another-case-image","actor_id":"doctor"}',
         ]
         assert runtime_queue.read_text(encoding="utf-8").splitlines() == [
-            '{"image_id":"runtime-another-case-image","actor_id":"doctor"}'
+            '{"image_id":"image-0","actor_id":"doctor"}',
+            '{"image_id":"runtime-another-case-image","actor_id":"doctor"}',
         ]
-        assert not anh.exists()
+        assert anh.exists()
     finally:
         engine.dispose()
 
@@ -408,11 +442,7 @@ def test_retry_is_idempotent_when_outbox_commit_fails_after_unlink(tmp_path):
     sessions = sessionmaker(bind=engine, autoflush=False)
     try:
         with sessions() as db:
-            db.add(
-                database.PendingFileDeletionModel(
-                    id="retry-image", relative_path=anh.name
-                )
-            )
+            db.add(database.PendingFileDeletionModel(id="retry-image", relative_path=anh.name))
             db.commit()
 
         with sessions() as db:
@@ -434,7 +464,7 @@ def test_retry_is_idempotent_when_outbox_commit_fails_after_unlink(tmp_path):
         engine.dispose()
 
 
-def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path, monkeypatch):
+def test_delete_case_preserves_review_batches_referenced_by_hitl_sessions(tmp_path, monkeypatch):
     from backend.db.database import HITLSessionModel, ReviewBatchModel
 
     upload_dir = tmp_path / "uploads"
@@ -465,17 +495,17 @@ def test_delete_case_removes_review_batches_referenced_by_hitl_sessions(tmp_path
             db.commit()
             session_id, batch_id = session.id, batch.id
 
-            result = _xoa_ca_benh(study_id, db)
-
-            assert result["status"] == "SUCCESS"
-            assert db.get(StudyModel, study_id) is None
-            assert db.get(HITLSessionModel, session_id) is None
-            assert db.get(ReviewBatchModel, batch_id) is None
+            with pytest.raises(HTTPException) as error:
+                _xoa_ca_benh(study_id, db)
+            assert error.value.status_code == 409
+            assert db.get(StudyModel, study_id) is not None
+            assert db.get(HITLSessionModel, session_id) is not None
+            assert db.get(ReviewBatchModel, batch_id) is not None
     finally:
         engine.dispose()
 
 
-def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, monkeypatch):
+def test_delete_case_preserves_reviews_and_referenced_predictions(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     duong_dan_anh = upload_dir / "image.png"
     engine, sessions, study_id = _co_so_du_lieu_ca_benh(tmp_path, [duong_dan_anh], monkeypatch)
@@ -501,14 +531,14 @@ def test_delete_case_removes_reviews_before_referenced_predictions(tmp_path, mon
             ma_du_doan = du_doan.id
             ma_ban_xem_xet = ban_xem_xet.id
 
-            result = _xoa_ca_benh(study_id, db)
-
-            assert result["status"] == "SUCCESS"
-            assert db.get(StudyModel, study_id) is None
-            assert db.get(ImageModel, "image-0") is None
-            assert db.get(PredictionModel, ma_du_doan) is None
-            assert db.get(ReviewModel, ma_ban_xem_xet) is None
-        assert not duong_dan_anh.exists()
+            with pytest.raises(HTTPException) as error:
+                _xoa_ca_benh(study_id, db)
+            assert error.value.status_code == 409
+            assert db.get(StudyModel, study_id) is not None
+            assert db.get(ImageModel, "image-0") is not None
+            assert db.get(PredictionModel, ma_du_doan) is not None
+            assert db.get(ReviewModel, ma_ban_xem_xet) is not None
+        assert duong_dan_anh.exists()
     finally:
         engine.dispose()
 

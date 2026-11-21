@@ -63,6 +63,7 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
                 "visit_no",
                 "status",
                 "ai_review_summary",
+                "exam_status",
                 "department",
                 "created_at",
                 "version",
@@ -121,6 +122,25 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
                         "message": "PATIENT-ID-MARKER-MUST-NOT-LEAK",
                     },
                 ),
+                AuditLogModel(
+                    entity_name="study",
+                    entity_id="study-1",
+                    action_type="CLINICAL_CASE_SIGNOFF",
+                    actor_id="admin-audit-id",
+                    details={
+                        "status": "SIGNED_PRELIM",
+                        "doctor_name": "Sensitive signer name",
+                        "conclusion": "Sensitive conclusion",
+                        "review_revision": "PATIENT-ID-MARKER-MUST-NOT-LEAK",
+                    },
+                ),
+                AuditLogModel(
+                    entity_name="study",
+                    entity_id="study-1",
+                    action_type="CASE_REASSIGNED",
+                    actor_id="admin-audit-id",
+                    details={"review_revision": 7, "assignee_id": "AUDIT-PHI-SECRET"},
+                ),
             ]
         )
         db.commit()
@@ -144,7 +164,12 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
                 assert "PATIENT-ID-MARKER-MUST-NOT-LEAK" not in phan_hoi.text
                 body = phan_hoi.json()
                 items = body if isinstance(body, list) else body["items"]
-                assert all(item["details"] is None for item in items)
+                assert {item["action_type"]: item["details"] for item in items} == {
+                    "READ": None,
+                    "USER_FEEDBACK": None,
+                    "CLINICAL_CASE_SIGNOFF": {"status": "SIGNED_PRELIM"},
+                    "CASE_REASSIGNED": {"review_revision": 7},
+                }
 
             filtered = client.get(
                 "/api/admin/audit-events",

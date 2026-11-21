@@ -25,7 +25,10 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     });
     const study = await api('/api/cases', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
-      body: JSON.stringify({ study_date: '2026-11-15', active_ovary_side: 'BOTH', patient_id: null }),
+      body: JSON.stringify({ study_date: '2026-11-15', active_ovary_side: 'LEFT', patient_id: null }),
+    });
+    const started = await post(`/api/cases/${study.study_id}/exam-status`, {
+      action: 'start', expected_revision: study.review_revision || 0,
     });
     const pageId = randomUUID();
     const lease = await post(`/api/workspace/cases/${study.study_id}/lease`, { tab_id: randomUUID(), page_instance_id: pageId });
@@ -36,7 +39,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     form.append('laterality', 'L');
     const image = await api('/api/upload', {
       method: 'POST', body: form,
-      headers: { ...leaseHeaders, 'Idempotency-Key': randomUUID(), 'X-Case-Expected-Revision': String(study.review_revision || 0) },
+      headers: { ...leaseHeaders, 'Idempotency-Key': randomUUID(), 'X-Case-Expected-Revision': String(started.review_revision) },
     });
     const prediction = await api(`/api/predict/${image.image_id}`, {
       method: 'POST', headers: { ...leaseHeaders, 'Idempotency-Key': randomUUID(), 'X-Case-Expected-Revision': String(image.review_revision) },
@@ -46,6 +49,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
       body: JSON.stringify({ lease_token: lease.lease_token, page_instance_id: pageId }),
     });
     const page = await server.browser.newPage({ viewport: { width: 1500, height: 1050 } });
+    page.setDefaultTimeout(12000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await signInWithGoogle(page, server.base);
@@ -53,6 +57,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     await page.locator('#viewport').waitFor();
     await waitForAppState(page, s => !s.busy && s.dom.selected_image_id === image.image_id && !s.dom.selector_disabled,
       { message: 'synthetic image loaded' });
+    assert.equal(await page.locator('#follicleCount').textContent(), '—');
     await page.locator('.viewer-more-actions > summary').click();
     const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/follicles.zip'));
     const downloadPromise = page.waitForEvent('download');
@@ -64,10 +69,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     assert.equal(requestUrl.searchParams.get('prediction_id'), prediction.prediction_id);
     assert.equal(requestUrl.searchParams.get('kind'), 'ai');
     const download = await downloadPromise;
-    const folder = path.join(process.cwd(), 'artifacts', 'follicle_runtime_integration_20261115');
-    fs.mkdirSync(folder, { recursive: true });
-    const archivePath = path.join(folder, 'synthetic_masks.zip');
-    await download.saveAs(archivePath);
+    const archivePath = await download.path();
     const summary = JSON.parse(execFileSync(path.join(process.cwd(), '.venv', 'Scripts', 'python.exe'), ['-c',
       "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); d=json.loads(z.read('ai_items.json')); print(json.dumps({'files':sorted(z.namelist()),'overlay_included':d['overlay_included'],'source_image_included':d['source_image_included'],'region_semantics':d['region_semantics'],'coordinate_space':d['coordinate_space']}))",
       archivePath], { encoding: 'utf8' }));
@@ -76,11 +78,41 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     assert.equal(summary.overlay_included, false);
     assert.equal(summary.region_semantics, 'UNCONFIRMED');
     assert.equal(summary.coordinate_space, 'decoded-source-image');
-    await page.screenshot({ path: path.join(folder, 'viewer.png'), fullPage: true });
+    await waitForAppState(page, s => s.editing?.allowed && s.editing.leaseToken, { message: 'doctor owns the case lease' });
+    await page.locator('#doctorConclusion > summary').click();
+    await page.locator('#folliclePanel > summary').click();
+    const canvas = page.locator('#viewport');
+    const mark = async (button, offset) => {
+      await button.click();
+      await canvas.scrollIntoViewIfNeeded();
+      const bounds = await canvas.boundingBox();
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      await page.mouse.click(x - offset, y);
+      await page.mouse.click(x + offset, y);
+    };
+    await mark(page.locator('#addFollicleMark'), 14);
+    await mark(page.locator('[data-follicle-edit="0"]'), 20);
+    await mark(page.locator('#addFollicleMark'), 27);
+    await page.locator('[data-follicle-delete="1"]').click();
+    assert.equal(await page.locator('[data-follicle-edit]').count(), 1);
+    assert.equal(await page.locator('#follicleCount').textContent(), '—');
+    await page.locator('#confirmFollicleMarks').check();
+    const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reviews/batch');
+    await page.locator('[data-action=save-review]').click();
+    const savedResponse = await saved;
+    assert.equal(savedResponse.status(), 200, await savedResponse.text());
+    await page.waitForFunction(() => document.querySelector('#follicleCount')?.textContent === '1');
+    const reopened = await api('/api/cases/' + study.study_id);
+    const review = reopened.images.find(row => row.image_id === image.image_id).review;
+    assert.equal(review.hitl_feedback.follicle_review.confirmed, true);
+    assert.equal(review.hitl_feedback.follicle_review.marks.length, 1);
+    assert.deepEqual(review.verified_mask_rle, prediction.rle_mask);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#follicleCount')?.textContent === '1');
     assert.deepEqual(errors, []);
     const report = { status: 'PASS', data: 'ISOLATED_SYNTHETIC_ONLY', real_model_inference: true,
-      browser_download: true, version_pinned: true, cache_control: 'no-store', ...summary };
-    fs.writeFileSync(path.join(folder, 'browser_report.json'), JSON.stringify(report, null, 2));
+      browser_download: true, version_pinned: true, manual_review_reloaded: true, cache_control: 'no-store', ...summary };
     console.log(JSON.stringify(report));
   } finally {
     await server.close();

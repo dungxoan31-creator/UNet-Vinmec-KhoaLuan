@@ -3,7 +3,18 @@
 import numpy as np
 import pytest
 
+from scripts.evaluate_follicle_instances import count_instance_matches
 from scripts.run_independent_validation import _follicle_evaluation_metrics
+
+
+def test_instance_matching_penalizes_splits_merges_and_disjoint_masks():
+    contiguous = np.array([[1, 1, 1, 1, 0, 0]], dtype=np.uint16)
+    split = np.array([[2, 2, 8, 8, 0, 0]], dtype=np.uint16)
+    disjoint = np.array([[0, 0, 0, 0, 1, 1]], dtype=np.uint16)
+    assert count_instance_matches(split, contiguous) == (1, 2, 1)
+    assert count_instance_matches(contiguous, split) == (1, 1, 2)
+    assert count_instance_matches(contiguous, disjoint) == (0, 1, 1)
+    assert count_instance_matches(np.zeros_like(split), split) == (0, 0, 2)
 
 
 def test_missing_physician_counts_only_reports_unconfirmed_mask_proxy():

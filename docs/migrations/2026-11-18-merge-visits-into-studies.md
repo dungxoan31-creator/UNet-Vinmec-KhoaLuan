@@ -8,4 +8,6 @@ Migration giữ nguyên `studies.id` và `visit_no`, chuyển ID và mã Visit c
 
 Dừng các máy chủ phiên bản cũ trước khi nâng cấp. Sao lưu nhất quán DB SQLite bằng `Connection.backup()` theo quy trình vận hành. Khi khởi động, migration dừng nếu gặp lượt chưa liên kết, lượt liên kết nhiều ca, dữ liệu cơ sở hoặc bệnh nhân mâu thuẫn, hoặc trạng thái hoàn tất không thể ánh xạ. Một lần chạy thất bại sẽ rollback giao dịch gộp.
 
+Bước preflight dừng trước khi thay đổi bảng nếu `visits` có cột ngoài schema lịch sử, trạng thái ngoài tập `ACTIVE`, `COMPLETED`, `LOCKED` hoặc mã cũ trùng Visit No của ca khác. Đối soát các giá trị đó trước khi chạy lại.
+
 Để kiểm tra sau nâng cấp, đối chiếu mã Visit, mã cũ, số lượng các bảng còn lại, `PRAGMA foreign_key_check` và `PRAGMA integrity_check`. Nếu phải quay lại sau khi đã mở hệ thống cho người dùng, bảo toàn mọi ghi mới trước khi khôi phục DB và phiên bản ứng dụng trước nâng cấp.

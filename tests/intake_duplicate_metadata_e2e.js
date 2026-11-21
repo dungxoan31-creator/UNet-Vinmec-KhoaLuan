@@ -94,7 +94,9 @@ async function main() {
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('[data-action="start-exam"]').click();
+      await page.locator('#modal [data-action="add-patient"]').click();
+      await page.locator('#modal [name="display_name"]').waitFor();
       await page.locator('#modal form').waitFor();
       await page.locator('#modal [name="display_name"]').fill('Bệnh nhân trùng metadata');
       await page.locator('#modal [name="birth_date"]').fill('1992-02-02');

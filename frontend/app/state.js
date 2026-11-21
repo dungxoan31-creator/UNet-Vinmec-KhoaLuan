@@ -199,12 +199,13 @@ export const permissions = {
     "report",
     "notifications",
   ],
-  ADMIN: ["dashboard", "admin", "evaluation", "viewer", "case", "report"],
+  ADMIN: ["admin", "evaluation"],
   SHARED: ["profile", "preferences", "help"],
 };
 export const can = (route) => {
   if (!userRoles().length) return false;
   if (permissions.SHARED.includes(route)) return true;
+  if (["case", "viewer", "report"].includes(route)) return hasRole("DOCTOR");
   const context = activeContext();
   return permissions[context === "doctor" ? "DOCTOR" : "ADMIN"]?.includes(route) ?? false;
 };
@@ -389,6 +390,8 @@ export function saveDraft() {
           morphologyDesc: i.morphologyDesc || "",
           orads: i.orads || "",
           manual_calipers: i.manualCalipers || [],
+          manual_follicles: i.manualFollicles ?? null,
+          confirm_follicles: i.confirmFollicles === true,
           manualReview: Boolean(i.manualReview),
           disposition: i.disposition || "INCLUDED",
           exclusionReason: i.exclusionReason || "",
@@ -439,6 +442,10 @@ export function restoreDraft(c) {
       ["notes", "morphology", "morphologyDesc", "orads"].some(
         (field) => saved[field] != null && typeof saved[field] !== "string",
       ) || (saved.manual_calipers != null && !danhSachCaliperHopLeThuCong(saved.manual_calipers, c.images.find((anh) => anh.image_id === saved.image_id)))
+      || (saved.manual_follicles != null && (!Array.isArray(saved.manual_follicles) || saved.manual_follicles.length > 128 ||
+        saved.manual_follicles.some((mark) => !danhSachCaliperHopLeThuCong(
+          [{ label: "D1", points: mark?.points }], c.images.find((anh) => anh.image_id === saved.image_id)
+        ))))
     )
       return conflict();
     savedById.set(saved.image_id, saved);
@@ -475,6 +482,10 @@ export function restoreDraft(c) {
     anh.morphologyDesc = saved.morphologyDesc || "";
     anh.orads = saved.orads || "";
     if (Array.isArray(saved.manual_calipers)) anh.manualCalipers = saved.manual_calipers;
+    if (Array.isArray(saved.manual_follicles)) {
+      anh.manualFollicles = saved.manual_follicles;
+      anh.confirmFollicles = saved.confirm_follicles === true;
+    }
     anh.manualReview = saved.manualReview ?? anh.manualReview;
     anh.disposition = saved.disposition || "INCLUDED";
     anh.exclusionReason = saved.exclusionReason || "";

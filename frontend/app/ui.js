@@ -14,6 +14,8 @@ const paths = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1",
   upload: "M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6",
   check: "m4 12 5 5L20 6",
+  stethoscope:
+    "M6 3v2 M11 3v2 M6 4H5a2 2 0 0 0-2 2v3.5a5.5 5.5 0 0 0 11 0V6a2 2 0 0 0-2-2h-1 M8 15a6 6 0 0 0 12 0v-3 M20 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
   users:
     "M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3m18 0v-3a4 4 0 0 0-3-4M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8-7a4 4 0 0 1 0 7",
   chart: "M4 3v18h17M8 16v-4m5 4V7m5 9V4",
@@ -49,8 +51,8 @@ export const icon = (name, size = 20) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.file}"/></svg>`;
 export const button = (text, action = "", kind = "", ico = "") =>
   `<button type="button" class="btn ${kind}" ${action ? `data-action="${esc(action)}"` : ""}>${ico ? icon(ico) : ""}${esc(text)}</button>`;
-export const badge = (status) =>
-  `<span class="badge status-${esc(status)}">${esc(danhSachNhanTrangThai[status] || status)}</span>`;
+export const badge = (status, className = "") =>
+  `<span class="badge status-${esc(status)}${className ? " " + esc(className) : ""}">${esc(danhSachNhanTrangThai[status] || status)}</span>`;
 export const field = (nhan, name, type = "text", value = "", extra = "") =>
   `<label class="field">${esc(nhan)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 export const pageHead = (title, description = "", actions = "") =>

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import cv2
 import numpy as np
 import torch
@@ -30,6 +32,16 @@ def test_missing_checkpoint_returns_unavailable(monkeypatch, tmp_path):
     assert ResearchImageClassifier().predict(np.zeros((32, 32), dtype=np.uint8))["status"] == "UNAVAILABLE"
 
 
+def test_classifier_abstains_when_normal_ovary_has_the_highest_score():
+    classifier = ResearchImageClassifier()
+    classifier.model = lambda image: torch.tensor([[0, 0, 0, 0, 0, 12, 0, 0]], dtype=torch.float32)
+    result = classifier.predict(np.zeros((32, 32), dtype=np.uint8))
+    assert result["status"] == "ABSTAIN"
+    assert result["suggested_label"] is None
+    assert result["reason"] == "NORMAL_OVARY_OUTSIDE_CLINICAL_SCOPE"
+    assert result["probabilities"]["normal_ovary"] > 0.99
+
+
 def test_wrong_checksum_is_rejected(monkeypatch):
     monkeypatch.setattr("backend.services.image_classifier.CHECKSUM", "0" * 64)
     assert ResearchImageClassifier().predict(np.zeros((32, 32), dtype=np.uint8))["status"] == "UNAVAILABLE"
@@ -50,18 +62,20 @@ def test_prediction_api_persists_classification_and_case_reopens_it(
     duong_dan = tmp_path / "synthetic.png"
     cv2.imwrite(str(duong_dan), np.random.default_rng(5).integers(20, 180, (256, 320), dtype=np.uint8))
     with SessionLocal() as db:
-        study = create_test_study(db, ma_co_so="FAC-DEFAULT-TEST")
+        study = create_test_study(db, ma_co_so="FAC-DEFAULT-TEST", ma_nguoi_duoc_giao="test-doctor")
         anh = create_test_image(db, study.id, duong_dan_tho=str(duong_dan))
         study_id, ma_anh = study.id, anh.id
     with TestClient(app) as client:
         lease = active_case_lease(client, study_id)
+        headers = {
+            "X-Case-Lease-Token": lease["lease_token"],
+            "X-Case-Page-Instance-Id": lease["page_instance_id"],
+            "X-Case-Expected-Revision": "0",
+            "Idempotency-Key": str(uuid4()),
+        }
         phan_hoi = client.post(
             "/api/predict/" + ma_anh,
-            headers={
-                "X-Case-Lease-Token": lease["lease_token"],
-                "X-Case-Page-Instance-Id": lease["page_instance_id"],
-                "X-Case-Expected-Revision": "0",
-            },
+            headers=headers,
         )
         assert phan_hoi.status_code == 200, phan_hoi.text
         result = phan_hoi.json()
@@ -74,3 +88,24 @@ def test_prediction_api_persists_classification_and_case_reopens_it(
         reopened = client.get("/api/cases/" + study_id)
         assert reopened.status_code == 200, reopened.text
         assert reopened.json()["images"][0]["prediction"]["ai_diagnosis"] == phan_loai
+        legacy = {"status": "PREDICTED", "suggested_label": "normal_ovary", "probabilities": {"normal_ovary": 0.99}}
+        with SessionLocal() as db:
+            saved = db.get(PredictionModel, result["prediction_id"])
+            saved.response_extras_json = {**saved.response_extras_json, "ai_diagnosis": legacy}
+            db.commit()
+
+        reopened = client.get("/api/cases/" + study_id)
+        replayed = client.post("/api/predict/" + ma_anh, headers=headers)
+        assert replayed.status_code == reopened.status_code == 200
+        assert replayed.json()["idempotent_replay"] is True
+        assert replayed.json()["auto_assessment"] is None
+        for diagnosis in (
+            reopened.json()["images"][0]["prediction"]["ai_diagnosis"],
+            replayed.json()["ai_diagnosis"],
+        ):
+            assert diagnosis["status"] == "ABSTAIN"
+            assert diagnosis["suggested_label"] is None
+            assert diagnosis["probabilities"] == legacy["probabilities"]
+        with SessionLocal() as db:
+            saved = db.get(PredictionModel, result["prediction_id"])
+            assert saved.response_extras_json["ai_diagnosis"] == legacy

@@ -1416,6 +1416,30 @@ body.viewer-mode .viewer-grid {
   }
 }
 
+.intake-choices {
+  display: grid;
+  gap: 12px;
+}
+
+.intake-choice.btn {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 14px;
+  text-align: start;
+  white-space: normal;
+}
+
+.intake-choice > svg {
+  flex: 0 0 auto;
+}
+
+.intake-choice small {
+  display: block;
+  margin-top: 4px;
+  font-weight: normal;
+}
+
 .intake-filters {
   padding: 16px 20px;
   margin-bottom: 16px;
@@ -1426,7 +1450,7 @@ body.viewer-mode .viewer-grid {
 
 .intake-filters-main {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 220px auto;
+  grid-template-columns: minmax(160px, 1fr) repeat(2, minmax(130px, 190px)) auto;
   align-items: end;
   gap: 12px;
 }
@@ -1519,6 +1543,22 @@ body.viewer-mode .viewer-grid {
   letter-spacing: 0.2px;
 }
 
+.intake-sort {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.intake-sort:hover,
+.intake-patient-list [aria-sort] .intake-sort {
+  text-decoration: underline;
+}
+
 .intake-patient-list td {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1592,9 +1632,30 @@ body.viewer-mode .viewer-grid {
 }
 
 .intake-patient-list .intake-dob {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  white-space: normal;
+  white-space: nowrap;
   color: var(--text-primary);
+}
+
+.intake-patient-list .intake-dob .intake-dob-date {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.intake-patient-list .intake-dob .intake-dob-age {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.intake-patient-list .intake-dob.muted .intake-dob-date {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 
 .intake-patient-list .intake-phone {
@@ -2657,29 +2718,6 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
 body.viewer-mode #clinicalPanel #aiAnalysis {
   background: #0f172a;
 }
-#clinicalPanel .field.small:has(#uncertaintyToggle) {
-  margin-top: 6px;
-  margin-bottom: 10px;
-  padding: 6px 10px;
-  background: rgba(30, 41, 59, 0.35);
-  border: 1px dashed rgba(51, 65, 85, 0.6);
-  border-radius: 6px;
-  font-size: 12px !important;
-}
-#clinicalPanel .field.small:has(#uncertaintyToggle) span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  color: #cbd5e1;
-}
-#clinicalPanel #uncertaintyInfo {
-  display: block;
-  margin-top: 4px;
-  font-size: 11px;
-  color: #94a3b8;
-  line-height: 1.35;
-}
 #clinicalPanel .clinical-footer-row {
   display: flex;
   align-items: stretch;
@@ -3040,7 +3078,6 @@ body.viewer-mode .toolrail .icon-btn:disabled:hover {
 .viewer-readonly .toolrail [data-tool]:not([data-tool="fit"]):not([data-tool="pan"]):not([data-tool="fullscreen"]),
 .viewer-readonly .toolrail .tool-group:has([data-tool="undo"]),
 .viewer-readonly .viewer-save-action,
-.viewer-readonly [data-action="lock-case"]:disabled,
 .viewer-readonly [data-action="calibrate"],
 .viewer-readonly [data-action="rerun-ai-model"],
 .viewer-readonly #btnApplyAutoAssessment,

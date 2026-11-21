@@ -37,6 +37,7 @@ from backend.services.synthetic_staff import (
 def test_env(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-secret-synthetic-staff-testing-998877")
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
+    monkeypatch.chdir(tmp_path)  # The seeder writes its manifest relative to the working directory.
 
     db_path = tmp_path / "test_synthetic.db"
     engine = create_engine(

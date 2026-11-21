@@ -227,6 +227,21 @@ Bên cạnh 9 thực thể nghiệp vụ cốt lõi, hệ thống duy trì các 
 | **Dọn dẹp Tệp An toàn (Outbox Pattern)** | `pending_file_deletions` | Cơ chế Outbox lưu danh sách tệp ảnh/mask cần xóa trên đĩa cứng; tiến trình nền sẽ xử lý không đồng bộ, tránh nghẽn I/O và bảo đảm tính toàn vẹn ACID của giao dịch CSDL. |
 | **Tổ chức & Hạ tầng** | `facilities`, `notifications`, `active_learning_queue` | Mỗi cơ sở quản lý danh mục khoa trong `facilities.config.departments`. API kiểm tra khoa của người dùng theo `users.facility_id`. Hệ thống ghi thông báo khi phân công ca và lưu hàng đợi học chủ động trong cùng giao dịch với bản duyệt. |
 
+### Rà soát các dạng chuẩn
+
+| Dạng chuẩn | Áp dụng trong hệ thống |
+| --- | --- |
+| 1NF | Mỗi ảnh là một dòng trong `images`, mỗi quyền là một dòng trong `user_role_grants`. Danh mục khoa trong `facilities.config.departments` là tập con có ID, tên và mã riêng. Đây là ứng viên để tách thành bảng `facility_departments`, sau khi đối soát danh mục cũ và cách gán khoa cho người dùng. |
+| 2NF | Mọi thuộc tính không khóa phải phụ thuộc vào toàn bộ mỗi khóa ứng viên. Ví dụ, `(user_id, role)` xác định một lần cấp quyền, còn họ tên chỉ phụ thuộc vào `user_id` và nằm trong `users`. |
+| 3NF | Trước nâng cấp, `active_learning_queue.review_id → image_id → study_id`. Một ảnh có thể có nhiều bản duyệt, nên `image_id` không xác định duy nhất một dòng hàng đợi. Sau nâng cấp, hàng đợi giữ `review_id`, mẫu nghiên cứu và thời điểm tạo. Ca, ảnh và dự đoán được lấy từ `reviews` và `images`. |
+| BCNF và 4NF | BCNF yêu cầu vế trái của mọi phụ thuộc hàm không tầm thường là siêu khóa. 4NF áp dụng điều kiện đó cho cả phụ thuộc đa trị không tầm thường. Chẳng hạn, nếu danh sách khoa và danh sách thiết bị của một cơ sở được quản lý độc lập, lưu hai quan hệ riêng sẽ tránh nhân chéo số dòng theo khoa và thiết bị. Chưa có cơ sở để kết luận toàn bộ schema đạt BCNF hoặc 4NF. |
+
+Với danh mục khoa, thiết kế đề xuất là `facility_departments(facility_id, department_id, code, name)` với khóa chính `(facility_id, department_id)`. Việc gán khoa dùng khóa ngoại ghép `(facility_id, department_id)` để ngăn gán sang cơ sở khác. Trước khi đổi cột `users.department`, cần ánh xạ các giá trị tên, mã và ID hiện có, kiểm tra trùng theo quy tắc so sánh không phân biệt hoa thường và giữ thông tin chưa ánh xạ để đối soát.
+
+Các ứng viên cần xác định thêm quy tắc nghiệp vụ trước khi đổi schema gồm `patient_directory.birth_year` (hỗ trợ hồ sơ chỉ biết năm sinh), `users.role` (tương thích dữ liệu cũ và luồng khởi tạo quyền) và các ID lặp ở bảng sự kiện phân vùng (cần đối soát với lô gán vùng và lịch sử đã lưu). Mặt nạ RLE, mẫu nghiên cứu và phản hồi theo phiên bản được lưu như payload của từng sự kiện để bảo toàn hình dạng dữ liệu và nguồn gốc.
+
+Xem [migration hàng đợi học chủ động](migrations/2026-11-19-normalize-active-learning-queue.md) để biết cách nâng cấp và đối chiếu dữ liệu.
+
 Các bảng của tính năng đã khai tử (`correction_requests` — luồng hiệu chỉnh cho kỹ thuật viên; `email_verification_challenges` — đăng ký bằng OTP email) được tự động xóa khi khởi động nếu không còn dữ liệu (`_drop_retired_schema` trong `backend/db/database.py`); bảng còn dữ liệu được giữ nguyên.
 
 ---

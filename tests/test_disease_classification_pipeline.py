@@ -155,9 +155,8 @@ def test_segmentation_does_not_classify_enhanced_letterboxed_input(monkeypatch):
     assert result["ai_diagnosis"] is None
 
 
-def test_api_predict_returns_ai_diagnosis(monkeypatch):
+def test_api_predict_returns_ai_diagnosis(monkeypatch, tmp_path):
     """Verify POST /api/predict/{image_id} returns populated ai_diagnosis in response."""
-    import tempfile
     import uuid
 
     import cv2
@@ -186,14 +185,16 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
             is_active=True,
         )
         db.add(doc)
+        db.flush()
 
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            duong_dan_tho = tf.name
-            dummy_img = np.random.randint(30, 220, (256, 256), dtype=np.uint8)
-            cv2.circle(dummy_img, (128, 128), 50, 180, -1)
-            cv2.imwrite(duong_dan_tho, dummy_img)
+        duong_dan_tho = str(tmp_path / "diag_test.png")
+        dummy_img = np.random.randint(30, 220, (256, 256), dtype=np.uint8)
+        cv2.circle(dummy_img, (128, 128), 50, 180, -1)
+        cv2.imwrite(duong_dan_tho, dummy_img)
 
-        study = StudyModel(id=f"std-diag-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-02")
+        study = StudyModel(
+            id=f"std-diag-{suffix}", facility_id=fac.id, assignee_id=doc.id, status="PENDING", study_date="2026-11-02"
+        )
         db.add(study)
         img = ImageModel(id=f"img-diag-{suffix}", study_id=study.id, raw_path=duong_dan_tho, filename="diag_test.png")
         db.add(img)
@@ -236,9 +237,8 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch):
         assert data["ai_diagnosis"]["status"] in ("PREDICTED", "ABSTAIN")
 
 
-def test_api_classify_image_endpoint(monkeypatch):
+def test_api_classify_image_endpoint(monkeypatch, tmp_path):
     """Verify dedicated POST /api/images/{image_id}/classify endpoint."""
-    import tempfile
     import uuid
 
     import cv2
@@ -263,13 +263,15 @@ def test_api_classify_image_endpoint(monkeypatch):
             is_active=True,
         )
         db.add(doc)
+        db.flush()
 
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
-            duong_dan_tho = tf.name
-            dummy_img = np.full((128, 128), 70, dtype=np.uint8)
-            cv2.imwrite(duong_dan_tho, dummy_img)
+        duong_dan_tho = str(tmp_path / "cls_test.png")
+        dummy_img = np.full((128, 128), 70, dtype=np.uint8)
+        cv2.imwrite(duong_dan_tho, dummy_img)
 
-        study = StudyModel(id=f"std-cls-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-02")
+        study = StudyModel(
+            id=f"std-cls-{suffix}", facility_id=fac.id, assignee_id=doc.id, status="PENDING", study_date="2026-11-02"
+        )
         db.add(study)
         img = ImageModel(id=f"img-cls-{suffix}", study_id=study.id, raw_path=duong_dan_tho, filename="cls_test.png")
         db.add(img)

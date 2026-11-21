@@ -57,6 +57,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             id="study-1",
             study_date="2026-11-01",
             status="REVIEWED",
+            exam_status="COMPLETED",
         )
         img1 = ImageModel(
             id="img-1",
@@ -320,8 +321,8 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
                 "Mã BS",
                 "Họ và tên",
                 "Khoa phòng",
-                "Số lượt ký duyệt",
-                "Chấp thuận AI",
+                "Số lượt rà soát",
+                "Chấp nhận AI",
                 "Chỉnh sửa",
                 "Từ chối",
                 "Tỷ lệ đồng thuận (%)",

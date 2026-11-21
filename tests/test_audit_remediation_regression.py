@@ -376,6 +376,7 @@ def test_facility_status_created_index_exists():
         assert "ix_studies_facility_status_created" in index_names, (
             f"Expected index ix_studies_facility_status_created in studies table, found: {index_names}"
         )
+        assert "ix_studies_facility_assignee_status" in index_names
 
 
 @pytest.mark.parametrize(
@@ -512,7 +513,13 @@ def test_viewer_source_denoise_method_validation_and_422():
             dummy_img = np.full((128, 128), 50, dtype=np.uint8)
             cv2.imwrite(duong_dan_tho, dummy_img)
 
-        study = StudyModel(id=f"std-vs-{suffix}", facility_id=fac.id, status="PENDING", study_date="2026-11-01")
+        study = StudyModel(
+            id=f"std-vs-{suffix}",
+            facility_id=fac.id,
+            status="PENDING",
+            study_date="2026-11-01",
+            assignee_id=doc.id,
+        )
         db.add(study)
         db.commit()
 

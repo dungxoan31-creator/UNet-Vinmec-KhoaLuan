@@ -10,14 +10,6 @@ from typing import Any
 # label -> (Vietnamese label, IOTA option, short morphology, conclusion template,
 #           fixed O-RADS or None, size thresholds as (D1 < bound_mm -> category))
 _LUAT: dict[str, tuple[str, str, str, str, str | None, tuple[tuple[float, str], ...]]] = {
-    "normal_ovary": (
-        "Buồng trứng bình thường",
-        "",
-        "Buồng trứng cấu trúc bình thường",
-        "Hình ảnh buồng trứng bình thường, không ghi nhận khối khu trú nghi ngờ.",
-        "O-RADS 1",
-        (),
-    ),
     "simple_cyst": (
         "Nang đơn giản",
         "Nang đơn thùy dịch trong",

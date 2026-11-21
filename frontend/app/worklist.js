@@ -1,6 +1,6 @@
 import { state, hasRole } from "./state.js";
 import { protectedImage } from "./api.js";
-import { getCasesPage } from "./cases.js";
+import { bindExamActions, caseActions, getCasesPage } from "./cases.js";
 
 import {
   $,
@@ -14,7 +14,7 @@ import {
   errorBox,
   toast,
 } from "./ui.js";
-import { danhSachNhanTrangThai } from "./i18n.js";
+import { examStatusLabels } from "./i18n.js";
 
 export function formatStudyDate(value) {
   if (!value) return "—";
@@ -36,13 +36,14 @@ export async function renderWorklist(root) {
   const isDoctor = hasRole("DOCTOR"),
     identity = state.user.id,
     responsiveView = window.matchMedia("(max-width: 620px)");
-  const active = () => root.isConnected && identity === state.user?.id;
+  let disposed = false;
+  const active = () => !disposed && root.isConnected && identity === state.user?.id;
   let page = 1,
     total = 0,
     rows = [],
     viewMode = responsiveView.matches ? "grid" : "table",
     viewModeChosen = false,
-    sort = "created_at",
+    sort = "priority",
     direction = "desc",
     serial = 0,
     controller = null;
@@ -52,11 +53,11 @@ export async function renderWorklist(root) {
   root.innerHTML =
     pageHead(
       "Danh sách ca",
-      "Danh sách ca khám tại cơ sở. Ca của bác sĩ khác chỉ được xem.",
-      isDoctor ? '<a class="btn primary" href="#intake">Tải ảnh mới</a>' : "",
+      hasRole("ADMIN") ? "Danh sách ca khám tại cơ sở." : "Các ca khám được phân công cho bạn.",
+      isDoctor ? '<a class="btn primary" href="#intake">Tiếp nhận</a>' : "",
     ) +
-    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Mọi trạng thái</option>${Object.entries(
-          danhSachNhanTrangThai,
+    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái"><option value="">Tất cả</option>${Object.entries(
+          examStatusLabels,
         )
           .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
@@ -110,14 +111,14 @@ export async function renderWorklist(root) {
       .join("")}<th scope="col">Thao tác</th></tr></thead><tbody>${rows
       .map(
         (c) =>
-          `<tr><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a></td><td><span class="case-name" title="${esc(c.patient_name || "—")}">${esc(c.patient_name || "—")}</span></td><td><span class="case-name" title="${esc(c.assigned_physician_name || "Chưa phân công")}">${esc(c.assigned_physician_name || "Chưa phân công")}</span></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.status)}</td><td>${esc(formatStudyDate(c.study_date))}</td><td><a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.visit_no || "Chưa cấp")}">Mở ca</a></td></tr>`,
+          `<tr data-exam-row="${esc(c.study_id)}"><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a></td><td><span class="case-name" title="${esc(c.patient_name || "—")}">${esc(c.patient_name || "—")}</span></td><td><span class="case-name" title="${esc(c.assigned_physician_name || "Chưa phân công")}">${esc(c.assigned_physician_name || "Chưa phân công")}</span></td><td><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div></td><td>${badge(c.exam_status)}</td><td>${esc(formatStudyDate(c.study_date))}</td><td><div class="actions case-row-actions">${caseActions(c)}</div></td></tr>`,
       )
       .join("")}</tbody></table></div>`;
   const renderGrid = () =>
     `<div class="worklist-grid" role="list">${rows
       .map((c) => {
-        const openRoute = "viewer";
-        return `<article class="worklist-grid-card" data-worklist-card="${esc(c.study_id)}" role="listitem"><div class="worklist-grid-card-head"><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a>${badge(c.status)}</div><dl class="worklist-grid-meta"><div><dt>Tên bệnh nhân</dt><dd>${esc(c.patient_name || "—")}</dd></div><div><dt>Bác sĩ phụ trách</dt><dd>${esc(c.assigned_physician_name || "Chưa phân công")}</dd></div><div><dt>Ngày khám</dt><dd>${esc(formatStudyDate(c.study_date))}</dd></div></dl><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div><a class="btn small" href="#${openRoute}/${encodeURIComponent(c.study_id)}" aria-label="Mở ca ${esc(c.visit_no || "Chưa cấp")}">Mở ca</a></article>`;
+
+        return `<article class="worklist-grid-card" data-worklist-card="${esc(c.study_id)}" data-exam-row="${esc(c.study_id)}" role="listitem"><div class="worklist-grid-card-head"><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a>${badge(c.exam_status)}</div><dl class="worklist-grid-meta"><div><dt>Tên bệnh nhân</dt><dd>${esc(c.patient_name || "—")}</dd></div><div><dt>Bác sĩ phụ trách</dt><dd>${esc(c.assigned_physician_name || "Chưa phân công")}</dd></div><div><dt>Ngày khám</dt><dd>${esc(formatStudyDate(c.study_date))}</dd></div></dl><div class="case-thumbs">${thumbnail(c, "L")}${thumbnail(c, "R")}</div><div class="actions case-row-actions">${caseActions(c)}</div></article>`;
       })
       .join("")}</div>`;
   const syncViewButtons = () => {
@@ -141,6 +142,15 @@ export async function renderWorklist(root) {
             "Thử bỏ bớt bộ lọc hoặc tải ảnh cho ca mới.",
           )) +
       `<div class="pagination"><span>${total} ca · Trang ${page}/${Math.max(1, Math.ceil(total / 10))}</span><div class="actions"><button class="btn" id="pagePrev" ${page <= 1 ? "disabled" : ""}>Trước</button><button class="btn" id="pageNext" ${page * 10 >= total ? "disabled" : ""}>Sau</button></div></div>`;
+    const visibleCases = new Map(rows.map(study => [study.study_id, study]));
+    $$("[data-exam-row]", target).forEach(row => {
+      const study = visibleCases.get(row.dataset.examRow);
+      bindExamActions(row, study, action => {
+        if (!active()) return;
+        if (action === "start" || action === "reopen") location.hash = "#viewer/" + encodeURIComponent(study.study_id);
+        else void load();
+      });
+    });
     $("#pagePrev", root).onclick = () => {
       page--;
       load();
@@ -299,6 +309,7 @@ export async function renderWorklist(root) {
       load();
   }, 60000);
   return () => {
+    disposed = true;
     controller?.abort();
     clearTimeout(filterTimer);
     clearInterval(timer);

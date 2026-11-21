@@ -209,6 +209,21 @@ def test_case_metadata_summarizes_current_ai_reviews(facility_scoped_admin_clien
         "EXCLUDED": 1,
     }
 
+    item = client.get("/api/admin/cases", params={"include_ai_details": True}).json()["items"][0]
+    assert "exam_status" in item
+    assert len(item["ai_review_details"]) == 7
+    assert {row["decision"] for row in item["ai_review_details"]} == {
+        "ACCEPTED_RAW",
+        "MODIFIED",
+        "REJECTED_ALL",
+        "PENDING",
+        "EXCLUDED",
+    }
+    assert all(set(row) == {"laterality", "decision"} for row in item["ai_review_details"])
+    report = client.get("/api/admin/analytics/summary").json()
+    assert report["ai_review_count"] == 5
+    assert report["overall_consensus_rate_pct"] == 60.0
+
 
 def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_client):
     client, engine = admin_client

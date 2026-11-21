@@ -256,6 +256,14 @@ def migrate(
         sqlite_conn.close()
         logger.error("The source still uses the legacy visits schema. Upgrade a SQLite backup before exporting.")
         return False
+    if "active_learning_queue" in existing_tables:
+        queue_columns = {row[1] for row in cursor.execute("PRAGMA table_info(active_learning_queue)")}
+        if {"study_id", "image_id", "prediction_id"} & queue_columns:
+            sqlite_conn.close()
+            logger.error(
+                "The source still uses the legacy active learning queue. Upgrade a SQLite backup before exporting."
+            )
+            return False
 
     tables_to_migrate = [t for t in TABLE_ORDER if t in existing_tables]
     for t in existing_tables:

@@ -4,6 +4,7 @@ import hmac
 import uuid
 
 from sqlalchemy import or_
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -76,8 +77,9 @@ def lay_hoac_tao_benh_nhan(
     if stale_mapping is not None:
         raise RuntimeError("Could not resolve existing patient identity mappings with the configured HMAC key.")
 
+    insert = postgresql_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     db.execute(
-        sqlite_insert(PatientModel)
+        insert(PatientModel)
         .values(
             id=str(uuid.uuid4()),
             anonymized_pid=digest,

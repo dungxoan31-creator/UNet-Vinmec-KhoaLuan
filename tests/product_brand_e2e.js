@@ -98,7 +98,9 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.equal(tableLayout.tabIndex, 0, JSON.stringify(tableLayout));
     }
     await page.screenshot({path:`${screenshotDir}/patient-directory-390x844.png`,fullPage:true});
-    await page.locator('[data-action=add-patient]').click();
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action=add-patient]').click();
+    await page.locator('#modal [name="display_name"]').waitFor();
     const patientForm = page.locator('#modal form');
     await patientForm.waitFor();
     const patientFormLayout = await page.evaluate(() => {
@@ -123,10 +125,12 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     }
     assert.equal(await patientForm.locator('[name=hometown], [name=nationality], [name=pid]').count(), 0);
     for (const name of ['phone', 'national_id', 'birth_date']) {
-      assert.equal(await patientForm.locator(`[name=${name}]`).evaluate(input => input.required), false, name);
+      assert.equal(await patientForm.locator(`[name=${name}]`).evaluate(input => input.required), true, name);
     }
     await patientForm.locator('[name=display_name]').fill('Nguyễn Thị Kiểm Thử');
     await patientForm.locator('[name=birth_date]').fill('1990-01-01');
+    await patientForm.locator('[name=national_id]').fill('000000000010');
+    await patientForm.locator('[name=phone]').fill('0900000010');
     await patientForm.locator('button[type=submit]').click();
     await page.locator('[data-file=L]').waitFor();
     assert.match(await page.locator('body').innerText(), /Nguyễn Thị Kiểm Thử/);

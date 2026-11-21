@@ -2,9 +2,11 @@
 // Displays Active, Research, and Roadmap modules with medical and technical citations.
 
 import { request } from "./api.js";
+import { hasRole } from "./state.js";
 import { modal, esc, icon } from "./ui.js";
 
 export async function showCapabilitiesModal() {
+  if (!hasRole("ADMIN")) return;
   const loadingModal = modal(
     "Ma trận Năng lực & Kiến trúc Mở rộng",
     `<div style="padding:24px; text-align:center;">
@@ -33,17 +35,14 @@ export async function showCapabilitiesModal() {
 
   const { summary, capabilities, scientific_references } = data;
 
+  const statusLabels = {
+    ACTIVE: ["Sẵn sàng", "success"],
+    RESEARCH: ["Đang phát triển", "warning"],
+    ROADMAP: ["Dự kiến", "secondary"],
+  };
   const statusBadge = (status) => {
-    switch (status) {
-      case "ACTIVE":
-        return `<span style="display:inline-block; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; background:#059669; color:#ffffff;">ACTIVE (Hoạt động)</span>`;
-      case "RESEARCH":
-        return `<span style="display:inline-block; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; background:#d97706; color:#ffffff;">RESEARCH (Nghiên cứu)</span>`;
-      case "ROADMAP":
-        return `<span style="display:inline-block; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; background:#2563eb; color:#ffffff;">ROADMAP (Lộ trình)</span>`;
-      default:
-        return `<span style="display:inline-block; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; background:#6b7280; color:#ffffff;">${esc(status)}</span>`;
-    }
+    const [label, tone] = statusLabels[status] ?? ["Chưa rõ", "secondary"];
+    return `<span class="badge ${tone}">${label}</span>`;
   };
 
   const renderTableRows = (items) => items.map((c) => `
@@ -84,15 +83,15 @@ export async function showCapabilitiesModal() {
         </div>
         <div style="background:rgba(5,150,105,0.15); padding:10px; border-radius:8px; text-align:center; border:1px solid #059669;">
           <div style="font-size:18px; font-weight:700; color:#10b981;">${summary.active_tasks}</div>
-          <div style="font-size:11px; color:#10b981;">Đang hoạt động</div>
+          <div style="font-size:11px; color:#10b981;">Sẵn sàng</div>
         </div>
         <div style="background:rgba(217,119,6,0.15); padding:10px; border-radius:8px; text-align:center; border:1px solid #d97706;">
           <div style="font-size:18px; font-weight:700; color:#f59e0b;">${summary.research_tasks}</div>
-          <div style="font-size:11px; color:#f59e0b;">Đang nghiên cứu</div>
+          <div style="font-size:11px; color:#f59e0b;">Đang phát triển</div>
         </div>
         <div style="background:rgba(37,99,235,0.15); padding:10px; border-radius:8px; text-align:center; border:1px solid #2563eb;">
           <div style="font-size:18px; font-weight:700; color:#60a5fa;">${summary.roadmap_tasks}</div>
-          <div style="font-size:11px; color:#60a5fa;">Lộ trình mở rộng</div>
+          <div style="font-size:11px; color:#60a5fa;">Dự kiến</div>
         </div>
       </div>
 

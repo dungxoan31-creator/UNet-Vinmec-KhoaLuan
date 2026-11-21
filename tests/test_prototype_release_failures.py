@@ -98,9 +98,7 @@ def test_upload_rejects_oversized_file(client, doctor_headers):
     assert "quá lớn" in resp.json().get("detail", "")
 
 
-def test_upload_rejects_oversized_decoded_raster_before_decode(
-    tmp_path, monkeypatch, client, doctor_headers, db
-):
+def test_upload_rejects_oversized_decoded_raster_before_decode(tmp_path, monkeypatch, client, doctor_headers, db):
     from backend.app.routers import inference
     from backend.db.database import ImageModel
 
@@ -133,10 +131,13 @@ def test_upload_rejects_oversized_decoded_raster_before_decode(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize(("extension", "image_format", "media_type"), [
-    ("png", "PNG", "image/png"),
-    ("jpg", "JPEG", "image/jpeg"),
-])
+@pytest.mark.parametrize(
+    ("extension", "image_format", "media_type"),
+    [
+        ("png", "PNG", "image/png"),
+        ("jpg", "JPEG", "image/jpeg"),
+    ],
+)
 def test_upload_accepts_supported_png_and_jpeg(
     tmp_path, monkeypatch, doctor_access, extension, image_format, media_type
 ):
@@ -152,6 +153,9 @@ def test_upload_accepts_supported_png_and_jpeg(
         connect_args={"check_same_thread": False},
     )
     Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        session.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path / "uploads"))
     thu_muc_anh = tmp_path / "uploads"
     thu_muc_anh.mkdir()
@@ -163,7 +167,9 @@ def test_upload_accepts_supported_png_and_jpeg(
     app.dependency_overrides[lay_db] = temporary_db
     try:
         nguon = io.BytesIO()
-        Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(nguon, format=image_format)
+        Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(
+            nguon, format=image_format
+        )
         with TestClient(app) as test_client:
             phan_hoi = test_client.post(
                 "/api/upload",
@@ -183,9 +189,7 @@ def test_upload_accepts_supported_png_and_jpeg(
         engine.dispose()
 
 
-def test_intake_metadata_rejects_oversized_decoded_raster_before_decode(
-    client, doctor_headers, monkeypatch
-):
+def test_intake_metadata_rejects_oversized_decoded_raster_before_decode(client, doctor_headers, monkeypatch):
     from backend.app.routers import inference
 
     nguon = io.BytesIO()
@@ -215,9 +219,7 @@ def test_intake_metadata_rejects_oversized_decoded_raster_before_decode(
     "untrusted_filename",
     ["../../outside.png", r"..\..\outside.png", r"C:\outside.png"],
 )
-def test_upload_stores_uuid_filename_inside_upload_root(
-    tmp_path, monkeypatch, doctor_access, untrusted_filename
-):
+def test_upload_stores_uuid_filename_inside_upload_root(tmp_path, monkeypatch, doctor_access, untrusted_filename):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
@@ -230,6 +232,9 @@ def test_upload_stores_uuid_filename_inside_upload_root(
         connect_args={"check_same_thread": False},
     )
     Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        session.commit()
     upload_root = tmp_path / "uploads"
     upload_root.mkdir()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(upload_root))

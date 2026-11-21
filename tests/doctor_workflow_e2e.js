@@ -203,12 +203,11 @@ async function main() {
     await captureResponsive(page, evidenceDir, 'intake', { shell: true });
     await page.setViewportSize({ width: 1440, height: 1000 });
     const caseCreateResponsePromise = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/cases',
+      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases',
     );
     await page.locator('[data-select="0"]').click();
-    // The visit is created when the patient is opened; its study date is then fixed (intake.js createVisit).
-    await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent !== 'Đang cấp…');
-    assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
+    assert.equal(await page.locator('[data-visit-no]').textContent(), 'Chưa cấp');
+    assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(
@@ -227,9 +226,10 @@ async function main() {
     await page.locator('#startSegmentationBtn').click();
     const caseCreateResponse = await caseCreateResponsePromise;
     assert.equal(caseCreateResponse.status(), 200, await caseCreateResponse.text());
-    assert.equal(caseCreateResponse.request().postDataJSON().patient_id ?? null, null, 'intake must not send a patient ID');
-    assert.equal(caseCreateResponse.request().postDataJSON().patient_directory_id, null);
-    assert.equal(caseCreateResponse.request().postDataJSON().clinical_notes, null);
+    const committed = await caseCreateResponse.json();
+    assert.equal(committed.patient_linked, false, 'Synthetic intake must not link a patient ID.');
+    assert.equal(committed.patient_directory_id, null);
+    assert.equal(committed.images.length, 2, 'The case commit must include both selected images.');
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {

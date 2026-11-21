@@ -43,7 +43,7 @@ def region_clinical_case(tmp_path):
     with Session(engine) as db:
         db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
         db.add(PatientModel(id=ma_benh_nhan, anonymized_pid="SYNTHETIC-REGION-CLINICAL"))
-        db.add(StudyModel(id=study_id, patient_id=ma_benh_nhan, study_date="2026-10-28"))
+        db.add(StudyModel(id=study_id, patient_id=ma_benh_nhan, study_date="2026-10-28", assignee_id="test-doctor"))
         db.add(
             ImageModel(
                 id=ma_anh,

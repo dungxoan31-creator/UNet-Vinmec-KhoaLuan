@@ -47,8 +47,8 @@ def test_case_setup():
             db.add(co_so)
             db.commit()
 
-        bac_si = db.query(database.UserModel).filter_by(username="doctor").first()
-        if bac_si and bac_si.facility_id != "FAC-DEFAULT-TEST":
+        bac_si = db.query(database.UserModel).filter_by(username="doctor").one()
+        if bac_si.facility_id != "FAC-DEFAULT-TEST":
             bac_si.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
@@ -76,6 +76,7 @@ def test_case_setup():
             ovary_side="BOTH",
             review_revision=0,
             facility_id="FAC-DEFAULT-TEST",
+            assignee_id=bac_si.id,
         )
         db.add(study)
 
@@ -118,7 +119,6 @@ def test_case_setup():
 
         from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 
-        bac_si = db.query(database.UserModel).filter_by(username="doctor").one()
         page_instance_id = f"test-page-{uuid.uuid4().hex}"
         lease = chiem_giu_quyen_giu_ca_benh(
             db,

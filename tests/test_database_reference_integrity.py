@@ -18,7 +18,7 @@ def _co_so_du_lieu_moi(tmp_path):
             text(
                 "INSERT INTO studies "
                 "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-1', 'patient-1', '2026-10-21', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "VALUES ('study-1', 'patient-1', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
             )
         )
         connection.execute(
@@ -48,6 +48,45 @@ def _khang_dinh_loi_toan_ven(engine, sql, parameters):
     with pytest.raises(IntegrityError):
         with engine.begin() as connection:
             connection.execute(text(sql), parameters)
+
+
+def test_region_assessment_keeps_snapshot_when_source_caliper_is_removed(tmp_path):
+    engine = _co_so_du_lieu_moi(tmp_path)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "INSERT INTO reviews (id, image_id, doctor_action, verified_mask_rle) "
+                "VALUES ('review-1', 'image-1', 'MODIFIED', '{}')"
+            )
+            connection.exec_driver_sql("""
+                INSERT INTO region_assignment_batches
+                    (request_id, study_id, image_id, review_id, actor_id, request_hash, review_revision,
+                     response_json, created_at)
+                VALUES ('assignment', 'study-1', 'image-1', 'review-1', 'actor', 'hash', 1, '{}', CURRENT_TIMESTAMP)
+            """)
+            connection.exec_driver_sql("""
+                INSERT INTO region_caliper_events
+                    (request_id, assignment_request_id, study_id, image_id, review_id, region_id, review_revision,
+                     mask_sha256, label, measurement_revision, coordinate_space, points_json, source_width,
+                     source_height, diameter_px, calibration_source, calibration_hash, actor_id, request_hash, created_at)
+                VALUES ('caliper', 'assignment', 'study-1', 'image-1', 'review-1', 'region', 1, 'mask', 'D1', 1,
+                        'source', '[]', 512, 512, 42, 'NONE', 'spacing', 'actor', 'hash', CURRENT_TIMESTAMP)
+            """)
+            connection.exec_driver_sql("""
+                INSERT INTO region_cdss_assessments
+                    (request_id, assignment_request_id, study_id, image_id, review_id, region_id, review_revision,
+                     mask_sha256, assessment_revision, vision_findings_json, patient_context_json,
+                     source_caliper_event_id, source_caliper_revision, result_json, actor_id, request_hash, created_at)
+                VALUES ('assessment', 'assignment', 'study-1', 'image-1', 'review-1', 'region', 1,
+                        'mask', 1, '{}', '{}', 'caliper', 1, '{"state":"saved"}', 'actor', 'hash', CURRENT_TIMESTAMP)
+            """)
+            connection.exec_driver_sql("DELETE FROM region_caliper_events WHERE request_id = 'caliper'")
+            assert connection.exec_driver_sql(
+                "SELECT source_caliper_event_id, source_caliper_revision, result_json FROM region_cdss_assessments"
+            ).one() == (None, 1, '{"state":"saved"}')
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        engine.dispose()
 
 
 def test_image_quality_status_defaults_at_the_database_boundary(tmp_path):
@@ -207,7 +246,7 @@ def test_study_clinical_context_database_constraints_match_api_and_workflow(tmp_
             study = connection.execute(
                 text("SELECT status, ovary_side, contralateral_status FROM studies WHERE id = 'study-1'")
             ).one()
-        assert tuple(study) == ("PENDING", "BOTH", "NOT_VISUALIZED")
+        assert tuple(study) == ("WAITING", "BOTH", "NOT_VISUALIZED")
     finally:
         engine.dispose()
 
@@ -735,7 +774,7 @@ def _add_other_study_image(engine):
             text(
                 "INSERT INTO studies "
                 "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-2', 'patient-2', '2026-10-21', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "VALUES ('study-2', 'patient-2', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
             )
         )
         connection.execute(
@@ -814,7 +853,7 @@ def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=Fa
         connection.exec_driver_sql(
             "INSERT INTO studies "
             "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-            "VALUES ('study-1', 'patient-1', '2026-10-21', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0)"
+            "VALUES ('study-1', 'patient-1', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
         )
         connection.exec_driver_sql(
             "INSERT INTO images (id, study_id, filename, raw_path) VALUES "
@@ -835,7 +874,7 @@ def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=Fa
             connection.exec_driver_sql(
                 "INSERT INTO studies "
                 "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-2', 'patient-2', '2026-10-21', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "VALUES ('study-2', 'patient-2', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
             )
             connection.exec_driver_sql(
                 "INSERT INTO images (id, study_id, filename, raw_path) "

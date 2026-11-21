@@ -39,6 +39,9 @@ export function matchesSubmittedReview(anh, body) {
     (anh.exclusionReason || null) === (body.exclusion_reason || null) &&
     JSON.stringify(encode(anh.mask)) === JSON.stringify(body.verified_mask_rle) &&
     JSON.stringify(anh.manualCalipers || []) === JSON.stringify(body.manual_calipers || []) &&
+    JSON.stringify(anh.manualFollicles ?? null) === JSON.stringify(body.manual_follicles ?? null) &&
+    (body.review_status === "DRAFT" || body.disposition === "EXCLUDED" ||
+      Boolean(anh.confirmFollicles) === Boolean(body.confirm_follicles)) &&
     (anh.orads || "") === (body.orads || "") &&
     (anh.morphology || "Chưa đánh giá") === (body.lesion_type || "Chưa đánh giá") &&
     (anh.morphologyDesc || "") === (body.morphology_description || "") &&

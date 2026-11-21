@@ -189,7 +189,7 @@ def require_case_reader(
     db: Session = Depends(lay_db),
 ) -> UserModel:
     """Allow only the canonical clinical role to enter case-read endpoints."""
-    if not (co_vai_tro(current_user, "DOCTOR") or co_vai_tro(current_user, "ADMIN")):
+    if not co_vai_tro(current_user, "DOCTOR"):
         if request is not None and hasattr(db, "rollback"):
             db.rollback()
             route_template = getattr(request.scope.get("route"), "path", None)

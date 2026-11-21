@@ -2,6 +2,8 @@
  * -> assessment -> save -> browser reload -> report from persisted records -> print.
  * Runs on a disposable server + SQLite database; asserts against API responses and DB rows. */
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
@@ -35,6 +37,7 @@ async function caseState(page) {
 
 async function main() {
   const fixtures = ensureSyntheticFixtures();
+  process.env.MODEL_SELECTION_MANIFEST = path.join(os.tmpdir(), `ova-absent-selection-${randomUUID()}.json`);
   const server = await startIsolatedBrowser();
   const pageErrors = [];
   const evidence = { steps: [] };
@@ -51,37 +54,55 @@ async function main() {
     await page.locator('#dashData .metrics').waitFor();
     evidence.steps.push('login');
 
-    // 2. Patient: create a directory record with report-backed demographics only.
+    // 2. Patient: create a directory record with synthetic demographics.
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action=add-patient]').click();
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action=add-patient]').click();
+    await page.locator('#modal [name="display_name"]').waitFor();
     const form = page.locator('#modal form');
     await form.locator('[name=display_name]').fill('Nguyễn Thị Quy Trình');
     await form.locator('[name=birth_date]').fill('1990-02-03');
+    await form.locator('[name=national_id]').fill('001234567890');
+    await form.locator('[name=phone]').fill('0912345678');
     const patientResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/patient-directory');
     await form.locator('button[type=submit]').click();
-    const patient = await (await patientResponse).json();
+    const patientCreated = await patientResponse;
+    assert.equal(patientCreated.status(), 201, await patientCreated.text());
+    const patient = await patientCreated.json();
+    assert.equal(patient.exam_status, 'WAITING');
     assert.equal(patient.birth_date, '1990-02-03');
-    assert.equal(patient.has_national_id, false);
-    assert.equal(patient.phone, null);
+    assert.equal(patient.has_national_id, true);
+    assert.equal(Object.hasOwn(patient, 'national_id'), false);
+    assert.equal(patient.phone, '0912345678');
     evidence.steps.push('patient-created');
 
     // 3. Case + images: upload both sides; inference is gated and must fail closed.
     await page.locator('[data-file=L]').waitFor();
     await page.locator('[name=study-date]').fill('2026-11-13T09:00');
+    const startExam = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname.endsWith('/exam-status'));
+    await page.locator('[data-action="start-reserved-exam"]').click();
+    const started = await startExam;
+    assert.equal(started.status(), 200, await started.text());
+    assert.equal((await started.json()).exam_status, 'IN_PROGRESS');
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled === false, null,
       { timeout: 30000 });
     const createResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === '/api/cases');
+      new URL(r.url()).pathname === '/api/intake/cases');
     const predictResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname.startsWith('/api/predict/'));
     await page.locator('#startSegmentationBtn').click();
     const created = await createResponse;
     assert.equal(created.status(), 200, await created.text());
-    assert.equal(created.request().postDataJSON().patient_directory_id, patient.id,
+    const encounter = await created.json();
+    assert.equal(encounter.study_id, patient.study_id);
+    assert.equal(encounter.visit_no, patient.visit_no);
+    assert.equal(encounter.patient_directory_id, patient.id,
       'The case must be linked to the directory patient chosen at intake.');
+    assert.equal(encounter.images.length, 2, 'Both intake images must be committed with the case.');
     const predict = await predictResponse;
     assert.equal(predict.status(), 503, 'AI must stay gated while the model lacks validation evidence.');
     assert.ok(predict.headers()['x-model-unavailability-reason']);
@@ -131,15 +152,24 @@ async function main() {
     await page.locator('#oradsScore').selectOption('O-RADS 2');
     evidence.steps.push('assessment-entered');
 
-    // 6. Save through the real batch endpoint.
+    // 6. Queue the first save offline, then reconnect to the real batch endpoint.
+    const context = page.context();
+    const revisionBeforeSave = (await caseState(page)).revision;
+    await context.setOffline(true);
+    await page.locator('[data-action="save-review"]').click();
+    await waitForAppState(page, s => !s.busy && s.dirty, { message: 'offline review remains unsaved' });
+    assert.equal(queryDb(server, 'SELECT review_revision FROM studies WHERE id = ?', [studyId])[0].review_revision,
+      revisionBeforeSave);
     const saveResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
-    await page.locator('[data-action="save-review"]').click();
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     const saved = await saveResponse;
     assert.equal(saved.status(), 200, await saved.text());
     const savedAck = await saved.json();
     await waitForAppState(page, s => !s.busy && s.dirty === false, { timeout: 15000, message: 'save settled' });
-    evidence.steps.push('saved');
+    assert.notEqual(await page.locator('#assessmentSaveStatus').innerText(), 'Lưu không thành công');
+    evidence.steps.push('offline-save-resent-status-cleared', 'saved');
 
     // 7. DB rows: one review per image, attributed, manual, no prediction, mask persisted on R only.
     const rows = queryDb(server, `SELECT i.laterality, r.prediction_id, r.doctor_id, r.doctor_action,
@@ -159,8 +189,8 @@ async function main() {
     assert.equal(JSON.parse(rowR.hitl_feedback).orads, 'O-RADS 2');
     assert.ok(JSON.parse(rowR.verified_mask_rle).counts.length > 1, 'Right mask must be stored.');
     assert.equal(JSON.parse(rowL.verified_mask_rle).counts.length, 1, 'Untouched left side is an explicit empty mask.');
-    const [studyRow] = queryDb(server, 'SELECT status, review_revision, patient_directory_id FROM studies WHERE id = ?', [studyId]);
-    assert.deepEqual(studyRow, { status: 'REVIEWED', review_revision: savedAck.review_revision,
+    const [studyRow] = queryDb(server, 'SELECT status, report_status, review_revision, patient_directory_id FROM studies WHERE id = ?', [studyId]);
+    assert.deepEqual(studyRow, { status: 'IN_PROGRESS', report_status: 'REVIEWED', review_revision: savedAck.review_revision,
       patient_directory_id: patient.id });
     evidence.db = { reviews: rows.length, study: studyRow };
 
@@ -178,6 +208,19 @@ async function main() {
     assert.ok(reloaded.images.every(anh => anh.manual && anh.predictionId === null));
     evidence.steps.push('reloaded');
 
+    const completeResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/cases/${studyId}/exam-status`);
+    await page.locator('[data-action="exam-complete"]').click();
+    const completed = await completeResponse;
+    assert.equal(completed.status(), 200, await completed.text());
+    const completion = await completed.json();
+    assert.equal(completion.exam_status, 'COMPLETED');
+    assert.equal(completion.report_status, 'REVIEWED');
+    assert.equal(completion.review_revision, savedAck.review_revision + 1);
+    await waitForAppState(page, s => s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
+      { timeout: 15000, message: 'completed case is read-only' });
+    evidence.steps.push('exam-completed');
+
     // 9. Report: poison in-memory state; the report must render the server record instead.
     await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -186,18 +229,17 @@ async function main() {
     const reportRead = page.waitForResponse(r => r.request().method() === 'GET' &&
       new URL(r.url()).pathname === `/api/cases/${studyId}`);
     await page.evaluate(([id, revision]) => { location.hash = `#report/${id}?revision=${revision}`; },
-      [studyId, savedAck.review_revision]);
+      [studyId, completion.review_revision]);
     assert.equal((await reportRead).status(), 200, 'The report must re-read the persisted case.');
-    const banner = page.locator('#reportData [data-report-state]');
-    await banner.waitFor();
-    assert.equal(await banner.getAttribute('data-report-state'), 'ready', await banner.innerText());
+    await page.locator('#reportData #vinmecPage').waitFor();
     const reportText = await page.locator('#reportData').innerText();
     assert.doesNotMatch(reportText, /STALE-IN-MEMORY-NOTE/);
     assert.match(reportText, /Nguyễn Thị Quy Trình/);
     assert.match(reportText, /03\/02\/1990/);
     assert.match(await page.locator('#vm_patientGender').innerText(), /Nữ/);
     assert.match(reportText, /O-RADS 2/);
-    assert.match(reportText, /rà soát thủ công · không phải kết quả AI/);
+    assert.match(reportText, /Mask bác sĩ đã rà soát/);
+    assert.doesNotMatch(reportText, /Mask AI/);
     evidence.steps.push('report-from-server');
 
     // 10. Print uses the verified snapshot exactly once.
@@ -210,40 +252,82 @@ async function main() {
     assert.doesNotMatch(printed, /STALE-IN-MEMORY-NOTE/);
     evidence.steps.push('printed');
 
-    // 11. Re-editing a REVIEWED case must flag it for reconfirmation without a runtime error.
+    // 11. Reopening a completed review keeps the saved state read-only.
     await page.evaluate(id => { location.hash = `#viewer/${id}`; }, studyId);
-    await waitForAppState(page, s => !s.busy && s.route === 'viewer' && s.case?.status === 'REVIEWED',
+    await waitForAppState(page, s => !s.busy && s.route === 'viewer' && s.case?.exam_status === 'COMPLETED' && s.case?.report_status === 'REVIEWED',
       { timeout: 30000, message: 'reviewed case reopened' });
-    await page.waitForFunction(() => !document.querySelector('[data-tool="brush"]')?.disabled, null, { timeout: 15000 });
-    await page.locator('[data-tool="brush"]').click();
-    const reopenBox = await page.locator('#viewport').boundingBox();
-    await page.mouse.click(reopenBox.x + reopenBox.width / 2 + 12, reopenBox.y + reopenBox.height / 2 + 12);
-    await page.waitForFunction(() => document.querySelector('.viewer-id .badge')?.textContent.includes('Cần xác nhận lại'),
-      null, { timeout: 5000 });
-    assert.deepEqual(pageErrors, [], 'Editing a reviewed case must not throw.');
-    evidence.steps.push('reviewed-case-reedit-flags-reconfirmation');
+    assert.equal(await page.locator('[data-tool="brush"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-action="save-review"]').isDisabled(), true);
+    assert.equal((await caseState(page)).revision, completion.review_revision);
+    evidence.steps.push('reviewed-case-read-only');
 
-    // 12. Offline save queues; reconnect auto-resends, and the status must not keep saying it failed.
-    const context = page.context();
-    for (const anh of (await caseState(page)).images) {
-      await page.locator('#viewerImageSelect').selectOption(anh.imageId);
-    }
-    await waitForAppState(page, s => !s.busy && s.case?.images?.every(anh => anh.seen),
-      { timeout: 10000, message: 'both images viewed before saving' });
-    await context.setOffline(true);
-    await page.locator('[data-action="save-review"]').click();
-    await waitForAppState(page, s => !s.busy, { message: 'offline save settled' });
-    const resend = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
-    await context.setOffline(false);
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    assert.equal((await resend).status(), 200);
-    await waitForAppState(page, s => !s.busy && s.dirty === false, { timeout: 15000, message: 'resend settled' });
-    await page.waitForFunction(() => document.querySelector('#assessmentSaveStatus')?.textContent !== 'Lưu không thành công',
-      null, { timeout: 5000 }).catch(() => {});
-    assert.notEqual(await page.locator('#assessmentSaveStatus').innerText(), 'Lưu không thành công',
-      'After a successful automatic resend the status must not report a failure.');
-    evidence.steps.push('offline-save-resent-status-cleared');
+    const signoffPath = `${server.base}/api/cases/${studyId}`;
+    const unsignedPdf = await page.request.get(signoffPath + '/report-pdf');
+    assert.equal(unsignedPdf.status(), 400);
+    const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'ova_csrf_token');
+    assert.ok(csrf);
+    const signoff = await page.request.post(signoffPath + '/sign-off', {
+      headers: { 'X-CSRF-Token': csrf.value, Origin: server.base },
+      data: {
+        conclusion: 'Kết luận rà soát tổng hợp.',
+        final_status: 'SIGNED_PRELIM',
+        expected_revision: completion.review_revision,
+      },
+    });
+    assert.equal(signoff.status(), 200, await signoff.text());
+    const signature = await signoff.json();
+    const signedPdf = await page.request.get(signoffPath + '/report-pdf');
+    assert.equal(signedPdf.status(), 200, await signedPdf.text());
+    assert.match(signedPdf.headers()['content-type'], /^application\/pdf/);
+    const signedCase = await (await page.request.get(signoffPath)).json();
+    assert.equal(signedCase.exam_status, 'COMPLETED');
+    assert.equal(signedCase.report_status, 'SIGNED_PRELIM');
+    assert.equal(signedCase.review_revision, signature.review_revision);
+    evidence.steps.push('signed-pdf-at-persisted-revision');
+
+    await page.evaluate(() => { location.hash = '#intake'; });
+    await page.locator('[data-action=start-exam]').click();
+    await page.locator('#modal [data-action=existing-patient]').click();
+    const returnPatient = page.getByRole('row').filter({ hasText: 'Nguyễn Thị Quy Trình' });
+    await returnPatient.getByRole('button', { name: 'Tạo ca khám mới' }).click();
+    const nextCaseResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/cases');
+    await page.locator('#modal [data-action=create-exam]').click();
+    const nextCaseCreated = await nextCaseResponse;
+    assert.equal(nextCaseCreated.status(), 200, await nextCaseCreated.text());
+    const nextCase = await nextCaseCreated.json();
+    assert.equal(nextCase.exam_status, 'WAITING');
+    assert.equal(nextCase.patient_directory_id, patient.id);
+    assert.notEqual(nextCase.study_id, studyId);
+    const nextStarted = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/cases/${nextCase.study_id}/exam-status`);
+    await page.locator('[data-action=start-reserved-exam]').click();
+    assert.equal((await (await nextStarted).json()).exam_status, 'IN_PROGRESS');
+    await page.reload();
+    await page.getByRole('row').filter({ hasText: 'Nguyễn Thị Quy Trình' })
+      .getByRole('button', { name: 'Tiếp tục khám' }).click();
+    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
+    await page.locator('[data-unavailable=R]').check();
+    await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
+    await page.locator('#startSegmentationBtn').click({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Chuyển sang chế độ vẽ tay' }).click();
+    await waitForAppState(page, s => s.route === 'viewer' && s.case?.study_id === nextCase.study_id &&
+      s.case?.images?.length === 1 && s.editing?.allowed, { message: 'returning patient manual exam' });
+    await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp.');
+    const nextReview = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/reviews/batch');
+    await page.locator('[data-action=save-review]').click();
+    const nextSaved = await nextReview;
+    assert.equal(nextSaved.status(), 200, await nextSaved.text());
+    await waitForAppState(page, s => !s.busy && !s.dirty, { message: 'returning exam review saved' });
+    const nextCompleted = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/cases/${nextCase.study_id}/exam-status`);
+    await page.locator('[data-action=exam-complete]').click();
+    assert.equal((await (await nextCompleted).json()).exam_status, 'COMPLETED');
+    await page.evaluate(id => { location.hash = '#intake/' + encodeURIComponent(id); }, patient.id);
+    await page.locator(`a[href="#case/${nextCase.study_id}"]`).waitFor();
+    assert.equal(await page.locator(`a[href="#case/${studyId}"]`).count(), 1);
+    evidence.steps.push('returning-patient-one-image-exam-and-history');
 
     assert.deepEqual(pageErrors, [], 'The manual journey must not raise browser exceptions.');
     console.log(JSON.stringify({ status: 'PASS', flow: 'manual clinical workflow with AI gated', ...evidence }));

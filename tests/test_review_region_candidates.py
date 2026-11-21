@@ -1,4 +1,5 @@
 """Read-only component candidates for an immutable reviewed mask."""
+
 import uuid
 
 import cv2
@@ -34,16 +35,27 @@ def region_case(tmp_path):
     rle = InferenceEngine.mask_to_rle(mat_na)
     with Session(engine) as db:
         db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.flush()
         db.add(PatientModel(id="p", anonymized_pid="SYN-REGION"))
-        db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28"))
-        db.add(StudyModel(id="other", patient_id="p", study_date="2026-10-28"))
+        db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28", assignee_id="test-doctor"))
+        db.add(StudyModel(id="other", patient_id="p", study_date="2026-10-28", assignee_id="test-doctor"))
         db.add(ImageModel(id="image", study_id="s", filename="synthetic.png", raw_path="unused.png", laterality="L"))
         db.add(PredictionModel(id="prediction", image_id="image", raw_mask_rle=rle, measurements={}))
-        db.add(ReviewModel(id="review", image_id="image", prediction_id="prediction", doctor_action="ACCEPTED_RAW", verified_mask_rle=rle))
+        db.add(
+            ReviewModel(
+                id="review",
+                image_id="image",
+                prediction_id="prediction",
+                doctor_action="ACCEPTED_RAW",
+                verified_mask_rle=rle,
+            )
+        )
         db.commit()
+
     def temporary_db():
         with Session(engine) as db:
             yield db
+
     app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
@@ -79,6 +91,7 @@ def test_rejects_cross_study_or_image_reference(region_case):
 
 def test_full_mask_and_empty_mask_have_valid_candidate_counts():
     from backend.services.lesion_reconciliation import danh_sach_ung_vien_thanh_phan_ban_xem_xet
+
     full = danh_sach_ung_vien_thanh_phan_ban_xem_xet(np.ones((512, 512), dtype=np.uint8))
     assert full["components"][0]["seed_xy"] == [0, 0]
     assert full["components"][0]["pixel_count"] == 512 * 512
@@ -97,6 +110,7 @@ def test_corrupt_stored_review_mask_fails_closed(region_case):
 
 def test_excess_components_fail_closed():
     from backend.services.lesion_reconciliation import danh_sach_ung_vien_thanh_phan_ban_xem_xet
+
     mat_na = np.zeros((512, 512), dtype=np.uint8)
     for i in range(129):
         mat_na[(i // 20) * 3, (i % 20) * 3] = 1
@@ -106,6 +120,7 @@ def test_excess_components_fail_closed():
 
 def test_candidates_require_authentication(region_case):
     from backend.app.routers.auth import get_current_user
+
     client, _engine = region_case
     original = app.dependency_overrides.pop(get_current_user)
     try:
@@ -121,8 +136,14 @@ def test_region_confirmation_is_atomic_and_idempotent(region_case, active_case_l
     candidates = client.get(base + "/region-candidates").json()
     lease = active_case_lease(client, "s")
     request_id = str(uuid.uuid4())
-    payload = {"request_id": request_id, "expected_revision": 0, "mask_sha256": candidates["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}], **lease}
+    payload = {
+        "request_id": request_id,
+        "expected_revision": 0,
+        "mask_sha256": candidates["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **lease,
+    }
     first = client.post(base + "/region-assignments", json=payload)
     assert first.status_code == 200, first.text
     result = first.json()
@@ -141,8 +162,14 @@ def test_region_confirmation_rejects_missing_component_and_stale_mask(region_cas
     base = "/api/cases/s/images/image/reviews/review"
     candidates = client.get(base + "/region-candidates").json()
     lease = active_case_lease(client, "s")
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": candidates["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}], **lease}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": candidates["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}],
+        **lease,
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 422
     payload["assignments"] = [{"component_index": 1}, {"component_index": 2}]
     payload["mask_sha256"] = "a" * 64
@@ -155,8 +182,13 @@ def test_region_confirmation_requires_lease_confirmation_and_current_revision(re
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}]}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 423
     payload.update(active_case_lease(client, "s"))
     payload["confirmed"] = False
@@ -172,15 +204,25 @@ def test_region_identity_cannot_be_duplicated_or_invented(region_case, active_ca
     client, _engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     first = client.post(base + "/region-assignments", json=payload)
     assert first.status_code == 200, first.text
     ma_vung = first.json()["assignments"][0]["region_id"]
-    payload.update(request_id=str(uuid.uuid4()), expected_revision=1,
-                   assignments=[{"component_index": 1, "previous_region_id": ma_vung},
-                                {"component_index": 2, "previous_region_id": ma_vung}])
+    payload.update(
+        request_id=str(uuid.uuid4()),
+        expected_revision=1,
+        assignments=[
+            {"component_index": 1, "previous_region_id": ma_vung},
+            {"component_index": 2, "previous_region_id": ma_vung},
+        ],
+    )
     assert client.post(base + "/region-assignments", json=payload).status_code == 422
     payload["assignments"][1]["previous_region_id"] = str(uuid.uuid4())
     assert client.post(base + "/region-assignments", json=payload).status_code == 422
@@ -197,17 +239,30 @@ def test_latest_assignment_marks_old_review_as_stale(region_case, active_case_le
     assert client.get(duong_dan).json() == {"assignment": None, "stale": False}
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 200
     assert client.get(duong_dan).json()["stale"] is False
     with Session(engine) as db:
         old = db.get(ReviewModel, "review")
         from datetime import timedelta
-        db.add(ReviewModel(id="review-new", image_id="image", prediction_id="prediction",
-                           doctor_action="ACCEPTED_RAW", verified_mask_rle=old.verified_mask_rle,
-                           created_at=old.created_at + timedelta(seconds=1)))
+
+        db.add(
+            ReviewModel(
+                id="review-new",
+                image_id="image",
+                prediction_id="prediction",
+                doctor_action="ACCEPTED_RAW",
+                verified_mask_rle=old.verified_mask_rle,
+                created_at=old.created_at + timedelta(seconds=1),
+            )
+        )
         db.commit()
     assert client.get(duong_dan).json()["stale"] is True
     payload.update(request_id=str(uuid.uuid4()), expected_revision=1)
@@ -217,12 +272,18 @@ def test_latest_assignment_marks_old_review_as_stale(region_case, active_case_le
 
 def test_deleting_review_cascades_assignment_batch(region_case, active_case_lease):
     from backend.db.database import RegionAssignmentBatchModel
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 200
     with Session(engine) as db:
         db.query(ReviewModel).filter_by(id="review").delete()
@@ -235,16 +296,25 @@ def test_previous_region_id_cannot_cross_images(region_case, active_case_lease):
     lease = active_case_lease(client, "s")
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}], **lease}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **lease,
+    }
     ma_vung = client.post(base + "/region-assignments", json=payload).json()["assignments"][0]["region_id"]
     with Session(engine) as db:
         rle = db.get(ReviewModel, "review").verified_mask_rle
         db.add(ImageModel(id="image-2", study_id="s", filename="synthetic-2.png", raw_path="unused-2.png"))
         db.add(ReviewModel(id="review-2", image_id="image-2", doctor_action="ACCEPTED_RAW", verified_mask_rle=rle))
         db.commit()
-    payload.update(request_id=str(uuid.uuid4()), expected_revision=1,
-                   assignments=[{"component_index": 1, "previous_region_id": ma_vung}, {"component_index": 2}])
+    payload.update(
+        request_id=str(uuid.uuid4()),
+        expected_revision=1,
+        assignments=[{"component_index": 1, "previous_region_id": ma_vung}, {"component_index": 2}],
+    )
     other_base = "/api/cases/s/images/image-2/reviews/review-2"
     assert client.post(other_base + "/region-assignments", json=payload).status_code == 422
 
@@ -252,16 +322,24 @@ def test_previous_region_id_cannot_cross_images(region_case, active_case_lease):
 def test_concurrent_identical_confirmation_is_idempotent(region_case, active_case_lease):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
     digest = client.get(base + "/region-candidates").json()["mask_sha256"]
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0, "mask_sha256": digest,
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": digest,
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     barrier = Barrier(2)
+
     def send():
         barrier.wait(timeout=10)
         return client.post(base + "/region-assignments", json=payload)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, second = list(pool.map(lambda _: send(), range(2)))
     assert first.status_code == second.status_code == 200, (first.text, second.text)
@@ -272,12 +350,17 @@ def test_concurrent_identical_confirmation_is_idempotent(region_case, active_cas
 
 def test_confirm_denies_non_doctor_and_finalized_study(region_case, active_case_lease):
     from backend.app.routers.auth import get_current_user
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     original = app.dependency_overrides[get_current_user]
     app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech", username="tech", role="TECHNICIAN")
     try:
@@ -292,21 +375,33 @@ def test_confirm_denies_non_doctor_and_finalized_study(region_case, active_case_
 
 def test_proposals_detect_split_without_automatic_identity_transfer(region_case, active_case_lease):
     from datetime import timedelta
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     confirmed = client.post(base + "/region-assignments", json=payload).json()
     ma_cu = confirmed["assignments"][0]["region_id"]
     with Session(engine) as db:
         old = db.get(ReviewModel, "review")
         mat_na = InferenceEngine.rle_to_mask(old.verified_mask_rle)
         mat_na[20:51, 25] = 0
-        db.add(ReviewModel(id="review-split", image_id="image", prediction_id="prediction",
-                           doctor_action="MODIFIED", verified_mask_rle=InferenceEngine.mask_to_rle(mat_na),
-                           created_at=old.created_at + timedelta(seconds=1)))
+        db.add(
+            ReviewModel(
+                id="review-split",
+                image_id="image",
+                prediction_id="prediction",
+                doctor_action="MODIFIED",
+                verified_mask_rle=InferenceEngine.mask_to_rle(mat_na),
+                created_at=old.created_at + timedelta(seconds=1),
+            )
+        )
         db.commit()
     duong_dan = "/api/cases/s/images/image/reviews/review-split/region-proposals"
     phan_hoi = client.get(duong_dan)
@@ -321,12 +416,17 @@ def test_proposals_detect_split_without_automatic_identity_transfer(region_case,
 
 def test_proposals_reject_unversioned_or_tampered_snapshot(region_case, active_case_lease):
     from backend.db.database import RegionAssignmentBatchModel
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     first = client.post(base + "/region-assignments", json=payload)
     assert first.status_code == 200
     original_id = first.json()["assignments"][0]["region_id"]
@@ -338,24 +438,33 @@ def test_proposals_reject_unversioned_or_tampered_snapshot(region_case, active_c
         db.commit()
     assert client.get(base + "/region-proposals").status_code == 409
     assert client.get("/api/cases/s/images/image/region-assignments").status_code == 409
-    payload.update(request_id=str(uuid.uuid4()), expected_revision=1,
-                   assignments=[{"component_index": 1, "previous_region_id": original_id},
-                                {"component_index": 2}])
+    payload.update(
+        request_id=str(uuid.uuid4()),
+        expected_revision=1,
+        assignments=[{"component_index": 1, "previous_region_id": original_id}, {"component_index": 2}],
+    )
     assert client.post(base + "/region-assignments", json=payload).status_code == 409
 
 
 def test_confirmation_requires_explicit_retirement_of_unmatched_previous_region(region_case, active_case_lease):
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     first = client.post(base + "/region-assignments", json=payload)
     assert first.status_code == 200
     first_id, second_id = [row["region_id"] for row in first.json()["assignments"]]
-    payload.update(request_id=str(uuid.uuid4()), expected_revision=1,
-                   assignments=[{"component_index": 1, "previous_region_id": first_id}, {"component_index": 2}])
+    payload.update(
+        request_id=str(uuid.uuid4()),
+        expected_revision=1,
+        assignments=[{"component_index": 1, "previous_region_id": first_id}, {"component_index": 2}],
+    )
     assert client.post(base + "/region-assignments", json=payload).status_code == 422
     with Session(engine) as db:
         assert db.get(StudyModel, "s").review_revision == 1
@@ -380,10 +489,14 @@ def test_proposals_without_snapshot_and_cross_scope(region_case):
 def test_proposals_reject_changed_previous_mask(region_case, active_case_lease):
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 200
     with Session(engine) as db:
         ban_xem_xet = db.get(ReviewModel, "review")
@@ -397,12 +510,17 @@ def test_proposals_reject_changed_previous_mask(region_case, active_case_lease):
 @pytest.mark.parametrize("field", ["study_id", "image_id", "review_id", "review_revision"])
 def test_assignment_snapshot_rejects_corrupt_scope(region_case, active_case_lease, field):
     from backend.db.database import RegionAssignmentBatchModel
+
     client, engine = region_case
     base = "/api/cases/s/images/image/reviews/review"
-    payload = {"request_id": str(uuid.uuid4()), "expected_revision": 0,
-               "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
-               "confirmed": True, "assignments": [{"component_index": 1}, {"component_index": 2}],
-               **active_case_lease(client, "s")}
+    payload = {
+        "request_id": str(uuid.uuid4()),
+        "expected_revision": 0,
+        "mask_sha256": client.get(base + "/region-candidates").json()["mask_sha256"],
+        "confirmed": True,
+        "assignments": [{"component_index": 1}, {"component_index": 2}],
+        **active_case_lease(client, "s"),
+    }
     assert client.post(base + "/region-assignments", json=payload).status_code == 200
     with Session(engine) as db:
         batch = db.get(RegionAssignmentBatchModel, payload["request_id"])

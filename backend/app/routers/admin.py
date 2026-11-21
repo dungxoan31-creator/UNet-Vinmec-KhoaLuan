@@ -9,6 +9,7 @@ import os
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import model_registry
 from backend.app.security import require_admin
+from backend.core.study_domains import REPORT_REVIEWED_STATUSES, ExamStatus, LegacyCaseStatus
 from backend.db.database import (
     AuditLogModel,
     FacilityModel,
@@ -110,6 +112,64 @@ def _truy_van_kiem_toan_co_so_co_pham_vi(db: Session, nguoi_dung_hien_tai: UserM
     )
 
 
+_AUDIT_DETAIL_ENUMS = {
+    "CLINICAL_CASE_READ": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_CASE_ACCESS_DENIED": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_API_ACCESS_DENIED": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_IMAGE_READ": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_MASK_READ": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_FOLLICLE_BUNDLE_READ": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_REPORT_PREVIEW": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_REPORT_EXPORT": {"outcome": ("ALLOWED", "DENIED")},
+    "CLINICAL_CASE_SIGNOFF": {"status": ("SIGNED_PRELIM", "APPROVED")},
+    "GOOGLE_IDENTITY_LINK_APPROVE": {"provider": ("google",)},
+    "IMAGE_QUALITY_UPDATED": {"quality_status": ("PENDING_REVIEW", "ACCEPTED", "NEEDS_REUPLOAD", "REJECTED")},
+    "UPLOAD_IMAGE": {"laterality": ("L", "R", "UNKNOWN")},
+}
+_AUDIT_DETAIL_COUNTS = {
+    "CASE_REASSIGNED": ("review_revision",),
+    "CLINICAL_CASE_DELETE": ("images_associated",),
+    "CLINICAL_CASE_SIGNOFF": ("review_revision",),
+    "DOCTOR_ACCEPTED_RAW": ("previous_revision", "new_revision"),
+    "DOCTOR_MODIFIED": ("previous_revision", "new_revision"),
+    "DOCTOR_REJECTED_ALL": ("previous_revision", "new_revision"),
+    "IMAGE_IQA_WARNING_OVERRIDE": ("review_revision",),
+    "IMAGE_QUALITY_UPDATED": ("review_revision",),
+}
+_AUDIT_DETAIL_FLAGS = {
+    "ADMIN_USER_UPDATE": ("is_active",),
+    "BACKUP_CREATED": ("included_images",),
+    "VALIDATE_IQA": ("is_acceptable",),
+}
+
+
+def _serialize_audit_log(log_item: AuditLogModel) -> dict:
+    """Expose operational context by action and value type, excluding arbitrary text and IDs."""
+    details = log_item.details if isinstance(log_item.details, dict) else {}
+    visible_details = {
+        key: details[key]
+        for key, allowed in _AUDIT_DETAIL_ENUMS.get(log_item.action_type, {}).items()
+        if details.get(key) in allowed
+    }
+    for key in _AUDIT_DETAIL_COUNTS.get(log_item.action_type, ()):
+        value = details.get(key)
+        if type(value) is int and value >= 0:
+            visible_details[key] = value
+    for key in _AUDIT_DETAIL_FLAGS.get(log_item.action_type, ()):
+        value = details.get(key)
+        if type(value) is bool:
+            visible_details[key] = value
+    return {
+        "id": log_item.id,
+        "entity_name": log_item.entity_name,
+        "entity_id": log_item.entity_id,
+        "action_type": log_item.action_type,
+        "actor_id": log_item.actor_id,
+        "details": visible_details or None,
+        "timestamp": log_item.timestamp.strftime("%d/%m/%Y %H:%M:%S") if log_item.timestamp else "",
+    }
+
+
 @router.get("/api/admin/models")
 def get_admin_model_info(db: Session = Depends(lay_db)):
     """
@@ -144,30 +204,39 @@ def get_audit_logs(
 
     logs = query.order_by(desc(AuditLogModel.timestamp)).limit(limit).all()
 
-    result = []
-    for log_item in logs:
-        result.append(
-            {
-                "id": log_item.id,
-                "entity_name": log_item.entity_name,
-                "entity_id": log_item.entity_id,
-                "action_type": log_item.action_type,
-                "actor_id": log_item.actor_id,
-                "details": None,
-                "timestamp": log_item.timestamp.strftime("%d/%m/%Y %H:%M:%S") if log_item.timestamp else "",
-            }
-        )
-
-    return result
+    return [_serialize_audit_log(log_item) for log_item in logs]
 
 
 REPORT_TIMEZONE = timezone(timedelta(hours=7))
-COMPLETED_STUDY_STATUSES = ["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]
 
 
 def _gio_bao_cao(thoi_diem: datetime) -> datetime:
     """Stored timestamps are naive UTC; reports show Vietnam time."""
     return (thoi_diem if thoi_diem.tzinfo else thoi_diem.replace(tzinfo=UTC)).astimezone(REPORT_TIMEZONE)
+
+
+ReportProgressFilter = ExamStatus | Literal["NOT_COMPLETED", "REVIEWED", "PENDING", "ACTIVE", "ALL"]
+
+
+def _filter_report_progress(query, status: ReportProgressFilter | None):
+    if status == "NOT_COMPLETED":
+        return query.filter(StudyModel.exam_status.in_((ExamStatus.WAITING, ExamStatus.IN_PROGRESS)))
+    if status in (ExamStatus.WAITING, ExamStatus.IN_PROGRESS, ExamStatus.COMPLETED):
+        return query.filter(StudyModel.exam_status == status)
+    if status == "REVIEWED":
+        return query.filter(StudyModel.report_status.in_(REPORT_REVIEWED_STATUSES))
+    if status in ("PENDING", "ACTIVE"):
+        return query.filter(StudyModel.report_status.not_in(REPORT_REVIEWED_STATUSES))
+    return query
+
+
+def _included_ai_review(review: ReviewModel) -> bool:
+    feedback = review.hitl_feedback if isinstance(review.hitl_feedback, dict) else {}
+    return bool(
+        review.prediction_id
+        and feedback.get("review_status") in (None, "COMPLETED")
+        and feedback.get("disposition") != "EXCLUDED"
+    )
 
 
 def _loc_ca_chup_bao_cao(
@@ -176,7 +245,7 @@ def _loc_ca_chup_bao_cao(
     facility_id: str | None,
     start_date: date | None,
     end_date: date | None,
-    status: str | None,
+    status: ReportProgressFilter | None,
     days: int | None = None,
 ):
     """Studies in the admin's scope matching the report filters (dates on studies.created_at, Vietnam time)."""
@@ -198,15 +267,7 @@ def _loc_ca_chup_bao_cao(
         cutoff = datetime.now(UTC) - timedelta(days=days)
         study_query = study_query.filter(StudyModel.created_at >= cutoff)
 
-    if status:
-        st = status.upper().strip()
-        if st in ("COMPLETED", "REVIEWED"):
-            study_query = study_query.filter(StudyModel.status.in_(COMPLETED_STUDY_STATUSES))
-        elif st in ("PENDING", "ACTIVE"):
-            study_query = study_query.filter(StudyModel.status.notin_(COMPLETED_STUDY_STATUSES))
-        else:
-            study_query = study_query.filter(StudyModel.status == status)
-    return study_query
+    return _filter_report_progress(study_query, status)
 
 
 @router.get("/api/admin/doctor-stats", response_model=list[DoctorProductivityItem])
@@ -216,7 +277,7 @@ def get_doctor_productivity_stats(
     facility_id: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
-    status: str | None = None,
+    status: ReportProgressFilter | None = None,
 ):
     """Per-clinician review counts and AI consensus over reviews of images in the filtered studies."""
     ma_co_so = getattr(current_user, "facility_id", None)
@@ -262,7 +323,7 @@ def get_doctor_productivity_stats(
 
         signed_count = len(revs)
         # AI agreement is defined only for reviews of an AI prediction; manual reviews have none.
-        ai_revs = [r for r in revs if r.prediction_id]
+        ai_revs = [r for r in revs if _included_ai_review(r)]
         raw_accepted = sum(1 for r in ai_revs if r.doctor_action == "ACCEPTED_RAW")
         modified = sum(1 for r in ai_revs if r.doctor_action == "MODIFIED")
         rejected = sum(1 for r in ai_revs if r.doctor_action == "REJECTED_ALL")
@@ -304,7 +365,7 @@ def get_doctor_productivity_stats(
         revs = review_query.filter(ReviewModel.doctor_id == rev_id).all()
         signed_count = len(revs)
         # AI agreement is defined only for reviews of an AI prediction; manual reviews have none.
-        ai_revs = [r for r in revs if r.prediction_id]
+        ai_revs = [r for r in revs if _included_ai_review(r)]
         raw_accepted = sum(1 for r in ai_revs if r.doctor_action == "ACCEPTED_RAW")
         modified = sum(1 for r in ai_revs if r.doctor_action == "MODIFIED")
         rejected = sum(1 for r in ai_revs if r.doctor_action == "REJECTED_ALL")
@@ -397,7 +458,7 @@ def get_admin_analytics_summary(
     start_date: date | None = None,
     end_date: date | None = None,
     doctor_id: str | None = None,
-    status: str | None = None,
+    status: ReportProgressFilter | None = None,
     db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
     facility_id: str | None = None,
@@ -421,8 +482,10 @@ def get_admin_analytics_summary(
         ]
 
     total_cases = len(study_list)
-    completed_cases = sum(1 for s in study_list if s.status in COMPLETED_STUDY_STATUSES)
-    pending_cases = total_cases - completed_cases
+    completed_cases = sum(1 for s in study_list if s.exam_status == ExamStatus.COMPLETED)
+    waiting_cases = sum(1 for s in study_list if s.exam_status == ExamStatus.WAITING)
+    in_progress_cases = total_cases - completed_cases - waiting_cases
+    pending_cases = waiting_cases + in_progress_cases
 
     matched_study_ids = [s.id for s in study_list]
 
@@ -463,7 +526,11 @@ def get_admin_analytics_summary(
         rev_query = rev_query.filter(false())
     total_reviews = rev_query.count()
 
-    ai_rev_query = rev_query.filter(ReviewModel.prediction_id.isnot(None))
+    ai_rev_query = rev_query.filter(
+        ReviewModel.prediction_id.isnot(None),
+        func.coalesce(ReviewModel.hitl_feedback["review_status"].as_string(), "COMPLETED") == "COMPLETED",
+        func.coalesce(ReviewModel.hitl_feedback["disposition"].as_string(), "INCLUDED") != "EXCLUDED",
+    )
     ai_review_count = ai_rev_query.count()
     raw_accepted = ai_rev_query.filter(ReviewModel.doctor_action == "ACCEPTED_RAW").count()
     modified = ai_rev_query.filter(ReviewModel.doctor_action == "MODIFIED").count()
@@ -556,13 +623,24 @@ def get_admin_analytics_summary(
             day_label = day_date.strftime("%d/%m")
             day_studies = [s for s in study_list if s.created_at and _gio_bao_cao(s.created_at).date() == day_date]
             tot = len(day_studies)
-            comp = sum(1 for s in day_studies if s.status in COMPLETED_STUDY_STATUSES)
-            timeline_trend.append({"date": day_label, "total": tot, "completed": comp})
+            comp = sum(1 for s in day_studies if s.exam_status == ExamStatus.COMPLETED)
+            waiting = sum(1 for s in day_studies if s.exam_status == ExamStatus.WAITING)
+            timeline_trend.append(
+                {
+                    "date": day_label,
+                    "total": tot,
+                    "completed": comp,
+                    "waiting": waiting,
+                    "in_progress": tot - comp - waiting,
+                }
+            )
 
     return AdminAnalyticsSummary(
         total_cases=total_cases,
         completed_cases=completed_cases,
         pending_cases=pending_cases,
+        waiting_cases=waiting_cases,
+        in_progress_cases=in_progress_cases,
         total_images=total_images,
         total_predictions=total_predictions,
         total_reviews=total_reviews,
@@ -589,7 +667,7 @@ def get_admin_drilldown_cases(
     lesion_type: str | None = None,
     doctor_id: str | None = None,
     days: int | None = Query(None, ge=1, le=365),
-    status: str | None = None,
+    status: ReportProgressFilter | None = None,
     limit: int | None = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(lay_db),
@@ -606,14 +684,7 @@ def get_admin_drilldown_cases(
         cutoff = datetime.now(UTC) - timedelta(days=days)
         query = query.filter(StudyModel.created_at >= cutoff)
 
-    if status:
-        st = status.upper().strip()
-        if st in ("COMPLETED", "REVIEWED"):
-            query = query.filter(StudyModel.status.in_(["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]))
-        elif st in ("PENDING", "ACTIVE"):
-            query = query.filter(StudyModel.status.notin_(["REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"]))
-        else:
-            query = query.filter(StudyModel.status == status)
+    query = _filter_report_progress(query, status)
 
     studies = (
         query.options(selectinload(StudyModel.images).selectinload(ImageModel.reviews))
@@ -682,7 +753,7 @@ def get_admin_drilldown_cases(
                 study_id=s.id,
                 visit_no=s.visit_no,
                 study_date=s.study_date or "—",
-                status=s.status or "PENDING",
+                status=s.status,
                 doctor_id=doc_key,
                 doctor_name=doc_display,
                 orads=extracted_orads,
@@ -702,7 +773,7 @@ def export_admin_drilldown_cases_csv(
     lesion_type: str | None = None,
     doctor_id: str | None = None,
     days: int | None = Query(None, ge=1, le=365),
-    status: str | None = None,
+    status: ReportProgressFilter | None = None,
     db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_admin),
 ):
@@ -760,7 +831,7 @@ def export_doctor_productivity_csv(
     facility_id: str | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
-    status: str | None = None,
+    status: ReportProgressFilter | None = None,
     doctor_id: str | None = None,
 ):
     """Export doctor productivity report as a UTF-8 with BOM CSV file for Excel."""
@@ -781,8 +852,8 @@ def export_doctor_productivity_csv(
             "Mã BS",
             "Họ và tên",
             "Khoa phòng",
-            "Số lượt ký duyệt",
-            "Chấp thuận AI",
+            "Số lượt rà soát",
+            "Chấp nhận AI",
             "Chỉnh sửa",
             "Từ chối",
             "Tỷ lệ đồng thuận (%)",
@@ -1163,20 +1234,7 @@ def get_audit_events(
         effective_offset = (page - 1) * page_size
 
     logs = query.order_by(desc(AuditLogModel.timestamp)).offset(effective_offset).limit(effective_limit).all()
-    items = [
-        {
-            "id": log_item.id,
-            "entity_name": log_item.entity_name,
-            "entity_id": log_item.entity_id,
-            "action_type": log_item.action_type,
-            "actor_id": log_item.actor_id,
-            "details": None,
-            "timestamp": log_item.timestamp.strftime("%d/%m/%Y %H:%M:%S")
-            if hasattr(log_item.timestamp, "strftime")
-            else str(log_item.timestamp),
-        }
-        for log_item in logs
-    ]
+    items = [_serialize_audit_log(log_item) for log_item in logs]
     return {"items": items, "total": total}
 
 
@@ -1219,20 +1277,7 @@ def export_audit_events(
         query = query.filter(AuditLogModel.timestamp <= to_dt)
 
     logs = query.order_by(desc(AuditLogModel.timestamp)).limit(min(limit, 10000)).all()
-    items = [
-        {
-            "id": log_item.id,
-            "entity_name": log_item.entity_name,
-            "entity_id": log_item.entity_id,
-            "action_type": log_item.action_type,
-            "actor_id": log_item.actor_id,
-            "details": None,
-            "timestamp": log_item.timestamp.strftime("%d/%m/%Y %H:%M:%S")
-            if hasattr(log_item.timestamp, "strftime")
-            else str(log_item.timestamp),
-        }
-        for log_item in logs
-    ]
+    items = [_serialize_audit_log(log_item) for log_item in logs]
     return {"items": items, "total": len(items)}
 
 
@@ -1320,10 +1365,11 @@ def delete_admin_department(
     return {"status": "SUCCESS"}
 
 
-def _tom_tat_ra_soat_ai(db: Session, study_ids: list[str]) -> dict[str, Counter[str]]:
+def _tom_tat_ra_soat_ai(db: Session, study_ids: list[str]):
     summaries: dict[str, Counter[str]] = defaultdict(Counter)
+    details: dict[str, list[dict]] = defaultdict(list)
     if not study_ids:
-        return summaries
+        return summaries, details
 
     latest_prediction = (
         db.query(PredictionModel.id)
@@ -1344,6 +1390,7 @@ def _tom_tat_ra_soat_ai(db: Session, study_ids: list[str]) -> dict[str, Counter[
     rows = (
         db.query(
             ImageModel.study_id,
+            ImageModel.laterality,
             PredictionModel.id,
             ReviewModel.prediction_id,
             ReviewModel.doctor_action,
@@ -1354,9 +1401,10 @@ def _tom_tat_ra_soat_ai(db: Session, study_ids: list[str]) -> dict[str, Counter[
         .join(PredictionModel, PredictionModel.id == latest_prediction)
         .outerjoin(ReviewModel, ReviewModel.id == latest_review)
         .filter(ImageModel.study_id.in_(study_ids))
+        .order_by(ImageModel.study_id, ImageModel.laterality, ImageModel.id)
         .all()
     )
-    for study_id, prediction_id, reviewed_prediction_id, action, review_status, disposition in rows:
+    for study_id, laterality, prediction_id, reviewed_prediction_id, action, review_status, disposition in rows:
         decision = "PENDING"
         if reviewed_prediction_id == prediction_id and review_status in (None, "COMPLETED"):
             if disposition == "EXCLUDED":
@@ -1364,14 +1412,17 @@ def _tom_tat_ra_soat_ai(db: Session, study_ids: list[str]) -> dict[str, Counter[
             elif action in ("ACCEPTED_RAW", "MODIFIED", "REJECTED_ALL"):
                 decision = action
         summaries[study_id][decision] += 1
-    return summaries
+        details[study_id].append({"laterality": laterality, "decision": decision})
+    return summaries, details
 
 
 @router.get("/api/admin/cases")
 def get_admin_cases(
     q: str | None = None,
     search: str | None = None,
-    status: str | None = None,
+    status: LegacyCaseStatus | ExamStatus | None = None,
+    exam_status: ExamStatus | Literal["ALL"] | None = None,
+    include_ai_details: bool = False,
     date: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -1386,8 +1437,11 @@ def get_admin_cases(
     if search_query:
         term = f"%{search_query.strip()}%"
         query = query.filter(StudyModel.visit_no.ilike(term))
-    if status and status.upper() != "ALL":
-        query = query.filter(StudyModel.status == status.upper())
+    if status and status != "ALL":
+        column = StudyModel.exam_status if status in tuple(ExamStatus) else StudyModel.report_status
+        query = query.filter(column == status)
+    if exam_status and exam_status != "ALL":
+        query = query.filter(StudyModel.exam_status == exam_status)
     if date:
         query = query.filter(StudyModel.study_date.startswith(date))
 
@@ -1400,14 +1454,16 @@ def get_admin_cases(
         effective_offset = (page - 1) * page_size
 
     studies = query.order_by(desc(StudyModel.created_at)).offset(effective_offset).limit(effective_limit).all()
-    ai_review_summaries = _tom_tat_ra_soat_ai(db, [study.id for study in studies])
+    ai_review_summaries, ai_review_details = _tom_tat_ra_soat_ai(db, [study.id for study in studies])
     return {
         "items": [
             {
                 "study_id": study.id,
                 "visit_no": study.visit_no,
-                "status": study.status,
+                "status": study.report_status,
+                "exam_status": study.exam_status,
                 "ai_review_summary": ai_review_summaries.get(study.id, {}),
+                **({"ai_review_details": ai_review_details.get(study.id, [])} if include_ai_details else {}),
                 "department": None,
                 "created_at": study.created_at.isoformat() if study.created_at else None,
                 "version": study.review_revision,

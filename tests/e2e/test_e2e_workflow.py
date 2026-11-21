@@ -306,20 +306,30 @@ class TestE2EWorkflow:
         ma_anh = e2e_image["image_id"]
         lease_token = e2e_lease["lease_token"]
         page_id = e2e_lease["page_id"]
-        res = e2e_client.post(
-            f"/api/predict/{ma_anh}",
-            headers={
-                **headers,
-                "X-Case-Lease-Token": lease_token,
-                "X-Case-Page-Instance-Id": page_id,
-                "X-Case-Expected-Revision": "0",
-            },
-        )
+        headers = {
+            **headers,
+            "X-Case-Lease-Token": lease_token,
+            "X-Case-Page-Instance-Id": page_id,
+            "X-Case-Expected-Revision": "0",
+        }
+        quality = e2e_client.post("/api/validate-image", params={"image_id": ma_anh}, headers=headers)
+        assert quality.status_code == 200, quality.text
+        assert quality.json()["is_acceptable"], quality.text
+        if quality.json()["warning_override_required"]:
+            override = e2e_client.post(
+                f"/api/images/{ma_anh}/iqa-override",
+                headers=headers,
+                json={"reason": "Synthetic test frame reviewed for the inference integration check."},
+            )
+            assert override.status_code == 200, override.text
+            headers["X-Case-Expected-Revision"] = str(override.json()["review_revision"])
+        res = e2e_client.post(f"/api/predict/{ma_anh}", headers=headers)
         assert res.status_code in (200, 202), f"Inference failed: {res.text}"
         data = res.json()
         pred_id = data.get("prediction_id") or data.get("id") or (data.get("predictions") or [{}])[0].get("id")
         assert pred_id, f"Inference response omitted prediction id: {data}"
         e2e_image["pred_id"] = pred_id
+        e2e_image["review_revision"] = data["review_revision"]
 
     def test_step5_batch_review(self, e2e_client, e2e_actors, e2e_case, e2e_image, e2e_lease):
         """Step 5: Doctor A lưu batch review với mask RLE, O-RADS, caliper."""
@@ -332,7 +342,7 @@ class TestE2EWorkflow:
 
         review_payload = {
             "study_id": ma_ca_benh,
-            "expected_revision": 1,
+            "expected_revision": e2e_image["review_revision"],
             "request_id": str(uuid.uuid4()),
             "lease_token": lease_token,
             "page_instance_id": page_id,

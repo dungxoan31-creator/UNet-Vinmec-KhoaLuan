@@ -33,11 +33,12 @@ from sqlalchemy import (
     create_engine,
     event,
     func,
+    select,
     text,
 )
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker, synonym
+from sqlalchemy.orm import Session, column_property, declarative_base, relationship, sessionmaker, synonym
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from backend.core.hitl_event_types import HITL_EVENT_TYPES
@@ -48,8 +49,11 @@ from backend.core.hitl_session_domains import (
 )
 from backend.core.study_domains import (
     DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP,
-    DANH_SACH_TRANG_THAI_CA_CHUP,
+    DANH_SACH_TRANG_THAI_BAO_CAO,
     DANH_SACH_TRANG_THAI_DOI_BEN,
+    REPORT_REVIEWED_STATUSES,
+    ExamStatus,
+    has_completed_review,
 )
 
 
@@ -61,7 +65,8 @@ _SQL_LOAI_SU_KIEN_HITL = _sql_string_values(HITL_EVENT_TYPES)
 _HITL_SESSION_ROLE_SQL = _sql_string_values(HITL_SESSION_ROLES)
 _HITL_SESSION_DATA_ORIGIN_SQL = _sql_string_values(HITL_SESSION_DATA_ORIGINS)
 _HITL_SESSION_STATUS_SQL = _sql_string_values(HITL_SESSION_STATUSES)
-_SQL_TRANG_THAI_CA_CHUP = _sql_string_values(DANH_SACH_TRANG_THAI_CA_CHUP)
+_SQL_TRANG_THAI_CA_CHUP = _sql_string_values(ExamStatus)
+_SQL_TRANG_THAI_BAO_CAO = _sql_string_values(DANH_SACH_TRANG_THAI_BAO_CAO)
 _SQL_BEN_BUONG_TRUNG_CA_CHUP = _sql_string_values(DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP)
 _SQL_TRANG_THAI_DOI_BEN = _sql_string_values(DANH_SACH_TRANG_THAI_DOI_BEN)
 
@@ -320,8 +325,13 @@ class StudyModel(Base):
         Index("uq_studies_visit_no", "visit_no", unique=True),
         Index("uq_studies_legacy_visit_code", "legacy_visit_code", unique=True),
         Index("ix_studies_facility_status_created", "facility_id", "status", "created_at"),
+        Index("ix_studies_facility_assignee_status", "facility_id", "assignee_id", "status"),
         CheckConstraint(
             f"status IS NOT NULL AND status IN ({_SQL_TRANG_THAI_CA_CHUP})",
+            name="ck_studies_exam_status",
+        ),
+        CheckConstraint(
+            f"report_status IS NOT NULL AND report_status IN ({_SQL_TRANG_THAI_BAO_CAO})",
             name="ck_studies_status",
         ),
         CheckConstraint(
@@ -345,7 +355,9 @@ class StudyModel(Base):
     idempotency_key_digest = Column(String(64), nullable=True)
     idempotency_request_digest = Column(String(64), nullable=True)
     study_date = Column(String(20), nullable=False)
-    status = Column(String(30), default="PENDING", nullable=False)
+    exam_status = Column("status", String(30), default=ExamStatus.WAITING, server_default="WAITING", nullable=False)
+    report_status = Column(String(30), default="PENDING", server_default="PENDING", nullable=False)
+    status = synonym("report_status")  # Compatibility for existing report-workflow ORM callers.
     device_vendor = Column(String(50), nullable=True)
     probe_type = Column(String(50), nullable=True)
     ovary_side = Column(String(10), default="UNKNOWN", nullable=False)
@@ -368,7 +380,7 @@ class StudyModel(Base):
     # Vietnamese synonyms for querying
     ma_dinh_danh = synonym("id")
     ma_benh_nhan = synonym("patient_id")
-    trang_thai = synonym("status")
+    trang_thai = synonym("exam_status")
     ngay_khao_sat = synonym("study_date")
     chi_dinh_lam_sang = synonym("clinical_indication")
     thoi_diem_tao = synonym("created_at")
@@ -401,7 +413,10 @@ def _allocate_visit_no_from_connection(connection) -> str:
             text("SELECT COALESCE(MAX(CAST(visit_no AS INTEGER)), 0) FROM studies")
         ).scalar_one()
         connection.execute(
-            text("INSERT OR IGNORE INTO visit_number_sequences (id, next_value) VALUES (1, :next_value)"),
+            text(
+                "INSERT INTO visit_number_sequences (id, next_value) VALUES (1, :next_value) "
+                "ON CONFLICT (id) DO NOTHING"
+            ),
             {"next_value": int(current_max or 0) + 1},
         )
 
@@ -486,7 +501,7 @@ class ImageModel(Base):
     ma_dinh_danh = synonym("id")
     ma_ca_khao_sat = synonym("study_id")
     ben_buong_trung = synonym("laterality")
-    duong_dan_tep = synonym("file_path")
+    duong_dan_tep = synonym("raw_path")
     thoi_diem_tao = synonym("created_at")
 
 
@@ -639,21 +654,31 @@ class ActiveLearningQueueModel(Base):
     """Transactional queue entries derived from clinician-confirmed reviews."""
 
     __tablename__ = "active_learning_queue"
-    __table_args__ = (
-        Index("ix_active_learning_queue_study_id", "study_id"),
-        Index("ix_active_learning_queue_image_id", "image_id"),
-    )
-
     review_id = Column(String(36), ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
-    study_id = Column(String(36), ForeignKey("studies.id", ondelete="CASCADE"), nullable=False)
-    image_id = Column(String(36), ForeignKey("images.id", ondelete="CASCADE"), nullable=False)
-    prediction_id = Column(String(36), nullable=True)
     sample = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(UTC), nullable=False)
+
+    study_id = column_property(
+        select(ImageModel.study_id)
+        .join(ReviewModel, ReviewModel.image_id == ImageModel.id)
+        .where(ReviewModel.id == review_id)
+        .correlate_except(ImageModel, ReviewModel)
+        .scalar_subquery()
+    )
+    image_id = column_property(
+        select(ReviewModel.image_id).where(ReviewModel.id == review_id).correlate_except(ReviewModel).scalar_subquery()
+    )
+    prediction_id = column_property(
+        select(ReviewModel.prediction_id)
+        .where(ReviewModel.id == review_id)
+        .correlate_except(ReviewModel)
+        .scalar_subquery()
+    )
 
 
 class AuditLogModel(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_entity_history", "entity_name", "entity_id", "timestamp", "id"),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     entity_name = Column(String(50), nullable=False)
@@ -1069,14 +1094,12 @@ def _ensure_audit_immutability_postgres(engine_or_conn) -> None:
         tx_conn.execute(text(do_block_sql))
 
 
-def _migrate_schema_don_dep_tren_ket_noi(cursor: sqlite3.Cursor) -> None:
-    """Drop legacy consumed_password_reset_tokens."""
-    cursor.execute("DROP TABLE IF EXISTS consumed_password_reset_tokens;")
-
-
-# Retired features (technician correction workflow, email OTP registration). Dropped at
-# startup only while empty: a table that still holds rows is kept untouched and logged.
-RETIRED_TABLES: tuple[str, ...] = ("correction_requests", "email_verification_challenges")
+# Retired tables are cleaned up at startup only while empty.
+RETIRED_TABLES: tuple[str, ...] = (
+    "correction_requests",
+    "email_verification_challenges",
+    "consumed_password_reset_tokens",
+)
 
 
 def _drop_retired_schema(connection) -> None:
@@ -1084,6 +1107,8 @@ def _drop_retired_schema(connection) -> None:
     for ten_bang in RETIRED_TABLES:
         if not sa_inspect(connection).has_table(ten_bang):
             continue
+        if connection.dialect.name == "postgresql":
+            connection.exec_driver_sql(f"LOCK TABLE {quote(ten_bang)} IN ACCESS EXCLUSIVE MODE")
         so_dong = connection.execute(text(f"SELECT COUNT(*) FROM {quote(ten_bang)}")).scalar()
         if so_dong:
             logging.getLogger(__name__).warning(
@@ -1110,6 +1135,7 @@ def _ensure_audit_immutability(connection: sqlite3.Connection) -> None:
 def _run_sqlite_schema_migrations(conn) -> None:
     try:
         raw_conn = conn.connection.driver_connection
+        _repair_legacy_image_view(conn)
         _migrate_auth_email_schema_on_connection(raw_conn)
         cursor = raw_conn.cursor()
         _migrate_dinh_danh_benh_nhan_tren_ket_noi(cursor)
@@ -1133,6 +1159,8 @@ def _run_sqlite_schema_migrations(conn) -> None:
             cursor.execute("ALTER TABLE studies ADD COLUMN patient_age VARCHAR(20);")
         if "menopausal_status" not in columns:
             cursor.execute("ALTER TABLE studies ADD COLUMN menopausal_status VARCHAR(10);")
+        if "facility_id" not in columns:
+            cursor.execute("ALTER TABLE studies ADD COLUMN facility_id VARCHAR(36) REFERENCES facilities(id);")
         cursor.execute("PRAGMA table_info(patient_directory);")
         pd_cols = [col[1] for col in cursor.fetchall()]
         if "patient_code" not in pd_cols:
@@ -1162,7 +1190,6 @@ def _run_sqlite_schema_migrations(conn) -> None:
         _migrate_idempotency_ca_benh_tren_ket_noi(cursor)
         _migrate_visit_numbers_on_connection(cursor)
         _retire_study_code(conn)
-        _ensure_study_domains(raw_conn)
         cursor.execute("PRAGMA table_info(images);")
         image_columns = [col[1] for col in cursor.fetchall()]
         if "laterality" not in image_columns:
@@ -1227,11 +1254,14 @@ def _run_sqlite_schema_migrations(conn) -> None:
         _ensure_review_action_domain(raw_conn)
         _ensure_hitl_event_type_domain(raw_conn)
         _ensure_hitl_session_domains(raw_conn)
-        _migrate_schema_don_dep_tren_ket_noi(cursor)
         _drop_retired_schema(conn)
         _ensure_audit_immutability(raw_conn)
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS ix_studies_facility_status_created ON studies(facility_id, status, created_at);"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_studies_facility_assignee_status "
+            "ON studies(facility_id, assignee_id, status);"
         )
         cursor.execute("CREATE INDEX IF NOT EXISTS ix_predictions_image_created ON predictions(image_id, created_at);")
         cursor.execute("CREATE INDEX IF NOT EXISTS ix_reviews_image_created ON reviews(image_id, created_at);")
@@ -1241,8 +1271,16 @@ def _run_sqlite_schema_migrations(conn) -> None:
         cursor.execute("CREATE INDEX IF NOT EXISTS ix_users_is_active ON users(is_active);")
         cursor.execute("CREATE INDEX IF NOT EXISTS ix_users_created_at ON users(created_at);")
         cursor.execute("CREATE INDEX IF NOT EXISTS ix_users_full_name ON users(full_name);")
+        _normalize_active_learning_queue(conn)
+        _ensure_operational_indexes(conn)
+        if sa_inspect(conn).has_table("visits"):
+            _ensure_study_domains(raw_conn)
+            conn.commit()
+            _merge_sqlite_visits(raw_conn)
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        _migrate_exam_status(conn)
+        _ensure_study_domains(raw_conn)
         conn.commit()
-        _merge_sqlite_visits(raw_conn)
         _migrate_study_contralateral_constraint(raw_conn)
         _migrate_fold_image_file_hash(raw_conn)
     except Exception as exc:
@@ -1280,12 +1318,22 @@ def init_db():
                     )
                 )
                 connection.execute(text("ALTER TABLE studies ADD COLUMN IF NOT EXISTS patient_age VARCHAR(20)"))
+                connection.execute(
+                    text("ALTER TABLE studies ADD COLUMN IF NOT EXISTS assignee_id VARCHAR(36) REFERENCES users(id)")
+                )
+                connection.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_studies_facility_assignee_status "
+                        "ON studies(facility_id, assignee_id, status)"
+                    )
+                )
                 for column, definition in {
                     "ground_truth_confirmed_by": "VARCHAR(36) REFERENCES users(id)",
                     "ground_truth_confirmed_at": "TIMESTAMP",
                     "ground_truth_mask_sha256": "VARCHAR(64)",
                 }.items():
                     connection.execute(text(f"ALTER TABLE reviews ADD COLUMN IF NOT EXISTS {column} {definition}"))
+                _migrate_exam_status(connection)
                 connection.execute(
                     text("ALTER TABLE patient_directory ADD COLUMN IF NOT EXISTS patient_code VARCHAR(32)")
                 )
@@ -1304,6 +1352,8 @@ def init_db():
             _ensure_audit_immutability_postgres(engine)
             with engine.begin() as connection:
                 _drop_retired_schema(connection)
+                _normalize_active_learning_queue(connection)
+                _ensure_operational_indexes(connection)
             _fold_image_file_hash_postgres(engine)
     except Exception as exc:
         if conn is not None:
@@ -1753,12 +1803,24 @@ _VISIT_COMPAT_COLUMNS = {
 }
 
 
-def _check_visit_merge(execute) -> None:
+def _check_visit_merge(execute, visit_columns: set[str]) -> None:
     """Refuse ambiguous historical data before changing the schema."""
+    expected = {"id", "visit_code", "facility_id", "patient_id", "status", "is_locked", "created_at", "updated_at"}
+    if visit_columns != expected:
+        raise RuntimeError("Cannot merge visits: unexpected visits columns. Review the legacy schema before upgrading.")
     checks = (
+        (
+            "SELECT 1 FROM visits WHERE status IS NULL OR status NOT IN ('ACTIVE', 'COMPLETED', 'LOCKED')",
+            "unknown visit status would be lost",
+        ),
         (
             "SELECT 1 FROM visits v LEFT JOIN studies s ON s.visit_id = v.id GROUP BY v.id HAVING count(s.id) <> 1",
             "each existing visit must be linked to exactly one study",
+        ),
+        (
+            "SELECT 1 FROM visits v JOIN studies linked ON linked.visit_id = v.id "
+            "JOIN studies other ON other.visit_no = v.visit_code AND other.id <> linked.id",
+            "a legacy visit code identifies a different study by its Visit No",
         ),
         (
             "SELECT 1 FROM studies s LEFT JOIN visits v ON v.id = s.visit_id "
@@ -1801,7 +1863,9 @@ def _merge_postgres_visits(connection) -> None:
     connection.exec_driver_sql("LOCK TABLE visits, studies IN ACCESS EXCLUSIVE MODE")
     if not sa_inspect(connection).has_table("visits"):
         return
-    _check_visit_merge(connection.exec_driver_sql)
+    _check_visit_merge(
+        connection.exec_driver_sql, {column["name"] for column in sa_inspect(connection).get_columns("visits")}
+    )
     for column, type_name in _VISIT_COMPAT_COLUMNS.items():
         connection.exec_driver_sql(f"ALTER TABLE studies ADD COLUMN {column} {type_name}")
     connection.exec_driver_sql(_COPY_LEGACY_VISIT)
@@ -1826,7 +1890,7 @@ def _merge_sqlite_visits(connection: sqlite3.Connection) -> None:
         if not connection.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='visits'").fetchone():
             connection.rollback()
             return
-        _check_visit_merge(connection.execute)
+        _check_visit_merge(connection.execute, {row[1] for row in connection.execute("PRAGMA table_xinfo(visits)")})
         if connection.execute(
             "SELECT 1 FROM sqlite_schema m JOIN pragma_foreign_key_list(m.name) f "
             "WHERE m.type='table' AND f.[table]='visits' "
@@ -2007,16 +2071,99 @@ def _ensure_image_laterality_domain(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def _migrate_exam_status(connection) -> None:
+    """Reuse studies.status for the exam and keep the existing report workflow evidence."""
+    if connection.dialect.name == "postgresql":
+        connection.exec_driver_sql("LOCK TABLE studies IN ACCESS EXCLUSIVE MODE")
+    columns = {column["name"] for column in sa_inspect(connection).get_columns("studies")}
+    if "report_status" in columns:
+        return
+
+    unexpected = connection.exec_driver_sql(
+        f"SELECT 1 FROM studies WHERE status IS NULL OR status NOT IN ({_SQL_TRANG_THAI_BAO_CAO}) LIMIT 1"
+    ).first()
+    if unexpected:
+        raise RuntimeError("Cannot migrate exam status: an unknown legacy study status requires review.")
+
+    connection.exec_driver_sql("ALTER TABLE studies RENAME COLUMN status TO report_status")
+    if "exam_status" in columns:
+        connection.exec_driver_sql("ALTER TABLE studies RENAME COLUMN exam_status TO status")
+        connection.exec_driver_sql("DROP INDEX IF EXISTS ix_studies_facility_assignee_exam_status")
+    else:
+        connection.exec_driver_sql(
+            "ALTER TABLE studies ADD COLUMN status VARCHAR(30) NOT NULL DEFAULT 'WAITING' "
+            f"CONSTRAINT ck_studies_exam_status CHECK (status IN ({_SQL_TRANG_THAI_CA_CHUP}))"
+        )
+    if connection.dialect.name == "postgresql":
+        connection.exec_driver_sql("ALTER TABLE studies ALTER COLUMN report_status SET DEFAULT 'PENDING'")
+    for name, fields in {
+        "ix_studies_facility_status_created": "facility_id, status, created_at",
+        "ix_studies_facility_assignee_status": "facility_id, assignee_id, status",
+    }.items():
+        connection.exec_driver_sql(f"DROP INDEX IF EXISTS {name}")
+        connection.exec_driver_sql(f"CREATE INDEX {name} ON studies ({fields})")
+    if "exam_status" in columns:
+        return
+
+    rows = connection.execute(
+        select(
+            StudyModel.id,
+            StudyModel.status.label("report_status"),
+            StudyModel.ovary_side,
+            ImageModel.id.label("image_id"),
+            ImageModel.laterality,
+            ReviewModel.doctor_id,
+            ReviewModel.hitl_feedback,
+        )
+        .outerjoin(ImageModel, ImageModel.study_id == StudyModel.id)
+        .outerjoin(ReviewModel, ReviewModel.image_id == ImageModel.id)
+        .order_by(StudyModel.id, ImageModel.id, ReviewModel.created_at.desc().nulls_last(), ReviewModel.id.desc())
+    )
+    from itertools import groupby
+
+    updates = []
+    unresolved = 0
+    for study_id, study_rows in groupby(rows, key=lambda row: row.id):
+        images = []
+        has_progress = False
+        for _, image_rows in groupby(study_rows, key=lambda row: row.image_id):
+            history = list(image_rows)
+            images.append(history[0])
+            has_progress = has_progress or any(
+                has_completed_review(row.doctor_id, row.hitl_feedback) for row in history
+            )
+        report_status, side = images[0].report_status, images[0].ovary_side
+        reviewed = [row for row in images if has_completed_review(row.doctor_id, row.hitl_feedback)]
+        full_review = len(reviewed) == len(images) and (
+            side != "BOTH" or {"L", "R"}.issubset(row.laterality for row in reviewed)
+        )
+        if report_status in REPORT_REVIEWED_STATUSES and full_review:
+            updates.append({"study_id": study_id, "exam_status": ExamStatus.COMPLETED})
+        elif has_progress:
+            updates.append({"study_id": study_id, "exam_status": ExamStatus.IN_PROGRESS})
+        elif any(row.image_id for row in images) or report_status != "PENDING":
+            unresolved += 1
+    if updates:
+        connection.execute(text("UPDATE studies SET status = :exam_status WHERE id = :study_id"), updates)
+    if unresolved:
+        logging.getLogger(__name__).warning("Legacy exam progress needs reconciliation for %s studies", unresolved)
+
+
 def _ensure_study_domains(connection: sqlite3.Connection) -> None:
     """Guard case workflow and ovary assessment values on legacy SQLite tables."""
-    invalid_row = connection.execute(
-        "SELECT id FROM studies "
-        f"WHERE status IS NULL OR status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
-        f"OR ovary_side IS NULL OR ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
-        f"OR contralateral_status IS NULL "
-        f"OR contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
-        "ORDER BY id LIMIT 1"
-    ).fetchone()
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(studies)")}
+    domains = {"ovary_side": _SQL_BEN_BUONG_TRUNG_CA_CHUP, "contralateral_status": _SQL_TRANG_THAI_DOI_BEN}
+    if "report_status" in columns:
+        domains.update(status=_SQL_TRANG_THAI_CA_CHUP, report_status=_SQL_TRANG_THAI_BAO_CAO)
+    else:
+        domains["status"] = _SQL_TRANG_THAI_BAO_CAO
+
+    def invalid_values(prefix=""):
+        return " OR ".join(
+            f"{prefix}{column} IS NULL OR {prefix}{column} NOT IN ({values})" for column, values in domains.items()
+        )
+
+    invalid_row = connection.execute(f"SELECT id FROM studies WHERE {invalid_values()} ORDER BY id LIMIT 1").fetchone()
     if invalid_row:
         raise RuntimeError(
             "Study rows contain unsupported study status, side, or contralateral status; refusing to migrate."
@@ -2025,19 +2172,12 @@ def _ensure_study_domains(connection: sqlite3.Connection) -> None:
     connection.execute("DROP TRIGGER IF EXISTS trg_studies_domain_insert")
     connection.execute("DROP TRIGGER IF EXISTS trg_studies_domain_update")
     triggers = (
-        "CREATE TRIGGER trg_studies_domain_insert "
-        "BEFORE INSERT ON studies "
-        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
-        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
-        f"OR NEW.contralateral_status IS NULL "
-        f"OR NEW.contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
+        "CREATE TRIGGER trg_studies_domain_insert BEFORE INSERT ON studies "
+        f"WHEN {invalid_values('NEW.')} "
         "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END",
         "CREATE TRIGGER trg_studies_domain_update "
-        "BEFORE UPDATE OF status, ovary_side, contralateral_status ON studies "
-        f"WHEN NEW.status IS NULL OR NEW.status NOT IN ({_SQL_TRANG_THAI_CA_CHUP}) "
-        f"OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ({_SQL_BEN_BUONG_TRUNG_CA_CHUP}) "
-        f"OR NEW.contralateral_status IS NULL "
-        f"OR NEW.contralateral_status NOT IN ({_SQL_TRANG_THAI_DOI_BEN}) "
+        f"BEFORE UPDATE OF {', '.join(domains)} ON studies "
+        f"WHEN {invalid_values('NEW.')} "
         "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END",
     )
     for statement in triggers:
@@ -2479,11 +2619,94 @@ def _has_foreign_key(connection, ten_bang, danh_sach_cot_nguon, bang_muc_tieu, d
     return False
 
 
-def _rebuild_sqlite_table(connection, ten_bang, bang_mo_hinh) -> None:
+def _repair_legacy_image_view(connection) -> None:
+    view = connection.exec_driver_sql(
+        "SELECT sql FROM sqlite_schema WHERE type = 'view' AND name = 'hinh_anh'"
+    ).scalar_one_or_none()
+    if not view:
+        return
+    columns = {column["name"] for column in sa_inspect(connection).get_columns("images")}
+    if "file_path" in columns or "raw_path" not in columns or not re.search(r"\bFROM\s+images\b", view, re.I):
+        return
+    repaired, substitutions = re.subn(r"(?im)^([ \t]*)file_path([ \t]+AS[ \t]+duong_dan_tep\b)", r"\1raw_path\2", view)
+    if substitutions != 1:
+        return
+    triggers = (
+        connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'hinh_anh' ORDER BY name"
+        )
+        .scalars()
+        .all()
+    )
+    connection.exec_driver_sql("DROP VIEW hinh_anh")
+    connection.exec_driver_sql(repaired)
+    for trigger_sql in triggers:
+        connection.exec_driver_sql(trigger_sql)
+    connection.exec_driver_sql("SELECT duong_dan_tep FROM hinh_anh LIMIT 0")
+
+
+def _ensure_operational_indexes(connection) -> None:
+    """Bring deployed indexes in line with the ORM without rewriting rows."""
+    for table, index_name in (
+        (PatientDirectoryModel.__table__, "ix_patient_directory_patient_code"),
+        (AuditLogModel.__table__, "ix_audit_logs_entity_history"),
+    ):
+        index = next(index for index in table.indexes if index.name == index_name)
+        connection.execute(CreateIndex(index, if_not_exists=True))
+
+
+def _normalize_active_learning_queue(connection) -> None:
+    """Drop derived queue columns after validating them in the migration transaction."""
+    table = ActiveLearningQueueModel.__table__
+    is_postgres = connection.dialect.name == "postgresql"
+    if is_postgres:
+        connection.exec_driver_sql("LOCK TABLE active_learning_queue IN ACCESS EXCLUSIVE MODE")
+    columns = {column["name"] for column in sa_inspect(connection).get_columns(table.name)}
+    current_columns = set(table.columns.keys())
+    if columns == current_columns:
+        return
+
+    retired_columns = {"study_id", "image_id", "prediction_id"}
+    if columns != current_columns | retired_columns:
+        raise RuntimeError("Cannot safely normalize active_learning_queue: unexpected legacy columns")
+
+    if is_postgres:
+        connection.exec_driver_sql("LOCK TABLE reviews, images IN SHARE MODE")
+    mismatch = connection.exec_driver_sql("""
+        SELECT 1
+        FROM active_learning_queue AS q
+        LEFT JOIN reviews AS r ON r.id = q.review_id
+        LEFT JOIN images AS i ON i.id = r.image_id
+        WHERE r.id IS NULL OR i.id IS NULL OR q.image_id IS NULL OR q.study_id IS NULL
+           OR q.image_id <> r.image_id OR q.study_id <> i.study_id
+           OR q.prediction_id <> r.prediction_id
+           OR (q.prediction_id IS NULL) <> (r.prediction_id IS NULL)
+        LIMIT 1
+    """).first()
+    if mismatch:
+        raise RuntimeError("Cannot normalize active_learning_queue: legacy references disagree with reviews or images")
+
+    if is_postgres:
+        connection.exec_driver_sql(
+            "ALTER TABLE active_learning_queue DROP COLUMN study_id, DROP COLUMN image_id, DROP COLUMN prediction_id"
+        )
+    else:
+        _rebuild_sqlite_table(
+            connection,
+            table.name,
+            table,
+            retired_columns=retired_columns,
+            retired_indexes={"ix_active_learning_queue_study_id", "ix_active_learning_queue_image_id"},
+        )
+
+
+def _rebuild_sqlite_table(
+    connection, ten_bang, bang_mo_hinh, *, retired_columns=frozenset(), retired_indexes=frozenset()
+) -> None:
     quoted_table = _quote_sqlite_identifier(ten_bang)
     existing_columns = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({quoted_table})")}
     expected_columns = set(bang_mo_hinh.columns.keys())
-    if existing_columns != expected_columns:
+    if existing_columns != expected_columns | retired_columns:
         raise RuntimeError(f"Cannot safely rebuild {ten_bang}: legacy columns do not match the model")
 
     _ensure_no_inbound_foreign_keys(connection, ten_bang)
@@ -2521,7 +2744,7 @@ def _rebuild_sqlite_table(connection, ten_bang, bang_mo_hinh) -> None:
     for index in migration_table.indexes:
         connection.exec_driver_sql(str(CreateIndex(index).compile(dialect=connection.dialect)))
     for object_type, object_name, object_sql in saved_objects:
-        if object_type == "index" and object_name in expected_indexes:
+        if object_type == "index" and (object_name in expected_indexes or object_name in retired_indexes):
             continue
         connection.exec_driver_sql(object_sql)
 

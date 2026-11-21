@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
 
@@ -14,24 +15,28 @@ test("patient directory fits its container and retains all fields and actions", 
     const items = [
       { id: "waiting", patient_code: "PID-0000001234", visit_no: "V000123", display_name: name,
         birth_date: "1990-09-21", birth_year: 1990, phone: "0912345678", received_at: "2026-11-15T08:30:15+07:00",
-        received_by: doctor, examination_status: "WAITING", responsible_doctor_id: "e2e-doctor-user" },
+        received_by: doctor, exam_status: "WAITING", responsible_doctor_id: "e2e-doctor-user" },
       { id: "examined", patient_code: "PID-0000001235", visit_no: "VISIT-20261115-0000000123456789", display_name: "Trần Ngọc Ánh",
-        birth_year: 1985, received_by: doctor, examination_status: "EXAMINED", study_id: "study-123" },
+        birth_year: 1985, received_by: doctor, exam_status: "COMPLETED", study_id: "study-123",
+        responsible_doctor_id: "e2e-doctor-user" },
     ];
-    await page.route("**/api/patient-directory?*", route => {
+    const respondWithDirectory = route => {
       const params = new URL(route.request().url()).searchParams;
-      const filtered = items.filter(item => (!params.get("search") || item.display_name.includes(params.get("search"))) &&
-        (!params.get("examination_status") || item.examination_status === params.get("examination_status")));
+      const search = route.request().method() === "POST" ? route.request().postDataJSON().search_text : "";
+      const filtered = items.filter(item => (!search || item.display_name.includes(search)) &&
+        (!params.get("examination_status") || item.exam_status === params.get("examination_status")));
       return route.fulfill({ json: { items: filtered, total: filtered.length } });
-    });
+    };
+    await page.route("**/api/patient-directory?*", respondWithDirectory);
+    await page.route("**/api/patient-directory/search?*", respondWithDirectory);
     await page.route("**/api/patient-directory/doctors", route => route.fulfill({ json: [] }));
     await page.evaluate(() => { location.hash = "#intake"; });
     await page.locator(".intake-patient-list tbody tr").first().waitFor();
-    assert.deepEqual(await page.locator(".intake-patient-list th").allTextContents(),
+    const headers = await page.locator(".intake-patient-list th").allTextContents();
+    assert.deepEqual(headers.map(text => text.replace(/\s+[↕↑↓]$/u, "")),
       ["Mã BN", "Mã Visit", "Họ tên", "Ngày sinh (Tuổi)", "SĐT", "Ngày tiếp nhận", "Bác sĩ phụ trách", "Trạng thái", "Thao tác"]);
     assert.equal(await page.locator(".intake-datetime").getAttribute("datetime"), items[0].received_at);
     const reports = [];
-    mkdirSync("reports", { recursive: true });
     for (const [width, height] of [[1920,1080], [1440,900], [1366,768], [1280,720], [1024,768], [768,1024], [390,844]]) {
       await page.setViewportSize({ width, height });
       const longVisit = page.locator(".intake-visit-code").last();
@@ -62,7 +67,7 @@ test("patient directory fits its container and retains all fields and actions", 
           }),
           tooltipFits,
           cellsFit: [...table.querySelectorAll("td")].every(cell => cell.scrollWidth <= cell.clientWidth + 1),
-          buttonsFit: [...table.querySelectorAll("button")].every(button => {
+          buttonsFit: [...table.querySelectorAll("tbody button")].every(button => {
             const bounds = button.getBoundingClientRect();
             const cell = button.closest("td").getBoundingClientRect();
             return bounds.width >= 32 && bounds.height >= 32 && bounds.left >= cell.left && bounds.right <= cell.right + 1;
@@ -76,9 +81,9 @@ test("patient directory fits its container and retains all fields and actions", 
       assert.equal(await page.locator(".intake-doctor").first().textContent(), doctor);
       await longVisit.evaluate(element => element.blur());
       await page.locator(".main").evaluate(main => { main.scrollTop = 0; });
-      await page.screenshot({ path: `reports/intake-compact-${width}.png`, fullPage: true });
+      await page.screenshot({ path: join(server.runtime, `intake-compact-${width}.png`), fullPage: true });
     }
-    writeFileSync("reports/intake-compact-measurements.json", JSON.stringify(reports, null, 2));
+    writeFileSync(join(server.runtime, "intake-compact-measurements.json"), JSON.stringify(reports, null, 2));
     console.table(reports);
     for (const report of reports) {
       assert(report.documentWidth <= report.viewportWidth, `page overflow at ${report.viewportWidth}`);
@@ -107,7 +112,7 @@ test("patient directory fits its container and retains all fields and actions", 
     await page.locator("#patientSearch").fill(name);
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-list tbody tr").length === 1);
     await page.locator('[data-action="clear-patient-filters"]').click();
-    await page.locator('[data-patient-filter="examination_status"]').selectOption("EXAMINED");
+    await page.locator('[data-patient-filter="examination_status"]').selectOption("COMPLETED");
     await page.waitForFunction(() => document.querySelectorAll(".intake-status-pill").length === 1 &&
       document.querySelector(".intake-status-pill")?.textContent === "Đã khám");
     await page.locator('[data-view-case="study-123"]').click();

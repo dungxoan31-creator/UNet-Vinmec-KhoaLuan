@@ -378,11 +378,11 @@ def get_system_users(
     # Filter by account status
     if status and status.strip():
         st_norm = status.strip().upper()
-        if st_norm in ("ACTIVE", "ĐANG HOẠT ĐỘNG"):
+        if st_norm in ("ACTIVE", "HOẠT ĐỘNG", "ĐANG HOẠT ĐỘNG"):
             query = query.filter(UserModel.is_active.is_(True), UserModel.email_verified.is_(True))
         elif st_norm in ("LOCKED", "ĐÃ KHÓA"):
             query = query.filter(UserModel.is_active.is_(False))
-        elif st_norm in ("UNVERIFIED", "CHƯA XÁC MINH EMAIL"):
+        elif st_norm in ("INACTIVE", "UNVERIFIED", "CHƯA KÍCH HOẠT", "CHƯA XÁC MINH EMAIL"):
             query = query.filter(UserModel.email_verified.is_(False), UserModel.is_active.is_(True))
         elif st_norm in ("PENDING_GOOGLE", "CHỜ DUYỆT GOOGLE"):
             pending_subq = db.query(PendingGoogleIdentityLinkModel.user_id).filter(

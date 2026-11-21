@@ -123,8 +123,7 @@ def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation()
 
 def test_signoff_summary_never_labels_a_manual_mask_as_ai():
     nguon = Path("frontend/app/review.js").read_text(encoding="utf-8")
-    assert '"Mask vẽ tay · không có kết quả AI"' in nguon
-    assert 'i.manualReview || !i.prediction?.prediction_id ? "Mask vẽ tay' in nguon
+    assert 'image.manualReview || !image.prediction?.prediction_id ? "Mask vẽ tay" : "Rà soát phân đoạn AI"' in nguon
 
 
 def test_dashboard_pending_metric_label_matches_its_query():

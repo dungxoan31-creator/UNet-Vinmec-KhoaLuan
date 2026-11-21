@@ -59,10 +59,7 @@ def two_role_env(tmp_path, monkeypatch):
     app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app, raise_server_exceptions=False)
     admin_headers = {
-        "Authorization": "Bearer "
-        + create_access_token(
-            {"sub": "two-role-admin", "uid": admin_id, "token_version": 1}
-        )
+        "Authorization": "Bearer " + create_access_token({"sub": "two-role-admin", "uid": admin_id, "token_version": 1})
     }
 
     try:
@@ -165,8 +162,7 @@ def test_existing_noncanonical_accounts_cannot_login_or_reuse_access_tokens(two_
     assert login.status_code == 404, login.text
 
     legacy_headers = {
-        "Authorization": "Bearer "
-        + create_access_token({"sub": username, "uid": user_id, "token_version": 1})
+        "Authorization": "Bearer " + create_access_token({"sub": username, "uid": user_id, "token_version": 1})
     }
     current_user = client.get("/api/auth/current-user", headers=legacy_headers)
     assert current_user.status_code == 403, current_user.text
@@ -186,9 +182,7 @@ def test_client_role_and_navigation_contract_has_only_the_two_target_actors():
     admin_users = (ROOT / "frontend/app/admin-users.js").read_text(encoding="utf-8")
 
     role_body = _object_body(state, "export const roleLabels =")
-    role_entries = dict(
-        re.findall(r'^\s*([A-Z_]+):\s*"([A-Z]+)"\s*,?\s*$', role_body, re.M)
-    )
+    role_entries = dict(re.findall(r'^\s*([A-Z_]+):\s*"([A-Z]+)"\s*,?\s*$', role_body, re.M))
     assert role_entries == {}
     assert 'DOCTOR: "Bác sĩ"' in role_body
     assert 'ADMIN: "Quản trị viên"' in role_body
@@ -203,10 +197,12 @@ def test_client_role_and_navigation_contract_has_only_the_two_target_actors():
     admin_permissions = re.search(r"ADMIN:\s*\[(.*?)\]", permission_body, re.S)
     assert doctor_permissions and '"evaluation"' not in doctor_permissions.group(1)
     assert admin_permissions and '"evaluation"' in admin_permissions.group(1)
+    assert doctor_permissions and '"dashboard"' in doctor_permissions.group(1)
+    assert admin_permissions and '"dashboard"' not in admin_permissions.group(1)
 
     assert 'request("/api/admin/users", { method: "POST", body })' in admin_users
     assert 'request("/api/admin/google/links"' in admin_users
-    assert 'data-approve-link' in admin_users
+    assert "data-approve-link" in admin_users
     assert 'name="password"' not in admin_users
     assert 'name="role"' not in admin_users
 

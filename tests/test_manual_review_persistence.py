@@ -41,6 +41,10 @@ def test_manual_draft_complete_roundtrip(mode, auth_tokens, bilateral_case, acti
             reviews=rows[:1],
             **lease,
         )
+        marks = [{"points": [[10, 10], [24, 10]], "coordinate_space": "decoded-source-image"}]
+        rows[0].update(manual_follicles=marks, confirm_follicles=True)
+        assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).status_code == 422
+        rows[0]["confirm_follicles"] = False
         response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
         assert response.status_code == 200, response.text
         fresh = client.get(f"/api/cases/{c['study_id']}", headers=auth_tokens["doctor"]).json()
@@ -50,7 +54,14 @@ def test_manual_draft_complete_roundtrip(mode, auth_tokens, bilateral_case, acti
         assert saved["result_source"] == "MANUAL"
         assert saved["verified_mask_rle"] == rows[0]["verified_mask_rle"]
         assert saved["clinical_notes"] == rows[0]["clinical_notes"]
+        assert saved["hitl_feedback"]["follicle_review"]["marks"] == marks
+        assert saved["hitl_feedback"]["follicle_review"]["confirmed"] is False
         payload.update(expected_revision=1, request_id=str(uuid.uuid4()), review_status="COMPLETED", reviews=rows)
+        rows[0]["confirm_follicles"] = True
+        rows[0]["manual_follicles"] = [{"points": [[10, 10], [9999, 10]]}]
+        assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).status_code == 422
+        rows[0]["manual_follicles"] = marks
+        rows[1].update(manual_follicles=[], confirm_follicles=True)
         response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
         assert response.status_code == 200, response.text
         assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).json() == response.json()
@@ -58,6 +69,11 @@ def test_manual_draft_complete_roundtrip(mode, auth_tokens, bilateral_case, acti
         assert fresh["status"] == "REVIEWED"
         assert fresh["review_revision"] == 2
         assert all(i["review"]["review_status"] == "COMPLETED" for i in fresh["images"])
+        saved_marks = {i["image_id"]: i["review"]["hitl_feedback"]["follicle_review"] for i in fresh["images"]}
+        assert saved_marks[rows[0]["image_id"]]["confirmed"] is True
+        assert saved_marks[rows[0]["image_id"]]["marks"] == marks
+        assert saved_marks[rows[1]["image_id"]]["confirmed"] is True
+        assert saved_marks[rows[1]["image_id"]]["marks"] == []
         stale = {**payload, "request_id": str(uuid.uuid4())}
         assert client.post("/api/reviews/batch", json=stale, headers=auth_tokens["doctor"]).status_code == 409
         assert client.post("/api/reviews/batch", json=stale, headers=auth_tokens["admin"]).status_code == 403
@@ -101,7 +117,7 @@ def test_manual_invalid_completion_is_atomic(auth_tokens, bilateral_case, active
         payload["reviews"][1]["verified_mask_rle"] = {"shape": [512, 512], "counts": [1], "first_val": 0}
         assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).status_code == 422
         payload["reviews"][1]["verified_mask_rle"] = c["ai_mask"]
-        assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["other_doctor"]).status_code == 403
+        assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["other_doctor"]).status_code == 404
     with Session(d.engine) as db:
         assert db.get(d.StudyModel, c["study_id"]).review_revision == 1
         assert db.query(d.ReviewModel).filter(d.ReviewModel.image_id.in_([c["img_l_id"], c["img_r_id"]])).count() == 2

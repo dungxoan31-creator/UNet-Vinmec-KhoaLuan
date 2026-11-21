@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import or_
@@ -17,6 +17,7 @@ from backend.core.patient_identity import (
     chuan_hoa_ma_benh_nhan_nguon,
     ma_bam_ma_benh_nhan,
 )
+from backend.core.study_domains import ExamStatus
 from backend.db.database import (
     AuditLogModel,
     FacilityModel,
@@ -39,20 +40,20 @@ from backend.services.correction_access import (
     require_case_edit_access,
     require_clinical_facility_access,
     require_clinical_facility_scope,
+    scope_clinical_cases,
+    yeu_cau_truy_cap_doc_ca_benh,
 )
-from backend.services.facility_service import is_global_admin, kiem_tra_truy_cap_co_so
 from backend.services.patient_identity import get_or_create_patient, ma_hien_thi_benh_nhan
 
 router = APIRouter(tags=["Visits & Multi-Facility Management"])
 
 
-_COMPLETED_STATES = ("REVIEWED", "SIGNED_PRELIM", "APPROVED")
 _VISIT_TIMEZONE = timezone(timedelta(hours=7))
 
 
 def _dinh_dang_phan_hoi_luot_kham(study: StudyModel, db: Session) -> VisitResponse:
-    is_locked = study.status == "LOCKED"
-    status = "LOCKED" if is_locked else "COMPLETED" if study.status in _COMPLETED_STATES else "ACTIVE"
+    is_locked = study.report_status == "LOCKED"
+    legacy_status = "LOCKED" if is_locked else "COMPLETED" if study.exam_status == ExamStatus.COMPLETED else "ACTIVE"
     created_at = study.legacy_visit_created_at or study.created_at
     return VisitResponse(
         id=study.legacy_visit_id or study.id,
@@ -61,7 +62,8 @@ def _dinh_dang_phan_hoi_luot_kham(study: StudyModel, db: Session) -> VisitRespon
         facility_id=study.facility_id,
         patient_id=ma_hien_thi_benh_nhan(study.patient, ma_co_so=study.facility_id),
         patient_linked=bool(study.patient_id),
-        status=status,
+        status=legacy_status,
+        exam_status=study.exam_status,
         is_locked=is_locked,
         created_at=created_at,
         updated_at=study.visit_updated_at or created_at,
@@ -70,6 +72,7 @@ def _dinh_dang_phan_hoi_luot_kham(study: StudyModel, db: Session) -> VisitRespon
                 id=study.id,
                 study_date=study.study_date,
                 status=study.status,
+                exam_status=study.exam_status,
                 ovary_side=study.ovary_side,
                 images_count=db.query(ImageModel).filter_by(study_id=study.id).count(),
             )
@@ -95,7 +98,7 @@ def create_visit(
     facility_id = require_clinical_facility_scope(current_user)
     if req.facility_id and req.facility_id != facility_id:
         raise HTTPException(status_code=403, detail="Không thể tạo lượt khám ngoài cơ sở của bạn.")
-    if req.status != "ACTIVE":
+    if req.status not in ("ACTIVE", ExamStatus.WAITING):
         raise HTTPException(status_code=422, detail="Dùng thao tác khóa hoặc hoàn tất ca để thay đổi trạng thái.")
 
     source_pid = req.patient_id.strip() if req.patient_id is not None else None
@@ -152,7 +155,7 @@ def create_visit(
 @router.get("/api/v1/visits", response_model=VisitListResponse)
 @router.get("/visits", response_model=VisitListResponse)
 def list_visits(
-    status: str | None = Query(None, description="Filter by status: ACTIVE, COMPLETED, LOCKED"),
+    status: ExamStatus | Literal["ACTIVE", "LOCKED"] | None = None,
     search: str | None = Query(None, description="Search visit_code"),
     facility_id: str | None = Query(None, description="Filter by facility"),
     page: int = Query(1, ge=1),
@@ -161,26 +164,17 @@ def list_visits(
     current_user: UserModel = Depends(require_case_reader),
 ):
     """List clinical encounters scoped to user's facility with search and pagination."""
-    query = db.query(StudyModel)
-
-    # Assignment controls writes, never same-facility encounter visibility.
-    if not is_global_admin(current_user):
-        if not current_user.facility_id:
-            raise HTTPException(status_code=403, detail="Tài khoản chưa được gán cơ sở y tế.")
-        query = query.filter(StudyModel.facility_id == current_user.facility_id)
+    query = scope_clinical_cases(db.query(StudyModel), current_user)
     if facility_id:
-        kiem_tra_truy_cap_co_so(current_user, facility_id)
+        require_clinical_facility_access(current_user, facility_id)
         query = query.filter(StudyModel.facility_id == facility_id)
 
-    if status == "ACTIVE":
-        query = query.filter(StudyModel.status.not_in((*_COMPLETED_STATES, "LOCKED")))
-    elif status == "COMPLETED":
-        query = query.filter(StudyModel.status.in_(_COMPLETED_STATES))
+    if status == "LOCKED":
+        query = query.filter(StudyModel.report_status == "LOCKED")
+    elif status == "ACTIVE":
+        query = query.filter(StudyModel.exam_status != ExamStatus.COMPLETED, StudyModel.report_status != "LOCKED")
     elif status:
-        query = query.filter(StudyModel.status == status)
-    if search:
-        term = f"%{search}%"
-        query = query.filter(or_(StudyModel.legacy_visit_code.ilike(term), StudyModel.visit_no.ilike(term)))
+        query = query.filter(StudyModel.exam_status == status)
 
     total = query.count()
     danh_sach_luot_kham = (
@@ -203,7 +197,7 @@ def get_visit_by_code(
 ):
     """Retrieve visit details and linked studies, enforcing tenant boundaries."""
     study = _study_by_visit_code(db, visit_code)
-    kiem_tra_truy_cap_co_so(current_user, study.facility_id)
+    yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
     return _dinh_dang_phan_hoi_luot_kham(study, db)
 
 

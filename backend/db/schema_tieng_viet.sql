@@ -158,6 +158,7 @@ CREATE TABLE CA_KHAM_SIEU_AM (
     ma_bam_yeu_cau_luy_thua VARCHAR(64)                      /* Codebase: studies.idempotency_request_digest */,
     ngay_kham VARCHAR(20) NOT NULL                           /* Codebase: studies.study_date */,
     trang_thai VARCHAR(30) NOT NULL                          /* Codebase: studies.status */,
+    trang_thai_rao_soat VARCHAR(30) NOT NULL                  /* Codebase: studies.report_status */,
     hang_may_sieu_am VARCHAR(50)                             /* Codebase: studies.device_vendor */,
     loai_dau_do VARCHAR(50)                                  /* Codebase: studies.probe_type */,
     ben_buong_trung VARCHAR(10) NOT NULL                     /* Codebase: studies.ovary_side */,
@@ -355,9 +356,6 @@ CREATE TABLE DANH_GIA_BAC_SI (
 -- ============================================================================
 CREATE TABLE HANG_DOI_HOC_CHU_DONG (
     ma_danh_gia VARCHAR(36) PRIMARY KEY REFERENCES DANH_GIA_BAC_SI(ma_dinh_danh) /* Codebase: active_learning_queue.review_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: active_learning_queue.study_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: active_learning_queue.image_id */,
-    ma_du_doan VARCHAR(36)                                   /* Codebase: active_learning_queue.prediction_id */,
     mau_du_lieu JSON NOT NULL                                /* Codebase: active_learning_queue.sample */,
     thoi_diem_tao DATETIME NOT NULL                          /* Codebase: active_learning_queue.created_at */
 );

@@ -38,7 +38,7 @@ export async function saveResearchReview({ draft = false } = {}) {
     state.busy ||
     state.editing?.caseId !== c.study_id ||
     !state.editing.allowed ||
-    ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.status)
+    ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.report_status)
   )
     return { status: "blocked", reason: "not-editable" };
   if (!c.images.length || (!draft && (c.images.some(anh => !anh.seen) ||
@@ -98,6 +98,10 @@ export async function saveResearchReview({ draft = false } = {}) {
             : "REJECTED_ALL",
         verified_mask_rle: encode(i.mask),
         manual_calipers: i.manualCalipers || [],
+        ...(Array.isArray(i.manualFollicles) ? {
+          manual_follicles: i.manualFollicles,
+          confirm_follicles: !draft && i.disposition !== "EXCLUDED" && i.confirmFollicles === true,
+        } : {}),
         review_status: draft ? "DRAFT" : "COMPLETED",
         disposition: i.disposition || "INCLUDED",
         exclusion_reason: i.exclusionReason || null,
@@ -153,6 +157,8 @@ export async function saveResearchReview({ draft = false } = {}) {
         doctor_action: b.doctor_action,
         verified_mask_rle: b.verified_mask_rle,
         manual_calipers: b.manual_calipers || [],
+        manual_follicles: b.manual_follicles,
+        confirm_follicles: b.confirm_follicles,
         clinical_notes: b.clinical_notes,
         lesion_type: b.lesion_type,
         orads: b.orads,
@@ -239,6 +245,7 @@ export async function saveResearchReview({ draft = false } = {}) {
         orads_score: body.orads_score,
         morphology_description: body.morphology_description,
         clinician_overrides: body.clinician_overrides || {},
+        follicle_review: rev.follicle_review,
       };
     }
     window.dispatchEvent(new CustomEvent("ova:review-saved", {
@@ -258,13 +265,13 @@ export async function saveResearchReview({ draft = false } = {}) {
         state.lastReviewPayloadSnapshot = null;
         state.lastClinicalSnapshot = null;
         state.lastReviewTimeSpent = null;
-        c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
+        c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
         toast(draft ? "Đã lưu bản nháp trên máy chủ." : savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
       } else {
         // Retain unpersisted edits made after snapshot
         state.dirty = true;
-        c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
+        c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
         toast("Đã lưu bản rà soát trước đó. Có thay đổi mới chưa lưu.");
       }
@@ -303,7 +310,7 @@ export async function saveResearchReview({ draft = false } = {}) {
               state.lastReviewPayloadSnapshot = null;
               state.lastClinicalSnapshot = null;
               state.lastReviewTimeSpent = null;
-              c.status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
+              c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
               notifyReviewDraftStateChanged();
               toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
               if (!draft) void flushReviewAcknowledgements();
@@ -329,8 +336,11 @@ export async function saveResearchReview({ draft = false } = {}) {
 }
 export function openSignoff() {
   const c = state.case,
-    identity = state.user?.id;
-  if (state.busy || !state.editing?.allowed) return;
+    identity = state.user?.id,
+    sessionVersion = state.sessionVersion;
+  const canSignCompleted = () => c?.exam_status === "COMPLETED" && hasRole("DOCTOR") &&
+    (c.assignee_id === state.user?.id || hasRole("ADMIN"));
+  if (state.busy || !canSignCompleted()) return;
   if (!state.capabilities?.case_workflow)
     return toast("Tính năng quy trình hai cấp (Ký sơ bộ / Chuyển duyệt) chưa được kích hoạt trên hệ thống.", true);
   if (
@@ -341,46 +351,54 @@ export function openSignoff() {
     (c.ovary_side === "BOTH" && !["L", "R"].every((side) => c.images.some((anh) => anh.laterality === side)))
   )
     return toast("Cần xem toàn bộ ảnh và xác nhận đủ bên của ca trước khi ký.", true);
-  if (["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(c.status)) return;
+  if (["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(c.report_status)) return;
+  if (c.report_status !== "REVIEWED" || state.dirty)
+    return toast("Lưu toàn bộ rà soát trước khi ký sơ bộ.", true);
+  const expectedRevision = c.review_revision;
+  if (!Number.isInteger(expectedRevision)) return toast("Tải lại ca để xác nhận phiên bản trước khi ký.", true);
+  const sameSession = () =>
+    state.user?.id === identity && state.sessionVersion === sessionVersion && state.case === c;
   const d = modal(
     "Ký sơ bộ ca khám",
-    `<p>Kiểm tra mask và ghi chú của ${c.images.length} ảnh trước khi chuyển chuyên gia duyệt.</p><div class="grid-2">${c.images.map((i, index) => `<section class="panel"><div class="panel-body"><h3>Buồng trứng ${dinhDangBen(i.laterality)} · ảnh ${index + 1}</h3><p>${i.manualReview || !i.prediction?.prediction_id ? "Mask vẽ tay · không có kết quả AI" : i.mask?.some((v, n) => v !== i.aiMask?.[n]) ? "Mask AI đã chỉnh sửa" : "Mask AI chưa chỉnh sửa"}</p><p>${esc(i.notes || "Không có ghi chú")}</p>${i.measurements?.calibrated ? '<span class="badge">Đã hiệu chuẩn</span>' : ""}</div></section>`).join("")}</div><details style="margin-top:20px"><summary>Đánh giá nhanh AI (tùy chọn)</summary><label class="field">Mức hữu dụng<select name="rating"><option value="">Bỏ qua</option><option value="5">Hữu ích</option><option value="2">Cần cải thiện</option></select></label><label class="field">Lỗi quan sát<select name="issue"><option value="">Bỏ qua</option><option value="FALSE_NEGATIVE">Bỏ sót vùng</option><option value="FALSE_POSITIVE">Lan sang mô lân cận</option><option value="BOUNDARY_MISMATCH">Đường biên chưa khít</option></select></label></details><p class="form-error" id="signError" role="alert"></p><div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,
+    `<p>Kiểm tra ghi chú của ${c.images.length} ảnh đã lưu trước khi chuyển duyệt.</p>
+    <div class="grid-2">${c.images.map((image, index) => `<section class="panel"><div class="panel-body">
+      <h3>Buồng trứng ${dinhDangBen(image.laterality)} · ảnh ${index + 1}</h3>
+      <p>${image.manualReview || !image.prediction?.prediction_id ? "Mask vẽ tay" : "Rà soát phân đoạn AI"}</p>
+      <p>${esc(image.notes || "Không có ghi chú")}</p>
+    </div></section>`).join("")}</div>
+    <label class="field">Kết luận chuyên môn<textarea name="conclusion" required maxlength="2000"></textarea></label>
+    <label class="field">Đề nghị theo dõi hoặc xử trí<textarea name="recommendations" maxlength="1000"></textarea></label>
+    <p class="form-error" id="signError" role="alert"></p>
+    <div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,
     async (e, dialog) => {
       const btn = e.submitter;
       btn.disabled = true;
       setBusy(true);
       try {
+        if (!sameSession() || state.dirty || c.review_revision !== expectedRevision ||
+            !canSignCompleted())
+          throw Error("Phiên hoặc bản rà soát đã thay đổi. Kiểm tra lại ca trước khi ký.");
         const form = Object.fromEntries(new FormData(e.target));
-        {
-          const body = {
-            version: c.version,
-            images: c.images.map((i) => ({
-              image_id: i.image_id,
-              prediction_id: i.prediction?.prediction_id,
-              verified_mask_rle: encode(i.mask),
-              notes: i.notes,
-              morphology: i.morphology,
-            })),
-            feedback: form.rating
-              ? { rating: Number(form.rating), issue: form.issue || null }
-              : null,
-          };
-          const result = await request(
-            "/api/workspace/cases/" + c.study_id + "/sign-preliminary",
-            { method: "POST", body },
-          );
-          if (result.status !== "SIGNED_PRELIM")
-            throw Error("Máy chủ chưa xác nhận ký sơ bộ.");
-          c.status = result.status;
-        }
-        if (state.user?.id !== identity || state.case !== c)
-          throw Error(
-            "Phiên hoặc ca đã thay đổi. Mở lại ca để kiểm tra kết quả.",
-          );
-        clearDraft();
+        const conclusion = form.conclusion.trim();
+        if (!conclusion) throw Error("Cần nhập kết luận chuyên môn trước khi ký.");
+        const result = await request("/api/cases/" + encodeURIComponent(c.study_id) + "/sign-off", {
+          method: "POST",
+          body: {
+            conclusion,
+            recommendations: form.recommendations.trim() || null,
+            final_status: "SIGNED_PRELIM",
+            expected_revision: expectedRevision,
+          },
+        });
+        if (!sameSession()) throw Error("Phiên hoặc ca đã thay đổi. Mở lại ca để kiểm tra kết quả.");
+        if (result.status !== "SIGNED_PRELIM" || result.study_id !== c.study_id ||
+            result.review_revision !== expectedRevision + 1)
+          throw Error("Máy chủ chưa xác nhận ký sơ bộ.");
+        c.report_status = result.status;
+        c.review_revision = result.review_revision;
         dialog.close();
         toast("Đã ký sơ bộ và chuyển duyệt.");
-        location.hash = "#case/" + c.study_id;
+        location.hash = "#case/" + encodeURIComponent(c.study_id);
       } catch (err) {
         $("#signError").textContent = err.message;
       } finally {

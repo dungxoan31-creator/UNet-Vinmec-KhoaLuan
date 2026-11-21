@@ -97,13 +97,13 @@ def test_report_generator_withholds_mm_range_count_without_pixel_spacing():
                 "count_in_range": 12,
                 "diameters_mm": [3.2, 4.1, 5.0],
             }
-        }
+        },
     }
     bao_cao = build_structured_findings_report(findings)
-    assert "- Số vùng ứng viên trên mask (chưa xác nhận là nang): 14 (trong khoảng kích thước cấu hình: không xác định)." in bao_cao
+    assert "14" not in bao_cao
 
 
-def test_report_generator_formats_follicle_range_count_with_valid_pixel_spacing():
+def test_report_generator_withholds_unconfirmed_count_even_with_valid_pixel_spacing():
     findings = {
         "side": "left",
         "pixel_spacing_mm": 0.1,
@@ -118,7 +118,7 @@ def test_report_generator_formats_follicle_range_count_with_valid_pixel_spacing(
 
     bao_cao = build_structured_findings_report(findings)
 
-    assert "- Số vùng ứng viên trên mask (chưa xác nhận là nang): 14 (trong khoảng kích thước cấu hình: 12)." in bao_cao
+    assert "14" not in bao_cao and "12" not in bao_cao
 
 
 def test_measure_source_mask_follicle_items_projection():

@@ -10,7 +10,100 @@ from sqlalchemy.orm import Session
 
 from backend.app.main import app
 from backend.app.security import create_access_token
-from backend.db.database import Base, FacilityModel, PatientDirectoryModel, StudyModel, UserModel, lay_db
+from backend.db.database import AuditLogModel, Base, FacilityModel, PatientDirectoryModel, StudyModel, UserModel, lay_db
+
+
+def test_intake_queue_orders_by_assignment_status_and_event_time_before_pagination(patient_directory_env):
+    env = patient_directory_env
+    mine = "dir-doctor-a"
+    other = "queue-colleague"
+    fixtures = [
+        # Case ID, assignee, status, received hour, event hour.
+        ("start-late", mine, "IN_PROGRESS", 1, 8),
+        ("start-early", mine, "IN_PROGRESS", 2, 7),
+        ("waiting-b", mine, "WAITING", 3, None),
+        ("waiting-a", mine, "WAITING", 3, None),
+        ("waiting-new", mine, "WAITING", 4, None),
+        ("unassigned", None, "WAITING", 2, None),
+        ("other-start", other, "IN_PROGRESS", 1, 6),
+        ("other-wait", other, "WAITING", 1, None),
+        ("done-mine", mine, "COMPLETED", 5, 9),
+        ("done-other", other, "COMPLETED", 4, 10),
+    ]
+    with Session(env["engine"]) as db:
+        db.add(UserModel(id=other, username=other, full_name="Queue Doctor", role="DOCTOR", facility_id="DIR-FAC-A"))
+        db.flush()
+        for study_id, owner, status, received, event_hour in fixtures:
+            patient_id = f"p-{study_id}"
+            db.add(
+                PatientDirectoryModel(
+                    id=patient_id,
+                    facility_id="DIR-FAC-A",
+                    display_name=study_id,
+                    received_by_id=owner,
+                    created_at=datetime(2026, 11, 21, received),
+                )
+            )
+            db.flush()
+            db.add(
+                StudyModel(
+                    id=study_id,
+                    facility_id="DIR-FAC-A",
+                    patient_directory_id=patient_id,
+                    assignee_id=owner,
+                    study_date="2026-11-21",
+                    exam_status=status,
+                    created_at=datetime(2026, 11, 21, received),
+                    visit_updated_at=datetime(2026, 11, 21, 23 - received),
+                )
+            )
+            if event_hour is not None:
+                db.add(
+                    AuditLogModel(
+                        entity_name="study",
+                        entity_id=study_id,
+                        actor_id=owner,
+                        action_type="EXAM_COMPLETED" if status == "COMPLETED" else "EXAM_STARTED",
+                        timestamp=datetime(2026, 11, 21, event_hour),
+                    )
+                )
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {env['token_a']}"}
+
+    def ids(**params):
+        result = env["client"].get("/api/patient-directory", headers=headers, params=params)
+        assert result.status_code == 200, result.text
+        return [row["study_id"] for row in result.json()["items"]]
+
+    expected = [
+        "start-early",
+        "start-late",
+        "waiting-a",
+        "waiting-b",
+        "waiting-new",
+        "unassigned",
+        "other-start",
+        "other-wait",
+        "done-other",
+        "done-mine",
+    ]
+    assert ids() == expected
+    assert ids(prefer_active=True) == expected
+    assert [value for offset in range(0, len(expected), 3) for value in ids(limit=3, offset=offset)] == expected
+    assert ids(doctor_scope="mine") == expected[:5] + ["done-mine"]
+    assert ids(sort="display_name", direction="desc") == [
+        "start-late",
+        "start-early",
+        "waiting-new",
+        "waiting-b",
+        "waiting-a",
+        "unassigned",
+        "other-start",
+        "other-wait",
+        "done-other",
+        "done-mine",
+    ]
 
 
 @pytest.mark.parametrize("doctor_id", ["dir-doctor-a", "dir-colleague"])
@@ -75,6 +168,7 @@ def test_directory_my_pending_priority_preserves_status_dates_and_pagination(pat
                         facility_id="DIR-FAC-A",
                         study_date="2026-11-14",
                         status=status,
+                        exam_status="COMPLETED" if patient_id.startswith("done-") else "WAITING",
                         assignee_id=assignee,
                         created_at=datetime(2026, 11, 14, hour),
                     )
@@ -82,7 +176,12 @@ def test_directory_my_pending_priority_preserves_status_dates_and_pagination(pat
         db.commit()
     headers = {"Authorization": "Bearer " + create_access_token({"sub": doctor_id, "uid": doctor_id})}
     pending = cases[:5]
-    expected = sorted(pending, key=lambda row: ((row[2] if row[3] else row[1]) != doctor_id, row[4])) + cases[5:]
+
+    def pending_order(row):
+        assignee = row[2] if row[3] else row[1]
+        return (0 if assignee == doctor_id else 1 if assignee is None else 2, row[4])
+
+    expected = sorted(pending, key=pending_order) + cases[5:]
     if filters.get("examination_status") == "WAITING":
         expected = expected[:5]
     elif filters.get("examination_status") == "EXAMINED":
@@ -110,11 +209,7 @@ def test_directory_my_pending_priority_preserves_status_dates_and_pagination(pat
         )
         assert response.status_code == 200, response.text
         pending[0] = ("other-old", "dir-colleague", doctor_id, "ANALYZED", 1)
-        expected_ids = [
-            row[0]
-            for row in sorted(pending, key=lambda row: ((row[2] if row[3] else row[1]) != doctor_id, row[4]))
-            + cases[5:]
-        ]
+        expected_ids = [row[0] for row in sorted(pending, key=pending_order) + cases[5:]]
         assert listed_ids({}) == expected_ids
 
 
@@ -182,6 +277,7 @@ def test_directory_priority_sorting_before_pagination(patient_directory_env, fil
                         study_date="2026-11-14",
                         assignee_id="dir-doctor-a",
                         status=status,
+                        exam_status="COMPLETED" if patient_id.startswith("examined-") else "WAITING",
                         created_at=datetime(2026, 11, 14, hour),
                     )
                 )
@@ -194,6 +290,7 @@ def test_directory_priority_sorting_before_pagination(patient_directory_env, fil
                     facility_id="DIR-FAC-A",
                     study_date="2026-11-13",
                     status="APPROVED",
+                    exam_status="COMPLETED",
                     created_at=datetime(2026, 11, 13),
                 ),
                 # A newer visit in another facility must not affect status or admission time.
@@ -203,6 +300,7 @@ def test_directory_priority_sorting_before_pagination(patient_directory_env, fil
                     facility_id="DIR-FAC-B",
                     study_date="2026-11-15",
                     status="SIGNED_PRELIM",
+                    exam_status="COMPLETED",
                     created_at=datetime(2026, 11, 15),
                 ),
             ]
@@ -230,10 +328,10 @@ def test_directory_priority_sorting_before_pagination(patient_directory_env, fil
     assert len(set(paged_ids)) == len(expected)
 
 
-def test_directory_priority_ties_use_patient_code_then_id(patient_directory_env):
+def test_directory_priority_ties_without_cases_use_directory_id(patient_directory_env):
     env = patient_directory_env
     with Session(env["engine"]) as db:
-        for patient_id, code in [("tie-z", None), ("tie-b", "PID-TIE-B"), ("tie-a", "PID-TIE-A"), ("tie-y", None)]:
+        for patient_id, code in [("tie-z", "PID-TIE-A"), ("tie-b", "PID-TIE-Z"), ("tie-a", None), ("tie-y", None)]:
             db.add(
                 PatientDirectoryModel(
                     id=patient_id,
@@ -501,7 +599,9 @@ def test_intake_can_select_an_active_facility_doctor(patient_directory_env):
         rejected = env["client"].post(
             "/api/patient-directory",
             headers=headers,
-            json=_patient_payload({"display_name": "Synthetic invalid", "responsible_doctor_id": doctor_id}),
+            json=_patient_payload(
+                {"display_name": "Synthetic invalid", "national_id": "000000000002", "responsible_doctor_id": doctor_id}
+            ),
         )
         assert rejected.status_code == 422, rejected.text
 
@@ -689,11 +789,13 @@ def test_patient_directory_search_and_pagination_are_facility_scoped(patient_dir
     client = patient_directory_env["client"]
     headers_a = {"Authorization": f"Bearer {patient_directory_env['token_a']}"}
     headers_b = {"Authorization": f"Bearer {patient_directory_env['token_b']}"}
-    for name in ("Directory Alpha", "Directory Beta", "Directory Gamma"):
+    for index, name in enumerate(("Directory Alpha", "Directory Beta", "Directory Gamma"), 1):
         phan_hoi = client.post(
             "/api/patient-directory",
             headers=headers_a,
-            json=_patient_payload({"display_name": name}),
+            json=_patient_payload(
+                {"display_name": name, "national_id": f"{index:012d}", "phone": f"09000000{index:02d}"}
+            ),
         )
         assert phan_hoi.status_code == 201, phan_hoi.text
 
@@ -819,7 +921,14 @@ def test_patient_directory_patient_code_generation_and_search(patient_directory_
     res_his = client.post(
         "/api/patient-directory",
         headers={"Authorization": f"Bearer {env['token_a']}"},
-        json=_patient_payload({"display_name": "Tran Thi HIS", "birth_year": 1985, "patient_code": "BN-2026-999"}),
+        json=_patient_payload(
+            {
+                "display_name": "Tran Thi HIS",
+                "birth_year": 1985,
+                "national_id": "000000000002",
+                "patient_code": "BN-2026-999",
+            }
+        ),
     )
     assert res_his.status_code == 201
     his_data = res_his.json()
@@ -1117,7 +1226,14 @@ def test_case_detail_carries_persisted_report_demographics(patient_directory_env
         .post(
             "/api/patient-directory",
             headers=headers,
-            json=_patient_payload({"display_name": "Synthetic Year Patient", "birth_year": 1985, "gender": "female"}),
+            json=_patient_payload(
+                {
+                    "display_name": "Synthetic Year Patient",
+                    "birth_year": 1985,
+                    "national_id": "000000000002",
+                    "gender": "female",
+                }
+            ),
         )
         .json()
     )

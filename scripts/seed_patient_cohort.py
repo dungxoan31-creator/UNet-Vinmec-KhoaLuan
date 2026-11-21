@@ -656,7 +656,7 @@ def seed_database(db_path: Path) -> None:
                         """
                         INSERT INTO studies (
                             id, patient_directory_id, visit_no, is_demo, study_date,
-                            status, ovary_side, contralateral_status, clinical_indication,
+                            report_status, ovary_side, contralateral_status, clinical_indication,
                             review_revision, facility_id, assignee_id,
                             device_vendor, probe_type, created_at
                         ) VALUES (?, ?, ?, ?, ?, ?, 'BOTH', 'NORMAL', ?, ?, ?, ?, 'GE Voluson E10', 'RIC5-9-D', ?)
@@ -682,7 +682,7 @@ def seed_database(db_path: Path) -> None:
                         """
                         UPDATE studies
                         SET patient_directory_id = ?, assignee_id = ?, facility_id = ?,
-                            clinical_indication = ?, status = ?, study_date = ?, created_at = ?
+                            clinical_indication = ?, report_status = ?, study_date = ?, created_at = ?
                         WHERE id = ?
                         """,
                         (

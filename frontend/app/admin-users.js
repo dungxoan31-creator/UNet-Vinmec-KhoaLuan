@@ -121,19 +121,13 @@ export async function hienThiDanhSachNguoiDung(target) {
         const pendingLink = pendingUserIds.has(String(nguoiDung.id));
         const accountStatus = !nguoiDung.is_active
           ? "Đã khóa"
-          : pendingLink
-            ? "Chờ duyệt Google"
-            : nguoiDung.email_verified
-              ? "Đang hoạt động"
-              : "Chưa xác minh email";
-        const statusBadgeClass = !nguoiDung.is_active
-          ? "danger"
-          : pendingLink
-            ? "warning"
-            : nguoiDung.email_verified
-              ? "success"
-              : "muted";
-        const googleStatus = nguoiDung.google_linked ? "Đã liên kết" : pendingLink ? "Chờ duyệt" : "Chưa liên kết";
+          : nguoiDung.email_verified
+            ? "Hoạt động"
+            : "Chưa kích hoạt";
+        const statusBadgeClass = !nguoiDung.is_active ? "danger" : nguoiDung.email_verified ? "success" : "warning";
+        const accountReason = pendingLink ? "Yêu cầu liên kết Google đang chờ duyệt" :
+          !nguoiDung.email_verified ? "Chưa xác minh email" : "";
+        const googleStatus = nguoiDung.google_linked ? "Đã liên kết" : "Chưa liên kết";
         const facilityDisplay = facilityNames.get(nguoiDung.facility_id) || nguoiDung.facility_id || "Toàn hệ thống";
 
         return `<tr data-user-row="${esc(nguoiDung.id)}">
@@ -142,8 +136,8 @@ export async function hienThiDanhSachNguoiDung(target) {
           <td><span class="badge">${esc(roleText)}</span></td>
           <td>${esc(nguoiDung.department || "Chưa phân khoa")}</td>
           <td>${esc(facilityDisplay)}</td>
-          <td><span class="badge ${statusBadgeClass}">${esc(accountStatus)}</span></td>
-          <td>${esc(googleStatus)}</td>
+          <td><span class="badge ${statusBadgeClass}" title="${esc(accountReason)}">${esc(accountStatus)}</span></td>
+          <td><span class="badge ${nguoiDung.google_linked ? "success" : "secondary"}">${esc(googleStatus)}</span></td>
           <td>
             <div class="actions" style="display:flex; gap:4px; flex-wrap:nowrap;">
               <button class="btn small" data-edit="${esc(nguoiDung.id)}">Sửa</button>
@@ -175,10 +169,9 @@ export async function hienThiDanhSachNguoiDung(target) {
         </select>
         <select id="userStatusFilter" aria-label="Lọc theo trạng thái" style="max-width:160px;">
           <option value="">Tất cả trạng thái</option>
-          <option value="ACTIVE"${filterStatus === "ACTIVE" ? " selected" : ""}>Đang hoạt động</option>
+          <option value="ACTIVE"${filterStatus === "ACTIVE" ? " selected" : ""}>Hoạt động</option>
           <option value="LOCKED"${filterStatus === "LOCKED" ? " selected" : ""}>Đã khóa</option>
-          <option value="UNVERIFIED"${filterStatus === "UNVERIFIED" ? " selected" : ""}>Chưa xác minh email</option>
-          <option value="PENDING_GOOGLE"${filterStatus === "PENDING_GOOGLE" ? " selected" : ""}>Chờ duyệt Google</option>
+          <option value="INACTIVE"${filterStatus === "INACTIVE" ? " selected" : ""}>Chưa kích hoạt</option>
         </select>
         <button id="userResetFilters" class="btn" type="button" title="Đặt lại bộ lọc">Đặt lại</button>
         ${button("Cấp tài khoản bác sĩ", "add-user", "primary")}

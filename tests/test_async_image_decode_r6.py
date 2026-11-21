@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool as starlette_run_in_threadpo
 
 from backend.app.main import app
 from backend.app.routers import inference
-from backend.db.database import Base, FacilityModel, lay_db
+from backend.db.database import Base, FacilityModel, UserModel, lay_db
 
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
@@ -138,6 +138,7 @@ def test_upload_image_offloads_cpu_bound_png(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add(FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEF-1", name="Default Facility", is_active=True))
+        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
         db.commit()
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
@@ -182,6 +183,7 @@ def test_upload_image_offloads_cpu_bound_dicom(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add(FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEF-2", name="Default Facility", is_active=True))
+        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
         db.commit()
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()

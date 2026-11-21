@@ -81,6 +81,114 @@ def duong_dan_quyen_giu(ma_ca_chup="lease-study"):
     return f"/api/workspace/cases/{ma_ca_chup}/lease"
 
 
+def test_initial_intake_commits_case_and_selected_images_together(lease_api, monkeypatch, tmp_path):
+    import json
+
+    import cv2
+    import numpy as np
+
+    from backend.app.routers import inference
+
+    client, _, test_session = lease_api
+    uploads = tmp_path / "intake-uploads"
+    monkeypatch.setattr(inference, "UPLOAD_DIR", str(uploads))
+    pixels = np.full((192, 192), 90, dtype=np.uint8)
+    pixels[16:176:2, 32:160] = 190
+    left = cv2.imencode(".png", pixels)[1].tobytes()
+    right = cv2.imencode(".png", np.rot90(pixels))[1].tobytes()
+    data = {
+        "case": json.dumps({"study_date": "2026-10-21", "active_ovary_side": "BOTH"}),
+        "lateralities": ["L", "R"],
+    }
+    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    left_part = ("files", ("left.png", left, "image/png"))
+    broken = client.post(
+        "/api/intake/cases",
+        data=data,
+        headers=headers,
+        files=[left_part, ("files", ("bad.png", b"invalid image" * 20, "image/png"))],
+    )
+    assert broken.status_code == 400, broken.text
+    with test_session() as db:
+        assert db.query(StudyModel).count() == 1
+        assert db.query(ImageModel).count() == 0
+    assert not list(uploads.glob("*"))
+
+    files = [left_part, ("files", ("right.png", right, "image/png"))]
+    replace = inference.os.replace
+    publish_count = 0
+
+    def fail_second_publish(source, destination):
+        nonlocal publish_count
+        publish_count += 1
+        if publish_count == 2:
+            raise OSError("cannot publish the second attachment")
+        return replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inference.os, "replace", fail_second_publish)
+        with pytest.raises(OSError, match="cannot publish the second attachment"):
+            client.post("/api/intake/cases", data=data, headers=headers, files=files)
+    with test_session() as db:
+        assert db.query(StudyModel).count() == 1
+        assert db.query(ImageModel).count() == 0
+    assert not list(uploads.glob("*"))
+
+    success = client.post("/api/intake/cases", data=data, headers=headers, files=files)
+    assert success.status_code == 200, success.text
+    replay = client.post("/api/intake/cases", data=data, headers=headers, files=files)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["study_id"] == success.json()["study_id"]
+    assert [row["image_id"] for row in replay.json()["images"]] == [row["image_id"] for row in success.json()["images"]]
+    with test_session() as db:
+        assert db.query(StudyModel).count() == 2
+        assert db.query(ImageModel).count() == 2
+    assert len(list(uploads.iterdir())) == 2
+
+
+def test_iqa_warning_override_records_reason_and_advances_revision_once(lease_api, monkeypatch, tmp_path):
+    import numpy as np
+
+    from backend.app.routers import inference
+
+    client, _, test_session = lease_api
+    path = tmp_path / "stored-image.png"
+    path.touch()
+    with test_session() as db:
+        db.add(ImageModel(id="warn-image", study_id="lease-study", filename=path.name, raw_path=str(path)))
+        db.commit()
+    monkeypatch.setattr(inference, "decode_ultrasound_image", lambda *_: np.full((192, 192), 90, np.uint8))
+    monkeypatch.setattr(
+        inference.preprocessor,
+        "validate_ultrasound_suitability",
+        lambda _: {"is_suitable": True, "iqa_score": 0.64, "checklist": [{"status": "WARN"}]},
+    )
+    lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
+    headers = {
+        "X-Case-Lease-Token": lease["lease_token"],
+        "X-Case-Page-Instance-Id": OWNER["page_instance_id"],
+        "X-Case-Expected-Revision": "0",
+    }
+    url = "/api/images/warn-image/iqa-override"
+    payload = {"reason": "Đã kiểm tra vùng quan tâm."}
+    denied = client.post(url, headers={"X-Case-Expected-Revision": "0"}, json=payload)
+    assert denied.status_code == 423, denied.text
+    with monkeypatch.context() as patch:
+        patch.setattr(inference.preprocessor, "validate_ultrasound_suitability", lambda _: {"is_suitable": False})
+        rejected = client.post(url, headers=headers, json=payload)
+        assert rejected.status_code == 422, rejected.text
+    response = client.post(url, headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["review_revision"] == 1
+    replay = client.post(url, headers=headers, json=payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["review_revision"] == 1
+    with test_session() as db:
+        audit = db.query(AuditLogModel).filter_by(action_type="IMAGE_IQA_WARNING_OVERRIDE").one()
+        assert audit.details["reason"] == "Đã kiểm tra vùng quan tâm."
+        assert db.get(StudyModel, "lease-study").review_revision == 1
+
+
 def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
     client, _, _ = lease_api
     duong_dan = duong_dan_quyen_giu()
@@ -649,7 +757,7 @@ def test_clinical_correction_lease_respects_case_status(lease_api, status, expec
             assert db.query(CaseLeaseModel).filter_by(study_id="lease-study").count() == 0
 
 
-def test_deleting_case_cascades_its_active_lease(lease_api):
+def test_deleting_case_requires_lease_to_expire(lease_api):
     client, nguoi_dung_dang_hoat_dong, test_session = lease_api
     lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     assert lease["granted"] is True
@@ -658,8 +766,12 @@ def test_deleting_case_cascades_its_active_lease(lease_api):
         id="lease-admin", username="lease-admin", full_name="Admin", role="ADMIN"
     )
     phan_hoi = client.delete("/api/cases/lease-study")
-    assert phan_hoi.status_code == 200
+    assert phan_hoi.status_code == 409
 
+    with test_session() as db:
+        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00'"))
+        db.commit()
+    assert client.delete("/api/cases/lease-study").status_code == 200
     with test_session() as db:
         assert db.query(CaseLeaseModel).count() == 0
 

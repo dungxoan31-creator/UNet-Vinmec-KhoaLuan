@@ -798,11 +798,11 @@ def test_non_clinical_roles_fail_closed_for_case_workspace_and_visit_reads(facil
         headers=headers,
     )
 
-    assert list_response.status_code == (200 if role == "ADMIN" else 403)
-    assert detail_response.status_code == (200 if role == "ADMIN" else 403)
-    assert case_detail_response.status_code == (200 if role == "ADMIN" else 403)
-    assert phan_hoi_anh_ca_benh.status_code == (200 if role == "ADMIN" else 403)
-    assert phan_hoi_anh_nguon.status_code == (200 if role == "ADMIN" else 403)
+    assert list_response.status_code == 403
+    assert detail_response.status_code == 403
+    assert case_detail_response.status_code == 403
+    assert phan_hoi_anh_ca_benh.status_code == 403
+    assert phan_hoi_anh_nguon.status_code == 403
     assert cases_list_response.status_code == 403
     assert workspace_cases_response.status_code == 403
     assert workspace_search_response.status_code == 403
@@ -859,8 +859,8 @@ def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(
     assert phan_hoi.status_code == 200, phan_hoi.text
     visible_ids = {item["study_id"] for item in phan_hoi.json()}
     assert own_case.id in visible_ids
-    assert unassigned_case.id in visible_ids
-    assert other_case.id in visible_ids
+    assert unassigned_case.id not in visible_ids
+    assert other_case.id not in visible_ids
 
     dual_admin_response = client.get(
         "/api/cases",
@@ -872,13 +872,13 @@ def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(
         f"/api/cases/{own_case.id}",
         headers={"Authorization": f"Bearer {global_dual_token}"},
     )
-    assert dual_admin_detail.status_code == 200
+    assert dual_admin_detail.status_code == 404
 
     dual_visit_list = client.get(
         "/api/v1/visits",
         headers={"Authorization": f"Bearer {global_dual_token}"},
     )
-    assert dual_visit_list.status_code == 200
+    assert dual_visit_list.status_code == 403
 
     dual_visit_create = client.post(
         "/api/v1/visits",

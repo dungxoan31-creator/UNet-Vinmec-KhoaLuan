@@ -1,5 +1,6 @@
 """Tests for opt-in gradient-guided follicle separation and watershed."""
 
+import cv2
 import numpy as np
 
 from backend.services.morphology_extractor import (
@@ -78,6 +79,16 @@ def test_gradient_watershed_fallback_when_gray_missing():
     assert "count" in res
     assert res["count_in_range"] is None
     assert res["diameters_mm"] is None
+
+
+def test_gradient_watershed_does_not_seed_extra_regions_from_speckle():
+    gray = np.random.default_rng(47).integers(0, 256, (160, 220), dtype=np.uint8)
+    mask = np.zeros_like(gray)
+    cv2.ellipse(mask, (110, 80), (90, 60), 0, 0, 360, 1, -1)
+
+    result = separate_and_count_follicles_gradient(mask, img_gray=gray)
+
+    assert result["count"] == 1
 
 
 def test_gradient_watershed_empty_mask():

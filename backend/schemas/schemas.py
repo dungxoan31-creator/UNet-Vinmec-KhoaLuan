@@ -22,6 +22,7 @@ from pydantic import (
 )
 
 from backend.core.hitl_event_types import DANH_SACH_LOAI_SU_KIEN_HITL_MAY_KHACH
+from backend.core.study_domains import ExamStatus, LegacyCaseStatus
 
 SoLuotKham = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)]
 
@@ -401,10 +402,9 @@ class HITLFeedback(BaseModel):
         return self
 
 
-class ManualCaliper(BaseModel):
+class SourceDiameter(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    label: Literal["D1", "D2"]
     points: list[list[StrictInt | StrictFloat]] = Field(min_length=2, max_length=2)
     coordinate_space: Literal["decoded-source-image"] = "decoded-source-image"
 
@@ -432,6 +432,10 @@ class ManualCaliper(BaseModel):
         if normalized_points[0] == normalized_points[1]:
             raise ValueError("Caliper endpoints must be different.")
         return normalized_points
+
+
+class ManualCaliper(SourceDiameter):
+    label: Literal["D1", "D2"]
 
 
 class DoctorReviewRequest(BaseModel):
@@ -483,6 +487,8 @@ class DoctorReviewRequest(BaseModel):
     time_spent_seconds: int | None = Field(default=None, ge=0)
     hitl_feedback: HITLFeedback | None = None
     manual_calipers: list[ManualCaliper] = Field(default_factory=list, max_length=2)
+    manual_follicles: list[SourceDiameter] | None = Field(default=None, max_length=128)
+    confirm_follicles: StrictBool = False
     lease_token: str | None = Field(
         default=None,
         min_length=32,
@@ -516,6 +522,14 @@ class DoctorReviewRequest(BaseModel):
         danh_sach_nhan = [item.label for item in self.manual_calipers]
         if len(danh_sach_nhan) != len(set(danh_sach_nhan)):
             raise ValueError("Only one manual caliper is allowed for each of D1 and D2.")
+        if self.confirm_follicles and self.manual_follicles is None:
+            raise ValueError("Follicle confirmation requires an explicit list, including an empty list for zero.")
+        if self.manual_follicles is not None:
+            diameters = {tuple(sorted(map(tuple, mark.points))) for mark in self.manual_follicles}
+            if len(diameters) != len(self.manual_follicles):
+                raise ValueError("Duplicate follicle marks are not allowed.")
+            if any(math.dist(*mark.points) < 1 for mark in self.manual_follicles):
+                raise ValueError("Follicle endpoints must be at least one source pixel apart.")
         return self
 
 
@@ -529,6 +543,7 @@ class ReviewSummaryItem(BaseModel):
     review_status: Literal["DRAFT", "COMPLETED"] = "COMPLETED"
     disposition: Literal["INCLUDED", "EXCLUDED"] = "INCLUDED"
     exclusion_reason: str | None = None
+    follicle_review: dict[str, Any] | None = None
 
 
 class BatchReviewRequest(BaseModel):
@@ -800,6 +815,8 @@ class AdminAnalyticsSummary(BaseModel):
     total_cases: int
     completed_cases: int
     pending_cases: int
+    waiting_cases: int
+    in_progress_cases: int
     total_images: int
     total_predictions: int
     total_reviews: int
@@ -827,25 +844,15 @@ class CaseSearchRequest(BaseModel):
     search: StrictStr | None = Field(default=None, max_length=256)
     patient_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     patient_directory_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
-    status: StrictStr | None = Field(default=None, max_length=30)
-    statuses: (
-        list[
-            Literal[
-                "PENDING",
-                "ANALYZED",
-                "PARTIALLY_REVIEWED",
-                "REVIEWED",
-                "SIGNED_PRELIM",
-                "APPROVED",
-                "LOCKED",
-            ]
-        ]
-        | None
-    ) = Field(default=None, max_length=10)
+    status: ExamStatus | LegacyCaseStatus | None = None
+    statuses: list[LegacyCaseStatus] | None = Field(default=None, max_length=7)
+    exam_status: ExamStatus | Literal["ALL"] | None = None
+    exam_statuses: list[ExamStatus] | None = Field(default=None, max_length=3)
+    report_status: Literal["SIGNED_PRELIM"] | None = None
     date: StrictStr | None = Field(default=None, max_length=20)
     limit: StrictInt = Field(default=100, ge=1, le=100)
     offset: StrictInt = Field(default=0, ge=0)
-    sort: Literal["visit_no", "status", "study_date", "created_at"] = "created_at"
+    sort: Literal["priority", "visit_no", "status", "study_date", "created_at"] = "priority"
     direction: Literal["asc", "desc"] = "desc"
 
 
@@ -947,6 +954,7 @@ class PatientDirectoryUpdateRequest(PatientDirectoryCreateRequest):
 class PatientDirectoryItem(BaseModel):
     assignment_revision: int = 0
     examination_status: Literal["WAITING", "EXAMINED"] = "WAITING"
+    exam_status: ExamStatus = ExamStatus.WAITING
     birth_date: date | None = None
     nationality: str | None = None
     phone: str | None = None
@@ -955,6 +963,7 @@ class PatientDirectoryItem(BaseModel):
     received_by: str | None = None
     responsible_doctor_id: str | None = None
     directory_doctor_id: str | None = None
+    intake_doctor_id: str | None = None
     visit_no: str | None = None
     study_id: str | None = None
     received_at: datetime | None = None
@@ -977,6 +986,21 @@ class CaseIntakeSidesRequest(BaseModel):
     expected_revision: int = Field(ge=0)
 
 
+class ExamTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: Literal["start", "complete", "reopen"]
+    expected_revision: StrictInt = Field(ge=0)
+    reason: StrictStr | None = Field(default=None, max_length=500)
+
+
+class ExamTransitionResponse(BaseModel):
+    study_id: str
+    exam_status: ExamStatus
+    report_status: str
+    review_revision: int
+
+
 class CaseImageSummary(BaseModel):
     id: str
     filename: str
@@ -994,7 +1018,11 @@ class CaseItem(BaseModel):
     assigned_physician_name: str | None = None
     patient_age: str | None = None
     study_date: str
-    status: str  # PENDING, ANALYZED, REVIEWED
+    status: str
+    exam_status: ExamStatus
+    report_status: str
+    assignee_id: str | None = None
+    review_revision: int = 0
     ovary_side: str = "UNKNOWN"
     contralateral_status: str = "UNKNOWN"
     images: list[CaseImageSummary] = Field(default_factory=list)
@@ -1035,7 +1063,9 @@ class CaseCreateResponse(BaseModel):
     patient_age: str | None = None
     menopausal_status: str | None = None
     study_date: str | None = None
-    status: str | None = None
+    status: str
+    exam_status: ExamStatus
+    assignee_id: str | None = None
     review_revision: int = Field(ge=0)
     ovary_side: str | None = None
     contralateral_status: str | None = None
@@ -1093,6 +1123,19 @@ class CaseDetailImage(BaseModel):
     review: CaseDetailImageReview | None = None
 
 
+class CaseTimelineEntry(BaseModel):
+    action: str
+    actor: str | None = None
+    at: datetime
+    reason: str | None = None
+
+
+class CaseReviewVersion(BaseModel):
+    version: int
+    at: datetime
+    image_count: int
+
+
 class CaseDetailResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
     study_id: str
@@ -1111,7 +1154,9 @@ class CaseDetailResponse(BaseModel):
     patient_age: str | None = None
     menopausal_status: str | None = None
     study_date: str | None = None
-    status: str | None = None
+    status: str
+    exam_status: ExamStatus
+    report_status: str
     review_revision: int = 0
     assignee_id: str | None = None
     latest_review_request_id: str | None = None
@@ -1124,6 +1169,8 @@ class CaseDetailResponse(BaseModel):
     reviewer_name: str | None = None
     reviewer_title: str | None = None
     images: list[CaseDetailImage] = Field(default_factory=list)
+    timeline: list[CaseTimelineEntry] = Field(default_factory=list)
+    versions: list[CaseReviewVersion] = Field(default_factory=list)
     created_at: str
 
 
@@ -1364,7 +1411,7 @@ class VisitCreateRequest(BaseModel):
     patient_id: str | None = None
     facility_id: str | None = None
     study_id: str | None = None
-    status: str = Field(default="ACTIVE", pattern="^(ACTIVE|COMPLETED|LOCKED)$")
+    status: ExamStatus | Literal["ACTIVE"] = ExamStatus.WAITING
 
 
 class VisitStudySummary(BaseModel):
@@ -1373,6 +1420,7 @@ class VisitStudySummary(BaseModel):
     id: str
     study_date: str
     status: str
+    exam_status: ExamStatus
     ovary_side: str
     images_count: int = 0
 
@@ -1387,6 +1435,7 @@ class VisitResponse(BaseModel):
     patient_id: str | None = None
     patient_linked: bool = False
     status: str
+    exam_status: ExamStatus
     is_locked: bool
     created_at: datetime
     updated_at: datetime
@@ -1463,6 +1512,7 @@ class NotificationListResponse(BaseModel):
 class ClinicalSignOffRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    expected_revision: int | None = Field(default=None, ge=0)
     conclusion: str = Field(..., min_length=1, max_length=2000, description="Kết luận chuyên môn của bác sĩ")
     recommendations: str | None = Field(
         default=None, max_length=1000, description="Đề nghị theo dõi hoặc xử trí chuyên môn"
