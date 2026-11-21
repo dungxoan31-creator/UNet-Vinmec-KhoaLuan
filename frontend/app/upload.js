@@ -327,11 +327,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
         ? "Chưa xác nhận được kết quả lưu ca và ảnh. Thử lại với cùng bộ ảnh để đối soát."
         : thongBaoThatBaiSuyLuan(error);
       const validationBlocked = ["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason);
+      const title = validationBlocked ? "AI đang chờ kiểm định" : "Không thể phân tích AI";
       target.innerHTML =
-        errorBox(userMessage, validationBlocked ? null : "retry-upload-error", validationBlocked ? "AI đang chờ kiểm định" : "Chưa hoàn tất khám") +
-        `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Chuyển sang chế độ vẽ tay", "manual-fallback", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
+        errorBox(userMessage, null, title) +
+        `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Tiếp tục bằng vẽ tay", "manual-fallback", "primary") : ""}${!validationBlocked ? button("Thử lại phân tích AI", "retry-upload-error", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
       const intakeHint = $("#intakeHint");
-      if (intakeHint) intakeHint.textContent = validationBlocked ? "AI đang chờ kiểm định. Có thể tiếp tục khám bằng vẽ tay." : "Chưa hoàn tất khám. Xem thông báo bên dưới để thử lại hoặc tiếp tục bằng vẽ tay.";
+      if (intakeHint) intakeHint.textContent = validationBlocked ? "AI đang chờ kiểm định. Có thể tiếp tục khám bằng vẽ tay." : "Không thể chạy phân tích AI. Bạn có thể tiếp tục bằng vẽ tay hoặc thử lại.";
       if (target.isConnected) target.scrollIntoView({ block: "center", behavior: "auto" });
       $("[data-action=retry-upload-error]")?.addEventListener("click", () => {
         if (metadata.onRetry) { metadata.onRetry(); return; }

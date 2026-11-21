@@ -31,3 +31,15 @@ test('an invalid AI result is not reported as a temporarily unavailable service'
   assert.doesNotMatch(invalid, /tạm thời không khả dụng/);
   assert.match(invalid, /vẽ tay/);
 });
+
+test('inference failure UI renders single alert container and primary manual fallback button', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const uploadCode = fs.readFileSync(path.resolve('frontend/app/upload.js'), 'utf8');
+  const intakeCode = fs.readFileSync(path.resolve('frontend/app/intake.js'), 'utf8');
+
+  assert.match(intakeCode, /<div id="intakeError"><\/div>/, 'intakeError container should not duplicate role=alert');
+  assert.match(uploadCode, /Tiếp tục bằng vẽ tay/);
+  assert.match(uploadCode, /"manual-fallback",\s*"primary"/);
+  assert.doesNotMatch(uploadCode, /"Chưa hoàn tất khám"/);
+});
