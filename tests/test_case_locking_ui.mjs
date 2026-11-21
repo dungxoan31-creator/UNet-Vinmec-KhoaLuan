@@ -70,3 +70,13 @@ test("saving a review never navigates to another patient's case", () => {
   assert.doesNotMatch(help, /chuyển (sang )?ca tiếp theo/);
 });
 
+test("finish-case completes the exam after a clean save; Ctrl+S only saves", () => {
+  const code = fs.readFileSync(viewerPath, "utf8");
+  const fn = code.slice(code.indexOf("async function finishCase"), code.indexOf("async function finishCase") + 2500);
+  assert.match(fn, /saveReviewAndAcknowledge\(/);
+  assert.match(fn, /changeExamStatus\([^)]*"complete"/);
+  assert.match(fn, /Hoàn tất ca khám/);
+  assert.match(code, /button\("Hoàn tất ca", "save-review", "primary"/);
+});
+
+

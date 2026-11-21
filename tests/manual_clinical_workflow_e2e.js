@@ -153,11 +153,17 @@ async function main() {
     await page.locator('#oradsScore').selectOption('O-RADS 2');
     evidence.steps.push('assessment-entered');
 
+    // Ctrl+S only saves and never opens the finish modal
+    await page.locator('#viewport').focus();
+    await page.keyboard.press('Control+s');
+    assert.equal(await page.locator('dialog[open]').isVisible().catch(() => false), false, 'Ctrl+S must not open modal');
+
     // 6. Queue the first save offline, then reconnect to the real batch endpoint.
     const context = page.context();
     const revisionBeforeSave = (await caseState(page)).revision;
     await context.setOffline(true);
     await page.locator('[data-action="save-review"]').click();
+    await page.locator('#modal button[type=submit]').click();
     await waitForAppState(page, s => !s.busy && s.dirty, { message: 'offline review remains unsaved' });
     assert.equal(queryDb(server, 'SELECT review_revision FROM studies WHERE id = ?', [studyId])[0].review_revision,
       revisionBeforeSave);
@@ -172,10 +178,40 @@ async function main() {
     assert.notEqual(await page.locator('#assessmentSaveStatus').innerText(), 'Lưu không thành công');
     evidence.steps.push('offline-save-resent-status-cleared', 'saved');
 
+    // Test failure of complete step: toast shown, recovery button visible, save status intact
+    await page.route('**/exam-status', r => r.fulfill({ status: 422, body: '{"detail":"Cần lưu rà soát…"}' }));
+    await page.locator('[data-action="save-review"]').click();
+    await page.locator('#modal button[type=submit]').click();
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#assessmentSaveStatus').innerText(), 'Đã hoàn tất rà soát');
+    assert.equal(await page.locator('[data-action="exam-complete"]').isVisible(), true, 'Recovery exam-complete button must be visible');
+    await page.unroute('**/exam-status');
+
+    // Complete the exam using "Hoàn tất ca" button
+    const completeResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/cases/${studyId}/exam-status`);
+    await page.locator('[data-action="save-review"]').click();
+    await page.locator('#modal button[type=submit]').click();
+    const completed = await completeResponse;
+    assert.equal(completed.status(), 200, await completed.text());
+    const completion = await completed.json();
+    assert.equal(completion.exam_status, 'COMPLETED');
+    assert.equal(completion.report_status, 'REVIEWED');
+    assert.ok(completion.review_revision > savedAck.review_revision);
+    await waitForAppState(page, s => s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
+      { timeout: 15000, message: 'completed case is read-only' });
+    evidence.steps.push('exam-completed');
+
     // 7. DB rows: one review per image, attributed, manual, no prediction, mask persisted on R only.
+    const caseDetails = await (await page.request.get(`${server.base}/api/cases/${studyId}`)).json();
+    assert.equal(caseDetails.exam_status, 'COMPLETED');
+    const timelineActions = (caseDetails.timeline || []).map(t => t.action);
+    assert.ok(timelineActions.includes('REVIEW_SAVED') && timelineActions.includes('EXAM_COMPLETED'),
+      'Timeline must include REVIEW_SAVED and EXAM_COMPLETED: ' + JSON.stringify(timelineActions));
+
     const rows = queryDb(server, `SELECT i.laterality, r.prediction_id, r.doctor_id, r.doctor_action,
       r.clinical_notes, r.verified_mask_rle, r.hitl_feedback FROM reviews r JOIN images i ON i.id = r.image_id
-      WHERE i.study_id = ? ORDER BY i.laterality`, [studyId]);
+      WHERE i.study_id = ? AND r.id IN (SELECT MAX(id) FROM reviews WHERE study_id = ? GROUP BY image_id) ORDER BY i.laterality`, [studyId, studyId]);
     assert.equal(rows.length, 2, JSON.stringify(rows));
     for (const row of rows) {
       const feedback = JSON.parse(row.hitl_feedback);
@@ -191,7 +227,7 @@ async function main() {
     assert.ok(JSON.parse(rowR.verified_mask_rle).counts.length > 1, 'Right mask must be stored.');
     assert.equal(JSON.parse(rowL.verified_mask_rle).counts.length, 1, 'Untouched left side is an explicit empty mask.');
     const [studyRow] = queryDb(server, 'SELECT status, report_status, review_revision, patient_directory_id FROM studies WHERE id = ?', [studyId]);
-    assert.deepEqual(studyRow, { status: 'IN_PROGRESS', report_status: 'REVIEWED', review_revision: savedAck.review_revision,
+    assert.deepEqual(studyRow, { status: 'COMPLETED', report_status: 'REVIEWED', review_revision: completion.review_revision,
       patient_directory_id: patient.id });
     evidence.db = { reviews: rows.length, study: studyRow };
 
@@ -202,25 +238,12 @@ async function main() {
     const reloaded = await caseState(page);
     const reloadedR = reloaded.images.find(anh => anh.side === 'R');
     assert.equal(reloaded.dirty, false);
-    assert.equal(reloaded.revision, savedAck.review_revision);
+    assert.equal(reloaded.revision, completion.review_revision);
     assert.equal(reloadedR.maskPixels, brushed.maskPixels, 'Reloaded mask must equal the saved mask.');
     assert.equal(reloadedR.notes, 'Nang đơn thùy, thành mỏng, dịch trong.');
     assert.equal(reloadedR.orads, 'O-RADS 2');
     assert.ok(reloaded.images.every(anh => anh.manual && anh.predictionId === null));
     evidence.steps.push('reloaded');
-
-    const completeResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === `/api/cases/${studyId}/exam-status`);
-    await page.locator('[data-action="exam-complete"]').click();
-    const completed = await completeResponse;
-    assert.equal(completed.status(), 200, await completed.text());
-    const completion = await completed.json();
-    assert.equal(completion.exam_status, 'COMPLETED');
-    assert.equal(completion.report_status, 'REVIEWED');
-    assert.equal(completion.review_revision, savedAck.review_revision + 1);
-    await waitForAppState(page, s => s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
-      { timeout: 15000, message: 'completed case is read-only' });
-    evidence.steps.push('exam-completed');
 
     // 9. Report: poison in-memory state; the report must render the server record instead.
     await page.evaluate(async () => {
@@ -318,14 +341,15 @@ async function main() {
     await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp.');
     const nextReview = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/reviews/batch');
-    await page.locator('[data-action=save-review]').click();
-    const nextSaved = await nextReview;
-    assert.equal(nextSaved.status(), 200, await nextSaved.text());
-    await waitForAppState(page, s => !s.busy && !s.dirty, { message: 'returning exam review saved' });
     const nextCompleted = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === `/api/cases/${nextCase.study_id}/exam-status`);
-    await page.locator('[data-action=exam-complete]').click();
+    await page.locator('[data-action=save-review]').click();
+    await page.locator('#modal button[type=submit]').click();
+    const nextSaved = await nextReview;
+    assert.equal(nextSaved.status(), 200, await nextSaved.text());
     assert.equal((await (await nextCompleted).json()).exam_status, 'COMPLETED');
+    await waitForAppState(page, s => !s.busy && s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
+      { message: 'returning exam review completed' });
     await page.evaluate(id => { location.hash = '#intake/' + encodeURIComponent(id); }, patient.id);
     await page.locator(`a[href="#case/${nextCase.study_id}"]`).waitFor();
     assert.equal(await page.locator(`a[href="#case/${studyId}"]`).count(), 1);

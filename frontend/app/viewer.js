@@ -3,7 +3,7 @@ import { organizeAssessment } from "./assessment-layout.js";
 import { classificationText, classificationNote, autoAssessmentFill } from "./image-classification.js";
 import { logout } from "./auth.js";
 import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
-import { bindExamActions, caseActions, hasCaseWriteAccess, isReportFinal, moCaBenh, renderCaseDetail } from "./cases.js";
+import { bindExamActions, caseActions, changeExamStatus, hasCaseWriteAccess, isReportFinal, moCaBenh, renderCaseDetail } from "./cases.js";
 import { renderExamIntake } from "./intake.js?v=20261121-intake";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 import { protectedImage, request, taiLenTep } from "./api.js";
@@ -251,13 +251,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         <span id="imageStatusBadge" class="badge small" style="margin-left:6px; font-size:11px; vertical-align:middle; display:none;"></span>
       </div>
       <div class="viewer-head-actions actions">
-        ${caseActions(c, { inViewer: true })}
-        ${ button("Lưu rồi in", "quick-print", "small primary viewer-quick-print-action", "print")}
+        <span id="viewerCaseActions">${caseActions(c, { inViewer: true })}</span>
+        ${ button("Lưu rồi in", "quick-print", "small quiet viewer-quick-print-action", "print")}
         ${ button("Xem phiếu", "report", "small quiet viewer-report-action")}
         ${ button("?", "shortcuts-help", "small quiet viewer-help-action")}
         <div class="viewer-save-action">
           ${ button("Lưu bản nháp", "save-draft", "quiet")}
-          ${ button("Hoàn tất rà soát", "save-review", "quiet")}
+          ${ button("Hoàn tất ca", "save-review", "primary")}
           <kbd>Ctrl+S</kbd>
         </div>
         <details class="viewer-more-actions">
@@ -265,7 +265,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <div class="viewer-more-menu">
             <p class="viewer-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</p>
             ${ button("Tải gói mask đã lưu", "download-follicle-masks", "small")}
-            ${ button(signLabel, "sign", "small")}
+            ${workflowEnabled ? button(signLabel, "sign", "small") : ""}
             ${ button("Đăng xuất", "logout", "small")}
           </div>
         </details>
@@ -666,13 +666,14 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const unseen = c.images.filter(i => !i.seen).length;
       $("#saveReviewHint").textContent = unseen ? `Còn ${unseen}/${c.images.length} ảnh chưa xem` : $("[data-action=save-review]").title;
       $("[data-action=calibrate]").disabled = blocked || !state.editing?.leaseToken;
-      $("[data-action=sign]").disabled = !canSign();
+      if ($("[data-action=sign]")) $("[data-action=sign]").disabled = !canSign();
       $("[data-action=manual]").hidden = !editable;
       $("[data-action=no-lesion]").hidden = !editable;
       $("[data-action=manual]").disabled = blocked;
       $("[data-action=no-lesion]").disabled = blocked;
       $(".clinical-mask-menu").hidden = !editable;
       $$('[data-chip]').forEach((button) => { button.disabled = blocked; });
+      syncCaseActions();
     };
     const canEditCanvas = () =>
       !disposed &&
@@ -731,19 +732,25 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         button.disabled = !anh || selecting || state.busy || (!canEditCanvas() && !viewOnlyTool);
       });
     };
-    bindExamActions(root, c, () => {
-      if (!disposed && state.case === c) window.dispatchEvent(new HashChangeEvent("hashchange"));
-    }, {
-      headers: lease?.editable ? {
-        "X-Case-Lease-Token": lease.leaseToken(),
-        "X-Case-Page-Instance-Id": lease.pageInstanceId,
-      } : undefined,
-      beforeComplete: () => {
-        if (!state.busy && !state.dirty) return true;
-        toast("Lưu thay đổi đang chỉnh sửa trước khi hoàn tất khám.", true);
-        return false;
-      },
-    });
+    const syncCaseActions = () => {
+      const wrap = $("#viewerCaseActions");
+      if (!wrap) return;
+      wrap.innerHTML = caseActions(c, { inViewer: true });
+      bindExamActions(wrap, c, () => {
+        if (!disposed && state.case === c) window.dispatchEvent(new HashChangeEvent("hashchange"));
+      }, {
+        headers: lease?.editable ? {
+          "X-Case-Lease-Token": lease.leaseToken(),
+          "X-Case-Page-Instance-Id": lease.pageInstanceId,
+        } : undefined,
+        beforeComplete: () => {
+          if (!state.busy && !state.dirty) return true;
+          toast("Lưu thay đổi đang chỉnh sửa trước khi hoàn tất khám.", true);
+          return false;
+        },
+      });
+    };
+    syncCaseActions();
     const addImageButton = $("[data-action=add-viewer-image]");
     addImageButton.title = "Tải ảnh khác";
     const canAddImage = () => state.case === c && canEditCanvas() &&
@@ -1691,8 +1698,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         displayMeasurements(emptyMeas);
       }
       anh.seen = true;
-      $("[data-action=sign]").disabled =
-        !canSign();
+      if ($("[data-action=sign]")) $("[data-action=sign]").disabled = !canSign();
       $("[data-action=save-review]").disabled =
         readonly || state.busy || !c.images.every((i) => i.seen);
 
@@ -2020,8 +2026,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       updateImageStatusBadge();
       for (const s of ["L", "R"])
         $(`[data-action=side-${s}]`).classList.toggle("primary", s === side);
-      $("[data-action=sign]").disabled =
-        !canSign();
+      if ($("[data-action=sign]")) $("[data-action=sign]").disabled = !canSign();
       $("[data-action=save-review]").disabled =
         readonly || state.busy || !c.images.every((i) => i.seen);
       syncContentWarning();
@@ -2879,7 +2884,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         changed();
       };
     });
-    $("[data-action=sign]").hidden = !hasRole("DOCTOR");
+    if ($("[data-action=sign]")) $("[data-action=sign]").hidden = !hasRole("DOCTOR");
     $("[data-action=save-review]").hidden = !hasRole("DOCTOR");
     $("[data-action=save-draft]").hidden = !hasRole("DOCTOR");
     $("[data-action=save-draft]").onclick = async () => {
@@ -2905,7 +2910,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     $("[data-action=no-lesion]").onclick = async () => {
       await act("clear");
     };
-    $("[data-action=sign]").onclick = () => openSignoff();
+    if ($("[data-action=sign]")) $("[data-action=sign]").onclick = () => openSignoff();
     $("#groundTruthControl").onclick = async (event) => {
       const nut = event.target.closest('[data-action="confirm-ground-truth"]');
       const current = state.case;
@@ -2958,8 +2963,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       // N / P keyboard shortcuts remain the only way to navigate between cases.
       if (state.capabilities?.case_workflow !== true) return;
     };
-    $("[data-action=save-review]").disabled = true;
-    $("[data-action=save-review]").onclick = async () => {
+    const saveCurrentReview = async () => {
       const savedCase = state.case;
       if (!savedCase || state.busy) return;
       if (savedCase.report_status === "REVIEWED" && !state.dirty) return;
@@ -2974,11 +2978,54 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         saveStatus.textContent = confirmed ? 'Đã lưu' : 'Lưu không thành công';
         saveStatus.dataset.error = confirmed ? '' : 'true';
         if (confirmed) continueAfterReview();
+        return outcome;
       } finally {
         saveStatus.dataset.saving = 'false';
         root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
       }
     };
+    async function finishCase() {
+      const savedCase = state.case;
+      if (!savedCase || state.busy) return;
+      modal(
+        "Hoàn tất ca khám",
+        `<p>Lưu kết quả hai bên và chuyển ca sang Đã khám. Sau khi hoàn tất, chỉ quản trị viên mở lại được.</p><div class="actions"><button class="btn" type="button" value="cancel" onclick="$('#modal').close()">Quay lại</button><button class="btn primary" type="submit">Hoàn tất ca</button></div>`,
+        async (e, d) => {
+          d.close();
+          const saveStatus = $('#assessmentSaveStatus');
+          saveStatus.dataset.saving = 'true'; saveStatus.dataset.error = '';
+          saveStatus.textContent = 'Đang lưu';
+          const savePromise = saveReviewAndAcknowledge(lease, c);
+          root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
+          let outcome;
+          try {
+            outcome = await savePromise;
+            const confirmed = outcome?.status === 'saved' && outcome.clean === true;
+            saveStatus.textContent = confirmed ? 'Đã hoàn tất rà soát' : 'Lưu không thành công';
+            saveStatus.dataset.error = confirmed ? '' : 'true';
+            if (confirmed) continueAfterReview();
+          } finally {
+            saveStatus.dataset.saving = 'false';
+            root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
+          }
+          if (outcome?.status === "saved" && outcome.clean && hasCaseWriteAccess(c) && c.exam_status === "IN_PROGRESS") {
+            try {
+              const headers = lease?.editable ? {
+                "X-Case-Lease-Token": lease.leaseToken(),
+                "X-Case-Page-Instance-Id": lease.pageInstanceId,
+              } : {};
+              await changeExamStatus(c, "complete", { headers });
+              window.dispatchEvent(new HashChangeEvent("hashchange"));
+            } catch (error) {
+              syncCaseActions();
+              toast(error.message, true);
+            }
+          }
+        }
+      );
+    }
+    $("[data-action=save-review]").disabled = true;
+    $("[data-action=save-review]").onclick = finishCase;
     $("[data-action=shortcuts-help]").onclick = () => {
       location.hash = "#help/shortcuts";
     };
@@ -3219,7 +3266,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       ) {
         e.preventDefault();
         const saveButton = $("[data-action=save-review]");
-        if (!saveButton.hidden && !saveButton.disabled) saveButton.click();
+        if (!saveButton.hidden && !saveButton.disabled) saveCurrentReview();
         return;
       }
       if (isUndoShortcut(e)) {

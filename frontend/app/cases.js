@@ -45,7 +45,7 @@ export function caseActions(study, { inViewer = false } = {}) {
     return button("Bắt đầu khám", "exam-start", "small primary");
   if (study.exam_status === "IN_PROGRESS") {
     const open = inViewer ? "" : `<a class="btn small" href="#viewer/${id}">${canWrite && isAssignee && !finalReport ? "Tiếp tục khám" : "Xem ca"}</a>`;
-    return open + (inViewer && canWrite && study.report_status !== "LOCKED" ? button("Hoàn tất khám", "exam-complete", "small") : "");
+    return open + (inViewer && canWrite && study.report_status === "REVIEWED" ? button("Hoàn tất khám", "exam-complete", "small") : "");
   }
   if (study.exam_status === "COMPLETED") {
     const view = inViewer ? "" : `<a class="btn small" href="#viewer/${id}">Xem kết quả</a>`;
