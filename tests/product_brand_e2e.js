@@ -98,8 +98,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.equal(tableLayout.tabIndex, 0, JSON.stringify(tableLayout));
     }
     await page.screenshot({path:`${screenshotDir}/patient-directory-390x844.png`,fullPage:true});
-    await page.locator('[data-action="start-exam"]').click();
-    await page.locator('#modal [data-action=add-patient]').click();
+    await page.locator('[data-action="add-patient"]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     const patientForm = page.locator('#modal form');
     await patientForm.waitFor();

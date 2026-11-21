@@ -19,8 +19,7 @@ async function main() {
     await page.evaluate(() => { location.hash = '#intake'; });
     // Simulate a committed case with images whose response is lost in transit.
     const intakeAttempts = await dropFirstCommittedIntakeResponse(page);
-    await page.locator('[data-action="start-exam"]').click();
-    await page.locator('#modal [data-action="add-patient"]').click();
+    await page.locator('[data-action="add-patient"]').click();
     await page.locator('#modal [name="display_name"]').fill('Bệnh nhân tài nguyên');
     await page.locator('#modal [name="birth_date"]').fill('1994-04-04');
     await page.locator('#modal [name="gender"]').selectOption('female');

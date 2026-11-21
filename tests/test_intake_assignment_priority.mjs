@@ -86,9 +86,6 @@ with SessionLocal() as db:
     assert.equal(await page.locator('[data-patient-filter="examination_status"]').inputValue(), "COMPLETED");
     assert.equal(await nameSort.locator("..").getAttribute("aria-sort"), "ascending");
 
-    await page.locator('[data-action="start-exam"]').click();
-    await page.locator('#modal [data-action="existing-patient"]').click();
-    await page.getByRole("heading", { name: "Tiếp nhận khách hàng cũ" }).waitFor();
     await page.locator("#patientSearch").fill("Priority 11");
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-name").length === 1);
     const pendingPatient = page.locator("tr").filter({ hasText: label(11) });
@@ -101,7 +98,7 @@ with SessionLocal() as db:
     await page.locator("#patientSearch").fill("Priority 23");
     const otherPatient = page.locator("tr").filter({ hasText: label(23) });
     await otherPatient.waitFor();
-    assert.equal(await otherPatient.getByRole("button", { name: "Tạo ca khám mới" }).count(), 0);
+    assert.equal(await otherPatient.locator("[data-create-visit]").count(), 0);
     await otherPatient.getByText("Cần được phân công hồ sơ để tạo ca mới.").waitFor();
     const denied = await page.evaluate(async () => {
       const { request } = await import("/static/app/api.js");
@@ -118,7 +115,7 @@ with SessionLocal() as db:
 
     await page.locator("#patientSearch").fill("Priority 22");
     const myPatient = page.locator("tr").filter({ hasText: label(22) });
-    await myPatient.getByRole("button", { name: "Tạo ca khám mới" }).click();
+    await myPatient.locator("[data-create-visit]").click();
     const newVisit = page.waitForResponse(response => response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/cases");
     await page.getByRole("button", { name: "Xác nhận tạo ca khám" }).click();

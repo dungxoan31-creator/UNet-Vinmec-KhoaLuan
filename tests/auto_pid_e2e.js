@@ -15,8 +15,7 @@ const {signInWithGoogle} = require('./helpers/google_auth_e2e.cjs');
     assert.equal(await page.locator('[data-select]').count(), 0);
     assert.equal(await page.locator('[name=pid]').count(), 0);
     assert.equal(await page.locator('body').innerText().then(text => /100000001|900000001/.test(text)), false);
-    await page.locator('[data-action="start-exam"]').click();
-    await page.locator('#modal [data-action=add-patient]').click();
+    await page.locator('[data-action="add-patient"]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     assert.equal(await page.locator('#modal [name=pid]').count(), 0);
     // Data minimization: collect only the required directory demographics.

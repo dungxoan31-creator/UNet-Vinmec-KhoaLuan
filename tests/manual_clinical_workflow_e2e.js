@@ -56,8 +56,7 @@ async function main() {
 
     // 2. Patient: create a directory record with synthetic demographics.
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action="start-exam"]').click();
-    await page.locator('#modal [data-action=add-patient]').click();
+    await page.locator('[data-action="add-patient"]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     const form = page.locator('#modal form');
     await form.locator('[name=display_name]').fill('Nguyễn Thị Quy Trình');
@@ -311,10 +310,8 @@ async function main() {
     evidence.steps.push('signed-pdf-at-persisted-revision');
 
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action=start-exam]').click();
-    await page.locator('#modal [data-action=existing-patient]').click();
     const returnPatient = page.getByRole('row').filter({ hasText: 'Nguyễn Thị Quy Trình' });
-    await returnPatient.getByRole('button', { name: 'Tạo ca khám mới' }).click();
+    await returnPatient.locator('[data-create-visit]').click();
     const nextCaseResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/cases');
     const nextStarted = page.waitForResponse(r => r.request().method() === 'POST' &&

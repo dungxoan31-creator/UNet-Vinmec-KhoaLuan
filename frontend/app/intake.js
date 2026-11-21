@@ -74,7 +74,6 @@ export function renderIntake(root) {
   let cleanupUpload, sequence = 0, searchTimer;
   let search = saved?.search ?? "", page = saved?.page ?? 0;
   let filters = saved?.filters ?? {}, filtersExpanded = saved?.filtersExpanded ?? false;
-  let selectingExisting = saved?.selectingExisting ?? false;
   let doctorScope = saved?.doctorScope ?? "mine", sort = saved?.sort ?? "", direction = saved?.direction ?? "asc";
   let disposed = false, intakeDialog;
   const active = () => !disposed && root.isConnected && identity === state.user?.id && sessionVersion === state.sessionVersion;
@@ -85,15 +84,11 @@ export function renderIntake(root) {
     cleanupUpload = null;
     if (!active()) return;
     const requestId = ++sequence;
-    const title = selectingExisting ? "Tiếp nhận khách hàng cũ" : "Tiếp nhận khách hàng";
-    const description = selectingExisting
-      ? "Tìm hồ sơ để tiếp tục lượt đang chờ hoặc tạo lượt khám mới."
-      : "Tạo hồ sơ cho khách hàng mới hoặc tiếp nhận khách hàng đã có hồ sơ.";
-    const actions = isSynthetic() ? "" : selectingExisting
-      ? button("Quay lại", "back-to-intake-choice")
-      : button("Bắt đầu khám", "start-exam", "primary", "stethoscope");
+    const title = "Tiếp nhận bệnh nhân";
+    const description = "Danh sách bệnh nhân và ca khám buồng trứng tại cơ sở y tế.";
+    const actions = isSynthetic() ? "" : button("Bệnh nhân mới", "add-patient", "primary", "plus");
     const bindChoice = () => {
-      root.querySelector("[data-action=start-exam], [data-action=back-to-intake-choice]")?.addEventListener("click", openIntakeChoice);
+      root.querySelector("[data-action=add-patient]")?.addEventListener("click", () => openPatientModal(null));
     };
     let danhSachBenhNhan, total;
     if (isSynthetic()) {
@@ -106,8 +101,7 @@ export function renderIntake(root) {
       total = filtered.length;
       danhSachBenhNhan = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     } else {
-      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
-      if (selectingExisting) params.set("prefer_active", "true");
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE), prefer_active: "true" });
       if (doctorScope === "mine") params.set("doctor_scope", doctorScope);
       if (sort) {
         params.set("sort", sort);
@@ -201,18 +195,14 @@ export function renderIntake(root) {
           ? `<span class="intake-dob"><span class="intake-dob-date">${esc(dobDateText)}</span><span class="intake-dob-age">${esc(dobAgeText)}</span></span>`
           : `<span class="intake-dob${dobDateText === "Chưa ghi nhận" ? " muted" : ""}"><span class="intake-dob-date">${esc(dobDateText)}</span></span>`;
         const canSelect = isSynthetic() || benhNhan.responsible_doctor_id === identity;
-        const choosePatient = `<button class="btn small primary intake-btn-action" type="button" data-select="${index}">${selectingExisting || !benhNhan.study_id ? "Chọn hồ sơ" : examined ? "Xem kết quả" : benhNhan.exam_status === "WAITING" ? "Bắt đầu khám" : "Tiếp tục khám"}</button>`;
-        const canChooseExisting = selectingExisting && !examined && canSelect && benhNhan.study_id;
         const canCreate = canCreateExam(benhNhan);
-        const createAction = selectingExisting
-          ? canCreate
-            ? `<button class="btn small primary intake-btn-action" type="button" data-new-exam="${index}">Tạo ca khám mới</button>`
-            : '<span class="small muted">Cần được phân công hồ sơ để tạo ca mới.</span>'
+        const choosePatient = `<button class="btn small primary intake-btn-action" type="button" data-select="${index}">${!benhNhan.study_id ? "Chọn hồ sơ" : examined ? "Xem kết quả" : benhNhan.exam_status === "WAITING" ? "Bắt đầu khám" : "Tiếp tục khám"}</button>`;
+        const createAction = ((examined || !benhNhan.study_id) && canCreate)
+          ? `<button class="btn small primary intake-btn-action" type="button" data-create-visit="${index}" data-new-exam="${index}">Tạo lượt khám</button>`
           : "";
         const actionButton = examined && canStartVisit(benhNhan.responsible_doctor_id)
           ? `<button class="btn small intake-btn-action intake-btn-view" type="button" data-view-case="${esc(benhNhan.study_id || "")}" title="Xem lại kết quả ca khám">${icon("eye", 14)} <span>Xem kết quả</span></button>`
-          : (selectingExisting ? canChooseExisting : canSelect) ? choosePatient
-          : selectingExisting && canCreate && !benhNhan.study_id ? ""
+          : canSelect ? choosePatient
           : `<button class="btn small intake-btn-action" type="button" data-view-patient="${index}">Chỉ xem</button>`;
         const { date: receivedDate, time: receivedTime } = formatDateTime(benhNhan.received_at);
         const receivedDisplay = receivedTime
@@ -282,7 +272,7 @@ export function renderIntake(root) {
       clearTimeout(searchTimer);
       filters = {};
       search = "";
-      doctorScope = selectingExisting ? "all" : "mine";
+      doctorScope = "mine";
       sort = "";
       direction = "asc";
       page = 0;
@@ -293,14 +283,13 @@ export function renderIntake(root) {
     root.querySelectorAll("[data-select]").forEach(element => {
       element.onclick = async () => {
         const benhNhan = danhSachBenhNhan[Number(element.dataset.select)];
-        if (selectingExisting) return chooseExam(benhNhan);
         if (!benhNhan.study_id) return openUpload(benhNhan);
         try { await continueExam(benhNhan); }
         catch (error) { if (active()) toast(error.message, true); }
       };
     });
-    root.querySelectorAll("[data-new-exam]").forEach(element => {
-      element.onclick = () => chooseExam(danhSachBenhNhan[Number(element.dataset.newExam)], { createOnly: true });
+    root.querySelectorAll("[data-create-visit], [data-new-exam]").forEach(element => {
+      element.onclick = () => chooseExam(danhSachBenhNhan[Number(element.dataset.createVisit ?? element.dataset.newExam)], { createOnly: true });
     });
     root.querySelectorAll("[data-view-case]").forEach(button => {
       button.onclick = () => { location.hash = `#viewer/${encodeURIComponent(button.dataset.viewCase)}`; };
@@ -324,27 +313,6 @@ export function renderIntake(root) {
   const canStartVisit = doctorId => doctorId === identity || (hasRole("DOCTOR") && hasRole("ADMIN"));
   const canCreateExam = patient => canStartVisit(patient.intake_doctor_id ?? patient.directory_doctor_id);
   const canEditDirectory = patient => canStartVisit(patient.directory_doctor_id || patient.responsible_doctor_id);
-  function openIntakeChoice() {
-    const option = (action, symbol, label, description) =>
-      `<button class="btn intake-choice" type="button" data-action="${action}" aria-label="${label}" aria-describedby="intake-choice-${action}">${icon(symbol, 24)}<span><strong>${label}</strong><small id="intake-choice-${action}">${description}</small></span></button>`;
-    const dialog = intakeDialog = modal("Chọn hình thức tiếp nhận",
-      '<div class="intake-choices">' +
-      option("existing-patient", "search", "Khách hàng cũ", "Tìm và chọn hồ sơ đã có trên hệ thống.") +
-      option("add-patient", "plus", "Khách hàng mới", "Nhập thông tin cá nhân để đăng ký hồ sơ.") +
-      "</div>");
-    dialog.querySelector("[data-action=existing-patient]").onclick = () => {
-      dialog.close();
-      selectingExisting = true;
-      doctorScope = "all";
-      clearTimeout(searchTimer);
-      search = "";
-      filters = {};
-      filtersExpanded = false;
-      page = 0;
-      renderList({ focusSearch: true });
-    };
-    dialog.querySelector("[data-action=add-patient]").onclick = () => openPatientModal(null, false, dialog);
-  }
   function openUpload(benhNhan, study = null) {
     clearTimeout(searchTimer);
     sequence++;
@@ -413,7 +381,7 @@ export function renderIntake(root) {
     active, onSaved: () => renderList(), onConflict: () => renderList(),
     onEditDemographics: canEditDirectory(existingPatient) ? () => openPatientModal(existingPatient, true) : null,
   });
-  const openPatientModal = async (existingPatient, demographicsOnly = false, chooser = null) => {
+  const openPatientModal = async (existingPatient, demographicsOnly = false) => {
     if (existingPatient?.study_id && !demographicsOnly && canStartVisit(existingPatient.responsible_doctor_id)) {
       return openAssignmentModal(existingPatient);
     }
@@ -422,17 +390,13 @@ export function renderIntake(root) {
     if (editing && !canEditDirectory(existingPatient)) return;
     const doctorLocked = demographicsOnly || (editing && !hasRole("ADMIN"));
     let doctors;
-    const newChoice = chooser?.querySelector("[data-action=add-patient]");
-    if (newChoice) newChoice.disabled = true;
     try {
       doctors = await request("/api/patient-directory/doctors");
     } catch (error) {
       if (active()) toast(`Không tải được danh sách bác sĩ: ${error.message}`, true);
       return;
-    } finally {
-      if (newChoice) newChoice.disabled = false;
     }
-    if (!active() || (chooser && (!chooser.open || !newChoice.isConnected))) return;
+    if (!active()) return;
     const selectedDoctorId = editing
       ? existingPatient.directory_doctor_id || existingPatient.responsible_doctor_id
       : state.user.id;
@@ -440,7 +404,6 @@ export function renderIntake(root) {
     const currentYear = new Date().getFullYear();
     const title = editing ? `Sửa hồ sơ · ${existingPatient.name}` : "Tạo hồ sơ bệnh nhân";
     const key = editing ? null : crypto.randomUUID();
-    chooser?.close();
     const formDialog = intakeDialog = modal(title,
       '<p class="small muted">Lưu thông tin định danh và năm sinh phục vụ quản lý hồ sơ tại cơ sở y tế.</p>' +
       (editing ? `<p class="small">Mã hồ sơ: ${esc(formatPatientCode(existingPatient.patient_code) || "—")}</p>` : "") +
@@ -452,7 +415,7 @@ export function renderIntake(root) {
       field("Số điện thoại", "phone", "tel", existingPatient?.phone || "", 'required maxlength="13" pattern="[+]?[0-9]{9,12}" autocomplete="tel"') +
       `<label class="field"><span>Giới tính</span><select name="gender" required><option value="">Chọn giới tính</option>${[["female", "Nữ"], ["male", "Nam"], ["other", "Khác"]].map(([value, label]) => `<option value="${value}" ${selectedGender === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>` +
       '<p class="form-error" data-patient-error role="alert" hidden></p><div class="actions">' +
-      (editing ? '<button class="btn" value="cancel">Hủy</button>' : button("Quay lại", "back-to-intake-choice")) +
+      '<button class="btn" value="cancel">' + (editing ? "Hủy" : "Quay lại") + '</button>' +
       '<button class="btn primary" type="submit">' + (editing ? "Lưu thay đổi" : "Lưu và bắt đầu khám") + "</button></div>",
       async (event, dialog) => {
         if (!active()) return dialog.close();
@@ -500,8 +463,6 @@ export function renderIntake(root) {
           error.hidden = false;
         } finally { unlock(); }
       });
-    const back = formDialog.querySelector("[data-action=back-to-intake-choice]");
-    if (back) back.onclick = () => { formDialog.close(); openIntakeChoice(); };
     attachInlineValidation(formDialog.querySelector("form"), {
       display_name: value => validateFullName(value),
       phone: value => validatePhone(value),
@@ -510,7 +471,7 @@ export function renderIntake(root) {
 
   renderList();
   return () => {
-    lastIntakeList = { identity, sessionVersion, search, page, filters, filtersExpanded, selectingExisting, doctorScope, sort, direction };
+    lastIntakeList = { identity, sessionVersion, search, page, filters, filtersExpanded, doctorScope, sort, direction };
     disposed = true;
     clearTimeout(searchTimer);
     sequence++;

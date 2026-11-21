@@ -155,8 +155,7 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
   assert.match(await page.locator('table').innerText(), /123456/);
   assert.match(await page.locator('table').innerText(), /Synthetic Doctor/);
   assert.equal(await page.locator('[data-delete-patient]').count(), 0);
-  await page.locator('[data-action="start-exam"]').click();
-  await page.locator('#modal [data-action="add-patient"]').click();
+  await page.locator('[data-action="add-patient"]').click();
   await page.locator('#modal [name="display_name"]').waitFor();
   assert.equal(await page.locator('[name="patient_code"]').count(), 0);
   // A new record defaults to female (ovarian ultrasound specialty); the clinician can edit if needed.
