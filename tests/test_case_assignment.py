@@ -297,6 +297,49 @@ def test_admin_assign_active_lease_conflict_409(assignment_env):
     assert lease_in_db.token_hash == "token-hash-12345"
 
 
+def test_assign_blocked_by_live_lease_names_holder(assignment_env):
+    """Admin assign blocked by active lease includes holder name and expiry in 409 detail."""
+    client = assignment_env["client"]
+    db = assignment_env["db"]
+    token_admin_a = assignment_env["token_admin_a"]
+    doc_a1 = assignment_env["doc_a1"]
+    doc_a2 = assignment_env["doc_a2"]
+    fac_a = assignment_env["fac_a"]
+    prefix = assignment_env["prefix"]
+
+    study = StudyModel(
+        id=f"study-as-holder-{prefix}",
+        study_date="2026-11-01",
+        facility_id=fac_a.id,
+        status="PENDING",
+        assignee_id=doc_a1.id,
+    )
+    db.add(study)
+    db.commit()
+
+    active_lease = CaseLeaseModel(
+        study_id=study.id,
+        owner_user_id=doc_a1.id,
+        tab_id="tab-1",
+        page_instance_id="page-inst-1",
+        token_hash="token-hash-holder-12345",
+        acquired_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(minutes=15),
+    )
+    db.add(active_lease)
+    db.commit()
+
+    resp = client.post(
+        f"/api/workspace/cases/{study.id}/assign",
+        headers={"Authorization": f"Bearer {token_admin_a}"},
+        json={"assignee_id": doc_a2.id, "expected_revision": 0},
+    )
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()["detail"]
+    assert doc_a1.full_name in detail
+    assert "hết hạn lúc" in detail
+
+
 def test_doctor_self_claim_unassigned_case(assignment_env):
     """Doctor self-claims an unassigned case -> 200 OK, no notification to self."""
     client = assignment_env["client"]
@@ -882,7 +925,7 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
                 transfer_id,
             )
             dialog = page.locator("#modal[open]")
-            expect(dialog.get_by_role("heading", name="Sửa hồ sơ")).to_be_visible()
+            expect(dialog.get_by_role("heading", name="Đổi bác sĩ phụ trách")).to_be_visible()
             dialog.locator("select").select_option(env["doc_a1"].id)
             with page.expect_response(lambda response: response.url.endswith(f"/{transfer_id}/assign")) as transfer:
                 dialog.get_by_role("button", name="Lưu thay đổi").click()

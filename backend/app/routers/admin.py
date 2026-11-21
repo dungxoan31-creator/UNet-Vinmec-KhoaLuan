@@ -1455,11 +1455,21 @@ def get_admin_cases(
 
     studies = query.order_by(desc(StudyModel.created_at)).offset(effective_offset).limit(effective_limit).all()
     ai_review_summaries, ai_review_details = _tom_tat_ra_soat_ai(db, [study.id for study in studies])
+    assignee_ids = {study.assignee_id for study in studies if study.assignee_id}
+    physician_names = {}
+    if assignee_ids:
+        users = (
+            db.query(UserModel.id, UserModel.full_name, UserModel.username)
+            .filter(UserModel.id.in_(assignee_ids))
+            .all()
+        )
+        physician_names = {u[0]: (u[1] or u[2]) for u in users}
     return {
         "items": [
             {
                 "study_id": study.id,
                 "visit_no": study.visit_no,
+                "assigned_physician_name": physician_names.get(study.assignee_id) if study.assignee_id else None,
                 "status": study.report_status,
                 "exam_status": study.exam_status,
                 "ai_review_summary": ai_review_summaries.get(study.id, {}),

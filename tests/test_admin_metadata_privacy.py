@@ -61,6 +61,7 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
             assert set(body["items"][0]) == {
                 "study_id",
                 "visit_no",
+                "assigned_physician_name",
                 "status",
                 "ai_review_summary",
                 "exam_status",

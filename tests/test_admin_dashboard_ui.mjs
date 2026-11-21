@@ -52,3 +52,14 @@ test('a healthy HTTP status never implies the AI model is ready', () => {
   const ready = adminDashboardMetricsMarkup(null, { status: 'healthy', model_ready: true });
   assert.match(ready, /AI phân đoạn<\/span><strong>Sẵn sàng<\/strong>/);
 });
+
+test('admin metadata shows assigned physician and case assignment modal is clear', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const metadata = fs.readFileSync(path.resolve('frontend/app/admin-metadata.js'), 'utf8');
+  assert.match(metadata, /Bác sĩ phụ trách/);
+  assert.match(metadata, /Đổi bác sĩ/);
+  const assignment = fs.readFileSync(path.resolve('frontend/app/case-assignment.js'), 'utf8');
+  assert.doesNotMatch(assignment, /modal\("Sửa hồ sơ"/);
+  assert.match(assignment, /modal\("Đổi bác sĩ phụ trách"/);
+});

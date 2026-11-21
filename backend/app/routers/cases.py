@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import cv2
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
@@ -725,14 +726,21 @@ def assign_case(
             "review_revision": study.review_revision,
         }
     now_utc = datetime.now(UTC)
-    if (
-        db.query(CaseLeaseModel.study_id)
+    active_lease = (
+        db.query(CaseLeaseModel)
         .filter(CaseLeaseModel.study_id == study.id, CaseLeaseModel.expires_at > now_utc)
         .first()
-    ):
+    )
+    if active_lease:
+        holder = db.query(UserModel).filter(UserModel.id == active_lease.owner_user_id).first()
+        holder_name = (holder.full_name or holder.username) if holder else "khác"
+        exp_dt = active_lease.expires_at
+        if exp_dt.tzinfo is None:
+            exp_dt = exp_dt.replace(tzinfo=UTC)
+        expiry_str = exp_dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M")
         raise HTTPException(
             status_code=409,
-            detail="Ca khám đang có phiên chỉnh sửa. Vui lòng đóng phiên hoặc chờ hết hạn trước khi đổi phân công.",
+            detail=f"Ca khám đang được BS {holder_name} chỉnh sửa (hết hạn lúc {expiry_str}). Vui lòng đợi hoặc liên hệ bác sĩ.",
         )
     previous_id = study.assignee_id
     changed = (
@@ -803,7 +811,7 @@ def claim_case(
     require_clinical_facility_access(current_user, study.facility_id)
     if study.assignee_id not in (None, current_user.id):
         raise HTTPException(
-            status_code=409, detail="Ca khám đã có người phụ trách. Sử dụng Sửa hồ sơ để nhận phân công."
+            status_code=409, detail="Ca khám đã có bác sĩ phụ trách. Liên hệ quản trị viên để chuyển giao."
         )
     result = assign_case(
         study_id,
