@@ -9,7 +9,7 @@ import { changeExamStatus, getCasesPage } from "./cases.js";
 import { examStatusFilters, examStatusLabels } from "./i18n.js";
 import { openCaseAssignment } from "./case-assignment.js";
 import { DEMO_PATIENTS, khoaTimKiemBenhNhan } from "./demo-patients.js";
-import { validateFullName, validateBirthYear, validatePhone, attachInlineValidation } from "./form-validator.js";
+import { validateFullName, validateBirthYear, validatePhone, attachInlineValidation, ageOn } from "./form-validator.js";
 
 const PAGE_SIZE = 20;
 const WAIT_WARNING_MS = 24 * 60 * 60 * 1000;
@@ -187,9 +187,9 @@ export function renderIntake(root) {
           dobDateText = `${benhNhan.age} tuổi`;
         } else if (benhNhan.birth_date) {
           dobDateText = benhNhan.birth_date.split("-").reverse().join("/");
-          const birthYear = benhNhan.birth_year || Number(benhNhan.birth_date.split("-")[0]);
-          if (birthYear && !isNaN(birthYear)) {
-            dobAgeText = `(${new Date().getFullYear() - Number(birthYear)} tuổi)`;
+          const age = ageOn(benhNhan.birth_date);
+          if (age != null) {
+            dobAgeText = `(${age} tuổi)`;
           }
         } else if (benhNhan.birth_year) {
           dobDateText = String(benhNhan.birth_year);
@@ -847,9 +847,11 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
     return contentDigests.get(tep);
   };
   const currentYear = new Date().getFullYear();
-  const defaultAge = study?.patient_age ?? (benhNhan.birth_year
-    ? String(currentYear - Number(benhNhan.birth_year))
-    : (benhNhan.age ? String(benhNhan.age) : ""));
+  const defaultAge = study?.patient_age ?? (benhNhan.birth_date
+    ? String(ageOn(benhNhan.birth_date, studyDate || new Date()) ?? "")
+    : (benhNhan.birth_year
+      ? String(currentYear - Number(benhNhan.birth_year))
+      : (benhNhan.age ? String(benhNhan.age) : "")));
   const studyDate = study?.study_date;
   const dateInputValue = studyDate?.length === 10 ? `${studyDate}T00:00` : studyDate?.replace(" ", "T") || nowLocal();
 

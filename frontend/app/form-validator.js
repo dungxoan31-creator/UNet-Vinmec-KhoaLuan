@@ -52,6 +52,20 @@ export function validateBirthYear(year, currentYear = new Date().getFullYear()) 
   return { valid: true, error: null, age };
 }
 
+export function ageOn(birthDate, onDate = new Date()) {
+  if (!birthDate) return null;
+  const b = typeof birthDate === "string" ? new Date(birthDate + (birthDate.length === 10 ? "T00:00:00" : "")) : new Date(birthDate);
+  const o = typeof onDate === "string" ? new Date(onDate + (onDate.length === 10 ? "T00:00:00" : "")) : new Date(onDate);
+  if (isNaN(b.getTime()) || isNaN(o.getTime())) return null;
+
+  let age = o.getFullYear() - b.getFullYear();
+  const monthDiff = o.getMonth() - b.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && o.getDate() < b.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : 0;
+}
+
 export function validatePhone(phone) {
   const raw = String(phone ?? "").trim();
   if (!raw) {

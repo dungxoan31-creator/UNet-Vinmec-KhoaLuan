@@ -10,6 +10,7 @@ import {
   validateStudyDate,
   validateMeasurement,
   validateNationalId,
+  ageOn,
 } from "../frontend/app/form-validator.js";
 
 test("validatePid enforces 9 digits and unicity", () => {
@@ -38,6 +39,14 @@ test("validateBirthYear calculates correct age", () => {
   assert.equal(validateBirthYear(1890, 2026).valid, false);
   assert.equal(validateBirthYear(2030, 2026).valid, false);
   assert.equal(validateBirthYear("abc", 2026).valid, false);
+});
+
+test("ageOn calculates exact age from birth date and exam date", () => {
+  assert.equal(ageOn("1990-12-15", "2026-11-21"), 35);
+  assert.equal(ageOn("1990-01-01", "2026-11-21"), 36);
+  assert.equal(ageOn("1990-11-21", "2026-11-21"), 36);
+  assert.equal(ageOn("1990-11-22", "2026-11-21"), 35);
+  assert.equal(ageOn(null, "2026-11-21"), null);
 });
 
 test("validatePhone cleans Vietnamese numbers", () => {

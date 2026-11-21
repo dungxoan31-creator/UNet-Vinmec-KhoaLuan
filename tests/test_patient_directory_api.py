@@ -860,6 +860,35 @@ def test_case_links_facility_directory_record_and_rejects_cross_facility_referen
         assert db.query(StudyModel).count() == 1
 
 
+def test_start_exam_calculates_age_from_birth_date(patient_directory_env):
+    env = patient_directory_env
+    client = env["client"]
+    now = datetime.now()
+    birth_year = now.year - 30
+    birth_date = f"{birth_year}-12-31" if now.month < 12 else f"{birth_year}-01-01"
+    expected_age = "29" if now.month < 12 else "30"
+
+    idempotency_key = str(uuid4())
+    response = client.post(
+        "/api/patient-directory?start_exam=true",
+        headers={
+            "Authorization": f"Bearer {env['token_a']}",
+            "Idempotency-Key": idempotency_key,
+        },
+        json=_patient_payload({
+            "display_name": "Birthday Patient",
+            "birth_date": birth_date,
+            "birth_year": birth_year,
+        }),
+    )
+    assert response.status_code == 201, response.text
+    study_id = response.json().get("study_id")
+    assert study_id, "start_exam should return study_id in response item"
+    with Session(env["engine"]) as db:
+        study = db.query(StudyModel).filter_by(id=study_id).one()
+        assert study.patient_age == expected_age
+
+
 def test_concurrent_patient_directory_updates_do_not_overwrite_each_other(patient_directory_env):
     env = patient_directory_env
     client = env["client"]

@@ -473,11 +473,25 @@ def create_patient_directory_entry(
 
             db.flush()
             local_now = now.astimezone(_LOCAL_TIME)
+            calculated_age: int | None = None
+            if row.birth_date:
+                b_date = (
+                    row.birth_date
+                    if isinstance(row.birth_date, date)
+                    else datetime.strptime(str(row.birth_date)[:10], "%Y-%m-%d").date()
+                )
+                ref_date = local_now.date()
+                calculated_age = max(
+                    0, ref_date.year - b_date.year - ((ref_date.month, ref_date.day) < (b_date.month, b_date.day))
+                )
+            elif row.birth_year:
+                calculated_age = max(0, local_now.year - row.birth_year)
+
             result = create_study(
                 CreateCaseRequest(
                     patient_directory_id=row.id,
                     study_date=local_now.strftime("%Y-%m-%d %H:%M"),
-                    patient_age=str(local_now.year - row.birth_year),
+                    patient_age=str(calculated_age) if calculated_age is not None else "",
                 ),
                 idempotency_key,
                 current_user,
