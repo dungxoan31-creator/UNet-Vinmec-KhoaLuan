@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -136,4 +137,9 @@ with SessionLocal() as db:
   } finally {
     await server.close();
   }
+});
+
+test("startAndOpen only calls changeExamStatus when the current user is the assignee", () => {
+  const code = fs.readFileSync(path.resolve("frontend/app/intake.js"), "utf8");
+  assert.match(code, /assignee_id === state\.user\??\.id[\s\S]{0,200}changeExamStatus\(/);
 });

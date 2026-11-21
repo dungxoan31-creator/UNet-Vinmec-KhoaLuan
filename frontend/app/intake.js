@@ -351,6 +351,14 @@ export function renderIntake(root) {
     cleanupUpload?.();
     cleanupUpload = hienThiTaiLen(root, benhNhan, () => renderList(), study);
   }
+  async function startAndOpen(study, benhNhan = null) {
+    if (study.assignee_id === state.user?.id && study.exam_status === "WAITING") {
+      await changeExamStatus(study, "start");
+      location.hash = "#viewer/" + encodeURIComponent(study.study_id);
+    } else {
+      openUpload(benhNhan || study, study);
+    }
+  }
   async function continueExam(benhNhan) {
     const study = await request(`/api/cases/${encodeURIComponent(benhNhan.study_id)}`);
     if (!active()) return;
@@ -398,7 +406,7 @@ export function renderIntake(root) {
         headers: { "Idempotency-Key": key },
         body: { patient_directory_id: benhNhan.id, study_date: studyDate },
       });
-      if (active()) openUpload({ ...benhNhan, received_by: null }, study);
+      if (active()) await startAndOpen(study, { ...benhNhan, received_by: null });
     });
   }
   const openAssignmentModal = existingPatient => openCaseAssignment(existingPatient.study_id, {
@@ -484,7 +492,8 @@ export function renderIntake(root) {
             await renderList();
           } else {
             toast("Đã tạo hồ sơ trong danh sách của cơ sở.");
-            openUpload(benhNhan, { ...result, assignee_id: result.responsible_doctor_id, review_revision: result.assignment_revision });
+            const study = { ...result, assignee_id: result.responsible_doctor_id, review_revision: result.assignment_revision };
+            await startAndOpen(study, benhNhan);
           }
         } catch (requestError) {
           error.textContent = requestError.message;
@@ -517,7 +526,7 @@ export function renderExamIntake(root, study) {
   return hienThiTaiLen(root, {
     id: study.patient_directory_id,
     name: study.patient_name || "Ca khám",
-  }, () => { location.hash = "#cases"; }, study);
+  }, () => { location.hash = "#intake"; }, study);
 }
 
 function hienThiTaiLen(root, benhNhan, onBack, study = null) {

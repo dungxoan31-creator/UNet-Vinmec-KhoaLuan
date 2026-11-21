@@ -132,7 +132,13 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     delete state.case.files;
     pending.lease?.handoff?.();
     pending = null;
-    location.hash = "#viewer/" + state.case.study_id;
+    setBusy(false);
+    const targetHash = "#viewer/" + state.case.study_id;
+    if (location.hash === targetHash) {
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } else {
+      location.hash = targetHash;
+    }
   }
   try {
     const targetPid = (metadata.pid || "").trim();
@@ -356,7 +362,13 @@ export async function batDauHaiBen(danhSachTep, metadata) {
             delete state.case.files;
             current.lease?.handoff?.();
             pending = null;
-            location.hash = "#viewer/" + state.case.study_id;
+            setBusy(false);
+            const targetHash = "#viewer/" + state.case.study_id;
+            if (location.hash === targetHash) {
+              window.dispatchEvent(new HashChangeEvent("hashchange"));
+            } else {
+              location.hash = targetHash;
+            }
           } catch (e) {
             toast(e.message, true);
           } finally {

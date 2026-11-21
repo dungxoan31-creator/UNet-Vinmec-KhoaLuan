@@ -32,8 +32,6 @@ test("patient directory demographics persist across browser sessions without loc
       new URL(phanHoi.url()).pathname === "/api/patient-directory" && phanHoi.request().method() === "POST",
     );
     await first.locator('#modal button[type=submit]').click();
-    await first.locator('[data-action=start-reserved-exam]').waitFor();
-    assert.equal(await first.locator("[name=pid]").count(), 0);
     const directoryResponse = await createDirectoryResponse;
     assert.equal(directoryResponse.status(), 201);
     const registered = await directoryResponse.json();
@@ -41,6 +39,8 @@ test("patient directory demographics persist across browser sessions without loc
     const createdDirectoryId = registered.id;
     const expectedAge = String(new Date().getFullYear() - 1994);
     assert.ok(createdDirectoryId);
+    await first.waitForFunction(() => location.hash.startsWith('#viewer/'));
+    assert.equal(await first.locator("[name=pid]").count(), 0);
     assert.equal(await first.locator("[data-visit-no]").innerText(), registered.visit_no);
     const createdCase = await first.evaluate(async studyId => {
       const { request } = await import("/static/app/api.js");

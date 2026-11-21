@@ -78,14 +78,14 @@ async function main() {
     evidence.steps.push('patient-created');
 
     // 3. Case + images: upload both sides; inference is gated and must fail closed.
+    await page.waitForFunction(() => location.hash.startsWith('#viewer/'));
+    assert.equal(await page.locator('[data-action=start-reserved-exam]').isVisible().catch(() => false), false);
+    const started = await page.evaluate(async () => (await (await fetch('/api/cases/' + location.hash.split('/')[1],
+      { credentials: 'include' })).json()).exam_status);
+    assert.equal(started, 'IN_PROGRESS');
+    await page.reload();
     await page.locator('[data-file=L]').waitFor();
     await page.locator('[name=study-date]').fill('2026-11-13T09:00');
-    const startExam = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname.endsWith('/exam-status'));
-    await page.locator('[data-action="start-reserved-exam"]').click();
-    const started = await startExam;
-    assert.equal(started.status(), 200, await started.text());
-    assert.equal((await started.json()).exam_status, 'IN_PROGRESS');
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled === false, null,
@@ -317,20 +317,18 @@ async function main() {
     await returnPatient.getByRole('button', { name: 'Tạo ca khám mới' }).click();
     const nextCaseResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/cases');
+    const nextStarted = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname.endsWith('/exam-status'));
     await page.locator('#modal [data-action=create-exam]').click();
     const nextCaseCreated = await nextCaseResponse;
     assert.equal(nextCaseCreated.status(), 200, await nextCaseCreated.text());
     const nextCase = await nextCaseCreated.json();
-    assert.equal(nextCase.exam_status, 'WAITING');
     assert.equal(nextCase.patient_directory_id, patient.id);
     assert.notEqual(nextCase.study_id, studyId);
-    const nextStarted = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === `/api/cases/${nextCase.study_id}/exam-status`);
-    await page.locator('[data-action=start-reserved-exam]').click();
     assert.equal((await (await nextStarted).json()).exam_status, 'IN_PROGRESS');
+    await page.waitForFunction(() => location.hash.startsWith('#viewer/'));
     await page.reload();
-    await page.getByRole('row').filter({ hasText: 'Nguyễn Thị Quy Trình' })
-      .getByRole('button', { name: 'Tiếp tục khám' }).click();
+    await page.locator('[data-file=L]').waitFor();
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-unavailable=R]').check();
     await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
