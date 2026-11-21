@@ -65,3 +65,12 @@ test("table and grid use the Visit number even when a legacy study code exists",
   assert.match(results.innerHTML, /<strong>000186<\/strong>/);
   assert.doesNotMatch(results.innerHTML, /STD-261118-ABCD/);
 });
+
+test("worklist source does not contain 'Lưu bộ lọc' and persists filters in sessionStorage", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const code = fs.readFileSync(path.resolve("frontend/app/worklist.js"), "utf8");
+  assert.doesNotMatch(code, /Lưu bộ lọc/);
+  assert.match(code, /sessionStorage/);
+  assert.match(code, /ova\.worklist\./);
+});

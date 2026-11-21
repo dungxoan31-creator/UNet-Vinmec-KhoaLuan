@@ -60,7 +60,7 @@ export async function renderWorklist(root) {
           .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
             "",
-          )}</select><input id="caseDate" type="date" aria-label="Ngày khám">${button("Lưu bộ lọc", "save-filter")}${button("Làm mới", "refresh-cases")}</div>
+          )}</select><input id="caseDate" type="date" aria-label="Ngày khám">${button("Làm mới", "refresh-cases")}</div>
         <div class="actions bulk-actions"><span class="muted small" data-export-status="disabled">Xuất dữ liệu đang bị khóa trên máy chủ.</span><label class="small"><input id="autoRefresh" type="checkbox" checked> Tự làm mới mỗi phút</label></div>
         <div class="worklist-view-switch" role="group" aria-label="Cách hiển thị danh sách ca"><button class="btn small" id="caseTableView" type="button" aria-pressed="true">Dạng bảng</button><button class="btn small" id="caseGridView" type="button" aria-pressed="false">Dạng lưới</button></div>
         <div class="panel" id="caseResults">${loading()}</div>`;
@@ -243,6 +243,7 @@ export async function renderWorklist(root) {
       for (const c of rows) known.set(c.study_id, c);
       state.queue = rows.map((c) => c.study_id);
       draw();
+      saveSessionFilters();
     } catch (e) {
       if (e.name === "AbortError" || !active() || version !== serial) return;
       target.innerHTML = errorBox(e.message);
@@ -264,41 +265,26 @@ export async function renderWorklist(root) {
       }, 200);
     };
   $("[data-action=refresh-cases]", root).onclick = load;
-  $("[data-action=save-filter]", root).onclick = () => {
-    const savedFilters = filters();
-    delete savedFilters.q;
+  function saveSessionFilters() {
     try {
-      localStorage.setItem("ova.filter." + identity, JSON.stringify(savedFilters));
-    } catch {
-      return toast("Không thể lưu bộ lọc trên thiết bị.", true);
-    }
-    toast("Đã lưu bộ lọc; nội dung tìm kiếm không được lưu.");
+      const f = {
+        status: $("#caseStatus", root)?.value || "",
+        date: $("#caseDate", root)?.value || "",
+        page,
+      };
+      sessionStorage.setItem("ova.worklist." + identity, JSON.stringify(f));
+    } catch {}
   };
   try {
-    const filterKey = "ova.filter." + identity;
-    let f = JSON.parse(localStorage.getItem(filterKey));
-    if (
-      f &&
-      typeof f === "object" &&
-      Object.prototype.hasOwnProperty.call(f, "q")
-    ) {
-      try {
-        localStorage.removeItem(filterKey);
-        toast("Đã xóa bộ lọc cũ có nội dung tìm kiếm.");
-      } catch {
-        toast("Không thể xóa truy vấn tìm kiếm cũ khỏi bộ nhớ trình duyệt.", true);
-      }
-      f = null;
+    const filterKey = "ova.worklist." + identity;
+    const f = JSON.parse(sessionStorage.getItem(filterKey));
+    if (f && typeof f === "object") {
+      const statusInput = $("#caseStatus", root);
+      if (statusInput && f.status != null) statusInput.value = f.status;
+      const dateInput = $("#caseDate", root);
+      if (dateInput && f.date != null) dateInput.value = f.date;
+      if (Number.isInteger(f.page) && f.page >= 1) page = f.page;
     }
-    if (f)
-      for (const [key, id] of [
-        ["q", "caseSearch"],
-        ["status", "caseStatus"],
-        ["date", "caseDate"],
-      ]) {
-        const input = $("#" + id, root);
-        if (input) input.value = f[key] || "";
-      }
   } catch {}
   await load();
   const timer = setInterval(() => {
