@@ -4,6 +4,7 @@ import {
   validatePid,
   validateFullName,
   validateBirthYear,
+  validateBirthDate,
   validatePhone,
   validateGender,
   validateHometown,
@@ -93,4 +94,20 @@ test("validateNationalId validates CCCD and Passport format", () => {
   assert.equal(validateNationalId("invalid_id").valid, false);
   assert.equal(validateNationalId("", { required: false }).valid, true);
   assert.equal(validateNationalId("", { required: true }).valid, false);
+});
+
+test("validateBirthDate validates date range and formatting (H4)", () => {
+  assert.equal(validateBirthDate("1990-05-15").valid, true);
+  assert.equal(validateBirthDate("").valid, false);
+  assert.equal(validateBirthDate("invalid-date").valid, false);
+  assert.equal(validateBirthDate("1899-12-31").valid, false);
+  assert.equal(validateBirthDate("2099-01-01").valid, false);
+});
+
+test("attachPatientValidation attaches birth_date and national_id rules (H4)", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const intakeCode = fs.readFileSync(path.resolve("frontend/app/intake.js"), "utf8");
+  assert.match(intakeCode, /attachInlineValidation\(form,\s*\{[\s\S]*?birth_date:\s*value\s*=>\s*validateBirthDate\(value\)/);
+  assert.match(intakeCode, /national_id:\s*\(value,\s*input\)\s*=>\s*validateNationalId\(value/);
 });

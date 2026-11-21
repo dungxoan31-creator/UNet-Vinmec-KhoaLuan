@@ -9,7 +9,7 @@ import { changeExamStatus, getCasesPage } from "./cases.js";
 import { examStatusFilters, examStatusLabels } from "./i18n.js";
 import { openCaseAssignment } from "./case-assignment.js";
 import { DEMO_PATIENTS, khoaTimKiemBenhNhan } from "./demo-patients.js";
-import { validateFullName, validateBirthYear, validatePhone, attachInlineValidation, ageOn } from "./form-validator.js";
+import { validateFullName, validateBirthYear, validatePhone, validateBirthDate, validateNationalId, attachInlineValidation, ageOn } from "./form-validator.js";
 
 const PAGE_SIZE = 20;
 const WAIT_WARNING_MS = 24 * 60 * 60 * 1000;
@@ -812,6 +812,8 @@ function patientRequestBody(data, doctorLocked) {
 const attachPatientValidation = form => attachInlineValidation(form, {
   display_name: value => validateFullName(value),
   phone: value => validatePhone(value),
+  birth_date: value => validateBirthDate(value),
+  national_id: (value, input) => validateNationalId(value, { required: input?.required }),
 });
 function nowLocal() {
   const d = new Date(), two = n => String(n).padStart(2, "0");

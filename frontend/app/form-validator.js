@@ -112,6 +112,26 @@ export function validateStudyDate(dateStr) {
   return { valid: true, error: null };
 }
 
+export function validateBirthDate(dateStr, { maxDate = new Date() } = {}) {
+  const str = String(dateStr ?? "").trim();
+  if (!str) {
+    return { valid: false, error: "Ngày sinh không được để trống." };
+  }
+  const timestamp = Date.parse(str);
+  if (Number.isNaN(timestamp)) {
+    return { valid: false, error: "Ngày sinh không hợp lệ." };
+  }
+  const d = new Date(str + (str.length === 10 ? "T00:00:00" : ""));
+  if (d.getFullYear() < 1900) {
+    return { valid: false, error: "Năm sinh phải từ năm 1900 trở lại." };
+  }
+  const max = typeof maxDate === "string" ? new Date(maxDate + (maxDate.length === 10 ? "T00:00:00" : "")) : new Date(maxDate);
+  if (d > max) {
+    return { valid: false, error: "Ngày sinh không được vượt quá ngày hiện tại." };
+  }
+  return { valid: true, error: null };
+}
+
 export function validateMeasurement(val, { min = 0, max = 500, label: nhan = "Kích thước" } = {}) {
   if (val == null || val === "") {
     return { valid: true, error: null };
