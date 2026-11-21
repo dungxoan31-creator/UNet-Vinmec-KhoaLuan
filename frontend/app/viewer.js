@@ -2953,6 +2953,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
       syncDraftNotice();
     };
+    const continueAfterReview = () => {
+      // E1: Saving a review never auto-navigates to another patient's case.
+      // N / P keyboard shortcuts remain the only way to navigate between cases.
+      if (state.capabilities?.case_workflow !== true) return;
+    };
     $("[data-action=save-review]").disabled = true;
     $("[data-action=save-review]").onclick = async () => {
       const savedCase = state.case;
@@ -2968,6 +2973,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const confirmed = outcome?.status === 'saved' && outcome.clean === true;
         saveStatus.textContent = confirmed ? 'Đã lưu' : 'Lưu không thành công';
         saveStatus.dataset.error = confirmed ? '' : 'true';
+        if (confirmed) continueAfterReview();
       } finally {
         saveStatus.dataset.saving = 'false';
         root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));

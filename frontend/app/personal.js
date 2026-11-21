@@ -17,7 +17,7 @@ export const shortcuts = [
   ["S", "Làm trơn mask"],
   ["R / Shift + R", "Khôi phục AI / xóa mask (có xác nhận)"],
   ["Ctrl + Z / Ctrl + Y", "Hoàn tác / làm lại"],
-  ["Ctrl + S / Ctrl + Enter", "Lưu rà soát và chuyển ca tiếp theo"],
+  ["Ctrl + S / Ctrl + Enter", "Lưu rà soát"],
   ["Ctrl + P / ⌘ + P", "Mở phiếu báo cáo của ca đang xem"],
   ["N / P", "Ca kế tiếp / trước trong hàng chờ"],
   ["Ctrl + K", "Tìm nhanh"],
@@ -54,21 +54,21 @@ export function renderPersonal(root, route) {
         button("Hướng dẫn nhanh", "start-tour") +
           button("Gửi góp ý", "feedback"),
       ) +
-      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Bắt đầu một ca khám</h2></div><div class="panel-body"><div class="help-step"><h3>1. Chuẩn bị ảnh</h3><p>Sử dụng ảnh đã ẩn danh. Chọn riêng ảnh trái và phải, mỗi ảnh không quá 20 MB.</p></div><div class="help-step"><h3>2. Rà soát cả hai bên</h3><p>Dùng đường viền để quan sát; giữ Space để xem ảnh gốc. Chuyển bên bằng phím mũi tên.</p></div><div class="help-step"><h3>3. Kiểm tra thước đo</h3><p>Khi thiếu hiệu chuẩn, số đo chỉ có pixel. Không suy ra mm từ kích thước ảnh.</p></div><div class="help-step"><h3>4. Lưu rà soát</h3><p>Ctrl+S hoặc Ctrl+Enter lưu rà soát. Sau khi lưu thành công, hệ thống chuyển sang ca tiếp theo.</p></div><p class="muted small">Hỗ trợ phân đoạn siêu âm buồng trứng</p></div></section><section class="panel"><div class="panel-head"><h2>Phím tắt workstation</h2></div><div class="table-wrap"><table class="shortcut-table"><tbody>${shortcuts.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${v}</td></tr>`).join("")}</tbody></table></div></section></div>`;
+      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Bắt đầu một ca khám</h2></div><div class="panel-body"><div class="help-step"><h3>1. Chuẩn bị ảnh</h3><p>Sử dụng ảnh đã ẩn danh. Chọn riêng ảnh trái và phải, mỗi ảnh không quá 20 MB.</p></div><div class="help-step"><h3>2. Rà soát cả hai bên</h3><p>Dùng đường viền để quan sát; giữ Space để xem ảnh gốc. Chuyển bên bằng phím mũi tên.</p></div><div class="help-step"><h3>3. Kiểm tra thước đo</h3><p>Khi thiếu hiệu chuẩn, số đo chỉ có pixel. Không suy ra mm từ kích thước ảnh.</p></div><div class="help-step"><h3>4. Lưu rà soát</h3><p>Ctrl+S hoặc Ctrl+Enter lưu rà soát. Phím N / P để sang ca sau / ca trước.</p></div><p class="muted small">Hỗ trợ phân đoạn siêu âm buồng trứng</p></div></section><section class="panel"><div class="panel-head"><h2>Phím tắt workstation</h2></div><div class="table-wrap"><table class="shortcut-table"><tbody>${shortcuts.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${v}</td></tr>`).join("")}</tbody></table></div></section></div>`;
     if (state.capabilities?.case_workflow !== true) {
       const workflowStep = root.querySelectorAll(".help-step")[3];
       if (workflowStep) {
         workflowStep.querySelector("h3").textContent =
           "4. Lưu rà soát tham khảo";
         workflowStep.querySelector("p").textContent =
-          "Ctrl+S hoặc Ctrl+Enter lưu rà soát và chuyển ca tiếp theo. Quy trình ký duyệt hai cấp chưa khả dụng.";
+          "Ctrl+S hoặc Ctrl+Enter lưu rà soát. Phím N / P để sang ca sau / ca trước. Quy trình ký duyệt hai cấp chưa khả dụng.";
       }
       const saveShortcut = [...root.querySelectorAll(".shortcut-table tr")].find(
         (row) => row.querySelector("kbd")?.textContent === "Ctrl + S / Ctrl + Enter",
       );
       if (saveShortcut)
         saveShortcut.cells[1].textContent =
-          "Lưu rà soát và chuyển ca tiếp theo; ký sơ bộ chưa khả dụng.";
+          "Lưu rà soát; phím N / P để sang ca sau / trước; ký sơ bộ chưa khả dụng.";
     }
     $("[data-action=start-tour]").onclick = startTour;
     $("[data-action=feedback]").onclick = () =>

@@ -59,3 +59,14 @@ test("viewer.js does not bind lock-case handler or 'Khám xong' modal", () => {
     "'Khám xong' modal must not be present"
   );
 });
+
+test("saving a review never navigates to another patient's case", () => {
+  const code = fs.readFileSync(viewerPath, "utf8");
+  const start = code.indexOf("const continueAfterReview");
+  const body = code.slice(start, code.indexOf("};", start));
+  assert.ok(start > 0);
+  assert.doesNotMatch(body, /ova:next-case/);
+  const help = fs.readFileSync(path.join(rootDir, "frontend/app/personal.js"), "utf8");
+  assert.doesNotMatch(help, /chuyển (sang )?ca tiếp theo/);
+});
+
