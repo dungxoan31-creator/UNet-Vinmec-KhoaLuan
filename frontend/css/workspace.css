@@ -709,6 +709,9 @@ textarea[aria-invalid="true"] {
   font-size: 13px;
   margin-bottom: 20px;
 }
+.banner[hidden] {
+  display: none;
+}
 .banner p {
   margin: 4px 0;
 }

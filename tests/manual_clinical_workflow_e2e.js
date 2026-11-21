@@ -122,6 +122,7 @@ async function main() {
         document.querySelector('#sideLabel')?.textContent.startsWith('Buồng trứng');
     }, null, { timeout: 30000 });
     const opened = await caseState(page);
+    assert.equal(await page.locator('#caseReadOnlyNotice').isVisible(), false, 'Editable viewer must not claim read-only');
     assert.ok(opened.images.every(anh => anh.predictionId === null && anh.manual && anh.aiMaskPixels === 0),
       'Manual review must not show or fabricate an AI result: ' + JSON.stringify(opened));
     const studyId = opened.studyId;
@@ -258,6 +259,7 @@ async function main() {
       { timeout: 30000, message: 'reviewed case reopened' });
     assert.equal(await page.locator('[data-tool="brush"]').isDisabled(), true);
     assert.equal(await page.locator('[data-action="save-review"]').isDisabled(), true);
+    assert.equal(await page.locator('#caseReadOnlyNotice').isVisible(), true);
     assert.equal((await caseState(page)).revision, completion.review_revision);
     evidence.steps.push('reviewed-case-read-only');
 
