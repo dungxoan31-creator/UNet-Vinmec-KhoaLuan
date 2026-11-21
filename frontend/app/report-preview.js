@@ -703,6 +703,8 @@ export const VINMEC_TEXT_FIELDS = [
   "douglas", "c1", "c2", "follow"
 ];
 
+export const VINMEC_PRINT_ONLY_FIELDS = ["orderName", "clinicalDiagnosis", "technique", "r_doppler", "douglas"];
+
 export const VINMEC_LABELS = {
   hospitalName: "Tên bệnh viện / Cơ sở",
   departmentName: "Địa chỉ bệnh viện",
@@ -980,28 +982,6 @@ function attachVinmecEditor(container, initialData, onPrint) {
         lbl.classList.toggle("noimg", !(cur[`${side}_raw`] || cur[`${side}_mask`]));
       }
     });
-    wireUploads();
-  };
-
-  const wireUploads = () => {
-    container.querySelectorAll(".vinmec-up").forEach((inp) => {
-      inp.onchange = () => {
-        const tep = inp.files && inp.files[0];
-        if (!tep) return;
-        if (!tep.type.startsWith("image/")) {
-          toast("Vui lòng chọn tệp hình ảnh.", true);
-          return;
-        }
-        const side = inp.getAttribute("data-upload-side");
-        const kind = inp.getAttribute("data-upload-kind");
-        const reader = new FileReader();
-        reader.onload = () => {
-          cur[`${side}_${kind}`] = reader.result;
-          updateFields();
-        };
-        reader.readAsDataURL(tep);
-      };
-    });
   };
 
   const modal = container.querySelector("#vinmecModal");
@@ -1009,7 +989,7 @@ function attachVinmecEditor(container, initialData, onPrint) {
 
   const openModal = () => {
     if (!modal || !modalBody) return;
-    modalBody.innerHTML = VINMEC_TEXT_FIELDS.map((key) => {
+    modalBody.innerHTML = VINMEC_PRINT_ONLY_FIELDS.map((key) => {
       const isWide = VINMEC_WIDE_FIELDS.includes(key);
       const nhan = VINMEC_LABELS[key] || key;
       const val = esc(cur[key] || "");
@@ -1023,7 +1003,7 @@ function attachVinmecEditor(container, initialData, onPrint) {
   };
 
   const applyModal = () => {
-    VINMEC_TEXT_FIELDS.forEach((key) => {
+    VINMEC_PRINT_ONLY_FIELDS.forEach((key) => {
       const input = container.querySelector(`#in_vm_${key}`);
       if (input) cur[key] = input.value;
     });
@@ -1047,8 +1027,6 @@ function attachVinmecEditor(container, initialData, onPrint) {
     };
   });
 
-  wireUploads();
-
   return {
     openModal,
     getData: () => cur,
@@ -1070,7 +1048,7 @@ export async function hienThiBaoCao(root, id) {
       </div>
       <div class="report-workspace-actions">
         ${button("← Quay lại hệ thống", "back-to-viewer", "quiet")}
-        ${button("Chỉnh sửa nội dung", "edit-vinmec", "secondary", "edit")}
+        ${button("Bổ sung khi in · không lưu vào hồ sơ", "edit-vinmec", "secondary", "edit")}
         <span class="report-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</span>
         ${button("In / Lưu PDF", "print", "primary", "file")}
       </div>
@@ -1195,7 +1173,7 @@ export async function hienThiBaoCao(root, id) {
       </div>
       <div class="vinmec-modal" id="vinmecModal">
         <div class="vinmec-mc">
-          <div class="vinmec-mh"><span>Chỉnh sửa nội dung phiếu</span><button type="button" class="btn small" data-action="close-vinmec-modal">Đóng</button></div>
+          <div class="vinmec-mh"><span>Bổ sung khi in · không lưu vào hồ sơ</span><button type="button" class="btn small" data-action="close-vinmec-modal">Đóng</button></div>
           <div class="vinmec-mb" id="vinmecModalBody"></div>
           <div class="vinmec-mf"><button type="button" class="btn" data-action="close-vinmec-modal">Hủy</button><button type="button" class="btn primary" data-action="apply-vinmec-modal">Cập nhật</button></div>
         </div>

@@ -687,3 +687,13 @@ test('Vinmec report header embeds hospital address into span#vm_departmentName',
   const defaultMarkup = renderVinmecReportMarkup(defaultData);
   assert.match(defaultMarkup, /<span id="vm_departmentName">Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội\.<\/span>/);
 });
+
+test('print editor only exposes fields that have no saved server source', async () => {
+  const { VINMEC_PRINT_ONLY_FIELDS } = await import('../frontend/app/report-preview.js');
+  for (const locked of ['patientName','patientId','patientDob','patientGender','rpid','r_size','r_lesion',
+    'r_measure','l_size','l_note','c1','c2','follow','signDate','doctorTitle','doctorName','completedDate'])
+    assert.ok(!VINMEC_PRINT_ONLY_FIELDS?.includes(locked), locked);
+  assert.doesNotMatch(content, /vinmec-up|readAsDataURL/);
+  assert.match(content, /Bổ sung khi in · không lưu vào hồ sơ/);
+});
+
