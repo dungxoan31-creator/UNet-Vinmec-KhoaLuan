@@ -3013,13 +3013,14 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (!savedCase || state.busy) return;
       modal(
         "Hoàn tất ca khám",
-        `<p>Lưu kết quả hai bên và chuyển ca sang Đã khám. Sau khi hoàn tất, chỉ quản trị viên mở lại được.</p><div class="actions"><button class="btn" type="button" value="cancel" onclick="$('#modal').close()">Quay lại</button><button class="btn primary" type="submit">Hoàn tất ca</button></div>`,
+        `<p>Lưu kết quả hai bên và chuyển ca sang Đã khám. Sau khi hoàn tất, chỉ quản trị viên mở lại được.</p><div class="actions"><button class="btn" type="button" value="cancel">Quay lại</button><button class="btn primary" type="submit">Hoàn tất ca</button></div>`,
         async (e, d) => {
           d.close();
           const saveStatus = $('#assessmentSaveStatus');
           saveStatus.dataset.saving = 'true'; saveStatus.dataset.error = '';
           saveStatus.textContent = 'Đang lưu';
-          const savePromise = saveReviewAndAcknowledge(lease, c);
+          // Save and complete in one server transaction; the changeExamStatus call below is only a fallback.
+          const savePromise = saveReviewAndAcknowledge(lease, c, { completeExam: c.exam_status === "IN_PROGRESS" });
           root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
           let outcome;
           try {
