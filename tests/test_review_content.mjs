@@ -67,3 +67,22 @@ test('new or changed clinician diagnosis fields are sent as active-learning over
   anh.orads = '';
   assert.deepEqual(clinicianDiagnosisOverrides(anh), { orads: null });
 });
+
+test('sign-off draft uses only saved physician findings and drops unconfirmed AI text', async () => {
+  const { draftSignoffConclusion } = await import('../frontend/app/review-content.js');
+  const saved = (laterality, review) => ({ laterality, review: { review_id: 'r-' + laterality, ...review } });
+  const draft = draftSignoffConclusion([
+    saved('L', { orads: 'O-RADS 2', morphology_description: 'Nang đơn thuần 25 mm. Gợi ý hình thái AI (RUO, chưa xác nhận): u bì.' }),
+    saved('R', { morphology_description: 'Buồng trứng bình thường.' }),
+  ]);
+  assert.equal(draft, 'Buồng trứng trái: Nang đơn thuần 25 mm. Phân loại O-RADS 2 (bác sĩ chọn).\nBuồng trứng phải: Buồng trứng bình thường.');
+  assert.doesNotMatch(draft, /u bì|AI/);
+  // Unsaved, draft-only, excluded or empty reviews contribute nothing; nothing is invented.
+  assert.equal(draftSignoffConclusion([
+    { laterality: 'L', orads: 'O-RADS 4', morphologyDesc: 'chưa lưu' },
+    saved('R', { orads: 'O-RADS 3', review_status: 'DRAFT' }),
+    saved('L', { orads: 'O-RADS 5', disposition: 'EXCLUDED' }),
+    saved('R', { morphology_description: 'Gợi ý hình thái AI (RUO, chưa xác nhận): nang.' }),
+  ]), '');
+  assert.equal(draftSignoffConclusion(undefined), '');
+});

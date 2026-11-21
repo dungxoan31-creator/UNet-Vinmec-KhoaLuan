@@ -172,8 +172,7 @@ async function runComprehensiveTests() {
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="start-exam"]').click();
-      await page.locator('#modal [data-action="add-patient"]').click();
+      await page.locator('[data-action="add-patient"]').click();
       await page.locator('#modal [name="display_name"]').waitFor();
       await page.locator('#modal form').waitFor();
       await page.locator('#modal [name="display_name"]').fill('Bệnh nhân toàn diện');
@@ -183,7 +182,7 @@ async function runComprehensiveTests() {
       await page.locator('#modal [name="national_id"]').fill('001234567890');
       await page.locator('#modal button[type="submit"]').click();
     }
-    await page.locator("#startSegmentationBtn").waitFor({ timeout: 8000 });
+    await page.locator("#intakeHint").waitFor({ timeout: 8000 });
 
     // 3.1 Verify date autofill today
     const studyDateVal = await page.locator('[name=study-date]').inputValue();
@@ -202,6 +201,7 @@ async function runComprehensiveTests() {
     await page.locator('[data-file=L]').setInputFiles(synthLeft);
     await page.locator('#stage-L').filter({ hasText: 'Ảnh sẵn sàng' }).waitFor({ timeout: 8000 });
 
+    await page.locator('[name=study-date]').fill('');
     await page.locator('[data-file=R]').setInputFiles(synthRight);
     await page.locator('#stage-R').filter({ hasText: 'Ảnh sẵn sàng' }).waitFor({ timeout: 8000 });
 
@@ -211,30 +211,25 @@ async function runComprehensiveTests() {
     await swapBtn.click();
     await page.locator('#files-L [data-confirm-file]').waitFor({ state: "visible" });
     await page.locator('#files-R [data-confirm-file]').waitFor({ state: "visible" });
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true,
-      "Changing sides must require renewed laterality confirmation");
+    assert.match(await page.locator('#intakeHint').textContent(), /chưa xác nhận/i);
     console.log("  [PASS] Side swap locks processing pending explicit confirmation");
 
     // 3.5 Test Study Date Required Gate
-    await page.locator('[name=study-date]').fill('');
-    await page.locator('[name=study-date]').dispatchEvent('input');
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true, "Button must be disabled when date is empty");
-
-    await page.locator('[name=study-date]').fill('2026-10-25T14:30');
-    await page.locator('[name=study-date]').dispatchEvent('input');
     await page.locator('#files-L [data-confirm-file]').check();
     await page.locator('#files-R [data-confirm-file]').check();
-    assert.equal(await page.locator('#startSegmentationBtn').isEnabled(), true, "Button must be enabled when bilateral images and date are ready");
+    await page.locator('#intakeHint').getByText(/ngày giờ khám hợp lệ/i).waitFor();
 
     // 3.6 Trigger AI Segmentation & Caliper Extraction
     console.log("  [Action] Triggering AI bilateral segmentation...");
     const firstInferenceResponsePromise = page.waitForResponse((phanHoi) =>
       phanHoi.request().method() === "POST" && new URL(phanHoi.url()).pathname.startsWith("/api/predict/"),
     );
-    await page.locator('#startSegmentationBtn').click();
+    await page.locator('[name=study-date]').fill('2026-10-25T14:30');
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {
+      await page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i).waitFor();
+      await page.locator('#notes').waitFor();
       await waitForAppState(page, snapshot => !snapshot.busy, { message: "AI readiness gate response settled" });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import("/static/app/state.js");
@@ -242,18 +237,13 @@ async function runComprehensiveTests() {
           route: state.route,
           busy: state.busy,
           predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
-          error: document.querySelector('#intakeError [role="alert"]')?.innerText || "",
           viewerVisible: Boolean(document.querySelector("#viewport")),
         };
       });
-      assert.equal(blockedUi.route, "intake");
+      assert.equal(blockedUi.route, "viewer");
       assert.equal(blockedUi.busy, false);
-      assert.equal(blockedUi.viewerVisible, false);
+      assert.equal(blockedUi.viewerVisible, true);
       assert.equal(blockedUi.predictionIds.some(Boolean), false);
-      assert.match(blockedUi.error, ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(firstInferenceResponse.headers()['x-model-unavailability-reason'])
-        ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
-        : /Phân tích AI tạm thời không khả dụng/i);
-      assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
       assert.deepEqual(pageErrors, [], `Page errors encountered:\n${pageErrors.join("\n")}`);
       const evidence = {
         status: "BLOCKED",

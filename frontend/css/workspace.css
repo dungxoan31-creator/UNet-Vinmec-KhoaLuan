@@ -2777,6 +2777,7 @@ body.viewer-mode > .statusbar .model-status {
 .intake-file-list { display: grid; gap: 8px; max-height: 420px; overflow: auto; margin-top: 10px; }
 .intake-file-item { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .intake-file-item > img { display: block; width: 84px; height: 72px; object-fit: contain; background: #101820; border-radius: 4px; }
+.intake-search-result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .intake-file-details { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .intake-file-details > strong { font-size: 13px; }
 .intake-file-details > small { line-height: 1.4; }

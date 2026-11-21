@@ -50,33 +50,27 @@ async function main() {
 
         await page.locator('a[href="#intake"]').first().click();
         await page.locator('#page [data-select="0"]').click();
-        const startButton = page.locator('#startSegmentationBtn');
-        await startButton.waitFor();
-        assert.equal(await startButton.isDisabled(), true, 'Segmentation starts disabled before images and date');
+        const intakeHint = page.locator('#intakeHint');
+        await intakeHint.waitFor();
+        assert.match(await intakeHint.textContent(), /chọn ít nhất/i);
 
         await page.locator('[data-file="L"]').setInputFiles(leftImage);
         await page.locator('#stage-L').getByText('Ảnh sẵn sàng').waitFor();
-        assert.equal(await startButton.isDisabled(), true, 'One image is not enough to start');
+        assert.deepEqual(blockedApiWrites, [], 'One image without a contralateral status cannot start intake');
 
+        await page.locator('[name="study-date"]').fill('');
         await page.locator('[data-file="R"]').setInputFiles(rightImage);
         await page.locator('#stage-R').getByText('Ảnh sẵn sàng').waitFor();
-        await page.locator('[name="study-date"]').fill('');
-        await page.locator('[name="study-date"]').dispatchEvent('input');
-        assert.equal(await startButton.isDisabled(), true, 'A study date is still required');
+        await intakeHint.getByText(/ngày giờ khám hợp lệ/i).waitFor();
 
-        await page.locator('[name="study-date"]').fill('2026-10-01T08:30');
-        await page.locator('[name="study-date"]').dispatchEvent('input');
         const confirmations = page.locator('[data-confirm-file]');
         assert.equal(await confirmations.count(), 2);
         for (const checkbox of await confirmations.all()) {
             await checkbox.uncheck();
         }
-        assert.equal(await startButton.isDisabled(), true, 'Unconfirmed image sides must keep segmentation disabled');
-        for (const checkbox of await confirmations.all()) {
-            await checkbox.check();
-        }
-        await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
-        assert.deepEqual(blockedApiWrites, [], 'Selecting local files does not issue any clinical API write');
+        await page.locator('[name="study-date"]').fill('2026-10-01T08:30');
+        assert.match(await intakeHint.textContent(), /chưa xác nhận/i);
+        assert.deepEqual(blockedApiWrites, [], 'Unconfirmed image sides must prevent clinical API writes');
 
         await page.locator('#accountMenu').click();
         await page.locator('[data-action="logout"]').click();

@@ -140,7 +140,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     }
     const recordUiEvent = (...args) => { theoDoiSuKienGiaoDien(...args); };
     if (!c.images.length) {
-      if (!readonly && hasCaseWriteAccess(c) && c.exam_status === "IN_PROGRESS" && !isReportFinal(c))
+      if (!readonly && hasCaseWriteAccess(c) && !isReportFinal(c) &&
+          (c.exam_status === "IN_PROGRESS" || (c.exam_status === "WAITING" && c.assignee_id === state.user?.id)))
         return renderExamIntake(root, c);
       return renderCaseDetail(root, c.study_id);
     }
@@ -741,8 +742,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     syncCaseActions();
     const addImageButton = $("[data-action=add-viewer-image]");
     addImageButton.title = "Tải ảnh khác";
-    const canAddImage = () => state.case === c && canEditCanvas() &&
-      c.images.filter(image => !c.images.some(other => other.replaces_image_id === image.image_id)).length < 2;
+    const canAddImage = () => state.case === c && canEditCanvas();
     let closeAddImageDialog;
     const updateImagePicker = () => {
       const picker = $("#viewerImageSelect");
@@ -1316,21 +1316,35 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       host.innerHTML = html;
       if (wasOpen && host.querySelector("details")) host.querySelector("details").open = true;
     };
-    // Auto-draft: fills only numbers the server measured; never a diagnosis, and never doctor-edited or saved text.
-    const autoFillMorphology = () => {
-      const m = anh?.measurements;
+    const autoFillMorphology = (m, d1, d2, area) => {
       const morphology = $("#morphology");
-      if (!morphology || !anh || !m || m._pending || !(m.total_area_px > 0)) return;
-      if (!canEditCanvas() || state.busy || selecting || anh.morphologyEdited || anh.review?.review_id) return;
+      if (!morphology || !anh || !m || m._pending) return;
+      if (!canEditCanvas() || state.busy || selecting || anh.morphologyEdited || anh.review) return;
       if (morphology.value.trim() && morphology.value !== anh.autoMorphologyDesc) return;
       const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
       const regions = anh.mask ? components(anh.mask).length : 0;
-      const n = (value, digits) => Number(value).toFixed(digits);
-      const text = (m.calibrated && m.max_diameter_mm != null
-        ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
-        : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
-        (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
-      morphology.value = anh.morphologyDesc = anh.autoMorphologyDesc = text;
+      const calibrated = m.calibrated === true;
+      const unit = calibrated ? "mm" : "px";
+      const dimensions = [["D1", d1], ["D2", d2]]
+        .filter(([, value]) => Number.isFinite(value) && value > 0)
+        .map(([label, value]) => `${label} ${value.toFixed(calibrated ? 1 : 0)} ${unit}`);
+      if (Number.isFinite(area) && area > 0)
+        dimensions.push(`diện tích ${area.toFixed(calibrated ? 1 : 0)} ${calibrated ? "cm²" : "px²"}`);
+      const suggestion = anh.prediction?.auto_assessment;
+      const morphologyHint = suggestion?.label !== "normal_ovary" &&
+        anh.prediction?.ai_diagnosis?.suggested_label !== "normal_ovary" ? suggestion?.suggested_morphology_desc : null;
+      const lines = [];
+      const source = anh.manualCalipers?.length ? "caliper bác sĩ" : anh.manualReview ? "từ mask bác sĩ" : "AI";
+      if (dimensions.length) lines.push(`Số đo ${source}${side}: ${dimensions.join(" · ")}${calibrated ? "" : " · chưa hiệu chuẩn"}.`);
+      if (regions > 1) lines.push(`Mask có ${regions} vùng.`);
+      if (!anh.manualReview && typeof morphologyHint === "string" && morphologyHint.trim())
+        lines.push(`Gợi ý hình thái AI (RUO, chưa xác nhận): ${morphologyHint}.`);
+      const text = lines.join(" ");
+      if (morphology.value !== text) {
+        morphology.value = anh.morphologyDesc = anh.autoMorphologyDesc = text;
+        // CustomEvent: a plain Event drops `detail`, which would mark the auto-draft as a doctor edit.
+        morphology.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: { system: true } }));
+      }
     };
     const updateAssessmentSummary = () => {
       const list = $("#assessmentSummaryList");
@@ -1341,6 +1355,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const size = measured ? [$("#d1").textContent, $("#d2").textContent].filter((v) => v && v !== "—").join(" × ") : "";
       const rows = [
         ["Vị trí", `${anh.laterality === "L" ? "Buồng trứng trái" : anh.laterality === "R" ? "Buồng trứng phải" : "Chưa xác định bên"} · ảnh ${index + 1}/${c.images.length}`],
+        ["Tuổi lúc khám", Number.isInteger(c.patient_age) ? `${c.patient_age} tuổi` : ""],
         ["Kích thước", size ? size + (anh.measurements?.calibrated === true ? "" : " (chưa hiệu chuẩn)") : ""],
         ["Phân đoạn", anh.mask?.some(Boolean) ? "Có vùng tổn thương" : "Chưa có vùng phân đoạn"],
         ["Số nang", count && count !== "—" ? count : ""],
@@ -1445,7 +1460,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       updateAccessibleImageSummary(m);
       updateViewerWarnings();
       renderOvaryVolume();
-      autoFillMorphology();
+      autoFillMorphology(m, d1Num, d2Num, areaNum);
       updateAssessmentSummary();
     };
     const calibratedCaliperMm = (item, nhan) => {
@@ -2792,7 +2807,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           if (!e.detail?.system) anh.morphologyEdited = true;
         } else anh[id] = e.target.value;
         changed({
-          refreshMeasurements: id !== "notes",
+          refreshMeasurements: id !== "notes" && id !== "morphology" && !e.detail?.system,
           system: Boolean(e.detail?.system),
         });
       };
@@ -2884,6 +2899,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       b.disabled = readonly;
       b.onclick = () => {
         if (state.busy || !canEditCanvas() || selecting || !anh) return;
+        anh.morphologyEdited = true;
         anh.morphologyDesc = [anh.morphologyDesc, b.dataset.chip]
           .filter(Boolean)
           .join("; ")
@@ -3003,7 +3019,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           const saveStatus = $('#assessmentSaveStatus');
           saveStatus.dataset.saving = 'true'; saveStatus.dataset.error = '';
           saveStatus.textContent = 'Đang lưu';
-          const savePromise = saveReviewAndAcknowledge(lease, c);
+          // Save and complete in one server transaction; the separate call below is only a fallback.
+          const savePromise = saveReviewAndAcknowledge(lease, c, { completeExam: c.exam_status === "IN_PROGRESS" });
           root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
           let outcome;
           try {
@@ -3016,7 +3033,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             saveStatus.dataset.saving = 'false';
             root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
           }
-          if (outcome?.status === "saved" && outcome.clean && hasCaseWriteAccess(c) && c.exam_status === "IN_PROGRESS") {
+          if (outcome?.status === "saved" && outcome.clean && c.exam_status === "COMPLETED") {
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } else if (outcome?.status === "saved" && outcome.clean && hasCaseWriteAccess(c) && c.exam_status === "IN_PROGRESS") {
             try {
               const headers = lease?.editable ? {
                 "X-Case-Lease-Token": lease.leaseToken(),

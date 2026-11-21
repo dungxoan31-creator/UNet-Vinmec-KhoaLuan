@@ -894,10 +894,13 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             page.locator("#caseStatus").select_option("OPEN")
             waiting_cards = page.locator(".worklist-grid-card")
             expect(waiting_cards).to_have_count(10)
-            with page.expect_response(lambda response: response.url.endswith("/exam-status")) as transition:
-                waiting_cards.filter(has_text="Bắt đầu khám").first.get_by_role("button", name="Bắt đầu khám").click()
-            assert transition.value.ok
-            assert transition.value.json()["exam_status"] == "IN_PROGRESS"
+            select_images = waiting_cards.get_by_role("link", name="Chọn ảnh khám").first
+            target = select_images.get_attribute("href")
+            assert target and target.startswith("#viewer/")
+            await_start_count = sum(count for url, count in api_calls.items() if url.endswith("/exam-status"))
+            select_images.click()
+            assert page.evaluate("location.hash") == target
+            assert sum(count for url, count in api_calls.items() if url.endswith("/exam-status")) == await_start_count
             page.locator("#caseStatus").select_option("OPEN")
             expect(waiting_cards).to_have_count(10)
             # The same real UI/API must show a personal empty state for an unassigned doctor.

@@ -2,9 +2,10 @@
 export function organizeAssessment(root) {
   const panel = root.querySelector('#clinicalPanel');
   if (!panel) return;
+  // Routine flow: summary, morphology, O-RADS, notes. Rarely used tools live in the collapsed "Tùy chọn".
   const groups = [
     ['lesionFeatures', '', ['#iotaMorphology', '#oradsScore', '#oradsHelp', '#notes']],
-    ['doctorConclusion', 'Chi tiết & đánh giá nâng cao', ['.clinical-morphology-chips', '#morphology', '#folliclePanel', '#imageClassification']],
+    ['doctorConclusion', 'Tùy chọn', ['.clinical-morphology-chips', '#morphology', '.clinical-mask-menu', '#folliclePanel', '#ovaryVolumePanel', '#manualReviewMode', '#excludeReviewImage', '#reviewExclusionReasonField']],
     ['aiAnalysis', '', ['#segmentationDependencyWarning', '#reviewContentWarning']],
   ];
   for (const heading of panel.querySelectorAll(':scope > h3')) heading.remove();
@@ -23,7 +24,7 @@ export function organizeAssessment(root) {
         group.append(nhan);
         element.setAttribute('role', 'group'); element.setAttribute('aria-label', 'Đặc điểm tổn thương');
       }
-      group.append(element.closest('label.field') || (selector === '#imageClassification' ? element.closest('details') : element));
+      group.append(element.closest('label') || element);
     }
     panel.append(group);
   }
@@ -44,8 +45,6 @@ export function organizeAssessment(root) {
   if (save) {
     save.classList.remove('quiet'); save.classList.add('primary');
     const row = document.createElement('div'); row.className = 'clinical-footer-row';
-    const menu = panel.querySelector('.clinical-mask-menu');
-    if (menu) row.append(menu);
     row.append(save);
     panel.querySelector('#aiAnalysis').append(row, panel.querySelector('#saveReviewHint') || '');
   }

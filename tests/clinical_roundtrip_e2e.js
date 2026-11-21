@@ -144,22 +144,7 @@ async function main() {
     assert.equal((await started.json()).exam_status, 'IN_PROGRESS');
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled, null, { timeout: 30000 }).catch(async error => {
-      const intake = await page.evaluate(async () => ({
-        busy: (await import('/static/app/state.js')).state.busy,
-        user: (await import('/static/app/state.js')).state.user?.id,
-        hint: document.querySelector('#intakeHint')?.textContent,
-        buttonDisabled: document.querySelector('#startSegmentationBtn')?.disabled,
-        date: document.querySelector('[name=study-date]')?.value,
-        files: [...document.querySelectorAll('.intake-file-item')].map(row => ({
-          name: row.querySelector('strong')?.textContent,
-          confirmed: row.querySelector('[data-confirm-file]')?.checked,
-          hint: row.querySelector('.form-error, .muted')?.textContent,
-        })),
-        proposals: document.querySelector('#metadataProposals')?.innerText,
-      }));
-      throw new Error(`Intake did not become ready: ${JSON.stringify(intake)}; ${error.message}`);
-    });
+    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled, null, { timeout: 30000 });
     const committedPredictions = [];
     let notifyFirstPredictionCommit;
     const firstPredictionCommitted = new Promise(resolve => { notifyFirstPredictionCommit = resolve; });
@@ -202,6 +187,8 @@ async function main() {
     const firstPredictionOutcome = await firstPredictionCommitted;
     if (firstPredictionOutcome?.status === 503 && firstPredictionOutcome.reason) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
+      await page.waitForURL('**/#viewer/' + committed.study_id);
+      await page.locator('#notes').waitFor();
       const blockedEvidence = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
         return {
@@ -724,7 +711,7 @@ async function main() {
     });
     await page.evaluate(studyId => { location.hash = '#viewer/' + studyId; }, id);
     await page.waitForFunction(({ expected }) =>
-      document.querySelector('#notes')?.value === expected.leftNotes &&
+      document.querySelector('#notes')?.value === expected.rightNotes &&
       document.querySelector('#leaseLostNotice')?.hidden === true,
     { expected: draftBeforeNavigation }, { timeout: 15000 });
     const recoveredDraftAfterNavigation = await page.evaluate(async () => {
@@ -774,7 +761,7 @@ async function main() {
       'dirty clinical drafts must require explicit confirmation before a browser reload');
     await page.waitForFunction(expectedNotes =>
       document.querySelector('#notes')?.value === expectedNotes,
-    draftBeforeNavigation.leftNotes, { timeout: 15000 });
+    draftBeforeNavigation.rightNotes, { timeout: 15000 });
     const recoveredDraftAfterReload = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
       const left = state.case?.images?.find(anh => anh.laterality === 'L');
@@ -839,9 +826,9 @@ async function main() {
       logoutResponseError = error.message;
       return null;
     });
-    await page.locator('details.viewer-more-actions > summary').click();
-    await page.locator('details.viewer-more-actions [data-action=logout]').waitFor({ state: 'visible', timeout: 5000 });
-    await page.locator('details.viewer-more-actions [data-action=logout]').click();
+    await page.evaluate(() => { location.hash = '#cases'; });
+    await page.locator('#accountMenu').click();
+    await page.locator('#modal [data-action=logout]').click();
     const logoutAck = await logoutResponse;
     assert.ok(logoutAck, `The logout dialog did not call the API: ${logoutResponseError}`);
     assert.equal(logoutAck.status(), 200, await logoutAck.text());
@@ -871,7 +858,7 @@ async function main() {
         location.hash === '#viewer/' + studyId &&
         document.querySelector('#notes')?.value === notes &&
         document.querySelector('#leaseLostNotice')?.hidden === true,
-      { studyId: id, notes: draftBeforeNavigation.leftNotes }, { timeout: 15000 });
+      { studyId: id, notes: draftBeforeNavigation.rightNotes }, { timeout: 15000 });
     } catch (error) {
       const recoveryDebug = await page.evaluate(async studyId => {
         const { state, draftKey } = await import('/static/app/state.js');
@@ -928,6 +915,7 @@ async function main() {
 
     // A reopened case must be reviewed again on both sides before resubmission;
     // persisted drafts do not carry forward the previous viewer's seen state.
+    await page.locator('[data-action=side-L]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));

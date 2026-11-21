@@ -24,6 +24,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from backend.core.study_domains import ExamStatus
 from backend.db.database import (
     ActiveLearningQueueModel,
     AuditLogModel,
@@ -37,10 +38,10 @@ from backend.db.database import (
     UserModel,
 )
 from backend.schemas.schemas import BatchReviewRequest, DoctorReviewRequest
-from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
+from backend.services.case_lease_service import thu_hoi_moi_quyen_giu_ca_benh, yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
 from backend.services.image_service import decode_ultrasound_image, lay_hieu_chuan_anh
-from backend.services.review_validation import validate_review_mask
+from backend.services.review_validation import validate_exam_completion, validate_review_mask
 from backend.services.source_measurements import measure_source_mask
 from backend.services.user_roles import co_vai_tro
 
@@ -489,6 +490,8 @@ def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
     }
     if request.review_status != "COMPLETED":
         canonical["review_status"] = request.review_status
+    if request.complete_exam:  # only when set, so pre-existing request hashes stay valid
+        canonical["complete_exam"] = True
     raw = json.dumps(canonical, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -589,6 +592,8 @@ def luu_lo_danh_gia(
     if not co_vai_tro(user, "DOCTOR"):
         raise HTTPException(status_code=403, detail="Chỉ bác sĩ (DOCTOR) mới có quyền lưu rà soát.")
 
+    if request.complete_exam and request.review_status != "COMPLETED":
+        raise HTTPException(status_code=422, detail="Chỉ hoàn tất ca khi lưu rà soát hoàn chỉnh, không phải bản nháp.")
     current_hash = tinh_ma_bam_yeu_cau(request)
     req_id_str = str(request.request_id)
 
@@ -942,6 +947,33 @@ def luu_lo_danh_gia(
             "reviews": review_summaries,
             "message": "Đã lưu rà soát nghiên cứu thành công.",
         }
+        if request.complete_exam:
+            # Same checks and audit as POST /exam-status "complete", inside this transaction;
+            # one revision covers both writes so clients keep the expected+1 acknowledgement.
+            db.flush()
+            db.refresh(study)
+            if study.exam_status != ExamStatus.IN_PROGRESS:
+                raise HTTPException(status_code=409, detail="Ca khám phải đang khám.")
+            validate_exam_completion(study)
+            study.exam_status = ExamStatus.COMPLETED
+            thu_hoi_moi_quyen_giu_ca_benh(db, study.id)
+            db.add(
+                AuditLogModel(
+                    entity_name="study",
+                    entity_id=study.id,
+                    action_type="EXAM_COMPLETED",
+                    actor_id=user.id,
+                    details={
+                        "from_status": ExamStatus.IN_PROGRESS,
+                        "to_status": ExamStatus.COMPLETED,
+                        "facility_id": study.facility_id,
+                        "review_revision": new_revision,
+                        "review_batch_request_id": req_id_str,
+                    },
+                    timestamp=now_utc,
+                )
+            )
+            response_data["exam_status"] = ExamStatus.COMPLETED
 
         batch_record = ReviewBatchModel(
             id=str(uuid.uuid4()),

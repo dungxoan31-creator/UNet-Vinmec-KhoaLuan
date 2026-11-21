@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { chromium } = require('playwright-core');
 
@@ -93,7 +93,7 @@ exports.dropFirstCommittedIntakeResponse = async function (page) {
   return attempts;
 };
 
-exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
+exports.startIsolatedBrowser = async function ({ syntheticFixtureDir, shadowFixture } = {}) {
   const root = path.resolve(__dirname, '../..');
   const runtime = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ova-safety-e2e-')));
   const listener = net.createServer();
@@ -105,10 +105,16 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
   const python = process.env.PYTHON || defaultPython;
   const readyFile = path.join(runtime, 'server-ready.json');
   const instanceToken = randomBytes(32).toString('hex');
+  const shadowManifest = shadowFixture ? path.join(runtime, 'shadow-allowlist.json') : null;
+  if (shadowManifest) fs.writeFileSync(shadowManifest, JSON.stringify({
+    purpose: 'INTERNAL_FOLLICLE_SHADOW',
+    allowed_upload_sha256: [createHash('sha256').update(fs.readFileSync(shadowFixture)).digest('hex')],
+  }));
   const child = spawn(python, ['tests/serve_isolated_app.py'], { cwd: root,
     env: { ...process.env, APP_DATA_DIR: runtime, APP_DB_PATH: path.join(runtime, 'safety.sqlite3'),
       APP_E2E_READY_FILE: readyFile,
       APP_E2E_INSTANCE_TOKEN: instanceToken,
+      ...(shadowFixture !== undefined ? { APP_FOLLICLE_SHADOW_MANIFEST: shadowManifest || '' } : {}),
       APP_SYNTHETIC_DEMO_MODE: syntheticFixtureDir ? 'true' : 'false',
       APP_SYNTHETIC_DEMO_FIXTURE_DIR: syntheticFixtureDir || '',
       APP_CORS_ORIGINS: '', DATABASE_URL: '',
@@ -121,8 +127,16 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
       HOST: '127.0.0.1', PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   // Startup diagnostics intentionally omit environment/credentials and database contents.
   let output = '';
+  const shadowEvents = [];
+  let stderrPending = '';
   child.stdout.on('data', data => { output = (output + data).slice(-2000); });
   child.stderr.on('data', data => {
+    stderrPending += data.toString();
+    const lines = stderrPending.split(/\r?\n/);
+    stderrPending = lines.pop();
+    for (const line of lines) {
+      if (line.startsWith('follicle_shadow outcome=')) shadowEvents.push({ ms: Date.now(), message: line });
+    }
     process.stderr.write(data);
     output = (output + data).slice(-2000);
   });
@@ -130,6 +144,7 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
   let browser;
   try {
     let ready = false;
+    let serverPid;
     for (let i = 0; i < 360; i++) {
       if (child.exitCode !== null) throw Error('Isolated server exited: ' + output);
       if (fs.existsSync(readyFile)) {
@@ -140,7 +155,13 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
             + JSON.stringify({ marker: { ...marker, instance_token: '<redacted>' },
               expected: { host: '127.0.0.1', port, runtime, instance_token: '<spawned-process-token>' } }));
         }
-        try { if ((await fetch(base + '/api/health/live')).ok) { ready = true; break; } } catch {}
+        try {
+          if ((await fetch(base + '/api/health/live')).ok) {
+            ready = true;
+            serverPid = marker.pid;
+            break;
+          }
+        } catch {}
       }
       await new Promise(resolve => setTimeout(resolve, 250));
     }
@@ -161,6 +182,8 @@ exports.startIsolatedBrowser = async function ({ syntheticFixtureDir } = {}) {
       base,
       jwtSecret,
       runtime,
+      processId: serverPid,
+      shadowEvents,
       close: async () => {
         const cleanupErrors = [];
         try { await browser.close(); } catch (error) { cleanupErrors.push(error); }

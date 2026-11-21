@@ -55,14 +55,11 @@ test("patient form requires demographics and retains an existing protected CCCD"
     await page.locator("[data-visit-no]").getByText(registered.visit_no).waitFor();
     await page.locator('[data-action="change-patient"]').click();
 
-    const back = page.locator('#page [data-action="back-to-intake-choice"]');
-    await back.click();
-    await page.locator('#modal [data-action="add-patient"]').click();
+    await addPatient.click();
     await fillDemographics();
     await page.locator('#modal button[type="submit"]').click();
     await page.locator("[data-patient-error]").getByText(/hồ sơ có thể trùng/i).waitFor();
-    await page.locator('#modal [data-action="back-to-intake-choice"]').click();
-    await page.locator('#modal [data-action="existing-patient"]').click();
+    await page.locator('#modal [aria-label="Đóng"]').click();
     for (const term of [values.display_name, registered.patient_code, values.national_id]) {
       const searched = page.waitForResponse(res => new URL(res.url()).pathname === "/api/patient-directory/search" &&
         res.request().postDataJSON().search_text === term);
@@ -73,29 +70,13 @@ test("patient form requires demographics and retains an existing protected CCCD"
     }
     const cases = () => page.evaluate(async () =>
       (await (await fetch("/api/cases")).json()).map(study => study.study_id || study.id));
-    await page.getByRole("button", { name: "Chọn hồ sơ" }).click();
-    assert.equal(await page.locator("#modal input").count(), 0);
     assert.deepEqual(await cases(), [registered.study_id]);
-    await page.locator('#modal [data-action="continue-exam"]').click();
+    await page.locator('[data-select="0"]').click();
     await page.locator("[data-visit-no]").getByText(registered.visit_no).waitFor();
     await page.locator('[data-action="change-patient"]').click();
     const patientRow = page.locator(".intake-patient-list tr").filter({ hasText: values.display_name });
-    await patientRow.locator('[data-create-visit]').click();
-    await page.getByRole("heading", { name: "Tạo ca khám mới" }).waitFor();
     assert.deepEqual(await cases(), [registered.study_id]);
-    await page.locator("#modal").getByRole("button", { name: "Quay lại", exact: true }).click();
-    assert.deepEqual(await cases(), [registered.study_id]);
-    await patientRow.locator('[data-create-visit]').click();
-    const createdCase = page.waitForResponse(res => new URL(res.url()).pathname === "/api/cases" &&
-      res.request().method() === "POST");
-    await page.getByRole("button", { name: "Xác nhận tạo ca khám" }).click();
-    const next = await (await createdCase).json();
-    assert.equal(next.patient_directory_id, registered.id);
-    assert.notEqual(next.study_id, registered.study_id);
-    assert.notEqual(next.visit_no, registered.visit_no);
-    await page.locator("[data-visit-no]").getByText(next.visit_no).waitFor();
-    assert.deepEqual(new Set(await cases()), new Set([registered.study_id, next.study_id]));
-    await page.locator('[data-action="change-patient"]').click();
+    assert.equal(await patientRow.locator('[data-create-visit]').count(), 0);
 
     await page.locator("[data-edit-patient]").click();
     await page.locator("[data-edit-demographics]").click();

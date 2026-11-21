@@ -92,13 +92,12 @@ test("isHelpShortcut detects ? key and rejects editable inputs", () => {
   assert.equal(isHelpShortcut({ key: "?", target: editable }), false);
 });
 
-test("getOradsShortcutValue assigns O-RADS 1 through 5, rejecting editable targets", () => {
-  assert.equal(getOradsShortcutValue({ key: "1" }), "O-RADS 1");
-  assert.equal(getOradsShortcutValue({ key: "2" }), "O-RADS 2");
-  assert.equal(getOradsShortcutValue({ key: "3" }), "O-RADS 3");
-  assert.equal(getOradsShortcutValue({ key: "4" }), "O-RADS 4");
-  assert.equal(getOradsShortcutValue({ key: "5" }), "O-RADS 5");
-  assert.equal(getOradsShortcutValue({ key: "2", altKey: true }), "O-RADS 2");
+test("getOradsShortcutValue needs Alt so bare 1/2/3 stay layer keys, rejecting editable targets", () => {
+  for (const key of ["1", "2", "3", "4", "5"]) {
+    assert.equal(getOradsShortcutValue({ key }), null, `bare ${key} must not change O-RADS`);
+    assert.equal(getOradsShortcutValue({ key, altKey: true }), `O-RADS ${key}`);
+  }
+  assert.equal(getOradsShortcutValue({ key: "2", altKey: true, ctrlKey: true }), null);
   assert.equal(getOradsShortcutValue({ key: "0", altKey: true }), "O-RADS 0");
 
   assert.equal(getOradsShortcutValue({ key: "9" }), null);

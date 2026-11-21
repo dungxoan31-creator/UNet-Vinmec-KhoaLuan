@@ -1111,3 +1111,104 @@ def test_mask_agreement_reports_dice_and_changed_pixels():
     clinician[0:4, 0:3] = 1  # 12 px, all inside the AI proposal
     assert _do_dong_thuan_mat_na(ai, clinician) == {"dice": 0.75, "changed_pixels": 8}
     assert _do_dong_thuan_mat_na(np.zeros((4, 4)), np.zeros((4, 4))) == {"dice": 1.0, "changed_pixels": 0}
+
+
+def _manual_payload(case, **extra):
+    return {
+        "study_id": case["study_id"],
+        "expected_revision": 0,
+        "request_id": str(uuid.uuid4()),
+        "reviews": [
+            {
+                "image_id": case[key],
+                "prediction_id": None,
+                "doctor_action": "MODIFIED",
+                "verified_mask_rle": case["ai_mask"],
+                "clinical_notes": "Rà soát thủ công",
+            }
+            for key in ("img_l_id", "img_r_id")
+        ],
+        **extra,
+    }
+
+
+def _set_exam_status(study_id, value):
+    from backend.db import database
+
+    with database.SessionLocal() as db:
+        db.get(database.StudyModel, study_id).exam_status = value
+        db.commit()
+
+
+def test_complete_exam_saves_review_and_completes_in_one_revision(auth_tokens, bilateral_case, active_case_lease):
+    from backend.app.main import app
+    from backend.db import database
+
+    client = TestClient(app)
+    _set_exam_status(bilateral_case["study_id"], "IN_PROGRESS")
+    payload = _manual_payload(bilateral_case, complete_exam=True)
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert response.status_code == 200, response.text
+    assert response.json()["review_revision"] == 1
+    assert response.json()["exam_status"] == "COMPLETED"
+    assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).json() == response.json()
+    with database.SessionLocal() as db:
+        study = db.get(database.StudyModel, payload["study_id"])
+        assert (study.exam_status, study.report_status, study.review_revision) == ("COMPLETED", "REVIEWED", 1)
+        actions = [
+            row.action_type
+            for row in db.query(database.AuditLogModel).filter_by(entity_id=payload["study_id"]).all()
+        ]
+        assert actions.count("EXAM_COMPLETED") == 1
+        assert db.query(database.CaseLeaseModel).filter_by(study_id=payload["study_id"]).count() == 0
+
+
+@pytest.mark.parametrize("exam_status", ["WAITING", "COMPLETED"])
+def test_complete_exam_rolls_back_review_when_exam_not_in_progress(
+    auth_tokens, bilateral_case, active_case_lease, exam_status
+):
+    from backend.app.main import app
+    from backend.db import database
+
+    client = TestClient(app)
+    payload = _manual_payload(bilateral_case, complete_exam=True)
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    _set_exam_status(bilateral_case["study_id"], exam_status)
+    response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert response.status_code == 409, response.text
+    with database.SessionLocal() as db:
+        study = db.get(database.StudyModel, payload["study_id"])
+        assert (study.report_status, study.review_revision) == ("ANALYZED", 0)
+        assert db.query(database.ReviewModel).filter(
+            database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]])
+        ).count() == 0
+
+
+def test_complete_exam_rejects_draft(auth_tokens, bilateral_case, active_case_lease):
+    from backend.app.main import app
+
+    client = TestClient(app)
+    payload = _manual_payload(bilateral_case, complete_exam=True, review_status="DRAFT")
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    assert client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"]).status_code == 422
+
+
+def test_atomic_completion_then_sign_off_binds_to_returned_revision(auth_tokens, bilateral_case, active_case_lease):
+    from backend.app.main import app
+
+    client = TestClient(app)
+    _set_exam_status(bilateral_case["study_id"], "IN_PROGRESS")
+    payload = _manual_payload(bilateral_case, complete_exam=True)
+    payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
+    saved = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
+    assert saved.status_code == 200, saved.text
+    url = f"/api/cases/{payload['study_id']}/sign-off"
+    body = {"conclusion": "Kết luận bác sĩ.", "final_status": "SIGNED_PRELIM"}
+    assert client.post(url, json={**body, "expected_revision": 0}, headers=auth_tokens["doctor"]).status_code == 409
+    signed = client.post(
+        url, json={**body, "expected_revision": saved.json()["review_revision"]}, headers=auth_tokens["doctor"]
+    )
+    assert signed.status_code == 200, signed.text
+    assert signed.json()["status"] == "SIGNED_PRELIM"
+    assert signed.json()["review_revision"] == saved.json()["review_revision"] + 1

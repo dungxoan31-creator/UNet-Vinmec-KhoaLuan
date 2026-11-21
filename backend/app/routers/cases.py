@@ -34,7 +34,6 @@ from backend.core.study_domains import (
     REPORT_REVIEWED_STATUSES,
     ExamStatus,
     LegacyCaseStatus,
-    has_completed_review,
 )
 from backend.db.database import (
     THU_MUC_CO_SO_VINMEC,
@@ -57,6 +56,7 @@ from backend.db.database import (
     UserModel,
     VisitNumberCapacityExceeded,
     lay_db,
+    name_contains,
 )
 from backend.schemas.schemas import (
     AssessmentSuggestionRequest,
@@ -128,6 +128,7 @@ from backend.services.review_service import (
     prepare_legacy_active_learning_cleanup,
     remove_legacy_active_learning_samples,
 )
+from backend.services.review_validation import validate_exam_completion as _validate_exam_completion
 from backend.services.user_roles import co_vai_tro
 
 router = APIRouter(tags=["Clinical Cases"])
@@ -512,29 +513,6 @@ _EXAM_TRANSITIONS = {
     "complete": (ExamStatus.IN_PROGRESS, ExamStatus.COMPLETED, "EXAM_COMPLETED", "Ca khám phải đang khám."),
     "reopen": (ExamStatus.COMPLETED, ExamStatus.IN_PROGRESS, "EXAM_REOPENED", "Ca khám phải đã khám."),
 }
-
-
-def _validate_exam_completion(study: StudyModel) -> None:
-    superseded = {image.replaces_image_id for image in study.images if image.replaces_image_id}
-    images = [image for image in study.images if image.id not in superseded]
-    missing = []
-    if not images:
-        missing.append("tải ít nhất một ảnh siêu âm")
-    elif len(images) > 2:
-        missing.append("giữ tối đa hai ảnh siêu âm trong ca")
-    if study.ovary_side == "BOTH" and not {"L", "R"}.issubset(image.laterality for image in images):
-        missing.append("bổ sung ảnh cho đủ hai bên trái và phải")
-    for index, image in enumerate(images, 1):
-        side = {"L": "bên trái", "R": "bên phải"}.get(image.laterality, f"số {index}")
-        if image.quality_status in {"NEEDS_REUPLOAD", "REJECTED"}:
-            missing.append(f"tải lại ảnh {side}")
-        review = max(image.reviews, key=lambda row: (row.created_at is not None, row.created_at, row.id), default=None)
-        if review is None or not has_completed_review(review.doctor_id, review.hitl_feedback):
-            missing.append(f"lưu rà soát hoàn chỉnh cho ảnh {side}")
-    if images and not missing and study.report_status not in REPORT_REVIEWED_STATUSES:
-        missing.append("lưu xác nhận rà soát toàn bộ ca khám")
-    if missing:
-        raise HTTPException(status_code=422, detail="Cần " + " · ".join(missing) + ".")
 
 
 @router.post("/api/cases/{study_id}/exam-status", response_model=ExamTransitionResponse)
@@ -1175,7 +1153,7 @@ def _filtered_cases_query(
         if search_value:
             search_fmt = f"%{search_value}%"
             search_conditions = [
-                PatientDirectoryModel.display_name.ilike(search_fmt),
+                name_contains(db, PatientDirectoryModel.display_name, search_value),
                 StudyModel.visit_no.ilike(search_fmt),
                 StudyModel.clinical_indication.ilike(search_fmt),
             ]
@@ -2412,23 +2390,17 @@ def _extract_report_data_for_study(study: StudyModel, current_user: UserModel, d
 
     doctor_name, doctor_title = _format_doctor_title_and_name(current_user)
 
-    patient_name = (
-        study.directory_patient.display_name
-        if study.directory_patient
-        else (study.patient.name if study.patient else "Chưa ghi nhận")
-    )
-    patient_gender = (
-        study.directory_patient.gender
-        if study.directory_patient
-        else (study.patient.gender if study.patient else "Chưa ghi nhận")
-    )
+    # Pseudonymized `patients` rows carry no identity (no name/gender/dob columns); only the
+    # facility directory does, so cases without a directory record report "Chưa ghi nhận".
+    patient_name = study.directory_patient.display_name if study.directory_patient else "Chưa ghi nhận"
+    patient_gender = study.directory_patient.gender if study.directory_patient else "Chưa ghi nhận"
     patient_dob = (
         (
             study.directory_patient.birth_date
             or (str(study.directory_patient.birth_year) if study.directory_patient.birth_year else None)
         )
         if study.directory_patient
-        else (study.patient.dob if study.patient else "Chưa ghi nhận")
+        else "Chưa ghi nhận"
     )
 
     return {
@@ -2610,9 +2582,10 @@ def sign_off_case(
         raise HTTPException(status_code=409, detail="Ca khám đang được cập nhật. Vui lòng tải lại.") from exc
     approving_preliminary = study.report_status == "SIGNED_PRELIM" and payload.final_status == "APPROVED"
     require_case_edit_access(db, current_user, study, allow_finalized=approving_preliminary, allow_completed=True)
-    if payload.expected_revision is not None and study.review_revision != payload.expected_revision:
+    if (study.review_revision or 0) != payload.expected_revision:
         raise HTTPException(status_code=409, detail="Phiên bản ca khám đã thay đổi. Vui lòng tải lại.")
-    if payload.final_status == "SIGNED_PRELIM" and study.report_status != "REVIEWED":
+    # Any signature (preliminary or direct approval) needs a saved, complete physician review.
+    if not approving_preliminary and study.report_status != "REVIEWED":
         raise HTTPException(status_code=409, detail="Lưu rà soát đầy đủ trước khi ký sơ bộ.")
     image_measurements = None
     if approving_preliminary:

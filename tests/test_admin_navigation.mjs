@@ -5,16 +5,16 @@ import { icon } from '../frontend/app/ui.js';
 
 test('every admin destination has a unique icon, distinct from overview and preferences', () => {
   const paths = [...renderAdminNavigation(null).matchAll(/<path d="([^"]+)"/g)].map(match => match[1]);
-  assert.equal(paths.length, 6);
+  assert.equal(paths.length, 7);
   const reserved = [icon('grid'), icon('settings')].map(svg => svg.match(/<path d="([^"]+)"/)[1]);
-  assert.equal(new Set([...paths, ...reserved]).size, 8, 'navigation icons must not repeat');
+  assert.equal(new Set([...paths, ...reserved]).size, 9, 'navigation icons must not repeat');
 });
 
 test('sidebar has one link per existing admin destination and one current page', () => {
   const html = renderAdminNavigation('departments');
   const links = [...html.matchAll(/<a href="#admin\/([^"]+)" title="([^"]+)"[^>]*>.*?<span>([^<]+)<\/span><\/a>/g)];
   assert.deepEqual(links.map(([, key]) => key), [
-    'reports', 'users', 'facilities', 'departments', 'cases', 'audit',
+    'reports', 'users', 'facilities', 'departments', 'models', 'cases', 'audit',
   ]);
   for (const [, key, title, label] of links) {
     assert.equal(title, adminSections[key], key);
@@ -25,7 +25,8 @@ test('sidebar has one link per existing admin destination and one current page',
   assert.doesNotMatch(html, /<details|<summary|nav-group/);
   assert.match(html, /Thông tin ca/);
   assert.match(html, /Nhật ký hoạt động/);
-  assert.doesNotMatch(html, /href="#admin\/models"|Mô hình AI/);
+  assert.match(html, /href="#admin\/models"/);
+  assert.match(html, /Mô hình AI/);
 });
 
 test('default and invalid administration sections select reports; other pages select none', () => {
@@ -36,7 +37,7 @@ test('default and invalid administration sections select reports; other pages se
 });
 
 test('every sidebar destination can be selected directly', () => {
-  for (const section of Object.keys(adminSections).filter(key => key !== 'models')) {
+  for (const section of Object.keys(adminSections)) {
     assert.match(renderAdminNavigation(section), new RegExp(`href="#admin/${section}"[^>]*aria-current="page"`));
   }
 });

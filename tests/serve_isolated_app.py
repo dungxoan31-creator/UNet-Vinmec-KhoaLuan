@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -118,6 +119,12 @@ with database.SessionLocal() as db:
     db.commit()
 if __name__ == "__main__":
     import uvicorn
+
+    if os.environ.get("APP_FOLLICLE_SHADOW_MANIFEST"):
+        shadow_logger = logging.getLogger("backend.services.follicle_shadow")
+        shadow_logger.setLevel(logging.INFO)
+        shadow_logger.addHandler(logging.StreamHandler())
+        shadow_logger.propagate = False
 
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8027"))

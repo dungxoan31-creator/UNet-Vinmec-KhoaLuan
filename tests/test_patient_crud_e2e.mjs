@@ -15,8 +15,7 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(await first.locator("[data-select]").count(), 0, "a new facility has an empty directory");
     assert.equal(await first.locator("[name=pid]").count(), 0, "intake does not ask for or generate a patient ID");
 
-    await first.locator('[data-action="start-intake"]').click();
-    await first.locator('#modal [data-action="new-patient"]').click();
+    await first.locator('[data-action="add-patient"]').click();
     await first.locator('#modal [name="display_name"]').waitFor();
     assert.equal(await first.locator('#modal [name="birth_date"]').evaluate(input => input.required), true);
     assert.equal(await first.locator('#modal [name="patient_code"]').count(), 0);

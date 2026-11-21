@@ -1296,3 +1296,53 @@ def test_case_detail_carries_persisted_report_demographics(patient_directory_env
     year_detail = env["client"].get("/api/cases/synthetic-year-study", headers=headers).json()
     assert year_detail["patient_birth_date"] == "1985"
     assert year_detail["patient_gender"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "term",
+    ["đặng thị ánh", "ĐẶNG", "dang thi anh", "Dang Thi", "ánh", "anh", "  dang  "],
+)
+def test_directory_search_ignores_vietnamese_case_and_accents(patient_directory_env, term):
+    client = patient_directory_env["client"]
+    headers_a = {"Authorization": f"Bearer {patient_directory_env['token_a']}"}
+    for index, name in enumerate(("Đặng Thị Ánh", "Nguyễn Văn Bình"), 1):
+        created = client.post(
+            "/api/patient-directory",
+            headers=headers_a,
+            json=_patient_payload({"display_name": name, "national_id": f"{index:012d}", "phone": f"09100000{index:02d}"}),
+        )
+        assert created.status_code == 201, created.text
+
+    for found in (
+        client.post("/api/patient-directory/search", headers=headers_a, json={"search_text": term}),
+        client.get("/api/patient-directory", headers=headers_a, params={"search": term}),
+        client.get("/api/patient-directory", headers=headers_a, params={"display_name": term}),
+    ):
+        assert found.status_code == 200, found.text
+        assert [item["display_name"] for item in found.json()["items"]] == ["Đặng Thị Ánh"]
+
+
+def test_directory_search_folding_keeps_literal_wildcards_escaped(patient_directory_env):
+    client = patient_directory_env["client"]
+    headers_a = {"Authorization": f"Bearer {patient_directory_env['token_a']}"}
+    assert client.post(
+        "/api/patient-directory", headers=headers_a, json=_patient_payload({"display_name": "Trần Thu"})
+    ).status_code == 201
+    found = client.post("/api/patient-directory/search", headers=headers_a, json={"search_text": "tr%u"})
+    assert found.json()["items"] == []
+
+
+def test_worklist_search_ignores_vietnamese_case_and_accents(patient_directory_env):
+    env = patient_directory_env
+    headers = {"Authorization": f"Bearer {env['token_a']}"}
+    for index, name in enumerate(("Đặng Thị Ánh", "Nguyễn Văn Bình"), 1):
+        created = env["client"].post(
+            "/api/patient-directory?start_exam=true",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json=_patient_payload({"display_name": name, "national_id": f"{index:012d}", "phone": f"09200000{index:02d}"}),
+        )
+        assert created.status_code == 201, created.text
+    for term in ("dang thi anh", "ĐẶNG", "ánh"):
+        found = env["client"].get("/api/workspace/cases", headers=headers, params={"search": term})
+        assert found.status_code == 200, found.text
+        assert [item.get("patient_name") or item.get("display_name") for item in found.json()] == ["Đặng Thị Ánh"], found.json()

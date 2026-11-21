@@ -4,7 +4,7 @@ import { request } from "./api.js";
 import { encode } from "./coordinates.js";
 import { $, esc, modal, toast } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
-import { matchesSubmittedReview, isCompleteReviewAck, hasUnresolvedReviewWarning, clinicianDiagnosisOverrides } from "./review-content.js";
+import { matchesSubmittedReview, isCompleteReviewAck, hasUnresolvedReviewWarning, clinicianDiagnosisOverrides, draftSignoffConclusion } from "./review-content.js";
 import { dinhDangBen } from "./laterality-hint.js";
 const blocked = (reason, message) => {
   toast(message, true);
@@ -27,7 +27,7 @@ export function savedReviewMessage(danhSachAnh) {
   return `Đã lưu rà soát cho ${entries.length} ảnh${sideLabel ? ` ${sideLabel}` : ""}.`;
 }
 
-export async function saveResearchReview({ draft = false } = {}) {
+export async function saveResearchReview({ draft = false, completeExam = false } = {}) {
   const c = state.case,
     identity = state.user?.id,
     sessionVersion = state.sessionVersion,
@@ -147,6 +147,7 @@ export async function saveResearchReview({ draft = false } = {}) {
     const clinicalSnapshot = JSON.stringify({
       study_id: c.study_id,
       review_status: draft ? "DRAFT" : "COMPLETED",
+      complete_exam: completeExam && !draft,
       expected_revision: expectedRevision,
       reviews: reviewBodies.map((b) => ({
         image_id: b.image_id,
@@ -206,6 +207,7 @@ export async function saveResearchReview({ draft = false } = {}) {
     const batchPayload = {
       study_id: c.study_id,
       review_status: draft ? "DRAFT" : "COMPLETED",
+      ...(completeExam && !draft ? { complete_exam: true } : {}),
       expected_revision: expectedRevision,
       request_id: requestId,
       reviews: reviewBodies,
@@ -233,6 +235,7 @@ export async function saveResearchReview({ draft = false } = {}) {
 
     // Update revision and review record immediately upon successful batch commit
     c.review_revision = result.review_revision;
+    if (result.exam_status) c.exam_status = result.exam_status;
     for (const { image: anh, body } of snapshots) {
       const rev = result.reviews.find((r) => r.image_id === anh.image_id);
       anh.review = {
@@ -294,6 +297,7 @@ export async function saveResearchReview({ draft = false } = {}) {
           snapshots.every(({ image: anh }) => persistedImages.get(anh.image_id)?.review?.doctor_id === tenDangNhap)
         ) {
             c.review_revision = fresh.review_revision;
+            if (fresh.exam_status) c.exam_status = fresh.exam_status;
             for (const { image: anh } of snapshots) {
               anh.review = persistedImages.get(anh.image_id).review;
             }
@@ -358,6 +362,7 @@ export function openSignoff() {
   if (!Number.isInteger(expectedRevision)) return toast("Tải lại ca để xác nhận phiên bản trước khi ký.", true);
   const sameSession = () =>
     state.user?.id === identity && state.sessionVersion === sessionVersion && state.case === c;
+  const conclusionDraft = draftSignoffConclusion(c.images).slice(0, 2000);
   const d = modal(
     "Ký sơ bộ ca khám",
     `<p>Kiểm tra ghi chú của ${c.images.length} ảnh đã lưu trước khi chuyển duyệt.</p>
@@ -366,7 +371,8 @@ export function openSignoff() {
       <p>${image.manualReview || !image.prediction?.prediction_id ? "Mask vẽ tay" : "Rà soát phân đoạn AI"}</p>
       <p>${esc(image.notes || "Không có ghi chú")}</p>
     </div></section>`).join("")}</div>
-    <label class="field">Kết luận chuyên môn<textarea name="conclusion" required maxlength="2000"></textarea></label>
+    <label class="field">Kết luận chuyên môn<textarea name="conclusion" required maxlength="2000">${esc(conclusionDraft)}</textarea></label>
+    ${conclusionDraft ? '<p class="small muted">Bản nháp tạo từ rà soát bác sĩ đã lưu (hình thái, O-RADS đã chọn). Kiểm tra và chỉnh sửa trước khi ký.</p>' : ""}
     <label class="field">Đề nghị theo dõi hoặc xử trí<textarea name="recommendations" maxlength="1000"></textarea></label>
     <p class="form-error" id="signError" role="alert"></p>
     <div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,

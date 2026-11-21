@@ -388,6 +388,8 @@ export function saveDraft() {
           notes: i.notes || "",
           morphology: i.morphology || "",
           morphologyDesc: i.morphologyDesc || "",
+          morphologyEdited: i.morphologyEdited === true,
+          autoMorphologyDesc: i.autoMorphologyDesc ?? null,
           orads: i.orads || "",
           manual_calipers: i.manualCalipers || [],
           manual_follicles: i.manualFollicles ?? null,
@@ -439,7 +441,7 @@ export function restoreDraft(c) {
       typeof saved.image_id !== "string" ||
       savedById.has(saved.image_id) ||
       !c.images.some((anh) => anh.image_id === saved.image_id) ||
-      ["notes", "morphology", "morphologyDesc", "orads"].some(
+      ["notes", "morphology", "morphologyDesc", "autoMorphologyDesc", "orads"].some(
         (field) => saved[field] != null && typeof saved[field] !== "string",
       ) || (saved.manual_calipers != null && !danhSachCaliperHopLeThuCong(saved.manual_calipers, c.images.find((anh) => anh.image_id === saved.image_id)))
       || (saved.manual_follicles != null && (!Array.isArray(saved.manual_follicles) || saved.manual_follicles.length > 128 ||
@@ -480,6 +482,8 @@ export function restoreDraft(c) {
     anh.notes = saved.notes ?? "";
     anh.morphology = saved.morphology ?? "";
     anh.morphologyDesc = saved.morphologyDesc || "";
+    anh.morphologyEdited = saved.morphologyEdited === true;
+    anh.autoMorphologyDesc = saved.autoMorphologyDesc ?? null;
     anh.orads = saved.orads || "";
     if (Array.isArray(saved.manual_calipers)) anh.manualCalipers = saved.manual_calipers;
     if (Array.isArray(saved.manual_follicles)) {

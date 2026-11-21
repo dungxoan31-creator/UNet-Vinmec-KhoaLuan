@@ -143,6 +143,8 @@ function caBenhTongHop() {
     // Doctors may only edit cases assigned to them (strict_medical_ai §4); the viewer enforces it.
     assignee_id: "e2e-doctor-user",
     status: "ANALYZED",
+    exam_status: "IN_PROGRESS",
+    report_status: "PENDING",
     version: 1,
     review_revision: banSuaDoiBanXemXetMayChu,
     images: ["L", "R"].map((laterality) => ({
@@ -509,33 +511,47 @@ async function test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(p
   console.log("PASS: AI suggestion apply fills only empty fields, never O-RADS, and shows O-RADS as reference");
 }
 
-async function test_measurement_description_button_fills_only_measured_numbers(page) {
-  // The measurement description fills only from server-measured numbers and never overwrites clinician text.
-  await page.waitForFunction(() => {
-    const right = window.__e2eState?.case?.images?.find((anh) => anh.laterality === "R");
-    return right?.measurements?.total_area_px > 0;
-  }, null, { timeout: 10000 });
-  await page.locator("#morphology").evaluate((element) => {
-    element.value = "";
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  // Clearing the field re-measures the mask; wait for the server numbers before pressing the button.
-  await page.waitForFunction(() => {
+async function test_measurement_description_auto_draft_fills_only_measured_numbers(page) {
+  // The description auto-drafts only from server-measured numbers and never overwrites clinician text.
+  const ready = () => page.waitForFunction(() => {
     const right = window.__e2eState?.case?.images?.find((anh) => anh.laterality === "R");
     return right?.measurements?.total_area_px > 0 && !right.measurements._pending;
   }, null, { timeout: 10000 });
-
-  await page.locator("#btnFillMeasurementDesc").click();
+  await ready();
+  assert.equal(await page.locator("#btnFillMeasurementDesc").count(), 0,
+    "btnFillMeasurementDesc button is removed from UI");
+  // Simulate a fresh, unreviewed image: auto-draft is skipped once a review is saved or the doctor edited the field.
+  const stashed = await page.evaluate(async () => {
+    const { currentViewer } = await import("/static/app/viewer.js");
+    const right = window.__e2eState.case.images.find((anh) => anh.laterality === "R");
+    const saved = { review: right.review, morphologyDesc: right.morphologyDesc };
+    right.review = null; right.morphologyDesc = ""; delete right.morphologyEdited; delete right.autoMorphologyDesc;
+    await currentViewer().select("L");
+    await currentViewer().select("R");
+    return saved;
+  });
+  await ready();
   await page.waitForFunction(() => document.querySelector("#morphology").value.startsWith("Số đo AI"));
   const filledDescription = await page.locator("#morphology").inputValue();
   assert.match(filledDescription,
     /^Số đo AI bên phải: D₁ [\d.]+ mm × D₂ [\d.]+ mm, diện tích [\d.]+ cm²(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$|^Số đo AI bên phải \(px\): D₁ \d+ × D₂ \d+ px, chưa hiệu chuẩn(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$/,
-    "filled description states only measured numbers");
-  assert.ok(filledDescription.length <= 100, "filled description fits the morphology field limit");
-  await page.locator("#btnFillMeasurementDesc").click();
-  assert.equal(await page.locator("#morphology").inputValue(), filledDescription,
-    "a non-empty description is never overwritten by the measurement template");
-  console.log("PASS: measurement description button fills from measured numbers and never overwrites clinician text");
+    "auto-drafted description states only measured numbers");
+  assert.ok(filledDescription.length <= 100, "auto-drafted description fits the morphology field limit");
+  await page.locator("#morphology").evaluate((element) => {
+    element.value = "Mô tả của bác sĩ";
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await ready();
+  assert.equal(await page.locator("#morphology").inputValue(), "Mô tả của bác sĩ",
+    "a doctor-edited description is never overwritten by the auto-draft");
+  await page.evaluate(async (saved) => {
+    const { currentViewer } = await import("/static/app/viewer.js");
+    const right = window.__e2eState.case.images.find((anh) => anh.laterality === "R");
+    Object.assign(right, saved);
+    await currentViewer().select("L");
+    await currentViewer().select("R");
+  }, stashed);
+  console.log("PASS: measurement description auto-drafts from measured numbers and never overwrites clinician text");
 }
 
 async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls) {
@@ -816,17 +832,22 @@ async function test_online_retry_updates_live_viewer_lease(page) {
     "The synthetic server records the acknowledged review revision");
   congChanBatchBanXemXet.enabled = false;
 
-  // A completed review moves the case to REVIEWED; existing rules then lock clinical writes such as calibration.
+  // A completed exam moves to COMPLETED / REVIEWED; existing rules then lock clinical writes such as calibration.
+  await page.evaluate(() => {
+    window.__e2eState.case.exam_status = "COMPLETED";
+    document.querySelector("#page")?.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
+  });
   const afterSuccess = await page.evaluate(() => {
     const button = document.querySelector('[data-action="calibrate"]');
     return {
-      status: window.__e2eState.case.status,
+      report_status: window.__e2eState.case.report_status,
+      exam_status: window.__e2eState.case.exam_status,
       calibrateDisabled: button.disabled,
       calibrateHidden: getComputedStyle(button).display === "none",
       readOnlyLayout: Boolean(document.querySelector(".viewer-readonly")),
     };
   });
-  assert.deepEqual(afterSuccess, { status: "REVIEWED", calibrateDisabled: true, calibrateHidden: true, readOnlyLayout: true },
+  assert.deepEqual(afterSuccess, { report_status: "REVIEWED", exam_status: "COMPLETED", calibrateDisabled: true, calibrateHidden: true, readOnlyLayout: true },
     "After a completed review the calibration control is locked and hidden");
   const addImageButton = page.locator('[data-action="add-viewer-image"]');
   assert.equal(await addImageButton.isVisible(), false, "Examined cases hide the upload button");
@@ -1120,7 +1141,7 @@ async function main() {
 
     await test_orads_quick_pick_is_empty_by_default_and_updates_existing_draft(page, calls);
     await test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_dirty_state(page, calls);
-    await test_measurement_description_button_fills_only_measured_numbers(page);
+    await test_measurement_description_auto_draft_fills_only_measured_numbers(page);
     await test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(page);
     await test_neutral_note_phrases_are_local_and_restore_caret(page, calls);
     console.log("PASS: bilateral review gate and fail-closed sign-off");
@@ -1204,9 +1225,9 @@ async function main() {
     await waitForPaint(page);
     const overlayPixel = await centerPixel();
     assert.notDeepEqual(overlayPixel.slice(0, 3), noOverlayPixel.slice(0, 3));
-    assert.equal(await page.locator("#uncertaintyToggle").isDisabled(), true,
-      "Uncertainty display stays unavailable when the case has no map");
-    console.log("PASS: raw/mask/overlay layers, Space peek, opacity and fail-closed uncertainty map");
+    assert.equal(await page.locator("#uncertaintyToggle").count(), 0,
+      "Uncertainty toggle is absent from the viewer");
+    console.log("PASS: raw/mask/overlay layers, Space peek, and opacity");
 
     const rangeValue = (selector) => page.locator(selector).evaluate((element) => element.value);
     await page.locator("#viewport").focus();
@@ -1552,6 +1573,7 @@ async function main() {
     await page.locator('[data-tool="reset"]').click();
     await page.locator('#modal button[value="confirm"]').click();
     assert.equal(await maskCount(), 4096, "Reset restores the original AI mask");
+    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
     await page.locator('.clinical-mask-menu > summary').click();
     await page.locator('[data-action="no-lesion"]').click();
     await page.locator('#modal button[value="confirm"]').click();
@@ -1821,6 +1843,7 @@ async function main() {
     assert.equal(calls.measurements.length > 0, true, "Viewer measurement calls were exercised");
     console.log("PASS: responsive viewports, report shortcut and no browser/runtime errors");
 
+    await page.evaluate((id) => { location.hash = `#report/${id}`; }, caseId);
     await page.locator("#accountMenu").click();
     await page.locator('[data-action="logout"]').click();
     await page.locator("#googleSignInMount").waitFor();

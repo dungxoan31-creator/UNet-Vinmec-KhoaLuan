@@ -98,11 +98,10 @@ export function getOradsShortcutValue(event) {
   )
     return null;
 
+  // Alt is required: bare 1/2/3 are the documented layer keys, and a stray digit must never
+  // silently change the physician's O-RADS choice.
   const key = String(event.key);
-  if (event.altKey && ["0", "1", "2", "3", "4", "5"].includes(key)) {
-    return `O-RADS ${key}`;
-  }
-  if (!event.ctrlKey && !event.metaKey && ["1", "2", "3", "4", "5"].includes(key)) {
+  if (event.altKey && !event.ctrlKey && !event.metaKey && ["0", "1", "2", "3", "4", "5"].includes(key)) {
     return `O-RADS ${key}`;
   }
   return null;

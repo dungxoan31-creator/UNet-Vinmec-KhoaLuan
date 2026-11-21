@@ -5,7 +5,7 @@ import { $, errorBox, button, toast, modal } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
 import { acquireLease } from "./leases.js";
 let pending = null;
-const MAX_INTAKE_IMAGE_BYTES = 24 * 1024 * 1024;
+export const MAX_INTAKE_IMAGE_BYTES = 24 * 1024 * 1024;
 
 export function thongBaoThatBaiSuyLuan(error) {
   if (["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason))
@@ -133,7 +133,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
     pending.lease?.handoff?.();
     pending = null;
     setBusy(false);
-    const targetHash = "#viewer/" + state.case.study_id;
+    const targetHash = "#viewer/" + encodeURIComponent(state.case.study_id);
     if (location.hash === targetHash) {
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     } else {
@@ -246,6 +246,10 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       });
     };
     let completedImages = 0;
+    // A quality problem on one image must not block AI for the other: hold it back, analyse
+    // the rest, then raise the first problem (same message and override flow as before).
+    let qualityError = null;
+    const heldBack = new Set();
     for (const side of uploadSides) for (const anh of pending.images.filter(item => item.laterality === side)) {
       check();
       if (anh.prediction) { completedImages++; continue; }
@@ -259,13 +263,19 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       if (!quality.is_acceptable || quality.warning_override_required) {
         const iqaPct = quality.iqa_score != null ? Math.round(quality.iqa_score * 100) : 0;
         const warning = quality.details?.find((item) => item.status === "WARN")?.desc;
-        throw Object.assign(
+        heldBack.add(anh);
+        stage(side, `Ảnh ${anh.intakeIndex + 1}/${imageEntries[side].length} cần xem lại chất lượng`);
+        qualityError ??= Object.assign(
           Error(
             `Ảnh buồng trứng ${side === "L" ? "trái" : "phải"} có vấn đề chất lượng (IQA: ${iqaPct}%): ${warning || quality.message || "Kiểm tra lại ảnh nguồn."}`,
           ),
           { qualityImage: quality.warning_override_required ? anh : null },
         );
       }
+    }
+    for (const side of uploadSides) for (const anh of pending.images.filter(item => item.laterality === side)) {
+      check();
+      if (anh.prediction || heldBack.has(anh)) continue;
       setStep(3);
       stage(side, `AI đang phân đoạn ảnh ${anh.intakeIndex + 1}/${imageEntries[side].length}…`);
       tracker.track(anh.image_id, "INFERENCE_START");
@@ -291,6 +301,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
           error_type: err.name,
           http_status: err.status,
         });
+        if (metadata.openManualWhenUnavailable && err.status === 503 &&
+            ["CHECKPOINT_UNAVAILABLE", "CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(err.modelUnavailabilityReason)) {
+          open();
+          toast("AI chưa sẵn sàng. Ảnh đã được lưu để bác sĩ tiếp tục rà soát thủ công.", true);
+          return;
+        }
         throw err;
       }
       check();
@@ -305,6 +321,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       completedImages++;
       stage(side, `Đã phân đoạn ${completedImages}/${imageCount} ảnh · số đo sẽ cập nhật trong workstation`);
     }
+    if (qualityError) throw qualityError;
     open();
   } catch (error) {
     const target = $("#intakeError");

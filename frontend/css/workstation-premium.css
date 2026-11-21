@@ -2587,6 +2587,8 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
   border-radius: 8px;
   margin-bottom: 12px;
 }
+/* Warnings only when there is an issue: hide the box when every banner is hidden. */
+#clinicalPanel .clinical-panel-notices:not(:has(> :not([hidden]))) { display: none; }
 #clinicalPanel .check-row {
   display: flex;
   align-items: center;
@@ -2680,24 +2682,10 @@ body.viewer-mode .viewer-tabpanel .field textarea:focus {
   padding: 8px 10px;
   margin-top: 6px;
 }
-#clinicalPanel #btnApplyAiDiagnosis {
-  width: 100%;
-  margin-top: 8px;
-  padding: 7px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  background: rgba(56, 189, 248, 0.08);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-#clinicalPanel #btnApplyAiDiagnosis:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: #38bdf8;
-  color: #ffffff;
-}
+#assessmentSummaryList { margin: 0; display: grid; gap: 4px; }
+#assessmentSummaryList > div { display: flex; justify-content: space-between; gap: 12px; }
+#assessmentSummaryList dt { color: #94a3b8; }
+#assessmentSummaryList dd { margin: 0; text-align: right; color: #e2e8f0; overflow-wrap: anywhere; }
 #clinicalPanel .banner {
   font-size: 12px;
   line-height: 1.45;
@@ -3081,7 +3069,6 @@ body.viewer-mode .toolrail .icon-btn:disabled:hover {
 .viewer-readonly [data-action="calibrate"],
 .viewer-readonly [data-action="rerun-ai-model"],
 .viewer-readonly #btnApplyAutoAssessment,
-.viewer-readonly #btnFillMeasurementDesc,
 .viewer-readonly .chip-add,
 .viewer-readonly .clinical-mask-note {
   display: none !important;

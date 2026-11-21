@@ -699,7 +699,7 @@ export const VINMEC_SVG_LOGO = `<svg class="vinmec-logo" version="1.1" viewBox="
 
 export const VINMEC_TEXT_FIELDS = [
   "hospitalName", "departmentName", "rpid", "reportTitle", "orderDate", "completedDate",
-  "patientName", "patientId", "patientDob", "patientGender", "orderName", "clinicalDiagnosis",
+  "patientName", "patientId", "patientDob", "patientAge", "patientGender", "orderName", "clinicalDiagnosis",
   "technique", "r_size", "r_lesion", "r_measure", "r_doppler", "l_size", "l_note",
   "douglas", "c1", "c2", "follow"
 ];
@@ -716,6 +716,7 @@ export const VINMEC_LABELS = {
   patientName: "Họ và tên người bệnh",
   patientId: "Mã người bệnh (PID)",
   patientDob: "Ngày sinh / Năm sinh",
+  patientAge: "Tuổi lúc khám",
   patientGender: "Giới tính",
   orderName: "Chỉ định chuyên môn",
   clinicalDiagnosis: "Chẩn đoán lâm sàng",
@@ -825,6 +826,7 @@ export function buildVinmecReportData(study, assets, orderedImages) {
     patientId: sourcedText(study?.patient_id),
     patientDob: sourcedText(/^\d{4}-\d{2}-\d{2}$/.test(study?.patient_birth_date || "")
       ? study.patient_birth_date.split("-").reverse().join("/") : study?.patient_birth_date, study?.patient_dob),
+    patientAge: Number.isInteger(study?.patient_age) ? `${study.patient_age} tuổi` : "",
     patientGender: sourcedText(study?.patient_gender === "unknown" ? null
       : ({ female: "Nữ", male: "Nam", other: "Khác" }[study?.patient_gender] ?? study?.patient_gender)),
     orderName: sourcedText(study?.order_name),
@@ -889,6 +891,7 @@ export function renderVinmecReportMarkup(data) {
       <div class="vinmec-kv vinmec-name"><i>Họ và tên</i><b id="vm_patientName">${esc(data.patientName)}</b></div>
       <div class="vinmec-kv"><i>Mã người bệnh</i><b id="vm_patientId">${esc(data.patientId)}</b></div>
       <div class="vinmec-kv"><i>Ngày sinh</i><b id="vm_patientDob">${esc(data.patientDob)}</b></div>
+      ${data.patientAge ? `<div class="vinmec-kv"><i>Tuổi lúc khám</i><b id="vm_patientAge">${esc(data.patientAge)}</b></div>` : ""}
       <div class="vinmec-kv"><i>Giới tính</i><b id="vm_patientGender">${esc(data.patientGender)}</b></div>
     </section>
 

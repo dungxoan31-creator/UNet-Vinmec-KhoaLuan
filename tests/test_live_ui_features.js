@@ -2,7 +2,7 @@
  * End-to-End Browser verification of newly implemented UI/UX features:
  * 1. Google sign-in through the isolated GIS verifier
  * 2. Cookie-based browser session without embedded credentials
- * 3. Manual AI activation button (#startSegmentationBtn) on #intake
+ * 3. Automatic analysis once intake inputs are ready
  * 4. Full segmentation, measurements, and viewer loading
  */
 
@@ -316,10 +316,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       await page.locator('#modal [name="national_id"]').fill('001234567890');
       await page.locator('#modal button[type="submit"]').click();
     }
-    await page.locator('#startSegmentationBtn').waitFor({ timeout: 5000 });
-
-    // Verify initial button state is disabled
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    const intakeHint = page.locator('#intakeHint');
+    await intakeHint.getByText(/chọn ít nhất/i).waitFor();
 
     const danhSachTep = require('./validation_files.cjs');
     assert.equal(danhSachTep.length, 2, 'Validation files must exist');
@@ -328,33 +326,24 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     await page.locator('[data-file=L]').setInputFiles(danhSachTep[0]);
     await page.waitForTimeout(400);
     assert.equal(await page.locator('#stage-R').textContent(), 'Chờ ảnh');
-    // Button still disabled because Right image is not yet chosen
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    await intakeHint.getByText(/tình trạng/i).waitFor();
 
-    // Upload Right image
-    await page.locator('[data-file=R]').setInputFiles(danhSachTep[1]);
-    await page.waitForTimeout(400);
-    // The confirmed study date is also required: verify when empty it is disabled
     await page.locator('[name=study-date]').fill('');
-    await page.locator('[name=study-date]').dispatchEvent('input');
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
-    await page.locator('[name=study-date]').fill('2026-10-21T09:00');
-    await page.locator('[name=study-date]').dispatchEvent('input');
-    assert.equal(await page.locator('#startSegmentationBtn').isEnabled(), true);
-    console.log('[Test Live UI] startSegmentationBtn enabled after date and bilateral images are set.');
+    await page.locator('[data-file=R]').setInputFiles(danhSachTep[1]);
+    await intakeHint.getByText(/ngày giờ khám hợp lệ/i).waitFor();
 
-    // Click the manual activation button
     const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
       { timeout: 90000 },
     );
-    await page.locator('#startSegmentationBtn').click();
-    console.log('[Test Live UI] Clicked startSegmentationBtn, waiting for bilateral inference...');
+    await page.locator('[name=study-date]').fill('2026-10-21T09:00');
 
     const firstInferenceResponse = await firstInferenceResponsePromise;
     const inferenceBody = await firstInferenceResponse.text();
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {
+      await page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i).waitFor();
+      await page.locator('#notes').waitFor();
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');

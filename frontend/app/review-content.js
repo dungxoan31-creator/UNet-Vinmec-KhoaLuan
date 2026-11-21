@@ -85,3 +85,23 @@ export function hasUnresolvedReviewWarning(anh) {
   return warnings.length > 0 && (warnings.some(text => text.includes("chỗ trống")) ||
     anh.consistencyAcknowledgement !== consistencyKey(anh));
 }
+
+// Editable sign-off draft built only from what the physician saved in the completed review:
+// their O-RADS choice and their morphology text, minus sentences still marked as unconfirmed AI
+// suggestions. Excluded images are left out. Returns "" when nothing confirmed exists.
+export function draftSignoffConclusion(images) {
+  const sideName = { L: "trái", R: "phải" };
+  return (images || []).flatMap(image => {
+    const review = image?.review;
+    if (!review?.review_id || review.disposition === "EXCLUDED" ||
+        (review.review_status || "COMPLETED") !== "COMPLETED") return [];
+    const morphology = String(review.morphology_description || "")
+      .split(/(?<=\.)\s+/u)
+      .filter(sentence => sentence.trim() && !/chưa xác nhận/iu.test(sentence))
+      .join(" ").trim();
+    const orads = String(review.orads || review.orads_score || "").trim();
+    if (!morphology && !orads) return [];
+    const side = sideName[image.laterality] ? `Buồng trứng ${sideName[image.laterality]}` : "Ảnh";
+    return [`${side}: ${[morphology, orads && `Phân loại ${orads} (bác sĩ chọn).`].filter(Boolean).join(" ")}`];
+  }).join("\n");
+}

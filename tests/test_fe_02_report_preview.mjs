@@ -78,6 +78,7 @@ test('Vinmec preview preserves clinical values supplied by the saved server reco
   const data = buildVinmecReportData({
     study_id: 'study-with-saved-review',
     patient_birth_date: '1985-04-03',
+    patient_age: 41,
     patient_gender: 'Nữ',
     clinical_diagnosis: 'Đau bụng dưới',
     order_name: 'Siêu âm qua ngả âm đạo',
@@ -93,6 +94,7 @@ test('Vinmec preview preserves clinical values supplied by the saved server reco
     assets: [],
   }]);
   assert.equal(data.patientDob, '03/04/1985');
+  assert.equal(data.patientAge, '41 tuổi');
   assert.equal(data.patientGender, 'Nữ');
   assert.equal(data.clinicalDiagnosis, 'Đau bụng dưới');
   assert.equal(data.orderName, 'Siêu âm qua ngả âm đạo');

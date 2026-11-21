@@ -208,14 +208,7 @@ async function main() {
     await page.locator('[data-select="0"]').click();
     assert.equal(await page.locator('[data-visit-no]').textContent(), 'Chưa cấp');
     assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
-    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
-    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
-    await page.waitForFunction(
-      () => document.querySelector('#startSegmentationBtn')?.disabled === false,
-      null,
-      { timeout: 30000 },
-    );
-    assert.equal(await page.locator('[name=reason]').isDisabled(), true,
+    assert.equal(await page.locator('[name=reason]').count(), 0,
       'Synthetic-only intake must not accept free-text clinical indication.');
 
     const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
@@ -223,7 +216,8 @@ async function main() {
     );
     // Keep an earlier failure visible instead of crashing on this pending wait when the browser closes.
     firstInferenceResponsePromise.catch(() => {});
-    await page.locator('#startSegmentationBtn').click();
+    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
+    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     const caseCreateResponse = await caseCreateResponsePromise;
     assert.equal(caseCreateResponse.status(), 200, await caseCreateResponse.text());
     const committed = await caseCreateResponse.json();
@@ -233,33 +227,20 @@ async function main() {
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {
+      const notice = page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i);
+      await notice.waitFor();
+      const visibleNotice = await notice.innerText();
+      await page.waitForURL('**/#viewer/' + committed.study_id);
+      await page.locator('#notes').waitFor();
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
-        const error = document.querySelector('#intakeError [role="alert"]');
-        const errorRect = error?.getBoundingClientRect();
         return {
           route: state.route,
           busy: state.busy,
           syntheticDemoMode: state.capabilities?.synthetic_demo_mode,
           predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
-          errorVisibleInViewport: Boolean(errorRect && errorRect.bottom > 0 && errorRect.top < innerHeight),
-          intakeStatus: document.querySelector('#intakeHint')?.textContent || '',
-          visibleError: document.querySelector('#intakeError')?.innerText.trim() ||
-            document.querySelector('#toasts')?.innerText || '',
-          sideStages: Object.fromEntries(['L', 'R'].map(side => [
-            side,
-            document.querySelector(`#stage-${side}`)?.textContent || '',
-          ])),
-          legacyRecoveryVisible: (() => {
-            const recovery = document.querySelector('#intakeRecovery');
-            if (!recovery) return false;
-            const bounds = recovery.getBoundingClientRect();
-            return getComputedStyle(recovery).display !== 'none' && bounds.width > 0 && bounds.height > 0;
-          })(),
-          legacyRecoveryHidden: document.querySelector('#intakeRecovery')?.hidden ?? null,
-          legacyRecoveryDisplay: document.querySelector('#intakeRecovery')
-            ? getComputedStyle(document.querySelector('#intakeRecovery')).display : null,
+          intakeVisible: Boolean(document.querySelector('#intakeRecovery')),
         };
       });
       const evidence = {
@@ -271,30 +252,13 @@ async function main() {
         pageErrors,
         scope: 'synthetic-only disposable browser, server, and SQLite runtime; login, responsive intake, and isolated case creation executed',
       };
-      assert.deepEqual(blockedUi.predictionIds, [], 'A blocked inference must not expose stale prediction IDs on the intake draft.');
-      assert.match(blockedUi.visibleError,
-        ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(evidence.unavailabilityReason)
-          ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
-          : /Phân tích AI tạm thời không khả dụng/i,
-        `The physician must receive a plain-language explanation when inference is unavailable; saw: ${blockedUi.visibleError}`);
-      assert.doesNotMatch(blockedUi.visibleError, /checkpoint|sha-256/i,
-        'Internal model-loading details must not be shown as clinical workflow instructions.');
-      assert.doesNotMatch(blockedUi.intakeStatus, /Sẵn sàng phân tích AI/i,
-        'A failed inference must not leave the intake status claiming the case is ready.');
-      assert.equal(blockedUi.errorVisibleInViewport, true,
-        'The recovery message must be in view when inference fails.');
-      assert.doesNotMatch(Object.values(blockedUi.sideStages).join(' '), /Đang tải ảnh|AI đang phân đoạn/i,
-        'Progress labels must not remain in an active state after inference fails.');
-      assert.match(blockedUi.sideStages.L, /Đã tải 1\/1 ảnh · chưa hoàn tất/i,
-        'The uploaded left image must be shown as retained while the workflow remains incomplete.');
-      assert.equal(blockedUi.legacyRecoveryVisible, false,
-        'In-progress retry/cancel controls must disappear after the failed operation has settled.');
+      assert.deepEqual(blockedUi.predictionIds, [null, null]);
+      assert.equal(blockedUi.route, 'viewer');
+      assert.equal(blockedUi.intakeVisible, false);
+      assert.doesNotMatch(visibleNotice, /checkpoint|sha-256/i);
       fs.writeFileSync(path.join(evidenceDir, 'doctor-workflow-provenance-blocked.json'), JSON.stringify(evidence, null, 2));
       await page.screenshot({ path: path.join(evidenceDir, 'doctor-workflow-provenance-blocked.png'), fullPage: true });
       assert.deepEqual(pageErrors, [], 'The fail-closed provenance response must not cause browser exceptions.');
-      const manualFallbackButton = page.getByRole('button', { name: 'Chuyển sang chế độ vẽ tay' });
-      assert.equal(await manualFallbackButton.count(), 1,
-        'Manual drawing must remain available after an AI service failure.');
       const manualReviewWrites = [];
       page.on('request', request => {
         const url = new URL(request.url());
@@ -303,7 +267,6 @@ async function main() {
           manualReviewWrites.push(`${request.method()} ${url.pathname}`);
         }
       });
-      await manualFallbackButton.click();
       await page.waitForFunction(() => location.hash.startsWith('#viewer/'), null, { timeout: 30000 });
       await waitForAppState(page, snapshot => !snapshot.busy && snapshot.case?.images?.length === 2 &&
         snapshot.route === 'viewer',

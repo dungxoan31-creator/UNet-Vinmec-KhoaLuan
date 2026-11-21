@@ -34,13 +34,11 @@ async function main() {
     assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
     assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
     const fixtures = ensureSyntheticFixtures();
-    await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
-    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn')?.disabled, null, { timeout: 30000 });
     const inferenceResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
     );
-    await page.locator('#startSegmentationBtn').click();
+    await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
+    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     await page.locator('[data-action=retry-upload-error]').waitFor();
     assert.equal(intakeAttempts.length, 1);
     assert.equal(intakeAttempts[0].status, 200, JSON.stringify(intakeAttempts[0].body));
@@ -59,6 +57,9 @@ async function main() {
     await page.screenshot({ path: path.join(out, 'reserved-visit.png'), fullPage: true });
     if (inferenceResponse.status() === 503 &&
       inferenceResponse.headers()['x-model-unavailability-reason']) {
+      await page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i).waitFor();
+      await page.waitForURL('**/#viewer/' + reservedVisit.study_id);
+      await page.locator('#notes').waitFor();
       await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
       await page.waitForFunction(() => {
         const state = window.__ovaState;
@@ -81,29 +82,21 @@ async function main() {
           route: state.route,
           busy: state.busy,
           predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
-          error: document.querySelector('#intakeError [role="alert"]')?.innerText || '',
-          sideStages: Object.fromEntries(['L', 'R'].map(side => [
-            side,
-            document.querySelector(`#stage-${side}`)?.textContent || '',
-          ])),
+          imageCount: state.case?.images?.length,
         };
       });
-      assert.equal(blockedUi.route, 'intake');
+      assert.equal(blockedUi.route, 'viewer');
       assert.equal(blockedUi.busy, false);
-      assert.match(blockedUi.error, ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(inferenceResponse.headers()['x-model-unavailability-reason'])
-        ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
-        : /Phân tích AI tạm thời không khả dụng/i);
-      assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
       assert.equal(blockedUi.predictionIds.some(Boolean), false);
-      assert.doesNotMatch(Object.values(blockedUi.sideStages).join(' '), /Đang tải ảnh|AI đang phân đoạn/i);
+      assert.equal(blockedUi.imageCount, 2);
       assert.deepEqual(errors, [], errors.join('\n'));
       const evidence = {
         status: 'BLOCKED',
         apiStatus: inferenceResponse.status(),
-        blocker: 'The selected checkpoint failed the readiness gate; viewer-only assertions remain untested.',
+        blocker: 'The selected checkpoint failed the readiness gate; the saved case opened for manual review.',
         reservationReplayed: true,
         linkedDirectoryStudy: true,
-        viewerAssertions: 'NOT TESTED',
+        viewerAssertions: 'Manual viewer opened with both committed images',
         ui: blockedUi,
         pageErrors: errors,
         scope: 'Synthetic isolated workflow; no clinical prediction was generated.',
@@ -194,21 +187,16 @@ async function main() {
       };
       await currentViewer().select('L', anh.image_id);
     });
-    // The AI result sits in its own collapsed "Kết quả phân tích AI" section.
-    const aiResults = page.locator('details:has(> #btnApplyAiDiagnosis)');
-    if (await aiResults.getAttribute('open') === null) await aiResults.locator('> summary').click();
-    await page.locator('#btnApplyAiDiagnosis').click();
+    // The AI result is shown in the summary only; an unconfirmed diagnosis is never copied into the doctor's notes.
+    assert.match(await page.locator('#imageClassification').textContent(), /\S/);
     const notes = await page.locator('#notes').inputValue();
-    assert.match(notes, /^Ghi chú của bác sĩ/);
-    assert.match(notes, /Gợi ý AI \(RUO, chưa xác nhận\)/);
+    assert.equal(notes, 'Ghi chú của bác sĩ trên ảnh tổng hợp.');
     assert.equal(await page.locator('#morphology').inputValue(), 'Mô tả hình thái đã nhập.');
-    await page.locator('#btnApplyAiDiagnosis').click();
-    assert.equal(await page.locator('#notes').inputValue(), notes, 'Repeated insertion is idempotent');
     assert.equal(await page.locator('#btnRerunAI').isDisabled(), true, 'Rerun protects edited drafts');
     assert.equal(await page.locator('#localReviewDraftNotice').isVisible(), true);
     assert.equal(await page.evaluate(async () => (await import('/static/app/state.js')).state.dirty), true);
     const drafts = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ova.draft.')).map(key => localStorage.getItem(key)));
-    assert.ok(drafts.some(value => value.includes('Gợi ý AI')));
+    assert.ok(drafts.some(value => value.includes('Ghi chú của bác sĩ')));
 
     await page.screenshot({ path: path.join(out, 'viewer-desktop.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });

@@ -21,6 +21,7 @@ from backend.db.database import (
     StudyModel,
     UserModel,
     lay_db,
+    name_contains,
     sinh_ma_benh_nhan,
 )
 from backend.schemas.schemas import (
@@ -58,7 +59,7 @@ def _reject_duplicate(db: Session, facility_id: str, *conditions, exclude_id: st
     if query.first():
         raise HTTPException(
             status_code=409,
-            detail="Có hồ sơ có thể trùng CCCD hoặc thông tin cá nhân. Kiểm tra lại hoặc chọn Khách hàng cũ để tìm hồ sơ.",
+            detail="Có hồ sơ có thể trùng CCCD hoặc thông tin cá nhân. Kiểm tra lại hoặc dùng Tiếp nhận nhanh để tìm hồ sơ.",
         )
 
 
@@ -242,7 +243,7 @@ def _directory_page(
     term = (protected_search or filters.search or "").strip()
     if term:
         matches = [
-            PatientDirectoryModel.display_name.icontains(term, autoescape=True),
+            name_contains(db, PatientDirectoryModel.display_name, term),
             PatientDirectoryModel.patient_code.icontains(term, autoescape=True),
         ]
         if protected_search and len(term) == 12 and term.isascii() and term.isdecimal():
@@ -253,9 +254,10 @@ def _directory_page(
         if pid.startswith("PID-"):
             matches.append(PatientDirectoryModel.patient_code.icontains("BN-" + term[4:], autoescape=True))
         query = query.filter(or_(*matches))
+    if filters.display_name and filters.display_name.strip():
+        query = query.filter(name_contains(db, PatientDirectoryModel.display_name, filters.display_name.strip()))
     for column, value in (
         (PatientDirectoryModel.patient_code, filters.patient_code),
-        (PatientDirectoryModel.display_name, filters.display_name),
         (PatientDirectoryModel.phone, filters.phone),
     ):
         if value and value.strip():

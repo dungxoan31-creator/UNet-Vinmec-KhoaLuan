@@ -110,7 +110,7 @@ async function main() {
 
     // 4. Manual review: open the persisted case without AI and brush the right ovary.
     await waitForAppState(page, s => !s.busy, { message: 'inference failure settled' });
-    await page.getByRole('button', { name: 'Chuyển sang chế độ vẽ tay' }).click();
+    await page.locator('[data-action=manual-fallback]').click();
     await page.waitForFunction(() => location.hash.startsWith('#viewer/'), null, { timeout: 30000 });
     await waitForAppState(page, s => !s.busy && s.case?.images?.length === 2 && s.route === 'viewer',
       { timeout: 30000, message: 'manual viewer loaded' });
@@ -330,7 +330,7 @@ async function main() {
     await page.locator('[data-unavailable=R]').check();
     await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
     await page.locator('#startSegmentationBtn').click({ timeout: 30000 });
-    await page.getByRole('button', { name: 'Chuyển sang chế độ vẽ tay' }).click();
+    await page.locator('[data-action=manual-fallback]').click();
     await waitForAppState(page, s => s.route === 'viewer' && s.case?.study_id === nextCase.study_id &&
       s.case?.images?.length === 1 && s.editing?.allowed, { message: 'returning patient manual exam' });
     await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp.');
@@ -346,8 +346,8 @@ async function main() {
     await waitForAppState(page, s => !s.busy && s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
       { message: 'returning exam review completed' });
     await page.evaluate(id => { location.hash = '#intake/' + encodeURIComponent(id); }, patient.id);
-    await page.locator(`a[href="#case/${nextCase.study_id}"]`).waitFor();
-    assert.equal(await page.locator(`a[href="#case/${studyId}"]`).count(), 1);
+    await page.locator(`a[href="#viewer/${nextCase.study_id}"]`).waitFor();
+    assert.equal(await page.locator(`a[href="#viewer/${studyId}"]`).count(), 1);
     evidence.steps.push('returning-patient-one-image-exam-and-history');
 
     assert.deepEqual(pageErrors, [], 'The manual journey must not raise browser exceptions.');

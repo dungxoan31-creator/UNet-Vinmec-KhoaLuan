@@ -34,8 +34,8 @@ async function login(page, server, checks = null, credentials = {}) {
   if (checks) {
     const authCopy = await page.locator('.auth-aside').innerText();
     assert.match(authCopy, /HỖ TRỢ RA QUYẾT ĐỊNH LÂM SÀNG|HỖ TRỢ PHÂN TÍCH SIÊU ÂM|HUMAN-IN-THE-LOOP CDSS · RUO/);
-    assert.match(authCopy, /Phân tích hình ảnh siêu âm buồng trứng|Hỗ trợ đánh giá hình ảnh siêu âm|Môi trường nghiên cứu hỗ trợ xem phân đoạn/i);
-    assert.match(authCopy, /xác nhận trước khi lưu|bác sĩ rà soát và xác nhận/i);
+    assert.match(authCopy, /Phân tích hình ảnh siêu âm buồng trứng|Hỗ trợ đánh giá hình ảnh siêu âm|Môi trường nghiên cứu hỗ trợ xem phân đoạn|Hỗ trợ phân đoạn ảnh\s+siêu âm buồng trứng/i);
+    assert.match(authCopy, /xác nhận (kết quả )?trước khi lưu|bác sĩ rà soát và xác nhận/i);
     assert.doesNotMatch(authCopy, /kiểm toán lâm sàng/i);
     assert.doesNotMatch(authCopy, /chưa được xác thực lâm sàng|không dùng cho chăm sóc bệnh nhân/i);
     checks.push('P0 auth copy identifies the RUO research environment and clinician review');
@@ -69,10 +69,14 @@ async function main() {
     assert.deepEqual(browserCredentialExposure, { sessionToken: null, visibleAccessCookie: false });
     checks.push('SEC-001 browser session uses an HttpOnly cookie; access token is not exposed to JavaScript');
     const intakeToken = await apiBearerToken(page, server);
-    for (const name of ['Synthetic Patient 1', 'Synthetic Patient 2', 'Synthetic Patient 3', 'Synthetic Patient 4']) {
+    for (const [index, name] of ['Synthetic Patient 1', 'Synthetic Patient 2', 'Synthetic Patient 3', 'Synthetic Patient 4'].entries()) {
+      // Directory records require full synthetic demographics (business rule since the two-role intake).
       const phanHoi = await page.request.post(server.base + '/api/patient-directory', {
         headers: { Authorization: `Bearer ${intakeToken}` },
-        data: { display_name: name },
+        data: {
+          display_name: name, birth_date: '1990-01-01', birth_year: 1990, gender: 'female',
+          phone: `090000010${index}`, national_id: `00000000010${index}`,
+        },
       });
       assert.equal(phanHoi.status(), 201, await phanHoi.text());
     }
@@ -154,6 +158,9 @@ async function main() {
     await page.locator('[data-action=change-patient]').click();
     await page.locator('[data-select="1"]').click();
     await page.locator('[name=study-date]').fill('2026-09-01T08:30');
+    // The assigned doctor starts the exam explicitly before image guidance and AI apply.
+    await page.locator('[data-action=start-reserved-exam]').click();
+    await page.locator('[data-action=start-reserved-exam]').waitFor({ state: 'hidden' });
     await json(held, { metadata: { pid: { value: 'SYNTHETIC-A', source: 'dicom', confidence: 1 },
       study_date: { value: '2025-01-01T10:00', source: 'dicom', confidence: 1 } } }).catch(error => {
       // Abort is expected; a late response may be undeliverable at transport level.
@@ -236,17 +243,19 @@ async function main() {
     const sideConfirmations = page.locator('[data-confirm-file]');
     await sideConfirmations.nth(1).waitFor({ state: 'visible' });
     assert.equal(await sideConfirmations.count(), 2);
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    await page.waitForFunction(() => !document.querySelector('#intakeHint')?.textContent.includes('Đang kiểm tra'));
+    await page.locator('[name=study-date]').fill('');
+    assert.match(await page.locator('#intakeHint').textContent(), /chưa xác nhận/i);
     await sideConfirmations.nth(0).check();
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    assert.match(await page.locator('#intakeHint').textContent(), /chưa xác nhận/i);
     await sideConfirmations.nth(1).check();
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
+    assert.match(await page.locator('#intakeHint').textContent(), /ngày giờ khám hợp lệ/i);
     checks.push('QA-004 ambiguous pair requires explicit side confirmations');
     await page.locator('[data-action=swap-sides]').click();
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    assert.match(await page.locator('#intakeHint').textContent(), /chưa xác nhận/i);
     const swappedConfirmations = page.locator('[data-confirm-file]');
     await swappedConfirmations.nth(0).check(); await swappedConfirmations.nth(1).check();
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
+    assert.match(await page.locator('#intakeHint').textContent(), /ngày giờ khám hợp lệ/i);
     checks.push('QA-004 swapping files invalidates prior side confirmations');
     for (const chieuRong of [1366, 1024, 768]) {
       await page.setViewportSize({ width: chieuRong, height: 768 });
@@ -257,7 +266,7 @@ async function main() {
           if (['auto', 'scroll'].includes(overflowY)) element.scrollTop = 0;
         }
       }); await paint(page);
-      const naturalPlacement = await page.locator('#startSegmentationBtn').evaluate(element => {
+      const naturalPlacement = await page.locator('#intakeHint').evaluate(element => {
         const rect = element.getBoundingClientRect();
         let scroller = element.parentElement;
         while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1) scroller = scroller.parentElement;
@@ -274,20 +283,20 @@ async function main() {
           `RUO banner must preserve the first-fold CTA at 1366x768: ${JSON.stringify(naturalPlacement)}`);
         await page.screenshot({ path: path.join(out, 'intake-1366-before-action-scroll.png') });
       }
-      await page.locator('#startSegmentationBtn').scrollIntoViewIfNeeded();
+      await page.locator('#intakeHint').scrollIntoViewIfNeeded();
       await paint(page);
-      const geometry = await page.locator('#startSegmentationBtn').evaluate(element => {
+      const geometry = await page.locator('#intakeHint').evaluate(element => {
         const rect = element.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom, height: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
       });
       assert.equal(geometry.overflow, false, `no horizontal overflow at ${chieuRong}`);
       assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.height - 32, `CTA within viewport at ${chieuRong}: ${JSON.stringify(geometry)}`);
-      assert.equal(await page.locator('#startSegmentationBtn').evaluate(element => {
+      assert.equal(await page.locator('#intakeHint').evaluate(element => {
         const rect = element.getBoundingClientRect();
         const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
         return target === element || element.contains(target);
       }), true, 'CTA must not be covered by toast/shell elements');
-      const scrollAfter = await page.locator('#startSegmentationBtn').evaluate(element => {
+      const scrollAfter = await page.locator('#intakeHint').evaluate(element => {
         let scroller = element.parentElement;
         while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1) scroller = scroller.parentElement;
         return scroller?.scrollTop ?? document.scrollingElement.scrollTop;
@@ -300,14 +309,12 @@ async function main() {
     await page.locator('[data-action=change-patient]').click();
     await page.locator('[data-select="2"]').click();
     await page.locator('[name=study-date]').fill('2026-10-27T09:15');
+    await page.locator('[data-action=start-reserved-exam]').click();
+    await page.locator('[data-action=start-reserved-exam]').waitFor({ state: 'hidden' });
     await page.locator('[data-file=L]').setInputFiles(tep('scan-left.png'));
+    await page.locator('#stage-L').getByText('Ảnh sẵn sàng').waitFor();
     await page.locator('[data-unavailable=R]').check();
-    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true,
-      'single-sided intake remains blocked until the missing-side state is explicit');
-    await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled);
-    assert.match(await page.locator('#intakeHint').textContent(), /khám một bên/i);
-    checks.push('GAP-01 one-sided intake requires and accepts an explicit unobserved-side status');
+    assert.match(await page.locator('#intakeHint').textContent(), /tình trạng/i);
 
     let createCaseRequests = 0, releaseCreateCase, notifyCreateCase;
     const createCaseStarted = new Promise(resolve => { notifyCreateCase = resolve; });
@@ -321,23 +328,22 @@ async function main() {
     });
     const failedCaseCreateResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
-    await page.locator('#startSegmentationBtn').dblclick();
+    await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
     await createCaseStarted;
-    await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled);
-    await page.waitForTimeout(100);
-    assert.equal(createCaseRequests, 1, 'A second click while case creation is pending must not duplicate the request.');
+    assert.equal(await page.locator('[data-unavailable-status=R]').isDisabled(), true);
+    assert.equal(createCaseRequests, 1, 'Final laterality confirmation starts one automatic intake request.');
     releaseCreateCase();
     const failedCaseCreateResponse = await failedCaseCreateResponsePromise;
     assert.equal(failedCaseCreateResponse.status(), 503);
     await page.locator('[data-action=retry-upload-error]').waitFor();
     assert.equal(createCaseRequests, 1);
     await page.unroute('**/api/intake/cases');
-    checks.push('QA-007 double-click during a pending case-create request sends one request and retains an actionable error');
+    checks.push('QA-007 automatic intake sends one request and retains an actionable error');
 
     const intakeAttempts = await dropFirstCommittedIntakeResponse(page);
     await page.route('**/api/validate-image?*', route => json(route, { detail: 'Synthetic IQA stop after intake replay' }, 503));
     await page.locator('[data-action=retry-upload-error]').click();
-    await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === 'Chờ đối soát');
+    await page.locator('#intakeError').getByText(/chưa xác nhận được kết quả lưu ca/i).waitFor();
     await waitForAppState(page, snapshot => !snapshot.busy, { message: 'lost intake response settled' });
     assert.equal(intakeAttempts.length, 1);
     assert.equal(intakeAttempts[0].status, 200, JSON.stringify(intakeAttempts[0].body));

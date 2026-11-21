@@ -246,7 +246,11 @@ def test_preliminary_can_be_approved_but_cannot_be_signed_again(
         return client.post(
             f"/api/cases/{study_id}/sign-off",
             headers=headers,
-            json={"conclusion": "Kết luận rà soát.", "final_status": status},
+            json={
+                "conclusion": "Kết luận rà soát.",
+                "final_status": status,
+                "expected_revision": client.get(f"/api/cases/{study_id}", headers=headers).json()["review_revision"],
+            },
         )
 
     assert sign("SIGNED_PRELIM").status_code == 200
@@ -369,6 +373,7 @@ def test_unassigned_doctor_cannot_sign_off_or_view_cross_case(client: TestClient
         json={
             "conclusion": "Nang hoàng thể thoái triển.",
             "final_status": "APPROVED",
+            "expected_revision": 0,
         },
     )
     assert res.status_code in {403, 404}
@@ -381,6 +386,8 @@ def test_doctor_sign_off_success_and_worm_audit_log(client: TestClient, clinical
     """
     token = clinical_setup["token_assigned"]
     study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = "REVIEWED"
+    db_session.commit()
 
     res = client.post(
         f"/api/cases/{study_id}/sign-off",
@@ -391,6 +398,7 @@ def test_doctor_sign_off_success_and_worm_audit_log(client: TestClient, clinical
             "orads_category": "O-RADS 2",
             "iota_adnex_risk": 2.4,
             "final_status": "APPROVED",
+            "expected_revision": 0,
         },
     )
     assert res.status_code == 200
@@ -436,6 +444,8 @@ def test_report_pdf_after_signoff_emits_doctor_signature_and_worm_digest(
     """
     token = clinical_setup["token_assigned"]
     study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = "REVIEWED"
+    db_session.commit()
 
     # 1. Sign off first
     signoff_res = client.post(
@@ -446,6 +456,7 @@ def test_report_pdf_after_signoff_emits_doctor_signature_and_worm_digest(
             "recommendations": "Theo dõi siêu âm 6 tháng.",
             "orads_category": "O-RADS 2",
             "final_status": "APPROVED",
+            "expected_revision": 0,
         },
     )
     assert signoff_res.status_code == 200
@@ -479,6 +490,8 @@ def test_dual_role_admin_doctor_can_sign_off_supervisory(client: TestClient, cli
     """
     token_admin_dual = clinical_setup["token_admin_dual"]
     study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = "REVIEWED"
+    db_session.commit()
 
     res = client.post(
         f"/api/cases/{study_id}/sign-off",
@@ -488,6 +501,7 @@ def test_dual_role_admin_doctor_can_sign_off_supervisory(client: TestClient, cli
             "recommendations": "Chỉ định phẫu thuật bảo tồn mô buồng trứng.",
             "orads_category": "O-RADS 2",
             "final_status": "APPROVED",
+            "expected_revision": 0,
         },
     )
     assert res.status_code == 200
@@ -515,7 +529,49 @@ def test_locked_case_cannot_be_re_signed_off(client: TestClient, clinical_setup:
         json={
             "conclusion": "Thử ký lại ca đã khóa.",
             "final_status": "APPROVED",
+            "expected_revision": 0,
         },
     )
     assert res.status_code == 409
     assert "đã hoàn tất" in res.json().get("detail", "") or "đã bị khóa" in res.json().get("detail", "")
+
+
+def _sign(client, token, study_id, **body):
+    return client.post(f"/api/cases/{study_id}/sign-off", headers={"Authorization": f"Bearer {token}"}, json=body)
+
+
+def test_sign_off_requires_expected_revision(client: TestClient, clinical_setup: dict, db_session: Session):
+    study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = "REVIEWED"
+    db_session.commit()
+    res = _sign(client, clinical_setup["token_assigned"], study_id, conclusion="Kết luận.", final_status="SIGNED_PRELIM")
+    assert res.status_code == 422
+    assert db_session.get(StudyModel, study_id).status == "REVIEWED"
+
+
+def test_sign_off_rejects_stale_revision(client: TestClient, clinical_setup: dict, db_session: Session):
+    study_id = clinical_setup["study_id"]
+    study = db_session.get(StudyModel, study_id)
+    study.status, study.review_revision = "REVIEWED", 3
+    db_session.commit()
+    res = _sign(
+        client, clinical_setup["token_assigned"], study_id,
+        conclusion="Kết luận.", final_status="SIGNED_PRELIM", expected_revision=2,
+    )
+    assert res.status_code == 409
+    assert db_session.get(StudyModel, study_id).status == "REVIEWED"
+
+
+@pytest.mark.parametrize("status", ["ANALYZED", "PARTIALLY_REVIEWED", "PENDING"])
+def test_approval_requires_saved_complete_review(
+    client: TestClient, clinical_setup: dict, db_session: Session, status
+):
+    study_id = clinical_setup["study_id"]
+    db_session.get(StudyModel, study_id).status = status
+    db_session.commit()
+    res = _sign(
+        client, clinical_setup["token_assigned"], study_id,
+        conclusion="Kết luận.", final_status="APPROVED", expected_revision=0,
+    )
+    assert res.status_code == 409
+    assert db_session.get(StudyModel, study_id).status == status

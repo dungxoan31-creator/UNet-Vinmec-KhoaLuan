@@ -161,7 +161,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
         const bar = document.querySelector('.intake-action-bar');
         const date = document.querySelector('[name="study-date"]');
         const status = document.querySelector('.statusbar');
-        const action = document.querySelector('#startSegmentationBtn');
+        const hint = document.querySelector('#intakeHint');
         const barRect = rect(bar);
         const overlappedSections = [...document.querySelectorAll('.intake-workspace > *:not(.intake-action-bar)')]
           .filter(element => getComputedStyle(element).display !== 'none' && overlaps(barRect, rect(element)))
@@ -171,7 +171,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
           documentWidth: document.documentElement.scrollWidth,
           date: rect(date),
           bar: rect(bar),
-          button: rect(action),
+          hint: rect(hint),
           status: status ? rect(status) : null,
           overlappedSections,
           dateBarOverlap: overlaps(rect(date), rect(bar)),
@@ -182,7 +182,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.ok(layout.date.left >= 0 && layout.date.right <= viewport.width, JSON.stringify(layout));
       assert.ok(layout.date.width >= 230, JSON.stringify(layout));
       assert.ok(layout.bar.left >= 0 && layout.bar.right <= viewport.width, JSON.stringify(layout));
-      assert.ok(layout.button.height >= 44, JSON.stringify(layout));
+      assert.ok(layout.hint.height > 0 && layout.hint.left >= 0 && layout.hint.right <= viewport.width, JSON.stringify(layout));
       assert.equal(layout.dateBarOverlap, false, JSON.stringify(layout));
       assert.equal(layout.statusBarOverlap, false, JSON.stringify(layout));
       assert.deepEqual(layout.overlappedSections, [], JSON.stringify(layout));

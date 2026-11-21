@@ -41,8 +41,11 @@ export function caseActions(study, { inViewer = false } = {}) {
   const canWrite = hasCaseWriteAccess(study);
   const isAssignee = study.assignee_id === state.user?.id;
   const finalReport = isReportFinal(study);
-  if (study.exam_status === "WAITING" && canWrite && isAssignee && !finalReport)
+  if (study.exam_status === "WAITING" && canWrite && isAssignee && !finalReport) {
+    if (!inViewer && Array.isArray(study.images) && !study.images.length)
+      return `<a class="btn small primary" href="#viewer/${id}">Chọn ảnh khám</a>`;
     return button("Bắt đầu khám", "exam-start", "small primary");
+  }
   if (study.exam_status === "IN_PROGRESS") {
     const open = inViewer ? "" : `<a class="btn small" href="#viewer/${id}">${canWrite && isAssignee && !finalReport ? "Tiếp tục khám" : "Xem ca"}</a>`;
     return open + (inViewer && canWrite && study.report_status === "REVIEWED" ? button("Hoàn tất khám", "exam-complete", "small") : "");

@@ -16,6 +16,7 @@ export const shortcuts = [
   ["← / →", "Chuyển bên trái / phải"],
   ["S", "Làm trơn mask"],
   ["R / Shift + R", "Khôi phục AI / xóa mask (có xác nhận)"],
+  ["Alt + 0…5", "Chọn nhanh O-RADS (bác sĩ quyết định)"],
   ["Ctrl + Z / Ctrl + Y", "Hoàn tác / làm lại"],
   ["Ctrl + S / Ctrl + Enter", "Lưu rà soát"],
   ["Ctrl + P / ⌘ + P", "Mở phiếu báo cáo của ca đang xem"],

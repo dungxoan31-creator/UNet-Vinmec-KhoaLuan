@@ -59,6 +59,8 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
       s.dom.selected_image_id === images[0].image_id && !s.dom.selector_disabled,
       { message: 'left image selected and editable', maskIndices: [-1] });
     // Explicitly choose the independent manual route even if inference was available.
+    // Manual review lives in the collapsed "Tùy chọn" group.
+    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
     if (await page.locator('#manualReviewMode').isEnabled()) await page.locator('#manualReviewMode').check();
     await page.locator('#notes').fill('Ghi chú thủ công E2E thật');
     const canvas = await page.locator('#viewport').boundingBox();
@@ -109,6 +111,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     await page.locator('[data-action=side-R]').click();
     await page.locator('#notes').fill('Ảnh phải đã rà soát thủ công');
     // Exercise explicit exclusion with a reason.
+    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
     await page.locator('#excludeReviewImage').check();
     await page.locator('#reviewExclusionReason').fill('Mặt cắt không dùng cho kết luận');
     await page.context().setOffline(true);

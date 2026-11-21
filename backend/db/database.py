@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import sqlite3
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -71,9 +72,26 @@ _SQL_BEN_BUONG_TRUNG_CA_CHUP = _sql_string_values(DANH_SACH_BEN_BUONG_TRUNG_CA_C
 _SQL_TRANG_THAI_DOI_BEN = _sql_string_values(DANH_SACH_TRANG_THAI_DOI_BEN)
 
 
+def fold_search_text(value: str | None) -> str | None:
+    """Case- and accent-insensitive search key: 'Đặng Thị Ánh' -> 'dang thi anh'."""
+    if value is None:
+        return None
+    decomposed = unicodedata.normalize("NFD", str(value).replace("Đ", "D").replace("đ", "d"))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def name_contains(db: Any, column: Any, term: str) -> Any:
+    """Vietnamese-aware, wildcard-escaped name match on SQLite; other dialects keep icontains."""
+    if db.get_bind().dialect.name == "sqlite":
+        return func.vn_fold(column).contains(fold_search_text(term), autoescape=True)
+    return column.icontains(term, autoescape=True)
+
+
 @event.listens_for(Engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
     if isinstance(dbapi_connection, sqlite3.Connection):
+        # SQLite lower() only folds ASCII; patient search uses this instead.
+        dbapi_connection.create_function("vn_fold", 1, fold_search_text, deterministic=True)
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")

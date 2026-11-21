@@ -554,6 +554,8 @@ class BatchReviewRequest(BaseModel):
     request_id: MaYeuCauBanXemXet
     reviews: list[DoctorReviewRequest]
     review_status: Literal["DRAFT", "COMPLETED"] = "COMPLETED"
+    # Also move the exam IN_PROGRESS -> COMPLETED in the same transaction as the review save.
+    complete_exam: bool = False
     hitl_session_id: str | None = None
     telemetry_tasks: list[dict[str, Any]] | None = None
     lease_token: str | None = Field(
@@ -576,6 +578,7 @@ class BatchReviewResponse(BaseModel):
     review_revision: int
     reviews: list[ReviewSummaryItem]
     message: str = "Đã lưu rà soát nghiên cứu thành công."
+    exam_status: str | None = None
 
 
 class ResearchExportRequest(BaseModel):
@@ -1517,7 +1520,8 @@ class NotificationListResponse(BaseModel):
 class ClinicalSignOffRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    expected_revision: int | None = Field(default=None, ge=0)
+    # Required: a signature must bind to the exact review revision the signer saw.
+    expected_revision: int = Field(..., ge=0)
     conclusion: str = Field(..., min_length=1, max_length=2000, description="Kết luận chuyên môn của bác sĩ")
     recommendations: str | None = Field(
         default=None, max_length=1000, description="Đề nghị theo dõi hoặc xử trí chuyên môn"
