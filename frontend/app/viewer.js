@@ -266,7 +266,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <p class="viewer-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</p>
             ${ button("Tải gói mask đã lưu", "download-follicle-masks", "small")}
             ${ button(signLabel, "sign", "small") }
-            ${ button("Đăng xuất", "logout", "small")}
           </div>
         </details>
         ${ button("Lâm sàng", "panel-toggle", "small viewer-panel-toggle", "users")}
