@@ -272,14 +272,51 @@ def test_facility_creation_and_listing(auth_client):
     )
     assert resp_forbidden.status_code == 403
 
+    facility_admin = UserModel(
+        id=str(uuid.uuid4()),
+        username=f"facility_admin_{auth_client['prefix']}",
+        full_name="Facility Admin",
+        role="ADMIN",
+        facility_id=auth_client["fac_a"].id,
+        is_global_admin=False,
+        is_active=True,
+    )
+    db = auth_client["db"]
+    db.add(facility_admin)
+    db.commit()
+    facility_admin_token = create_access_token({"sub": facility_admin.username, "uid": facility_admin.id})
+    assert client.post(
+        "/api/v1/facilities",
+        json={"facility_code": "FAC-TEST", "name": "Test Facility"},
+        headers={"Authorization": f"Bearer {facility_admin_token}"},
+    ).status_code == 403
+
     # Admin creates new facility
+    admin_headers = {"Authorization": f"Bearer {token_admin}"}
     resp_ok = client.post(
         "/api/v1/facilities",
-        json={"facility_code": "FAC-C", "name": "Facility Gamma"},
-        headers={"Authorization": f"Bearer {token_admin}"},
+        json={
+            "facility_code": " fac-c ",
+            "name": " Facility Gamma ",
+            "config": {"directory": {"facility_type": "CLINIC", "address": "123 Main Street"}},
+        },
+        headers=admin_headers,
     )
-    assert resp_ok.status_code == 201
+    assert resp_ok.status_code == 201, resp_ok.text
     assert resp_ok.json()["facility_code"] == "FAC-C"
+    assert resp_ok.json()["name"] == "Facility Gamma"
+    assert resp_ok.json()["facility_type"] == "CLINIC"
+    assert resp_ok.json()["address"] == "123 Main Street"
+    assert client.post(
+        "/api/v1/facilities",
+        json={"facility_code": " fac-C ", "name": "Duplicate"},
+        headers=admin_headers,
+    ).status_code == 409
+    assert client.post(
+        "/api/v1/facilities",
+        json={"facility_code": "FAC-EMPTY", "name": "   "},
+        headers=admin_headers,
+    ).status_code == 422
 
     # List facilities
     resp_list = client.get(
@@ -287,9 +324,9 @@ def test_facility_creation_and_listing(auth_client):
         headers={"Authorization": f"Bearer {token_doctor}"},
     )
     assert resp_list.status_code == 200
-    codes = [f["facility_code"] for f in resp_list.json()]
-    assert auth_client["fac_a"].facility_code in codes
-    assert "FAC-C" in codes
+    facilities = {f["facility_code"]: f for f in resp_list.json()}
+    assert auth_client["fac_a"].facility_code in facilities
+    assert facilities["FAC-C"] == resp_ok.json()
 
 
 def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):

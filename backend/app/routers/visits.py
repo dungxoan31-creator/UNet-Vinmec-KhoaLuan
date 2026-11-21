@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.routers.cases import create_study, lock_case
@@ -43,6 +44,7 @@ from backend.services.correction_access import (
     scope_clinical_cases,
     yeu_cau_truy_cap_doc_ca_benh,
 )
+from backend.services.facility_service import is_global_admin
 from backend.services.patient_identity import get_or_create_patient, ma_hien_thi_benh_nhan
 
 router = APIRouter(tags=["Visits & Multi-Facility Management"])
@@ -247,15 +249,19 @@ def create_facility(
     current_user: UserModel = Depends(require_admin),
 ):
     """Create a new healthcare facility tenant (System Administrator only)."""
-    existing = db.query(FacilityModel).filter(FacilityModel.facility_code == req.facility_code).first()
-    if existing:
-        raise HTTPException(status_code=409, detail=f"Mã cơ sở '{req.facility_code}' đã tồn tại.")
+    if not is_global_admin(current_user):
+        raise HTTPException(status_code=403, detail="Thao tác này chỉ dành cho quản trị viên toàn hệ thống.")
+
+    matching_code = db.query(FacilityModel).filter(FacilityModel.facility_code == req.facility_code)
+    duplicate_message = f"Mã cơ sở '{req.facility_code}' đã tồn tại."
+    if matching_code.first():
+        raise HTTPException(status_code=409, detail=duplicate_message)
 
     now = datetime.now(UTC)
     co_so = FacilityModel(
         id=str(uuid.uuid4()),
-        facility_code=req.facility_code.strip().upper(),
-        name=req.name.strip(),
+        facility_code=req.facility_code,
+        name=req.name,
         is_active=True,
         config=req.config,
         created_at=now,
@@ -271,7 +277,13 @@ def create_facility(
         timestamp=now,
     )
     db.add(audit)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if matching_code.first():
+            raise HTTPException(status_code=409, detail=duplicate_message) from exc
+        raise
     db.refresh(co_so)
     return _phan_hoi_co_so(co_so)
 

@@ -1454,9 +1454,14 @@ class VisitListResponse(BaseModel):
 class FacilityCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    facility_code: str = Field(..., min_length=2, max_length=32)
-    name: str = Field(..., min_length=2, max_length=128)
+    facility_code: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(..., min_length=2, max_length=32)
+    name: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(..., min_length=2, max_length=128)
     config: dict[str, Any] | None = None
+
+    @field_validator("facility_code", mode="before")
+    @classmethod
+    def normalize_facility_code(cls, value: Any) -> Any:
+        return value.upper() if isinstance(value, str) else value
 
 
 class FacilityResponse(BaseModel):
