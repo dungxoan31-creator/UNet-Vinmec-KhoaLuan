@@ -3019,8 +3019,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           const saveStatus = $('#assessmentSaveStatus');
           saveStatus.dataset.saving = 'true'; saveStatus.dataset.error = '';
           saveStatus.textContent = 'Đang lưu';
-          // Save and complete in one server transaction; the separate call below is only a fallback.
-          const savePromise = saveReviewAndAcknowledge(lease, c, { completeExam: c.exam_status === "IN_PROGRESS" });
+          const savePromise = saveReviewAndAcknowledge(lease, c);
           root.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
           let outcome;
           try {
