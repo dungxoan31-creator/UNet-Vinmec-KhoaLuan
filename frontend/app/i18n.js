@@ -3,7 +3,7 @@ export const dictionaries = {
     brand: "Siêu âm ·",
     dashboard: "Tổng quan",
     cases: "Danh sách ca",
-    intake: "Bắt đầu khám",
+    intake: "Tiếp nhận",
     approval: "Hàng chờ rà soát",
     patients: "Bệnh nhân",
     evaluation: "Đánh giá mô hình",
@@ -25,7 +25,7 @@ export const dictionaries = {
     brand: "Ultrasound ·",
     dashboard: "Overview",
     cases: "Cases",
-    intake: "Start exam",
+    intake: "Intake",
     approval: "Review queue",
     patients: "Patients",
     evaluation: "Evaluation",
@@ -57,6 +57,7 @@ export const examStatusLabels = {
 };
 export const danhSachNhanTrangThai = {
   ...examStatusLabels,
+  UPLOADED: "Đã tải lên",
   PENDING: "Chờ phân đoạn",
   ANALYZED: "AI xong",
   PARTIALLY_REVIEWED: "Rà soát một bên",
