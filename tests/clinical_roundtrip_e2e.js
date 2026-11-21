@@ -376,6 +376,10 @@ async function main() {
     });
     assert.ok(maAnhDangHoatDong);
     assert.notEqual(maAnhDangHoatDong, rightImageId);
+    const caseState = (p) => p.evaluate(async () => (await import('/static/app/state.js')).state);
+    assert.notEqual(await page.locator('#imageStatusBadge').innerText(), 'Bác sĩ đã chỉnh sửa');
+    assert.equal(await page.locator('#localReviewDraftNotice').isVisible(), false);
+    assert.equal((await caseState(page)).dirty, false);
     const bitmapProbeInstalled = await page.evaluate(() => {
       const bitmapPrototype = window.ImageBitmap?.prototype;
       const canvasPrototype = window.CanvasRenderingContext2D?.prototype;
@@ -648,12 +652,19 @@ async function main() {
       window.addEventListener('ova:busy-changed', () => banGhi('busy'));
       window.addEventListener('hashchange', () => banGhi('hashchange'));
     });
+    const clickFinishReview = async () => {
+      await page.locator('[data-action=save-review]').click();
+      const modalConfirm = page.locator('#modal[open] button[type=submit]');
+      if (await modalConfirm.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await modalConfirm.click();
+      }
+    };
     const failedReviewResponse = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch');
     await page.route('**/api/reviews/batch', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Synthetic review service unavailable' }) })
       : route.continue());
-    await page.locator('[data-action=save-review]').click();
+    await clickFinishReview();
     const failedReview = await failedReviewResponse;
     assert.equal(failedReview.status(), 503, await failedReview.text());
     // Wait on the visible UI state, then inspect the app model from the page context.
@@ -936,7 +947,7 @@ async function main() {
     await page.context().setOffline(true);
     await waitForAppState(page, snapshot => snapshot.dom.navigator_online === false &&
       snapshot.online === false, { message: 'offline state propagated to app' });
-    await page.locator('[data-action=save-review]').click();
+    await clickFinishReview();
     await page.locator('#toasts .toast').filter({ hasText: 'Chưa đồng bộ. Bản rà soát sẽ gửi lại khi có mạng trong phiên này.' })
       .waitFor({ state: 'visible', timeout: 5000 });
     const offlineSaveState = await page.evaluate(async studyId => {
@@ -1079,7 +1090,7 @@ async function main() {
       }
       await route.continue();
     });
-    await page.locator('[data-action=save-review]').click();
+    await page.keyboard.press("Control+s");
     const reviewRequestStarted = await Promise.race([
       reviewBatchBlocked.then(() => true),
       new Promise(resolve => setTimeout(() => resolve(false), 5000)),

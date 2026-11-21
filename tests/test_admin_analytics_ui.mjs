@@ -26,8 +26,8 @@ test('admin metrics show N/A for missing measurements and preserve measured zero
     avg_review_seconds: null,
     review_duration_count: 0,
   });
-  // Completion rate, IQA average and review time; AI agreement moved to chart 4.
-  assert.equal((empty.match(/Chưa có số liệu/g) || []).length, 3);
+  // IQA average and review time; exam status breakdown shows waiting, in-progress and completed cases.
+  assert.equal((empty.match(/Chưa có số liệu/g) || []).length, 2);
   assert.match(empty, /0\/0 lượt suy luận có điểm · 0 ảnh/);
   assert.doesNotMatch(empty, /null|undefined|NaN/);
   assert.match(empty, /0 lượt có thời lượng ghi nhận/);
@@ -46,8 +46,7 @@ test('admin metrics show N/A for missing measurements and preserve measured zero
     review_duration_count: 1,
   });
   assert.equal((measuredZero.match(/Chưa có số liệu/g) || []).length, 0);
-  assert.match(measuredZero, /0%/);
-  assert.match(measuredZero, /0 hoàn thành \(0%\)/);
+  assert.match(measuredZero, /Chờ khám 0 · Đang khám 0 · Đã khám 0/);
   assert.match(measuredZero, /1\/1 lượt suy luận có điểm · 1 ảnh/);
   assert.match(measuredZero, /0s/);
   assert.match(measuredZero, /1 lượt có thời lượng ghi nhận/);

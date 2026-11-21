@@ -1327,43 +1327,35 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       host.innerHTML = html;
       if (wasOpen && host.querySelector("details")) host.querySelector("details").open = true;
     };
-    let fillingMeasurementDesc = false;
-    const fillMeasurementDesc = (silent = false) => {
+    const fillMeasurementDesc = () => {
       const m = anh?.measurements;
       const morphology = $("#morphology");
       if (!morphology) return false;
       if (!anh || !m || m._pending) {
-        if (!silent) toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
+        toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
         return false;
       }
       if (!(m.total_area_px > 0)) {
-        if (!silent) toast("Chưa có số đo AI cho mask hiện tại.", true);
+        toast("Chưa có số đo AI cho mask hiện tại.", true);
         return false;
       }
       if (!canEditCanvas() || state.busy || morphology.disabled) {
-        if (!silent) toast("Không có quyền sửa mô tả ở trạng thái này.", true);
+        toast("Không có quyền sửa mô tả ở trạng thái này.", true);
         return false;
       }
       if (morphology.value.trim()) {
-        if (!silent) toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
+        toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
         return false;
       }
-      if (fillingMeasurementDesc) return false;
-      fillingMeasurementDesc = true;
-      try {
-        const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
-        const regions = anh.mask ? components(anh.mask).length : 0;
-        const n = (value, digits) => Number(value).toFixed(digits);
-        morphology.value = (m.calibrated && m.max_diameter_mm != null
-          ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
-          : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
-          (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
-        anh.morphologyDesc = morphology.value;
-        morphology.dispatchEvent(new Event("input"));
-        return true;
-      } finally {
-        fillingMeasurementDesc = false;
-      }
+      const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
+      const regions = anh.mask ? components(anh.mask).length : 0;
+      const n = (value, digits) => Number(value).toFixed(digits);
+      morphology.value = (m.calibrated && m.max_diameter_mm != null
+        ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
+        : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
+        (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
+      morphology.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
     };
     const displayMeasurements = (m) => {
       if (!m) return;
@@ -1461,7 +1453,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       updateAccessibleImageSummary(m);
       updateViewerWarnings();
       renderOvaryVolume();
-      fillMeasurementDesc(true);
     };
     const calibratedCaliperMm = (item, nhan) => {
       const caliper = item.manualCalipers?.find((value) => value.label === nhan);
@@ -1740,31 +1731,36 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const changed = ({
       refreshMeasurements = true,
       persistDraft = true,
+      system = false,
       toolName = tool,
       changedPixels = 0,
       candidateParameters = null,
       candidateProvenance = null,
     } = {}) => {
-      tracker.commitEdit(anh.image_id, {
-        tool: toolName,
-        changed_pixels: changedPixels,
-        candidate_parameters: candidateParameters,
-        candidate_provenance: candidateProvenance,
-      });
+      if (!system) {
+        tracker.commitEdit(anh.image_id, {
+          tool: toolName,
+          changed_pixels: changedPixels,
+          candidate_parameters: candidateParameters,
+          candidate_provenance: candidateProvenance,
+        });
+      }
       root.dispatchEvent(new CustomEvent("ova:mask-changed"));
-      if (persistDraft) {
+      if (persistDraft && !system) {
         saveDraft();
         saveMaskDraft(c, anh);
       }
       syncClinicalInputs();
       syncContentWarning();
-      $("#draftStatus").textContent = persistDraft
-        ? state.online
-          ? "Bản nháp đã lưu trên thiết bị"
-          : "Chưa đồng bộ – bản nháp trên thiết bị"
-        : "Chưa lưu rà soát";
-      anh.userEdited = true;
-      if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
+      if (!system) {
+        $("#draftStatus").textContent = persistDraft
+          ? state.online
+            ? "Bản nháp đã lưu trên thiết bị"
+            : "Chưa đồng bộ – bản nháp trên thiết bị"
+          : "Chưa lưu rà soát";
+        anh.userEdited = true;
+        if (c.report_status === "REVIEWED") c.report_status = "PENDING_RECONFIRMATION";
+      }
       updateImageStatusBadge();
       lichSu();
       if (refreshMeasurements) measure();
@@ -2021,7 +2017,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("#morphology").value = anh.morphologyDesc || "";
       if ($("#iotaMorphology")) $("#iotaMorphology").value = anh.morphology || "";
       if ($("#oradsScore")) $("#oradsScore").value = anh.orads || "";
-      fillMeasurementDesc(true);
       selecting = false;
       selectionActive = false;
       if (imageSelect) imageSelect.disabled = state.busy;
@@ -2787,13 +2782,14 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         }
         if (id === "morphology") anh.morphologyDesc = e.target.value;
         else anh[id] = e.target.value;
-        changed({ refreshMeasurements: id !== "notes" });
+        changed({
+          refreshMeasurements: id !== "notes",
+          system: Boolean(e.detail?.system),
+        });
       };
     // Fills only numbers the server measured; never a diagnosis, and never overwrites doctor text.
     if ($("#btnFillMeasurementDesc")) {
-      $("#btnFillMeasurementDesc").onclick = () => {
-        fillMeasurementDesc(false);
-      };
+      $("#btnFillMeasurementDesc").onclick = fillMeasurementDesc;
     }
     if ($("#iotaMorphology")) {
       const handleIota = (e) => {
@@ -3140,7 +3136,18 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       let objectUrl;
       try {
         objectUrl = await protectedImage(path);
-        if (disposed || state.case !== selectedCase || anh !== selectedImage || state.dirty || savedFollicleBundlePath(anh) !== path) return;
+        if (disposed || state.case !== selectedCase || anh !== selectedImage || state.dirty || savedFollicleBundlePath(anh) !== path) {
+          console.debug("follicle ZIP canceled", {
+            disposed,
+            caseChanged: state.case !== selectedCase,
+            imageChanged: anh !== selectedImage,
+            dirty: state.dirty,
+            savedVersionChanged: savedFollicleBundlePath(anh) !== path,
+          });
+          if (!disposed && state.case === selectedCase)
+            toast("Ảnh hoặc bản rà soát đã thay đổi trong lúc tải. Chọn lại ảnh và thử lại.", true);
+          return;
+        }
         const anchor = document.createElement("a");
         anchor.href = objectUrl;
         anchor.download = "follicle_masks.zip";
@@ -3148,6 +3155,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         anchor.click();
         anchor.remove();
       } catch (error) {
+        console.debug("follicle ZIP failed", error.name, error.status ?? null);
         toast(error.message || "Không thể tải gói mask.", true);
       } finally {
         if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);

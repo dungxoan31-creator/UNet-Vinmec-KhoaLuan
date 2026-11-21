@@ -23,8 +23,9 @@ test("patient directory fits its container and retains all fields and actions", 
     const respondWithDirectory = route => {
       const params = new URL(route.request().url()).searchParams;
       const search = route.request().method() === "POST" ? route.request().postDataJSON().search_text : "";
+      const status = params.get("exam_status") || params.get("examination_status");
       const filtered = items.filter(item => (!search || item.display_name.includes(search)) &&
-        (!params.get("examination_status") || item.exam_status === params.get("examination_status")));
+        (!status || item.exam_status === status));
       return route.fulfill({ json: { items: filtered, total: filtered.length } });
     };
     await page.route("**/api/patient-directory?*", respondWithDirectory);

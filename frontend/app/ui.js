@@ -1,6 +1,6 @@
 import { danhSachNhanTrangThai } from "./i18n.js";
-export const $ = (s, root = document) => root.querySelector(s);
-export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+export const $ = (s, root = document) => (root && typeof root.querySelector === "function" ? root.querySelector(s) : null);
+export const $$ = (s, root = document) => (root && typeof root.querySelectorAll === "function" ? [...root.querySelectorAll(s)] : []);
 export const esc = (v) =>
   String(v ?? "").replace(
     /[&<>"']/g,

@@ -246,7 +246,8 @@ export async function renderWorklist(root) {
     } catch (e) {
       if (e.name === "AbortError" || !active() || version !== serial) return;
       target.innerHTML = errorBox(e.message);
-      $("[data-action=retry]", target).onclick = load;
+      const retryBtn = $("[data-action=retry]", target);
+      if (retryBtn) retryBtn.onclick = load;
     }
   };
   let filterTimer;

@@ -252,7 +252,8 @@ export function reportReadiness(study, requiredRevision = null, unsaved = false)
       (review.disposition === "EXCLUDED" && !review.exclusion_reason?.trim())
       ? [`ảnh ${index + 1} (${image.laterality || "chưa xác định bên"})`] : [];
   });
-  if (!study?.images?.length || missing.length || !["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(study.report_status))
+  const reportStatus = study?.report_status || study?.status;
+  if (!study?.images?.length || missing.length || !["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(reportStatus))
     return { code: "confirmation-missing", canPrint: false,
       message: `Bản nháp · phiên bản ${revision}. Chưa xác nhận: ${missing.join(", ") || "trạng thái hoàn tất ca"}. Quay lại hệ thống, xem đủ ảnh và Lưu rà soát để xác nhận.` };
   return { code: "ready", canPrint: true,
