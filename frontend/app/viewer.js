@@ -243,7 +243,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         ${ button("Trái (T)", "side-L", "small primary")}
         ${ button("Phải (P)", "side-R", "small")}
         <label class="visually-hidden" for="viewerImageSelect">Ảnh hoặc mặt cắt đang xem</label>
-        <span class="viewer-image-select-wrap">
+        <span class="viewer-image-select-wrap" data-multiple="${c.images.filter((i) => i.laterality === (state.side || "L")).length > 1}">
           <span id="viewerImageSelectCurrent" class="viewer-image-select-current" aria-hidden="true"></span>
           <select id="viewerImageSelect" aria-label="Ảnh hoặc mặt cắt đang xem"></select>
         </span>
@@ -265,7 +265,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <div class="viewer-more-menu">
             <p class="viewer-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</p>
             ${ button("Tải gói mask đã lưu", "download-follicle-masks", "small")}
-            ${workflowEnabled ? button(signLabel, "sign", "small") : ""}
+            ${ button(signLabel, "sign", "small") }
             ${ button("Đăng xuất", "logout", "small")}
           </div>
         </details>
@@ -763,6 +763,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     let closeAddImageDialog;
     const updateImagePicker = () => {
       const picker = $("#viewerImageSelect");
+      const side = anh?.laterality || state.side;
+      const multipleOnSide = c.images.filter((img) => img.laterality === side).length > 1;
+      const wrap = $(".viewer-image-select-wrap");
+      if (wrap) {
+        wrap.dataset.multiple = String(multipleOnSide);
+        wrap.classList.toggle("has-multiple-images", multipleOnSide);
+      }
       picker.innerHTML = c.images.map((candidate, index) => {
         const sideLabel = candidate.laterality === "L" ? "Trái" : candidate.laterality === "R" ? "Phải" : "Chưa rõ bên";
         return `<option value="${esc(candidate.image_id)}" title="${esc(candidate.filename || candidate.image_id)}">${sideLabel} · Ảnh ${index + 1}</option>`;
