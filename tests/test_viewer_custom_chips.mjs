@@ -11,3 +11,9 @@ test("viewer.js provides custom clinical tag management and consistency check", 
   assert.match(code, /add-custom-chip|data-action="add-chip"/, "viewer must allow adding custom chips");
   assert.match(code, /remove-custom-chip|data-remove-chip/, "viewer must allow removing custom chips");
 });
+
+test("morphology chips append to the free-text description, never to the IOTA class", () => {
+  const code = fs.readFileSync(path.join(thuMucGoc, "frontend/app/viewer.js"), "utf8");
+  assert.doesNotMatch(code, /anh\.morphology = \[anh\.morphology, b\.dataset\.chip\]/);
+  assert.match(code, /anh\.morphologyDesc = \[anh\.morphologyDesc, b\.dataset\.chip\]/);
+});

@@ -7,7 +7,7 @@ import { bindExamActions, caseActions, changeExamStatus, hasCaseWriteAccess, isR
 import { renderExamIntake } from "./intake.js?v=20261121-intake";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
 import { protectedImage, request, taiLenTep } from "./api.js";
-import { letterbox, screenToModel, encode, decode } from "./coordinates.js";
+import { letterbox, screenToModel, moHinhThanhNguon, nguonThanhMoHinh, encode, decode } from "./coordinates.js";
 import { donDepMatNa, components } from "./mask-tools.js";
 import {
   $,
@@ -425,6 +425,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <summary>Đếm nang noãn</summary>
             <div class="follicle-panel-content" style="padding:6px 0;font-size:12px;">
               <button type="button" class="btn small" id="addFollicleMark">Đánh dấu nang</button>
+              <button type="button" class="btn small" id="undoFollicleMark" disabled>Hoàn tác dấu nang</button>
               <label><input type="checkbox" id="confirmFollicleMarks"> Xác nhận danh sách nang trên lát cắt này</label>
               <p class="muted" id="follicleEditStatus" role="status"></p>
               <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
@@ -451,7 +452,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
                 </table>
               </div>
               <p class="muted small" style="margin-top:6px;font-size:11px;line-height:1.35;">
-                Số nang trên một lát cắt chỉ mô tả lát cắt đó. Đánh giá PCOM và PCOS cần dữ liệu phù hợp và xác nhận của bác sĩ.
+                Một nang có thể xuất hiện trên nhiều lát cắt. Số nang đã xác nhận chỉ áp dụng cho ảnh này.
               </p>
             </div>
           </details>
@@ -731,6 +732,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         const viewOnlyTool = ['fit', 'pan', 'fullscreen'].includes(button.dataset.tool);
         button.disabled = !anh || selecting || state.busy || (!canEditCanvas() && !viewOnlyTool);
       });
+      const blocked = !anh || selecting || state.busy || !canEditCanvas();
+      $("#addFollicleMark").disabled = blocked;
+      $("#undoFollicleMark").disabled = blocked || !anh?.follicleHistory?.length;
+      $("#confirmFollicleMarks").disabled = blocked || anh.disposition === "EXCLUDED";
+      $$("#follicleTableBody button").forEach((button) => { button.disabled = blocked; });
     };
     const syncCaseActions = () => {
       const wrap = $("#viewerCaseActions");
@@ -976,10 +982,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           context.lineCap = "round";
           context.lineJoin = "round";
           for (const [index, item] of follicleItems.entries()) {
-            const [width, height] = anh.dimensions || [512, 512];
-            const [a, b] = item.points.map(([x, y]) => [box.left + x * box.width / width, box.top + y * box.height / height]);
-            const center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-            const radius = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+            const [a, b] = item.points.map(([x, y]) => nguonThanhMoHinh(x, y, box));
+            const center = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+            const radius = Math.hypot(b.x - a.x, b.y - a.y) / 2;
             const cx = center[0];
             const cy = center[1];
             const r = Math.max(radius, 4 / view.scale);
@@ -2112,10 +2117,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           }
           const chieuRong = anh.dimensions?.[0] || anh.width || 512;
           const chieuCao = anh.dimensions?.[1] || anh.height || 512;
-          const toSource = (point) => [
-            (point.x - box.left) * chieuRong / box.width,
-            (point.y - box.top) * chieuCao / box.height,
-          ];
+          const toSource = (point) => {
+            const { x, y } = moHinhThanhNguon(point.x, point.y, box);
+            return [x, y];
+          };
           const points = [toSource(pendingCaliper.point), toSource(p)];
           pendingCaliper = null;
           caliperPreviewPoint = null;
@@ -2132,6 +2137,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           if (tool === "caliper-follicle") {
             const marks = [...(anh.manualFollicles ?? [])];
             marks[editingFollicleIndex ?? marks.length] = { points, coordinate_space: "decoded-source-image" };
+            rememberFollicleEdit();
             anh.manualFollicles = marks;
             anh.confirmFollicles = false;
             void act("pan");
@@ -2830,11 +2836,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         b.disabled = readonly;
         b.onclick = () => {
           if (state.busy || !canEditCanvas() || selecting || !anh) return;
-          anh.morphology = [anh.morphology, b.dataset.chip]
+          anh.morphologyDesc = [anh.morphologyDesc, b.dataset.chip]
             .filter(Boolean)
             .join("; ")
             .slice(0, 100);
-          $("#morphology").value = anh.morphology;
+          $("#morphology").value = anh.morphologyDesc;
           changed();
         };
       });
@@ -2876,11 +2882,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       b.disabled = readonly;
       b.onclick = () => {
         if (state.busy || !canEditCanvas() || selecting || !anh) return;
-        anh.morphology = [anh.morphology, b.dataset.chip]
+        anh.morphologyDesc = [anh.morphologyDesc, b.dataset.chip]
           .filter(Boolean)
           .join("; ")
           .slice(0, 100);
-        $("#morphology").value = anh.morphology;
+        $("#morphology").value = anh.morphologyDesc;
         changed();
       };
     });
@@ -3065,6 +3071,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       location.hash = "#report/" + encodeURIComponent(c.study_id);
     };
     const canEditFollicles = () => anh && canEditCanvas() && !selecting && !state.busy;
+    const rememberFollicleEdit = () => {
+      anh.follicleHistory ??= [];
+      anh.follicleHistory.push({ marks: anh.manualFollicles ?? null, confirmed: anh.confirmFollicles === true });
+      if (anh.follicleHistory.length > 32) anh.follicleHistory.shift();
+    };
     const saveFollicleEdit = () => {
       anh.userEdited = true;
       state.dirty = true;
@@ -3072,6 +3083,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       saveDraft();
       syncDraftNotice();
       displayMeasurements(anh.measurements);
+      syncToolButtons();
       schedule();
     };
     const startFollicleMark = (index = null) => {
@@ -3086,6 +3098,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       toast("Chọn hai đầu đường kính nang trên ảnh.");
     };
     $("#addFollicleMark").onclick = () => startFollicleMark();
+    $("#undoFollicleMark").onclick = () => {
+      if (!canEditFollicles()) return;
+      const previous = anh.follicleHistory?.pop();
+      if (!previous) return;
+      void act("pan");
+      anh.manualFollicles = previous.marks;
+      anh.confirmFollicles = previous.confirmed;
+      saveFollicleEdit();
+    };
     $("#confirmFollicleMarks").onchange = (event) => {
       if (!canEditFollicles() || anh.disposition === "EXCLUDED") return;
       if (event.target.checked && !anh.manualFollicles?.length &&
@@ -3103,6 +3124,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (button.dataset.follicleEdit !== undefined) startFollicleMark(Number(button.dataset.follicleEdit));
       if (button.dataset.follicleDelete === undefined) return;
       void act("pan");
+      rememberFollicleEdit();
       anh.manualFollicles = anh.manualFollicles.filter((_, index) => index !== Number(button.dataset.follicleDelete));
       anh.confirmFollicles = false;
       saveFollicleEdit();
