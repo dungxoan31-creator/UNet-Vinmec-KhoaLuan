@@ -2,6 +2,7 @@ import {
   state,
   role,
   activeContext,
+  availableContexts,
   nhanNguCanh,
   can,
   datNguCanhDangHoatDong,
@@ -65,6 +66,9 @@ export function resolveRoute(hash = (typeof location !== "undefined" ? location.
   }
   if (route === "dashboard" && context === "admin") {
     route = "admin";
+  }
+  if (route === "admin" && context !== "admin" && availableContexts().includes("admin")) {
+    datNguCanhDangHoatDong("admin");
   }
   return { route, id };
 }
@@ -349,8 +353,9 @@ export async function navigate() {
   state.routeController = new AbortController();
   state.cleanup?.();
   state.cleanup = () => {};
-  const context = activeContext();
+  let context = activeContext();
   let { route, id } = resolveRoute(location.hash, context);
+  context = activeContext();
   if (route === "dashboard" && context === "admin") {
     history.replaceState(null, "", "#admin");
     route = "admin";

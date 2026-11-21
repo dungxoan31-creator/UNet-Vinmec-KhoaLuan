@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { state, datNguCanhDangHoatDong, can } from '../frontend/app/state.js';
+import { state, datNguCanhDangHoatDong, activeContext, can } from '../frontend/app/state.js';
 import { resolveRoute, brandLinkInfo } from '../frontend/app/navigation.js';
 import { renderDashboard } from '../frontend/app/cases.js';
 
@@ -49,4 +49,14 @@ test('admin context disables dashboard route permission while doctor retains it'
   state.contextSelection = { userId: 'doctor-user', context: 'doctor' };
   assert.equal(can('dashboard'), true);
   assert.equal(can('admin'), false);
+});
+
+test('resolveRoute("#admin", "doctor") for dual-role user returns admin and switches context', () => {
+  state.user = { id: 'dual-user', roles: ['ADMIN', 'DOCTOR'] };
+  state.contextSelection = { userId: 'dual-user', context: 'doctor' };
+  assert.equal(activeContext(), 'doctor');
+
+  const result = resolveRoute('#admin', 'doctor');
+  assert.equal(result.route, 'admin');
+  assert.equal(activeContext(), 'admin');
 });
