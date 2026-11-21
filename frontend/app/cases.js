@@ -208,7 +208,13 @@ export async function moCaBenh(id) {
     throw new DOMException("Đã chuyển ca hoặc phiên", "AbortError");
   state.case = c;
   state.dirty = restoreDraft(c);
-  state.side = "L";
+  let side = "L";
+  try {
+    const key = "ova.side." + (identity || "") + "." + (c.study_id || id);
+    const saved = sessionStorage.getItem(key);
+    if (saved === "L" || saved === "R") side = saved;
+  } catch {}
+  state.side = side;
   return c;
 }
 export function bangCaBenh(rows, { select = false, action } = {}) {

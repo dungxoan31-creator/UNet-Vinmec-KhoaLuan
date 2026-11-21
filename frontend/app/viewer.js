@@ -1947,6 +1947,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           ? anh.review.hitl_feedback.manual_calipers.map((caliper) => ({ label: caliper.label, points: caliper.points }))
           : [];
         state.side = side;
+        try {
+          const k = "ova.side." + (state.user?.id || "") + "." + c.study_id;
+          sessionStorage.setItem(k, side);
+        } catch {}
         regionReviewUI.setContext({
           studyId: c.study_id,
           imageId: anh.image_id,
@@ -3537,11 +3541,13 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
     }
     recordUiEvent(c.study_id, "case_open");
-    await select(
-      c.images.some((i) => i.laterality === "L")
-        ? "L"
-        : c.images[0]?.laterality,
-    );
+    const initialSide =
+      state.side && c.images.some((i) => i.laterality === state.side)
+        ? state.side
+        : c.images.some((i) => i.laterality === "L")
+          ? "L"
+          : c.images[0]?.laterality;
+    await select(initialSide);
     return release;
   } catch (e) {
     cleanup();
