@@ -2,7 +2,7 @@ import { acquireLease } from "./leases.js";
 import { organizeAssessment } from "./assessment-layout.js";
 import { classificationText, autoAssessmentFill } from "./image-classification.js";
 import { logout } from "./auth.js";
-import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
+import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion, draftKey } from "./state.js";
 import { bindExamActions, caseActions, changeExamStatus, hasCaseWriteAccess, isReportFinal, moCaBenh, renderCaseDetail } from "./cases.js";
 import { renderExamIntake } from "./intake.js?v=20261121-intake";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
@@ -1337,7 +1337,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       if (!list || !anh) return;
       const index = c.images.indexOf(anh);
       const count = $("#follicleCount")?.textContent;
-      const size = [$("#d1").textContent, $("#d2").textContent].filter((v) => v && v !== "—").join(" × ");
+      const measured = anh.mask?.some(Boolean) || anh.manualCalipers?.length;
+      const size = measured ? [$("#d1").textContent, $("#d2").textContent].filter((v) => v && v !== "—").join(" × ") : "";
       const rows = [
         ["Vị trí", `${anh.laterality === "L" ? "Buồng trứng trái" : anh.laterality === "R" ? "Buồng trứng phải" : "Chưa xác định bên"} · ảnh ${index + 1}/${c.images.length}`],
         ["Kích thước", size ? size + (anh.measurements?.calibrated === true ? "" : " (chưa hiệu chuẩn)") : ""],
@@ -3553,7 +3554,24 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     return release;
   } catch (e) {
     cleanup();
-    root.innerHTML = errorBox(e.message);
+    const isNotFound = e?.status === 404 || String(e?.message || "").includes("404") || e?.statusText === "Not Found";
+    let draftContent = null;
+    try {
+      draftContent = isNotFound ? localStorage.getItem(draftKey(id)) : null;
+    } catch {
+      draftContent = null;
+    }
+    if (isNotFound && draftContent) {
+      root.innerHTML = `<div class="banner warning" role="alert" style="margin:20px;">
+        <p><strong>Ca này không còn được phân công cho bạn; bản nháp chưa lưu vẫn ở trên thiết bị.</strong></p>
+        <button class="btn small" data-action="download-conflict">Tải bản nháp cục bộ</button>
+      </div>` + errorBox(e.message);
+      $("[data-action=download-conflict]", root)?.addEventListener("click", () => {
+        download(`ban-nhap-ca-${id}.json`, draftContent, "application/json");
+      });
+    } else {
+      root.innerHTML = errorBox(e.message);
+    }
     $("[data-action=retry]")?.addEventListener("click", () =>
       renderViewer(root, id, { readonly }),
     );
