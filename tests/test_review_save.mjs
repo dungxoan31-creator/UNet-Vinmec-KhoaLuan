@@ -319,3 +319,30 @@ test('a failing HITL telemetry endpoint never blocks the clinical review save', 
   assert.equal(writes[0].body.hitl_session_id, undefined);
   assert.equal(state.dirty, false);
 });
+
+test('lost network response reconciles via GET case when server already committed the review', async () => {
+  let capturedRequestId;
+  globalThis.fetch = async (url, options) => {
+    if (url.includes('/api/reviews/batch')) {
+      capturedRequestId = JSON.parse(options.body).request_id;
+      throw new TypeError('Failed to fetch');
+    }
+    if (url.includes('/api/cases/study')) {
+      return response({
+        study_id: 'study',
+        review_revision: 1,
+        latest_review_request_id: capturedRequestId,
+        images: ['L', 'R'].map(side => ({
+          image_id: side,
+          laterality: side,
+          review: { review_id: 'rev-' + side, doctor_id: 'doctor' },
+        })),
+      });
+    }
+    throw new Error('Unexpected url: ' + url);
+  };
+  const result = await saveResearchReview();
+  assert.equal(result.status, 'saved');
+  assert.equal(state.dirty, false);
+  assert.equal(state.case.review_revision, 1);
+});

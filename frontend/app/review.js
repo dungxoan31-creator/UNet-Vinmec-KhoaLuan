@@ -282,7 +282,7 @@ export async function saveResearchReview({ draft = false } = {}) {
     if (!draft) void flushReviewAcknowledgements();
     return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean: !state.dirty };
   } catch (e) {
-    if (e?.status === 409) {
+    if (e?.status === 409 || !e?.status || e?.status === 0 || e?.name === "TypeError" || e?.name === "ApiError") {
       try {
         const fresh = await request("/api/cases/" + encodeURIComponent(c.study_id));
         const persistedImages = new Map(
