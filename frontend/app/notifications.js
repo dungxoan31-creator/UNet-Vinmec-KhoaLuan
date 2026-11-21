@@ -75,7 +75,7 @@ export async function renderNotifications(root) {
         ? visible
             .map(
               (n) =>
-                `<div class="list-row"><div><strong>${esc(n.title)}</strong><p class="muted">${esc(n.message)}</p><small class="muted">${esc(n.created_at || "")}</small></div><div class="actions">${n.caseId && hasRole("DOCTOR") ? `<a class="btn small" href="#case/${encodeURIComponent(n.caseId)}">Mở ca</a>` : ""}<button class="btn small" data-read="${esc(n.id)}" ${n.read ? "disabled" : ""}>${n.read ? "Đã đọc" : "Đánh dấu đã đọc"}</button></div></div>`,
+                `<div class="list-row"><div><strong>${esc(n.title)}</strong><p class="muted">${esc(n.message)}</p><small class="muted">${n.created_at ? esc(new Date(n.created_at).toLocaleString("vi-VN")) : ""}</small></div><div class="actions">${n.caseId && hasRole("DOCTOR") ? `<a class="btn small" href="#viewer/${encodeURIComponent(n.caseId)}">Mở ca</a>` : ""}<button class="btn small" data-read="${esc(n.id)}" ${n.read ? "disabled" : ""}>${n.read ? "Đã đọc" : "Đánh dấu đã đọc"}</button></div></div>`,
             )
             .join("")
         : empty(
