@@ -35,3 +35,14 @@ const edited = autoAssessmentFill(goiY, {iotaMorphology:'Khối u đặc', morph
 assert.deepEqual(Object.keys(edited.fill), ['morphology']);
 assert.deepEqual(edited.kept, ['iotaMorphology', 'notes'], 'physician-entered values are kept');
 console.log('PASS: AI auto-apply excludes O-RADS and never overwrites physician values');
+
+// AI-2 checks
+const labelOnly = classificationText({ suggested_label: 'simple_cyst' });
+assert.match(labelOnly, /Nhãn ảnh được đề xuất: Nang đơn giản/);
+
+const viewerCode = readFileSync(new URL('../frontend/app/viewer.js', import.meta.url), 'utf8');
+const pIndex = viewerCode.indexOf('id="imageClassification"');
+const btnIndex = viewerCode.indexOf('id="btnApplyAutoAssessment"');
+assert.ok(pIndex > 0 && btnIndex > 0 && pIndex < btnIndex, 'AI diagnosis text in #imageClassification precedes apply button');
+console.log('PASS: AI-2 classification text displays before auto-apply button');
+

@@ -1,6 +1,6 @@
 import { acquireLease } from "./leases.js";
 import { organizeAssessment } from "./assessment-layout.js";
-import { classificationText, classificationNote, autoAssessmentFill } from "./image-classification.js";
+import { classificationText, autoAssessmentFill } from "./image-classification.js";
 import { logout } from "./auth.js";
 import { state, hasRole, setBusy, saveDraft, saveMaskDraft, restoreMaskDrafts, keepServerVersion } from "./state.js";
 import { bindExamActions, caseActions, changeExamStatus, hasCaseWriteAccess, isReportFinal, moCaBenh, renderCaseDetail } from "./cases.js";
@@ -344,7 +344,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       <aside class="viewer-panel" aria-label="Thông tin lâm sàng">
         <header class="clinical-panel-head">
           <h3>Thông tin lâm sàng</h3>
-          <button type="button" id="btnApplyAutoAssessment" class="btn small primary" hidden>⚡ Điền gợi ý AI vào ô trống</button>
           <span id="assessmentSaveStatus" class="small" role="status" aria-label="Trạng thái đánh giá" aria-live="polite">Chưa lưu</span>
         </header>
         <div id="groundTruthControl" class="small" aria-live="polite"></div>
@@ -357,7 +356,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
               Bản nháp chưa được lưu lên máy chủ.
             </div>
             <div id="leaseLostNotice" class="banner warning small lease-lost-notice" ${lease && !lease.editable ? "" : "hidden"} role="alert" aria-live="assertive">
-              <span>${lease && !lease.editable ? esc(lease.label) : "Mất kết nối hoặc quyền chỉnh sửa đã hết hạn."} Bản nháp được lưu trên thiết bị nếu trình duyệt cho phép. Tải lại sẽ thử cấp lease; bản nháp chỉ khôi phục tự động khi revision chưa đổi.</span>
+              <span>${lease && !lease.editable ? esc(lease.label) : "Mất kết nối hoặc quyền chỉnh sửa đã hết hạn."} Bản nháp vẫn giữ trên thiết bị.</span>
               ${button("Tải lại ca và thử tiếp", "lease-reload", "small")}
             </div>
             ${ (!lease || lease.editable) && c.report_status === "LOCKED" ? '<div class="banner info small" role="status">Ca khám đã được khóa hồ sơ lâm sàng. Dữ liệu và hình ảnh ở chế độ chỉ đọc.</div>' : ""}
@@ -365,6 +364,11 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             ${ state.draftConflict ? '<div class="banner warning small">Bản nháp cục bộ xung đột (gồm mask nếu có). Đang hiển thị bản máy chủ; chỉnh sửa bị khóa cho đến khi chọn xử lý.' + button("Tải bản nháp cục bộ xung đột", "download-conflict", "small") + button("Dùng bản máy chủ, lưu bản sao cục bộ", "keep-server", "small") + "</div>" : ""}
           </div>
           <div id="viewerWarnings"></div>
+          <section id="assessmentSummary" class="assessment-group" aria-label="Tóm tắt kết quả">
+            <dl id="assessmentSummaryList" class="small"></dl>
+            <p id="imageClassification" class="small" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+            <button type="button" id="btnApplyAutoAssessment" class="btn small primary" hidden>⚡ Điền gợi ý AI vào ô trống</button>
+          </section>
           <h3>Phân loại hình thái &amp; nguy cơ</h3>
           <label class="field">Hình thái tổn thương
             <select id="iotaMorphology">
@@ -393,7 +397,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           <label class="field">Mô tả hình thái
             <input id="morphology" maxlength="100" placeholder="Chi tiết âm vang, vách ngăn...">
           </label>
-          <button type="button" id="btnFillMeasurementDesc" class="btn small outline">Điền mô tả từ số đo AI</button>
           <label class="field">Nhận định của bác sĩ
             <textarea id="notes" rows="2" placeholder="Kết luận hoặc lưu ý theo dõi..."></textarea>
           </label>
@@ -459,13 +462,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
             <p class="muted small">Đặt caliper D1, D2 trên buồng trứng ở mặt cắt dọc (ảnh này); D₃ lấy từ caliper D1 của ảnh mặt cắt ngang cùng bên, cùng lượt khám.</p>
             <label class="field">Ảnh lấy D₃<select id="ovaryVolumeD3"></select></label>
             <p id="ovaryVolumeResult" class="small" role="status" aria-live="polite"></p>
-            <button type="button" id="btnInsertOvaryVolume" class="btn small outline" disabled>Chèn vào nhận định</button>
           </details>
-          <details>
-            <summary>Kết quả phân tích AI</summary>
-              <p id="imageClassification" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
-              <button id="btnApplyAiDiagnosis" class="btn small outline" type="button" style="margin-top:8px" hidden>Thêm gợi ý AI vào ghi chú</button>
-            </details>
           <details>
             <summary class="small">Lịch sử chỉnh sửa</summary>
             <ol id="historyList" class="small"></ol>
@@ -653,8 +650,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           ? "Giữ nguyên mask đã rà soát hoặc bản nháp đang chỉnh sửa."
           : "Phân tích lại bằng checkpoint đã xác minh, với tiền xử lý mặc định.";
       }
-      const applyAi = $("#btnApplyAiDiagnosis");
-      if (applyAi) applyAi.disabled = blocked;
       $("#btnApplyAutoAssessment").disabled = blocked;
       for (const id of ["notes", "morphology", "iotaMorphology", "oradsScore", "reviewContentAck"])
         if ($("#" + id)) $("#" + id).disabled = blocked;
@@ -685,17 +680,6 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       $("#imageClassification").textContent = result ? classificationText(result) : 'Chưa có kết quả phân tích AI';
       $("#classificationProvenance").textContent = result?.provenance
         ? `Phân loại ảnh: ${result.provenance.model || 'Chưa ghi nhận'} · SHA-256: ${result.provenance.checkpoint_sha256 || 'Chưa ghi nhận'}` : '';
-      const apply = $("#btnApplyAiDiagnosis");
-      apply.hidden = classificationNote(result) === null;
-      apply.onclick = () => {
-        if (!canEditCanvas() || state.busy || selecting) return;
-        const notes = $("#notes");
-        const next = classificationNote(anh?.prediction?.ai_diagnosis, notes.value);
-        if (next === null || next === notes.value) return;
-        notes.value = next;
-        notes.dispatchEvent(new Event("input", { bubbles: true }));
-        toast("Đã thêm gợi ý AI chưa xác nhận vào ghi chú.");
-      };
       const savedSuggestion = anh?.prediction?.auto_assessment;
       const goiY = savedSuggestion?.label === "normal_ovary" || result?.suggested_label === "normal_ovary"
         ? null : savedSuggestion;
@@ -1332,35 +1316,37 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       host.innerHTML = html;
       if (wasOpen && host.querySelector("details")) host.querySelector("details").open = true;
     };
-    const fillMeasurementDesc = () => {
+    // Auto-draft: fills only numbers the server measured; never a diagnosis, and never doctor-edited or saved text.
+    const autoFillMorphology = () => {
       const m = anh?.measurements;
       const morphology = $("#morphology");
-      if (!morphology) return false;
-      if (!anh || !m || m._pending) {
-        toast("Số đo AI đang được cập nhật; thử lại sau giây lát.", true);
-        return false;
-      }
-      if (!(m.total_area_px > 0)) {
-        toast("Chưa có số đo AI cho mask hiện tại.", true);
-        return false;
-      }
-      if (!canEditCanvas() || state.busy || morphology.disabled) {
-        toast("Không có quyền sửa mô tả ở trạng thái này.", true);
-        return false;
-      }
-      if (morphology.value.trim()) {
-        toast("Ô mô tả đã có nội dung; xóa trước khi điền mẫu.", true);
-        return false;
-      }
+      if (!morphology || !anh || !m || m._pending || !(m.total_area_px > 0)) return;
+      if (!canEditCanvas() || state.busy || selecting || anh.morphologyEdited || anh.review?.review_id) return;
+      if (morphology.value.trim() && morphology.value !== anh.autoMorphologyDesc) return;
       const side = anh.laterality === "L" ? " bên trái" : anh.laterality === "R" ? " bên phải" : "";
       const regions = anh.mask ? components(anh.mask).length : 0;
       const n = (value, digits) => Number(value).toFixed(digits);
-      morphology.value = (m.calibrated && m.max_diameter_mm != null
+      const text = (m.calibrated && m.max_diameter_mm != null
         ? `Số đo AI${side}: D₁ ${n(m.max_diameter_mm, 1)} mm × D₂ ${n(m.ortho_diameter_mm, 1)} mm, diện tích ${n(m.total_area_cm2, 1)} cm²`
         : `Số đo AI${side} (px): D₁ ${n(m.max_diameter_px, 0)} × D₂ ${n(m.ortho_diameter_px, 0)} px, chưa hiệu chuẩn`) +
         (regions > 1 ? `; ${regions} vùng` : "") + ". Cần bác sĩ kiểm tra.";
-      morphology.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
+      morphology.value = anh.morphologyDesc = anh.autoMorphologyDesc = text;
+    };
+    const updateAssessmentSummary = () => {
+      const list = $("#assessmentSummaryList");
+      if (!list || !anh) return;
+      const index = c.images.indexOf(anh);
+      const count = $("#follicleCount")?.textContent;
+      const size = [$("#d1").textContent, $("#d2").textContent].filter((v) => v && v !== "—").join(" × ");
+      const rows = [
+        ["Vị trí", `${anh.laterality === "L" ? "Buồng trứng trái" : anh.laterality === "R" ? "Buồng trứng phải" : "Chưa xác định bên"} · ảnh ${index + 1}/${c.images.length}`],
+        ["Kích thước", size ? size + (anh.measurements?.calibrated === true ? "" : " (chưa hiệu chuẩn)") : ""],
+        ["Phân đoạn", anh.mask?.some(Boolean) ? "Có vùng tổn thương" : "Chưa có vùng phân đoạn"],
+        ["Số nang", count && count !== "—" ? count : ""],
+        ["Thể tích", $("#ovaryVolumeResult")?.textContent.startsWith("V =") ? $("#ovaryVolumeResult").textContent.split("≈").pop().trim() : ""],
+      ].filter(([, value]) => value);
+      const html = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+      if (list.dataset.html !== html) { list.dataset.html = html; list.innerHTML = html; }
     };
     const displayMeasurements = (m) => {
       if (!m) return;
@@ -1458,6 +1444,8 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       updateAccessibleImageSummary(m);
       updateViewerWarnings();
       renderOvaryVolume();
+      autoFillMorphology();
+      updateAssessmentSummary();
     };
     const calibratedCaliperMm = (item, nhan) => {
       const caliper = item.manualCalipers?.find((value) => value.label === nhan);
@@ -1466,7 +1454,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       return Number.isFinite(value) && value > 0 ? value : null;
     };
     const renderOvaryVolume = () => {
-      const select = $("#ovaryVolumeD3"), result = $("#ovaryVolumeResult"), insert = $("#btnInsertOvaryVolume");
+      const select = $("#ovaryVolumeD3"), result = $("#ovaryVolumeResult");
       if (!select || !anh) return;
       const d1 = calibratedCaliperMm(anh, "D1"), d2 = calibratedCaliperMm(anh, "D2");
       const candidates = c.images
@@ -1476,8 +1464,9 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       select.innerHTML = '<option value="">-- Chọn ảnh mặt cắt ngang --</option>' + candidates
         .map(({ item, d3 }) => `<option value="${esc(item.image_id)}">Ảnh ${c.images.indexOf(item) + 1} · D1 ${d3.toFixed(1)} mm</option>`)
         .join("");
-      select.value = candidates.some((value) => value.item.image_id === ovaryVolumeD3Id) ? ovaryVolumeD3Id : "";
-      select.onchange = () => { ovaryVolumeD3Id = select.value || null; renderOvaryVolume(); };
+      // Max 2 images per case, so the same-side candidate is unambiguous; doctor can still change it.
+      select.value = candidates.some((value) => value.item.image_id === ovaryVolumeD3Id) ? ovaryVolumeD3Id : (candidates[0]?.item.image_id ?? "");
+      select.onchange = () => { ovaryVolumeD3Id = select.value || null; renderOvaryVolume(); updateAssessmentSummary(); };
       const chosen = candidates.find((value) => value.item.image_id === select.value);
       // Prolate ellipsoid V = pi/6 * D1 * D2 * D3, mm^3 -> mL.
       const volume = d1 && d2 && chosen ? (Math.PI / 6) * d1 * d2 * chosen.d3 / 1000 : null;
@@ -1486,15 +1475,23 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         : !(d1 && d2) ? "Cần caliper D1 và D2 đã hiệu chuẩn mm trên ảnh này."
         : candidates.length ? "Chọn ảnh mặt cắt vuông góc để lấy D₃."
         : "Cần một ảnh khác cùng bên có caliper D1 đã hiệu chuẩn mm.";
-      insert.disabled = volume == null || !canEditCanvas();
-      insert.onclick = () => {
-        if (volume == null || !canEditCanvas()) return;
-        const notes = $("#notes");
-        const text = `Thể tích buồng trứng ${anh.laterality === "L" ? "trái" : "phải"} ≈ ${volume.toFixed(2)} mL ` +
-          `(D1 ${d1.toFixed(1)} × D2 ${d2.toFixed(1)} mm ảnh ${c.images.indexOf(anh) + 1}; D3 ${chosen.d3.toFixed(1)} mm ảnh ${c.images.indexOf(chosen.item) + 1}; π/6·D1·D2·D3).`;
-        notes.value = notes.value.trim() ? `${notes.value}\n${text}` : text;
-        notes.dispatchEvent(new Event("input", { bubbles: true }));
-      };
+      // Auto-draft the volume line into notes: replace our own previous line, never re-add one the doctor removed,
+      // and skip when the other same-side image already carries a volume line.
+      const notes = $("#notes");
+      if (volume == null || !canEditCanvas() || state.busy || selecting || document.activeElement === notes) return;
+      const text = `Thể tích buồng trứng ${anh.laterality === "L" ? "trái" : "phải"} ≈ ${volume.toFixed(2)} mL ` +
+        `(D1 ${d1.toFixed(1)} × D2 ${d2.toFixed(1)} mm ảnh ${c.images.indexOf(anh) + 1}; D3 ${chosen.d3.toFixed(1)} mm ảnh ${c.images.indexOf(chosen.item) + 1}; π/6·D1·D2·D3).`;
+      const current = anh.notes || "";
+      const hasVolumeLine = (value) => /Thể tích buồng trứng (trái|phải) ≈/.test(value || "");
+      let next = null;
+      if (anh.autoVolumeNote) {
+        if (anh.autoVolumeNote !== text && current.includes(anh.autoVolumeNote)) next = current.replace(anh.autoVolumeNote, text);
+      } else if (!anh.review?.review_id && !hasVolumeLine(current) &&!c.images.some((item) => item !== anh && item.laterality === anh.laterality && hasVolumeLine(item.notes))) {
+        next = current.trim() ? `${current}\n${text}` : text;
+      }
+      if (next === null) return;
+      anh.autoVolumeNote = text;
+      notes.value = anh.notes = next;
     };
     const manualCaliperLength = (caliper, physical) => {
       const spacing = anh.measurements?.pixel_spacing_mm ?? anh.pixel_spacing_mm;
@@ -2789,17 +2786,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
           e.target.value = (id === "morphology" ? anh?.morphologyDesc : anh?.[id]) || "";
           return;
         }
-        if (id === "morphology") anh.morphologyDesc = e.target.value;
-        else anh[id] = e.target.value;
+        if (id === "morphology") {
+          anh.morphologyDesc = e.target.value;
+          if (!e.detail?.system) anh.morphologyEdited = true;
+        } else anh[id] = e.target.value;
         changed({
           refreshMeasurements: id !== "notes",
           system: Boolean(e.detail?.system),
         });
       };
-    // Fills only numbers the server measured; never a diagnosis, and never overwrites doctor text.
-    if ($("#btnFillMeasurementDesc")) {
-      $("#btnFillMeasurementDesc").onclick = fillMeasurementDesc;
-    }
     if ($("#iotaMorphology")) {
       const handleIota = (e) => {
         if (state.busy || !canEditCanvas() || selecting || !anh) {
@@ -2841,6 +2836,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
         b.disabled = readonly;
         b.onclick = () => {
           if (state.busy || !canEditCanvas() || selecting || !anh) return;
+          anh.morphologyEdited = true;
           anh.morphologyDesc = [anh.morphologyDesc, b.dataset.chip]
             .filter(Boolean)
             .join("; ")
@@ -3037,10 +3033,10 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     }
     $("[data-action=save-review]").disabled = true;
     $("[data-action=save-review]").onclick = finishCase;
-    $("[data-action=shortcuts-help]").onclick = () => {
-      location.hash = "#help/shortcuts";
-    };
-    $("[data-action=logout]").onclick = logout;
+    const shortcutsBtn = $("[data-action=shortcuts-help]");
+    if (shortcutsBtn) shortcutsBtn.onclick = () => { location.hash = "#help/shortcuts"; };
+    const logoutBtn = $("[data-action=logout]");
+    if (logoutBtn) logoutBtn.onclick = logout;
     const panelToggle = $("[data-action=panel-toggle]");
     panelToggle.setAttribute("aria-controls", "clinicalPanel");
     panelToggle.setAttribute("aria-expanded", "false");
