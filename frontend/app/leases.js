@@ -26,6 +26,7 @@ const pageInstanceId = (() => {
   }
 })();
 const reloadGraceMs = 10000;
+const MAX_CONSECUTIVE_RENEW_FAILURES = 2;
 
 // sessionStorage survives reloads and may also be cloned when a tab is duplicated.
 // The page instance id and local lease record distinguish those live documents.
@@ -61,7 +62,8 @@ export async function acquireLease(maCaBenh, onLost) {
   let serverLease = null,
     stopped = false,
     timer,
-    renewing = false;
+    renewing = false,
+    consecutiveRenewFailures = 0;
   const current = () =>
     session.user === state.user?.id && session.version === state.sessionVersion;
   if (remote) {
@@ -188,13 +190,17 @@ export async function acquireLease(maCaBenh, onLost) {
           lose();
           return;
         }
+        consecutiveRenewFailures = 0;
         serverLease = next;
         try {
           sessionStorage.setItem("ova.server-lease." + maCaBenh, next.lease_token);
         } catch {}
       } catch {
-        lose();
-        return;
+        consecutiveRenewFailures += 1;
+        if (consecutiveRenewFailures >= MAX_CONSECUTIVE_RENEW_FAILURES) {
+          lose();
+          return;
+        }
       }
     if (!stopped && current()) write();
     } finally {
