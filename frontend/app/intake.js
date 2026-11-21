@@ -1085,7 +1085,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
     } catch (error) {
       if (anh.selection.current() && active()) {
         remove(side, anh);
-        toast(ext === "dcm" ? error.message : "Không giải mã được ảnh.", true);
+        toast(ext === "dcm" ? error.message : `Không giải mã được ảnh “${tep.name}”. Chọn tệp PNG/JPG/DICOM khác.`, true);
       }
     } finally { selecting--; updateStatus(); }
   };

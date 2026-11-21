@@ -43,3 +43,11 @@ test('inference failure UI renders single alert container and primary manual fal
   assert.match(uploadCode, /"manual-fallback",\s*"primary"/);
   assert.doesNotMatch(uploadCode, /"Chưa hoàn tất khám"/);
 });
+
+test('H3: image decode failure toast includes file name and supported extensions', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const intakeCode = fs.readFileSync(path.resolve('frontend/app/intake.js'), 'utf8');
+  assert.match(intakeCode, /Không giải mã được ảnh “\$\{tep\.name\}”\. Chọn tệp PNG\/JPG\/DICOM khác\./);
+});
+
