@@ -211,15 +211,15 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
     const primaryTools = [
       ["brush", "brush", "Cọ vẽ (B)"],
       ["erase", "erase", "Tẩy (E)"],
-      ["auto-zoom", "fit", "Auto-Zoom tổn thương (A)"],
+      ["auto-zoom", "zoom", "Auto-Zoom tổn thương (A)"],
       ["caliper-d1", "ruler", "Caliper D1 (C)"],
-      ["caliper-d2", "ruler", "Caliper D2"],
+      ["caliper-d2", "ruler2", "Caliper D2"],
       ["pan", "hand", "Di chuyển (H)"],
       ["fit", "fit", "Vừa khung (0)"],
     ];
     const historyTools = [
       ["undo", "undo", "Hoàn tác"],
-      ["redo", "history", "Làm lại"],
+      ["redo", "redo", "Làm lại"],
       ["reset", "history", "Về mask AI (R)"],
     ];
     const advancedTools = [
@@ -228,7 +228,7 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       ["smooth", "settings", "Làm trơn (S)"],
       ["small", "grid", "Xóa mảnh nhỏ"],
       ["clear", "close", "Xóa toàn bộ mask"],
-      ["fullscreen", "fit", "Toàn màn hình (F)"],
+      ["fullscreen", "expand", "Toàn màn hình (F)"],
     ];
     root.innerHTML = `<div id="caseReadOnlyNotice" class="banner info small" role="status" ${readonly ? "" : "hidden"}>Hồ sơ chỉ xem · Không thể chỉnh sửa dữ liệu lâm sàng</div><div class="viewer-head">
       <div class="viewer-id">
