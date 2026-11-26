@@ -243,12 +243,14 @@ def _phan_hoi_co_so(facility: FacilityModel) -> FacilityResponse:
     directory = directory if isinstance(directory, dict) else {}
     facility_type = directory.get("facility_type")
     address = directory.get("address")
+    phone = directory.get("phone")
     return FacilityResponse(
         id=facility.id,
         facility_code=facility.facility_code,
         name=facility.name,
         facility_type=facility_type if isinstance(facility_type, str) else None,
         address=address if isinstance(address, str) else None,
+        phone=phone if isinstance(phone, str) else None,
         is_active=facility.is_active,
         created_at=facility.created_at,
     )

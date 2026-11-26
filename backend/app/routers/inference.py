@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -79,6 +79,8 @@ from backend.services.facility_service import is_global_admin
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
 from backend.services.follicle_shadow import FollicleShadow
 from backend.services.image_classifier import image_classifier, withhold_normal_ovary_suggestion
+from backend.services.ovary_anatomy_service import ovary_anatomy_shadow
+from backend.services.unified_findings_service import build_unified_findings
 from backend.services.image_service import (
     decode_ultrasound_image,
     la_dicom_sieu_am_khung_don,
@@ -745,6 +747,7 @@ async def upload_image(
     expected_revision: int | None = Header(None, alias="X-Case-Expected-Revision", ge=0),
     db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
+    laterality_confirmation: Annotated[str | None, Form(max_length=66)] = None,
 ):
     """
     Upload an ultrasound image, validate format & size, store securely, and attach to a study.
@@ -756,6 +759,8 @@ async def upload_image(
     kiem_tra_hop_le_khoang_cach_diem_anh(pixel_spacing_mm)
     if laterality is not None and laterality not in {"R", "L"}:
         raise HTTPException(status_code=422, detail="Bên khám phải là R hoặc L.")
+    if replaces_image_id is not None and laterality is None:
+        raise HTTPException(status_code=422, detail="Cần xác nhận bên của ảnh thay thế.")
     study = db.query(StudyModel).filter(StudyModel.id == study_id).first() if study_id else None
     if study_id and study is None:
         raise HTTPException(status_code=404, detail="Mã ca khám không tồn tại.")
@@ -776,6 +781,8 @@ async def upload_image(
     )
     if existing_study_id:
         require_case_edit_access(db, current_user, study)
+        if study.ovary_side in {"L", "R", "LEFT", "RIGHT", "BOTH"} and laterality is None:
+            raise HTTPException(status_code=422, detail="Cần xác nhận bên của ảnh trong ca khám này.")
     first_pending_upload = bool(
         study
         and (study.report_status or "").upper() == "PENDING"
@@ -888,6 +895,8 @@ async def upload_image(
         if expected_revision is None and not replacement_upload:
             raise HTTPException(status_code=422, detail="An expected case revision is required for this upload.")
 
+    if laterality and laterality_confirmation != f"{laterality}:{source_content_sha256}":
+        raise HTTPException(status_code=422, detail="Cần đối chiếu và xác nhận bên của đúng tệp ảnh.")
     if study:
         _reject_duplicate_in_study(db, study, source_content_sha256, uploaded_hash)
 
@@ -987,6 +996,8 @@ async def upload_image(
                         status_code=409,
                         detail="The selected image is not awaiting replacement in this case.",
                     )
+                if replacement_source.laterality and replacement_source.laterality != laterality:
+                    raise HTTPException(status_code=422, detail="Bên ảnh thay thế phải khớp với bên của ảnh cần tải lại.")
 
         _enforce_case_image_limit(db, study, replaces_image_id)
         if study_id:
@@ -1025,6 +1036,7 @@ async def upload_image(
                 "size_kb": round(len(contents) / 1024, 1),
                 "study_id": target_study_id,
                 "laterality": laterality,
+                "laterality_confirmed": laterality is not None,
             },
         )
         db.add(audit_log)
@@ -1099,6 +1111,7 @@ async def create_case_with_images(
     case: str = Form(max_length=8000),
     lateralities: list[Literal["L", "R"]] = Form(),
     files: list[UploadFile] = File(),
+    laterality_confirmations: list[str] = Form(),
     study_id: str | None = Form(None, max_length=36),
     expected_revision: int | None = Form(None, ge=0),
     start_exam: bool = Form(False),
@@ -1115,6 +1128,8 @@ async def create_case_with_images(
         raise HTTPException(status_code=422, detail="Thông tin tiếp nhận ca không hợp lệ.") from exc
     if not files or len(files) != len(lateralities) or len(files) > 2:
         raise HTTPException(status_code=422, detail="Khai báo bên cho từng ảnh. Mỗi ca khám được tải tối đa 2 ảnh.")
+    if len(laterality_confirmations) != len(files):
+        raise HTTPException(status_code=422, detail="Bác sĩ cần xác nhận bên cho từng ảnh.")
     expected_sides = {"BOTH": {"L", "R"}, "LEFT": {"L"}, "RIGHT": {"R"}}.get(request.active_ovary_side)
     if set(lateralities) != expected_sides or (
         len(expected_sides) == 1 and request.contralateral_status not in {"NOT_VISUALIZED", "SURGICALLY_ABSENT"}
@@ -1140,12 +1155,14 @@ async def create_case_with_images(
     bind = db.get_bind()
     try:
         os.makedirs(UPLOAD_DIR, exist_ok=True)
-        for file, side in zip(files, lateralities, strict=True):
+        for file, side, confirmation in zip(files, lateralities, laterality_confirmations, strict=True):
             extension = os.path.splitext(file.filename or "")[1].lower()
             if extension not in {".png", ".jpg", ".jpeg", ".dcm"}:
                 raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh PNG, JPG, JPEG và DICOM.")
             contents = await _read_upload_contents(file)
             digest = hashlib.sha256(contents).hexdigest()
+            if confirmation != f"{side}:{digest}":
+                raise HTTPException(status_code=422, detail="Ảnh hoặc bên đã thay đổi. Hãy đối chiếu và xác nhận lại.")
             if SYNTHETIC_DEMO_MODE and digest not in SYNTHETIC_DEMO_ALLOWED_UPLOAD_SHA256:
                 raise HTTPException(status_code=422, detail="Chế độ demo chỉ chấp nhận ảnh tổng hợp đã cấu hình.")
             if digest in digests:
@@ -1268,6 +1285,7 @@ async def create_case_with_images(
                         "size_kb": round(os.path.getsize(path) / 1024, 1),
                         "study_id": target_study_id,
                         "laterality": image.laterality,
+                        "laterality_confirmed": True,
                     },
                 )
             )
@@ -1329,7 +1347,7 @@ def _initial_image_response(image: ImageModel) -> dict:
 
 
 @router.post("/api/intake/extract-metadata", dependencies=[Depends(require_clinical)])
-async def extract_intake_metadata(file: UploadFile = File(...), validate_quality: bool = False):
+async def extract_intake_metadata(file: UploadFile = File(...), validate_quality: bool = False, include_preview: bool = False):
     """
     Extracts intake metadata, laterality, and calibration preview from an ultrasound file
     before committing to a study.
@@ -1381,10 +1399,23 @@ async def extract_intake_metadata(file: UploadFile = File(...), validate_quality
                     detail=quality.get("error_message") or "Ảnh không phù hợp để phân tích siêu âm. Hãy chọn ảnh khác.",
                 )
         calib = await run_in_threadpool(get_automatic_calibration, tmp_path, decoded)
+        preview = {}
+        if include_preview and ext == ".dcm":
+            def encode_preview():
+                height, width = decoded.shape[:2]
+                scale = min(1, 320 / max(width, height))
+                pixels = cv2.resize(decoded, (max(1, round(width * scale)), max(1, round(height * scale))),
+                                    interpolation=cv2.INTER_AREA)
+                ok, encoded = cv2.imencode(".png", pixels)
+                if not ok:
+                    raise HTTPException(status_code=422, detail="Không thể tạo ảnh xem trước DICOM.")
+                return base64.b64encode(encoded).decode("ascii")
+            preview["preview_png"] = await run_in_threadpool(encode_preview)
         return {
             "filename": filename,
             "metadata": meta,
             "calibration": calib,
+            **preview,
         }
     finally:
         if os.path.exists(tmp_path):
@@ -2056,6 +2087,36 @@ def run_ai_prediction(
     classification_start = time.perf_counter()
     phan_loai = image_classifier.predict(decoded_ultrasound)
     classification_duration_ms = (time.perf_counter() - classification_start) * 1000.0
+
+    # Shadow anatomical ovary segmentation (candidate-only, never alters primary lesion mask).
+    primary_mask_np = inference_result.get("binary_mask_np")
+    if primary_mask_np is None and inference_result.get("rle_mask"):
+        primary_mask_np = InferenceEngine.rle_to_mask(inference_result["rle_mask"])
+    follicle_items = ((inference_result.get("measurements") or {}).get("follicles") or {}).get("items")
+    ovary_anatomy = ovary_anatomy_shadow.analyze(
+        tensor,
+        padded_gray,
+        primary_mask=primary_mask_np,
+        follicle_items=follicle_items,
+        pixel_spacing_mm=pixel_spacing if nguon_hieu_chuan in TRUSTED_CALIBRATION_SOURCES else None,
+    )
+
+    patient_ctx = {"menopausal_status": img_record.study.menopausal_status if img_record.study else None}
+    auto_assessment_payload = generate_auto_assessment(
+        phan_loai,
+        inference_result["measurements"],
+        patient_ctx,
+    )
+    unified_findings_payload = build_unified_findings(
+        iqa_report=iqa_report,
+        measurements=inference_result["measurements"],
+        ai_diagnosis=phan_loai,
+        pcos_raw=pcos_phan_loai,
+        ovary_anatomy=ovary_anatomy,
+        auto_assessment=auto_assessment_payload,
+        routed_model_key=auto_model_key,
+    )
+
     pipeline_duration_ms = (time.perf_counter() - pipeline_start) * 1000.0
     forward_ms = inference_result.get("timings", {}).get("model_forward_ms")
     timings = {
@@ -2072,7 +2133,8 @@ def run_ai_prediction(
         "cdss_classification": inference_result.get("cdss_classification"),
         "ai_diagnosis": phan_loai,
         "pcos_classification": withhold_pcos_suggestion(pcos_phan_loai),
-        "unified_findings": None,
+        "ovary_anatomy": ovary_anatomy,
+        "unified_findings": unified_findings_payload,
     }
 
     ma_du_doan = None
@@ -2193,12 +2255,8 @@ def run_ai_prediction(
         # never from segmentation geometry; it does not establish histology.
         "ai_diagnosis": phan_loai,
         "pcos_classification": withhold_pcos_suggestion(pcos_phan_loai),
-        "auto_assessment": generate_auto_assessment(
-            phan_loai,
-            inference_result["measurements"],
-            {"menopausal_status": img_record.study.menopausal_status if img_record.study else None},
-        ),
-        "unified_findings": None,
+        "auto_assessment": auto_assessment_payload,
+        "unified_findings": unified_findings_payload,
         "idempotent_replay": False,
     }
 

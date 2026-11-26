@@ -64,6 +64,7 @@ class AdminCreateUserRequest(BaseModel):
     full_name: StrictStr = Field(min_length=1, max_length=100)
     department: StrictStr | None = Field(default=None, max_length=100)
     facility_id: StrictStr = Field(min_length=1, max_length=36)
+    pending_google_link_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -236,7 +237,7 @@ class OradsSuggestion(BaseModel):
 
 class NotesSuggestion(BaseModel):
     text: str | None = None
-    status: Literal["suggested", "insufficient_data"] = "insufficient_data"
+    status: Literal["suggested", "template_fallback", "insufficient_data"] = "insufficient_data"
     is_ai_draft: bool = True
 
 
@@ -248,6 +249,7 @@ class AssessmentSuggestionV1Response(BaseModel):
     morphology: MorphologySuggestion
     orads: OradsSuggestion
     notes: NotesSuggestion
+    echo_features: list[str] = Field(default_factory=list)
 
 
 class LesionMeasurement(BaseModel):
@@ -1383,6 +1385,7 @@ class FacilityResponse(BaseModel):
     name: str
     facility_type: str | None = None
     address: str | None = None
+    phone: str | None = None
     is_active: bool
     created_at: datetime
 
@@ -1417,7 +1420,10 @@ class ClinicalSignOffRequest(BaseModel):
     iota_adnex_risk: float | None = Field(
         default=None, ge=0.0, le=100.0, description="Nguy cơ ác tính theo IOTA ADNEX (%)"
     )
-    final_status: Literal["APPROVED", "SIGNED_PRELIM"] = Field(default="APPROVED", description="Trạng thái ký duyệt")
+    final_status: Literal["APPROVED", "SIGNED_PRELIM"] = Field(
+        default="APPROVED",
+        description="Chỉ chấp nhận APPROVED khi duyệt phiếu. SIGNED_PRELIM được giữ trong schema để tương thích.",
+    )
 
 
 class ClinicalSignOffResponse(BaseModel):

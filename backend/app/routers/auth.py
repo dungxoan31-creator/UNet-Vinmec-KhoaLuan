@@ -1,11 +1,12 @@
 import hmac
 import logging
 import math
+import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import desc, func, or_
+from sqlalchemy import desc, func, null, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -59,9 +60,9 @@ def _session_response(
     )
 
 
-def _google_sign_in_failure() -> RedirectResponse:
+def _google_sign_in_failure(reason: str = "signin") -> RedirectResponse:
     return RedirectResponse(
-        url="/#login?auth_error=signin",
+        url=f"/#login?auth_error={reason}",
         status_code=303,
         headers={"Cache-Control": "no-store"},
     )
@@ -119,34 +120,60 @@ def google_callback(
     nguoi_dung = db.query(UserModel).filter_by(google_subject=identity.subject).first()
     if nguoi_dung is None:
         nguoi_dung = db.query(UserModel).filter(func.lower(UserModel.email) == identity.email.casefold()).first()
-        if (
+        existing_pending = db.query(PendingGoogleIdentityLinkModel).filter_by(google_subject=identity.subject).first()
+        if existing_pending and (
             nguoi_dung is None
-            or not nguoi_dung.is_active
-            or not any(role in SUPPORTED_LOGIN_ROLES for role in roles_for(nguoi_dung))
-            or (nguoi_dung.google_subject and nguoi_dung.google_subject != identity.subject)
+            or existing_pending.user_id != nguoi_dung.id
+            or existing_pending.email.casefold() != identity.email.casefold()
         ):
             return _google_sign_in_failure()
 
-        if not _is_google_managed_email(identity.email, identity.hosted_domain):
-            existing_pending = (
-                db.query(PendingGoogleIdentityLinkModel).filter_by(google_subject=identity.subject).first()
-            )
-            if existing_pending is None:
-                db.add(
-                    PendingGoogleIdentityLinkModel(
-                        user_id=nguoi_dung.id,
-                        google_subject=identity.subject,
-                        email=identity.email,
-                        status="PENDING",
-                    )
-                )
-                db.commit()
-            elif (
-                existing_pending.user_id != nguoi_dung.id
-                or existing_pending.email.casefold() != identity.email.casefold()
+        if nguoi_dung is not None:
+            if existing_pending and existing_pending.status == "UNPROVISIONED" and not nguoi_dung.is_active:
+                return _google_sign_in_failure("pending")
+            if (
+                not nguoi_dung.is_active
+                or not any(role in SUPPORTED_LOGIN_ROLES for role in roles_for(nguoi_dung))
+                or nguoi_dung.google_subject
             ):
                 return _google_sign_in_failure()
-            return _google_sign_in_failure()
+
+        if not (
+            nguoi_dung is not None
+            and is_global_admin(nguoi_dung)
+            and _is_google_managed_email(identity.email, identity.hosted_domain)
+        ):
+            if existing_pending:
+                return _google_sign_in_failure("pending" if existing_pending.status == "PENDING" else "signin")
+            status = "PENDING" if nguoi_dung is not None else "UNPROVISIONED"
+            try:
+                if nguoi_dung is None:
+                    nguoi_dung = UserModel(
+                        id=str(uuid.uuid4()),
+                        email=identity.email.casefold(),
+                        full_name="Chưa cung cấp họ tên",
+                        department=null(),
+                        facility_id=None,
+                        is_active=False,
+                    )
+                    db.add(nguoi_dung)
+                    db.flush()
+                db.add(PendingGoogleIdentityLinkModel(
+                    user_id=nguoi_dung.id,
+                    google_subject=identity.subject,
+                    email=identity.email,
+                    status=status,
+                ))
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                existing_pending = db.query(PendingGoogleIdentityLinkModel).filter_by(google_subject=identity.subject).first()
+                if not existing_pending or (
+                    existing_pending.email.casefold() != identity.email.casefold()
+                    or existing_pending.status not in {"UNPROVISIONED", "PENDING"}
+                ):
+                    return _google_sign_in_failure()
+            return _google_sign_in_failure("pending")
 
         nguoi_dung.google_subject = identity.subject
         nguoi_dung.email_verified = True
@@ -207,7 +234,10 @@ def get_system_users(
     db: Session = Depends(lay_db),
 ):
     is_global = is_global_admin(current_user)
-    query = db.query(UserModel)
+    query = db.query(UserModel).filter(~db.query(PendingGoogleIdentityLinkModel.id).filter(
+        PendingGoogleIdentityLinkModel.user_id == UserModel.id,
+        PendingGoogleIdentityLinkModel.status == "UNPROVISIONED",
+    ).exists())
     if not is_global:
         if not current_user.facility_id:
             raise HTTPException(

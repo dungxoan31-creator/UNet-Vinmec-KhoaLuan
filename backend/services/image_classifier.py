@@ -16,7 +16,7 @@ CHECKPOINT = (
     ROOT
     / "checkpoints/vinmec_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/vinmec_resnet34_8class_best.pth"
 )
-CHECKSUM = "35737b75c89b983a5b51846aba45aebea3144b8d09f70f1e3cfc1f08b1118a92"
+CHECKSUM = "5cf3f25a9ea7d3bbbb16d2307ee9177d48bc1935c5eaa1a92b9d7fac3f0ca664"
 # Label arm (recipe v2 + flip TTA). The checkpoint above stays the HGSC safety arm, so every
 # confident HGSC call it makes is kept; evidence: checkpoints/vinmec_8class_recipe_v2_20261123/evidence.json.
 LABEL_CHECKPOINT = ROOT / "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth"
@@ -66,7 +66,7 @@ class ResearchImageClassifier:
     def predict(self, image):
         # CPU and a single bounded critical section avoid competing for segmentation VRAM.
         if not self.lock.acquire(timeout=2):
-            return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_BUSY", "research_use_only": True}
+            return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_BUSY", "suggested_label": None, "research_use_only": True}
         try:
             if self.model is None:
                 self.model = _load_resnet34_8class(self.checkpoint_path or CHECKPOINT, CHECKSUM)
@@ -104,7 +104,7 @@ class ResearchImageClassifier:
             }
             return withhold_normal_ovary_suggestion(result)
         except (OSError, ValueError, RuntimeError):
-            return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_LOAD_OR_INFERENCE_FAILED", "research_use_only": True}
+            return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_LOAD_OR_INFERENCE_FAILED", "suggested_label": None, "research_use_only": True}
         finally:
             self.lock.release()
 

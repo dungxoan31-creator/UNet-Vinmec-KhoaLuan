@@ -50,6 +50,33 @@ def _xay_dung_mo_hinh(model_kind, device, decoder_attention_type=None):
     return mo_hinh.to(device)
 
 
+# A lesion-model region holding at least this many follicle-model regions, with at least this share of
+# its pixels covered by them, is an outlined polycystic ovary rather than a lesion.
+# Chosen on validation only (evaluation/routing_strategies_20261127.json).
+OVARY_REGION_MIN_FOLLICLES = 4
+OVARY_REGION_MIN_FOLLICLE_COVERAGE = 0.15
+
+
+def suppress_follicle_explained_regions(lesion_mask: np.ndarray, follicle_mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """Remove lesion components that the follicle model explains as an ovary full of follicles."""
+    lesion = (lesion_mask > 0).astype(np.uint8)
+    follicles = follicle_mask > 0
+    if not lesion.any() or not follicles.any() or lesion.shape != follicle_mask.shape:
+        return lesion_mask, 0
+    follicle_labels = cv2.connectedComponents(follicles.astype(np.uint8))[1]
+    count, labels = cv2.connectedComponents(lesion)
+    kept = lesion_mask.copy()
+    removed = 0
+    for component in range(1, count):
+        region = labels == component
+        inside = np.count_nonzero(np.unique(follicle_labels[region]))
+        coverage = np.count_nonzero(region & follicles) / np.count_nonzero(region)
+        if inside >= OVARY_REGION_MIN_FOLLICLES and coverage >= OVARY_REGION_MIN_FOLLICLE_COVERAGE:
+            kept[region] = 0
+            removed += 1
+    return kept, removed
+
+
 class InvalidModelOutputError(RuntimeError):
     """The model ran but produced an empty or non-finite output; the result must not be used."""
 
@@ -106,6 +133,7 @@ class InferenceEngine:
         expected_checkpoint_sha256=None,
         model_version=None,
         decoder_attention_type=None,
+        build_unloaded=True,
     ):
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = float(threshold)
@@ -153,11 +181,15 @@ class InferenceEngine:
             "scse" if "scse" in str(architecture).lower() else None
         )
         self.model_kind = "unetplusplus" if is_unetplusplus else ("standard" if is_standard else "attention")
-        self.model = self._build_on_selected_device(self.model_kind, self.decoder_attention_type)
         self._dat_dinh_danh_mo_hinh(self.model_kind, self.decoder_attention_type)
+        has_checkpoint = bool(duong_dan_trong_so_mo_hinh and os.path.isfile(duong_dan_trong_so_mo_hinh))
+        if not has_checkpoint and not build_unloaded:
+            self.model = None
+            return
+        self.model = self._build_on_selected_device(self.model_kind, self.decoder_attention_type)
         self.model.eval()
 
-        if duong_dan_trong_so_mo_hinh and os.path.exists(duong_dan_trong_so_mo_hinh):
+        if has_checkpoint:
             try:
                 self.model_checksum, state_dict = _tai_checkpoint_da_xac_minh(
                     duong_dan_trong_so_mo_hinh,
@@ -450,6 +482,8 @@ class InferenceEngine:
                         pass
 
     def _forward_probabilities_on_current_device(self, tensor_512: torch.Tensor) -> np.ndarray:
+        if self.model is None:
+            raise RuntimeError("Inference engine model is not loaded")
         tensor_gpu = self.chuan_bi_dau_vao_mo_hinh(tensor_512)
         if torch.cuda.is_available() and self._la_thiet_bi_cuda():
             torch.cuda.synchronize()
@@ -506,6 +540,8 @@ class InferenceEngine:
             tensor_input = tensor_image.to(device)
 
             def _predictor(patch: torch.Tensor) -> torch.Tensor:
+                if self.model is None:
+                    raise RuntimeError("Inference engine model is not loaded")
                 norm_patch = self.chuan_bi_dau_vao_mo_hinh(patch)
                 with torch.inference_mode():
                     logits = self.model(norm_patch)
@@ -857,10 +893,13 @@ class InferenceEngine:
         sliding_window: bool = False,
         sliding_overlap: float = 0.25,
         sliding_roi_size: tuple[int, int] = (512, 512),
+        follicle_mask: np.ndarray | None = None,
     ) -> dict:
         """
         Executes full medical inference pipeline:
         Tensor -> model forward pass -> sigmoid -> locked threshold -> RLE.
+        With `follicle_mask` (follicle model output, same 512 grid), regions that the follicle model
+        explains as an ovary full of follicles are removed from the lesion mask before measuring.
         Supports standard single-pass (512x512) and high-resolution sliding-window patch inference.
         """
         if sliding_window:
@@ -874,6 +913,9 @@ class InferenceEngine:
 
         # Clean binary mask via morphological filtering
         mat_na_sach = self.post_process_mask(probs)
+        suppressed_regions = 0
+        if follicle_mask is not None:
+            mat_na_sach, suppressed_regions = suppress_follicle_explained_regions(mat_na_sach, follicle_mask)
 
         # Average confidence inside lesion area or whole image
         if mat_na_sach.sum() > 0:
@@ -920,6 +962,7 @@ class InferenceEngine:
         )
         if not is_quality_valid:
             danh_sach_phep_do["quality_alert"] = quality_gate["alert"]
+        danh_sach_phep_do["follicle_explained_regions_removed"] = suppressed_regions
         # Rule chosen on lesion val (541) to keep unflagged D1 errors >20% at <=10%; for the served scSE
         # checkpoint the held-out test (402) rate is 18.4% -> 8.8% at 68% coverage (lesion_scse_promotion_20261124.json).
         auto_caliper_ok = bool(

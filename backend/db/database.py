@@ -227,107 +227,146 @@ THU_MUC_CO_SO_VINMEC = (
     {
         "id": "fac-vinmec-times-city",
         "facility_code": "FAC-VINMEC-TC",
-        "name": "Vinmec Times City",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Times City",
         "facility_type": "HOSPITAL",
-        "address": "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.",
+        "address": "Số 458 Minh Khai, Phường Vĩnh Tuy, Thành phố Hà Nội, Việt Nam",
+        "phone": "024 3974 3556",
     },
     {
         "id": "fac-vinmec-smart-city",
         "facility_code": "FAC-VINMEC-SC",
-        "name": "Vinmec Smart City",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Smart City",
         "facility_type": "HOSPITAL",
-        "address": "Số 2A đường Tây Mỗ, Phường Tây Mỗ, Quận Nam Từ Liêm, Hà Nội.",
+        "address": "Số 2A, đường Tây Mỗ, phường Tây Mỗ, thành phố Hà Nội",
+        "phone": "0243 2085 678",
     },
     {
         "id": "fac-vinmec-central-park",
         "facility_code": "FAC-VINMEC-CP",
-        "name": "Vinmec Central Park",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Central Park",
         "facility_type": "HOSPITAL",
-        "address": "Số 720A Điện Biên Phủ, Phường 22, Quận Bình Thạnh, TP. Hồ Chí Minh.",
+        "address": "720A Điện Biên Phủ, Phường Thạnh Mỹ Tây, TP. Hồ Chí Minh",
+        "phone": "0283 6221 166",
     },
     {
         "id": "fac-vinmec-ha-long",
         "facility_code": "FAC-VINMEC-HL",
-        "name": "Vinmec Hạ Long",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Hạ Long",
         "facility_type": "HOSPITAL",
-        "address": "Số 10A đường Lê Thánh Tông, Phường Hồng Gai, TP. Hạ Long, Quảng Ninh.",
+        "address": "Số 10A đường Lê Thánh Tông, Phường Hồng Gai, thành phố Quảng Ninh, Việt Nam",
+        "phone": "0203 3828 188",
     },
     {
         "id": "fac-vinmec-hai-phong",
         "facility_code": "FAC-VINMEC-HP",
-        "name": "Vinmec Hải Phòng",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Hải Phòng",
         "facility_type": "HOSPITAL",
-        "address": "Tổ 31, Phường Vĩnh Niệm, Quận Lê Chân, Hải Phòng.",
-    },
-    {
-        "id": "fac-vinmec-da-nang",
-        "facility_code": "FAC-VINMEC-DN",
-        "name": "Vinmec Đà Nẵng",
-        "facility_type": "HOSPITAL",
-        "address": "Đường 30 tháng 4, Phường Hòa Cường Bắc, Quận Hải Châu, Đà Nẵng.",
+        "address": "Đường Bùi Viện, Phường An Biên, Thành phố Hải Phòng, Việt Nam",
+        "phone": "0225 7309 888",
     },
     {
         "id": "fac-vinmec-nha-trang",
         "facility_code": "FAC-VINMEC-NT",
-        "name": "Vinmec Nha Trang",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Nha Trang",
         "facility_type": "HOSPITAL",
-        "address": "Đường Trần Phú, Phường Vĩnh Nguyên, TP. Nha Trang, Khánh Hòa.",
+        "address": "Đường Trần Phú, Tổ dân phố 1 Tây Sơn, Phường Nha Trang, tỉnh Khánh Hòa, Việt Nam",
+        "phone": "0258 3900 168",
     },
     {
         "id": "fac-vinmec-phu-quoc",
         "facility_code": "FAC-VINMEC-PQ",
-        "name": "Vinmec Phú Quốc",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Phú Quốc",
         "facility_type": "HOSPITAL",
-        "address": "Khu Bãi Dài, Xã Gành Dầu, TP. Phú Quốc, Kiên Giang.",
+        "address": "Khu Bãi Dài, Đặc khu Phú Quốc, tỉnh An Giang, Việt Nam",
+        "phone": "0297 3985 588",
+    },
+    {
+        "id": "fac-vinmec-da-nang",
+        "facility_code": "FAC-VINMEC-DN",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Đà Nẵng",
+        "facility_type": "HOSPITAL",
+        "address": "Đường 30 tháng 4, Khu dân cư số 4, phường Hòa Cường, Thành phố Đà Nẵng",
+        "phone": "0236 3711 111",
     },
     {
         "id": "fac-vinmec-can-tho",
         "facility_code": "FAC-VINMEC-CT",
-        "name": "Vinmec Cần Thơ",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Cần Thơ",
         "facility_type": "HOSPITAL",
-        "address": "Số 150A Đường 3 tháng 2, Phường Xuân Khánh, Quận Ninh Kiều, Cần Thơ.",
-    },
-    {
-        "id": "fac-vinmec-royal-city",
-        "facility_code": "FAC-VINMEC-RC",
-        "name": "Vinmec Royal City",
-        "facility_type": "CLINIC",
-        "address": "Tầng 1, Tòa R2, Khu đô thị Royal City, 72A Nguyễn Trãi, Quận Thanh Xuân, Hà Nội.",
-    },
-    {
-        "id": "fac-vinmec-ocean-park",
-        "facility_code": "FAC-VINMEC-OP",
-        "name": "Vinmec Ocean Park",
-        "facility_type": "CLINIC",
-        "address": "Khu đô thị Vinhomes Ocean Park, Huyện Gia Lâm, Hà Nội.",
+        "address": "Số 150A Đường 3/2, Phường Ninh Kiều, TP.Cần Thơ, Việt Nam",
+        "phone": "0292 3683 003",
     },
     {
         "id": "fac-vinmec-ocean-park-2",
         "facility_code": "FAC-VINMEC-OP2",
-        "name": "Vinmec Ocean Park 2",
-        "facility_type": "CLINIC",
-        "address": "Khu đô thị Vinhomes Ocean Park 2, Xã Nghĩa Trụ, Huyện Văn Giang, Hưng Yên.",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Ocean Park 2",
+        "facility_type": "HOSPITAL",
+        "address": "Khu đô thị Vinhomes Ocean Park 2, xã Nghĩa Trụ, tỉnh Hưng Yên",
+        "phone": "024 3975 1800",
     },
     {
-        "id": "fac-vinmec-sai-gon",
-        "facility_code": "FAC-VINMEC-SG",
-        "name": "Vinmec Sài Gòn",
+        "id": "fac-vinmec-riverside",
+        "facility_code": "FAC-VINMEC-RS",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Riverside",
+        "facility_type": "HOSPITAL",
+        "address": "Lô đất H1-YT, Đường Trần Danh Tuyên, Phường Phúc Lợi, Hà Nội",
+        "phone": "02439756888",
+    },
+    {
+        "id": "fac-vinmec-tuyen-quang",
+        "facility_code": "FAC-VINMEC-TQ",
+        "name": "Bệnh viện Đa khoa Quốc tế Vinmec Tuyên Quang",
+        "facility_type": "HOSPITAL",
+        "address": "Lô đất ký hiệu YT, Khu vui chơi giải trí nghỉ dưỡng công cộng thuộc Khu du lịch suối khoáng Mỹ Lâm, Phường Mỹ Lâm, Tỉnh Tuyên Quang, Việt Nam.",
+        "phone": "0207 3800868",
+    },
+    {
+        "id": "fac-vinmec-duong-dong",
+        "facility_code": "FAC-VINMEC-DD",
+        "name": "Phòng khám Đa khoa Vinmec Dương Đông (Phú Quốc)",
         "facility_type": "CLINIC",
-        "address": "Số 2 - 2 Bis Trần Cao Vân, Phường Đa Kao, Quận 1, TP. Hồ Chí Minh.",
+        "address": "Số 114 Đường Nguyễn Trung Trực, Khu Phố 4, Đặc khu Phú Quốc, tỉnh An Giang",
+        "phone": "0297 3985 588",
+    },
+    {
+        "id": "fac-vinmec-times-city-clinic",
+        "facility_code": "FAC-VINMEC-TC-PK",
+        "name": "Phòng khám Đa khoa Quốc tế Vinmec Times City",
+        "facility_type": "CLINIC",
+        "address": "Số 458 Minh Khai, P. Vĩnh Tuy, Hà Nội",
+        "phone": "024 3974 3556",
+    },
+    {
+        "id": "fac-vinmec-ocean-park",
+        "facility_code": "FAC-VINMEC-OP",
+        "name": "Phòng khám Đa khoa Quốc tế Vinmec Ocean Park",
+        "facility_type": "CLINIC",
+        "address": "Tầng 1, Tòa nhà Hải Âu, KDT Vinhomes Ocean Park, Xã Gia Lâm, thành phố Hà Nội, Việt Nam",
+        "phone": "02439751800",
+    },
+    {
+        "id": "fac-vinmec-royal-city",
+        "facility_code": "FAC-VINMEC-RC",
+        "name": "Phòng khám Đa khoa Vinmec Royal City",
+        "facility_type": "CLINIC",
+        "address": "72A Đ. Nguyễn Trãi, Khu đô thị Royal City, phường Thượng Đình, Hà Nội",
+        "phone": "024 3975 6887",
     },
     {
         "id": "fac-vinmec-grand-park",
         "facility_code": "FAC-VINMEC-GP",
-        "name": "Vinmec Grand Park",
+        "name": "Phòng khám Đa khoa Quốc tế Vinmec Grand Park",
         "facility_type": "CLINIC",
-        "address": "Khu đô thị Vinhomes Grand Park, TP. Thủ Đức, TP. Hồ Chí Minh.",
+        "address": "L2-15, tầng L2, Trung tâm Thương mại Vincom, Tòa nhà Vincom Mega Mall Grand Park thuộc Khu dân cư và công viên Phước Thiện, Số 8 đường Phước Thiện, Khu phố Phước Thiện, Phường Long Bình, thành phố Hồ Chí Minh, Việt Nam",
+        "phone": "02836221166",
     },
     {
         "id": "fac-vinmec-royal-island",
         "facility_code": "FAC-VINMEC-RI",
-        "name": "Vinmec Royal Island",
+        "name": "Phòng khám Đa khoa Quốc tế Vinmec Royal Island",
         "facility_type": "CLINIC",
-        "address": "Khu đô thị Vinhomes Royal Island, Đảo Vũ Yên, Huyện Thủy Nguyên, Hải Phòng.",
+        "address": "Tầng 2, Lô 2-13, TTTM Vincom Mega Mall Royal Island, Đảo Vũ Yên, Thuỷ Nguyên, Hải Phòng",
+        "phone": "0225 7309 888",
     },
 )
 
@@ -1959,6 +1998,8 @@ def init_db():
             raw = conn.connection.driver_connection
             conn.exec_driver_sql("BEGIN IMMEDIATE")
             ap_dung_chuan_hoa_khi_khoi_dong(raw)
+            if not sa_inspect(conn).has_table("ca_kham"):
+                _restore_legacy_prediction_provenance(conn)
             if raw.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ca_kham'").fetchone():
                 for table, column in (("danh_gia", "phan_hoi_hitl_json"), ("ket_qua_ai", "nguon_goc_json")):
                     columns = {row[1] for row in raw.execute(f'PRAGMA table_info("{table}")')}
@@ -2079,6 +2120,7 @@ def init_db():
                 {
                     "facility_type": facility_data["facility_type"],
                     "address": facility_data["address"],
+                    "phone": facility_data["phone"],
                 }
             )
             config["directory"] = directory
@@ -3361,6 +3403,29 @@ def _ensure_operational_indexes(connection) -> None:
                 connection.execute(CreateIndex(index, if_not_exists=True))
 
 
+def _restore_legacy_prediction_provenance(connection) -> None:
+    """Repair the old physical tables before creating the current ORM schema."""
+    inspector = sa_inspect(connection)
+    if inspector.has_table("visits"):
+        if "review_revision" not in {column["name"] for column in inspector.get_columns("visits")}:
+            connection.exec_driver_sql("ALTER TABLE visits ADD COLUMN review_revision INTEGER DEFAULT 0")
+    if not inspector.has_table("predictions") or not inspector.has_table("images"):
+        return
+
+    if "provenance_json" not in {column["name"] for column in inspector.get_columns("predictions")}:
+        connection.exec_driver_sql("ALTER TABLE predictions ADD COLUMN provenance_json JSON")
+    image_columns = {column["name"] for column in inspector.get_columns("images")}
+    image_pk = "image_id" if "image_id" in image_columns else "id"
+    if _has_foreign_key(connection, "predictions", ("image_id",), "images", (image_pk,)):
+        return
+
+    metadata = MetaData()
+    Table("images", metadata, autoload_with=connection)
+    predictions = Table("predictions", metadata, autoload_with=connection)
+    predictions.append_constraint(ForeignKeyConstraint(["image_id"], [f"images.{image_pk}"]))
+    _rebuild_sqlite_table(connection, "predictions", predictions)
+
+
 def _rebuild_sqlite_table(
     connection, ten_bang, bang_mo_hinh, *, retired_columns=frozenset(), retired_indexes=frozenset(),
     preserved_columns=None, column_aliases=None,
@@ -3395,7 +3460,7 @@ def _rebuild_sqlite_table(
         raise RuntimeError(f"Temporary migration table already exists: {temporary_name}")
 
     migration_metadata = MetaData()
-    for source_table in Base.metadata.sorted_tables:
+    for source_table in bang_mo_hinh.metadata.sorted_tables:
         if source_table is not bang_mo_hinh:
             source_table.to_metadata(migration_metadata)
     migration_table = bang_mo_hinh.to_metadata(migration_metadata, name=temporary_name)

@@ -20,7 +20,7 @@ def validate_review_mask(action: str, mat_na_cuoi_cung: np.ndarray, predicted_ma
         raise HTTPException(status_code=422, detail="REJECTED_ALL requires an empty mask")
 
 
-def validate_exam_completion(study, db) -> None:
+def validate_exam_completion(study, db, *, require_notes: bool = False) -> None:
     superseded = {image.replaces_image_id for image in study.images if image.replaces_image_id}
     images = [image for image in study.images if image.id not in superseded]
     missing = []
@@ -55,6 +55,8 @@ def validate_exam_completion(study, db) -> None:
             or not isinstance(review.verified_mask_rle, (dict, list))
         ):
             missing.append(f"lưu rà soát hoàn chỉnh cho ảnh {side}")
+        elif require_notes and not (review.clinical_notes or "").strip():
+            missing.append(f"bổ sung nhận định lâm sàng cho ảnh {side}")
     if images and not missing and study.report_status not in REPORT_REVIEWED_STATUSES:
         missing.append("lưu xác nhận rà soát toàn bộ ca khám")
     if missing:

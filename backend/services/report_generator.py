@@ -293,6 +293,8 @@ class MedicalReportGenerator:
             # Approval must come from a persisted server-side workflow, never
             # from a caller-supplied report dictionary.
             "footerApprovedBy": footer_approved,
+            "researchDisclosure": ("DỮ LIỆU TỔNG HỢP · " if raw_data.get("syntheticData") else "")
+            + "CHỈ DÙNG CHO NGHIÊN CỨU · KHÔNG PHÁT HÀNH LÂM SÀNG",
             "cdss_explanation": (
                 raw_data.get("cdss_explanation")
                 or "Độ tin cậy U-Net đo chất lượng đường viền phân đoạn pixel; không phải xác suất ác tính (malignancy probability)."
@@ -401,7 +403,7 @@ class MedicalReportGenerator:
             info_data[2:] = [[
                 Paragraph("<b>Ngày sinh:</b>", self.body_style),
                 Paragraph(data["patientDob"], self.body_style),
-                Paragraph("<b>Mã phiếu:</b>", self.body_style),
+                Paragraph("<b>Mã ca khám:</b>", self.body_style),
                 Paragraph(data["rpid"], self.body_style),
             ]]
             if data["menopause"]:
@@ -475,7 +477,13 @@ class MedicalReportGenerator:
             ]
             story.append(Table(signature, colWidths=[70 * mm], hAlign="RIGHT", splitByRow=False))
 
-        doc.build(story)
+        def draw_research_disclosure(canvas, _document):
+            canvas.saveState()
+            canvas.setFont(self.body_style.fontName, 8)
+            canvas.drawCentredString(A4[0] / 2, 5 * mm, data["researchDisclosure"])
+            canvas.restoreState()
+
+        doc.build(story, onFirstPage=draw_research_disclosure, onLaterPages=draw_research_disclosure)
         if duong_dan_dau_ra:
             with open(duong_dan_dau_ra, "rb") as f:
                 return f.read()

@@ -583,7 +583,7 @@ def luu_lo_danh_gia(
             db.refresh(study)
             if study.exam_status != ExamStatus.IN_PROGRESS:
                 raise HTTPException(status_code=409, detail="Ca khám phải đang khám.")
-            validate_exam_completion(study, db)
+            validate_exam_completion(study, db, require_notes=True)
             study.exam_status = ExamStatus.COMPLETED
             thu_hoi_moi_quyen_giu_ca_benh(db, study.id)
             db.add(

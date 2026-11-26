@@ -191,6 +191,23 @@ def _instance_label_image(labels: np.ndarray, sorted_items: list[dict]) -> np.nd
     return mapping[labels]
 
 
+def _compute_stromal_ovary_ratio(follicle_mask: np.ndarray, ovary_mask: np.ndarray | None) -> dict[str, Any]:
+    """Compute Stromal-to-Ovarian Area (S/A) ratio when an ovary mask is provided."""
+    if ovary_mask is None:
+        return {}
+    ov_bin = (ovary_mask > 0).astype(np.uint8)
+    ov_area = int(ov_bin.sum())
+    if ov_area <= 0:
+        return {"ovary_area_px": 0, "stromal_area_px": 0, "stromal_to_ovary_ratio": None}
+    follicle_inside = int(((follicle_mask > 0) & (ov_bin > 0)).sum())
+    stromal_area = max(0, ov_area - follicle_inside)
+    return {
+        "ovary_area_px": ov_area,
+        "stromal_area_px": stromal_area,
+        "stromal_to_ovary_ratio": round(stromal_area / ov_area, 4),
+    }
+
+
 def separate_and_count_follicles(
     follicle_mask: np.ndarray,
     ovary_mask: np.ndarray | None = None,
@@ -280,6 +297,7 @@ def separate_and_count_follicles(
         "diameter_method": "equivalent_area_diameter",
         "cluster_separated": cluster_separated,
         "cluster_separation_count": cluster_separation_count,
+        **_compute_stromal_ovary_ratio(fm, ovary_mask),
         **({"instance_labels_np": _instance_label_image(danh_sach_nhan, raw_items)} if return_instance_labels else {}),
     }
 
@@ -439,6 +457,7 @@ def separate_and_count_follicles_gradient(
         "cluster_separation_count": cluster_separation_count,
         "gradient_guided": True,
         "method": "gradient_watershed",
+        **_compute_stromal_ovary_ratio(fm, ovary_mask),
         **({"instance_labels_np": _instance_label_image(danh_sach_nhan, raw_items)} if return_instance_labels else {}),
     }
 

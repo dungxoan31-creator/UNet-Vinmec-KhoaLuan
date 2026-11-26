@@ -55,12 +55,16 @@ def feret_calipers(contour: np.ndarray) -> tuple[float, float, list[list[float]]
     i, j = np.unravel_index(int(np.argmax(d)), d.shape)
     a, b = hull[i], hull[j]
     d1 = float(d[i, j])
+    if d1 <= 0.0:
+        p = hull[i].tolist()
+        return 0.0, 0.0, [p, p], [p, p]
     u = (b - a) / d1
     n = np.array([-u[1], u[0]])
     edges0, edges1 = pts, np.roll(pts, -1, axis=0)
     s0, s1 = (edges0 - a) @ u, (edges1 - a) @ u
     best, d2_pts = 0.0, [a.tolist(), a.tolist()]
-    for t in np.arange(0.5, d1, 0.5):
+    step = min(0.5, max(0.05, d1 / 128.0))
+    for t in np.arange(step, d1, step):
         cross = (s0 - t) * (s1 - t) < 0
         if not cross.any():
             continue

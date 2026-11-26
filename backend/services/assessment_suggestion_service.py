@@ -47,6 +47,28 @@ ORADS_RULE_VERSION = "ACR O-RADS US v2022"
 SMOOTH_THIN_WALL = "Thành mỏng, nhẵn"
 IRREGULAR_WALL = "Thành không đều"
 
+# Typical structured echo/wall chips per verified 8-class pathology label for AI draft pre-fill.
+# Composition chips ("Dạng nang", "Dạng đặc", "Hỗn hợp") are implied by the IOTA select in the UI.
+SUGGESTED_ECHO_FEATURES_BY_LABEL: dict[str, tuple[str, ...]] = {
+    "simple_cyst": ("Thành mỏng, nhẵn",),
+    "chocolate_cyst": ("Phản âm bên trong", "Thành mỏng, nhẵn"),
+    "serous_cystadenoma": ("Thành mỏng, nhẵn",),
+    "mucinous_cystadenoma": ("Có vách", "Phản âm bên trong"),
+    "teratoma": ("Bóng cản âm", "Phản âm bên trong"),
+    "theca_cell_tumor": ("Bóng cản âm",),
+    "high_grade_serous_cystadenocarcinoma": ("Có vách", "Thành không đều"),
+}
+
+
+def evaluate_suggested_echo_features(ai_diagnosis: dict[str, Any] | None) -> list[str]:
+    """Return typical UI echo chips for a confident 8-class prediction (research draft only)."""
+    if not isinstance(ai_diagnosis, dict) or ai_diagnosis.get("status") != "PREDICTED":
+        return []
+    label = ai_diagnosis.get("suggested_label")
+    if not isinstance(label, str) or label == "normal_ovary":
+        return []
+    return list(SUGGESTED_ECHO_FEATURES_BY_LABEL.get(label, ()))
+
 
 def evaluate_descriptor_orads(
     morphology_value: str | None,
@@ -310,8 +332,10 @@ def generate_assessment_suggestions_v1(
     # evaluate clinical rule-based O-RADS fallback.
     if orads.get("value") is None and findings is not None:
         clinical_orads = evaluate_clinical_orads(morphology, ai_diagnosis, sizes, patient_context)
-        if clinical_orads.get("value"):
+        if clinical_orads.get("value") or (label in _LUAT and label != "simple_cyst"):
             orads = clinical_orads
+
+    echo_features = evaluate_suggested_echo_features(ai_diagnosis)
 
     # Pass resolved iota morphology to drafting so Ollama / template writes the actual impression
     notes_orads = orads.get("value") if findings is not None else None
@@ -336,6 +360,7 @@ def generate_assessment_suggestions_v1(
         morphology.get("value") is not None
         or orads.get("value") is not None
         or notes.get("text") is not None
+        or bool(echo_features)
     )
     overall_status = "suggested" if has_any_suggestion else "insufficient_data"
 
@@ -349,4 +374,5 @@ def generate_assessment_suggestions_v1(
         "morphology": morphology,
         "orads": orads,
         "notes": notes,
+        "echo_features": echo_features,
     }

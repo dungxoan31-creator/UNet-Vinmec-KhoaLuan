@@ -15,7 +15,7 @@ from backend.services.inference_engine import InferenceEngine
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 CANDIDATE_MANIFEST = ROOT / "evaluation/follicle_prototype_20261118.json"
-CANDIDATE_SHA256 = "2bd3cf168085b0dcadf660f07ee79c5c825e3e78a9b8493a6474db8f66a5e7ae"
+CANDIDATE_SHA256 = "cc5128568fc35d1cfedc2459318231d811bafb1932bd0395819d1d7e74bd2a57"
 
 
 def load_candidate():

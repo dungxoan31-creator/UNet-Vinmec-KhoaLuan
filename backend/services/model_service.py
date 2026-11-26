@@ -199,6 +199,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
             horizontal_flip_tta=self.horizontal_flip_tta,
             expected_checkpoint_sha256=expected_checkpoint_sha256,
             model_version=model_version,
+            build_unloaded=False,
         )
         if threshold is not None:
             engine_kwargs["threshold"] = threshold
@@ -219,6 +220,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
             horizontal_flip_tta=self.horizontal_flip_tta,
             expected_checkpoint_sha256=self.expected_checkpoint_sha256,
             model_version=self.model_version,
+            build_unloaded=False,
         )
         if getattr(self, "threshold", None) is not None:
             engine_kwargs["threshold"] = self.threshold
@@ -572,10 +574,10 @@ class FollicleUNetAdapter(BaseModelAdapter):
         root = Path(__file__).resolve().parents[2]
         default_weights = (
             root
-            / "checkpoints/follicle_segmentation_corrected_20261118/follicle_semantic_segmentation_unetplusplus_resnet34_best.pth"
+            / "checkpoints/follicle_segmentation_corrected_full_20261118/follicle_semantic_segmentation_unetplusplus_resnet34_best.pth"
         )
         self.weights_path = str(weights_path) if weights_path else str(default_weights)
-        self.expected_checkpoint_sha256 = "2bd3cf168085b0dcadf660f07ee79c5c825e3e78a9b8493a6474db8f66a5e7ae"
+        self.expected_checkpoint_sha256 = "cc5128568fc35d1cfedc2459318231d811bafb1932bd0395819d1d7e74bd2a57"
         self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         self.threshold = threshold
         self.horizontal_flip_tta = horizontal_flip_tta
@@ -626,6 +628,82 @@ class FollicleUNetAdapter(BaseModelAdapter):
             scale=scale,
             generate_overlay=generate_overlay,
             use_gradient_watershed=use_gradient_watershed,
+            **kwargs,
+        )
+
+
+class OvaryUNetAdapter(BaseModelAdapter):
+    """Candidate U-Net++ ResNet34 scSE adapter for anatomical ovary segmentation (shadow-only)."""
+
+    native_loader_available = True
+    research_only = True
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    def __init__(
+        self,
+        weights_path: str | None = None,
+        device: str | None = None,
+        threshold: float = 0.4,
+    ):
+        super().__init__(
+            name="Ovary Anatomy U-Net++ (Shadow Candidate)",
+            version="20261118",
+            architecture="U-Net++ ResNet34 scSE (Ovary Anatomy)",
+        )
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2]
+        default_weights = (
+            root
+            / "checkpoints/ovary_unetplusplus_resnet34_20261118/ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth"
+        )
+        self.weights_path = str(weights_path) if weights_path else str(default_weights)
+        self.expected_checkpoint_sha256 = "cff9281c0a09fdd4449309ad88fc12b01566ddff3c2f346c30dcc911640edcc2"
+        self.device = device if device else "cpu"
+        self.threshold = threshold
+        self.input_normalization = {"mean": 0.449, "std": 0.226}
+        self.engine: InferenceEngine | None = None
+        self.is_loaded = False
+        self.checkpoint = self.weights_path
+        self.checksum = self.expected_checkpoint_sha256
+
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+        if weights_path:
+            self.weights_path = weights_path
+        self.device = device
+        self.engine = InferenceEngine(
+            duong_dan_trong_so_mo_hinh=self.weights_path,
+            device=self.device,
+            architecture="unetplusplus_resnet34_scse",
+            threshold=self.threshold,
+            input_normalization=self.input_normalization,
+            horizontal_flip_tta=False,
+            expected_checkpoint_sha256=self.expected_checkpoint_sha256,
+            model_version="ovary_unetplusplus_resnet34_20261118",
+        )
+        self.is_loaded = self.engine.la_mo_hinh_san_sang
+        if self.is_loaded:
+            self.CHE_DO_BO_CHUYEN_DOI = "NATIVE"
+        return self.is_loaded
+
+    def predict(
+        self,
+        tensor_512: torch.Tensor,
+        padded_gray: np.ndarray,
+        pixel_spacing_mm: float = 0.1,
+        scale: float = 1.0,
+        generate_overlay: bool = False,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        if not self.is_loaded or self.engine is None:
+            raise ValueError(f"{self.name} has no native loaded implementation; load weights with tai_trong_so() first.")
+        return self.engine.run_inference(
+            tensor_512,
+            padded_gray,
+            pixel_spacing_mm=pixel_spacing_mm,
+            scale=scale,
+            generate_overlay=generate_overlay,
+            use_gradient_watershed=False,
             **kwargs,
         )
 
@@ -697,12 +775,18 @@ class SoDangKyMoHinh:
             self.register_adapter(key, _ReferenceModelAdapter(key, fallback_engine=primary_engine))
         self.register_adapter("nnunet", NNUNetAdapter(fallback_engine=primary_engine))
         try:
-            self.register_adapter(
-                "follicle_unet",
-                FollicleUNetAdapter(device=primary_adapter.device),
-            )
+            follicle_adapter = FollicleUNetAdapter(device=primary_adapter.device)
+            self.register_adapter("follicle_unet", follicle_adapter)
+            # Registered but never loaded, the adapter stayed in fallback mode and PCOM images were
+            # never analysed by the follicle model. A failed load keeps it unavailable, not negative.
+            if not follicle_adapter.tai_trong_so():
+                logger.error("Follicle model checkpoint unavailable; follicle analysis disabled.")
         except Exception as exc:
-            logger.warning("Không thể đăng ký adapter follicle_unet: %s", exc)
+            logger.error("Không thể đăng ký adapter follicle_unet: %s", exc)
+        try:
+            self.register_adapter("ovary_unet", OvaryUNetAdapter(device="cpu"))
+        except Exception as exc:
+            logger.warning("Không thể đăng ký adapter ovary_unet: %s", exc)
 
         # File presence and a claimed hash do not mean native weights were loaded.
         # Only each adapter's loader may establish its readiness and provenance.

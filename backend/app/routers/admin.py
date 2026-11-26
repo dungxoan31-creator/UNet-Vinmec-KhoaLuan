@@ -1513,6 +1513,11 @@ def create_admin_user(
     db: Session = Depends(lay_db),
 ):
     is_global = is_global_admin(current_user)
+    approval_id = user_data.pending_google_link_id
+    if approval_id and not is_global:
+        raise HTTPException(status_code=403, detail="Chỉ quản trị viên toàn cục được duyệt yêu cầu chưa được cấp tài khoản.")
+    if approval_id and not user_data.department:
+        raise HTTPException(status_code=422, detail="Cần chỉ định khoa hoặc phòng ban trước khi duyệt yêu cầu.")
     if not is_global and not current_user.facility_id:
         raise HTTPException(
             status_code=403,
@@ -1524,10 +1529,18 @@ def create_admin_user(
     assigned_facility_id = user_fac_id if is_global else current_user.facility_id
     if not assigned_facility_id:
         raise HTTPException(status_code=422, detail="Cần chỉ định cơ sở y tế cho tài khoản mới.")
-    """Provision an email-bound doctor; credentials are created only at Google sign-in."""
     email = user_data.email.casefold()
-    if db.query(UserModel.id).filter(func.lower(UserModel.email) == email).first():
-        raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.")
+    nguoi_dung = db.query(UserModel).filter(func.lower(UserModel.email) == email).with_for_update().first()
+    pending_provision = None
+    if nguoi_dung is not None:
+        if is_global and not nguoi_dung.is_active and nguoi_dung.facility_id is None and not nguoi_dung.role_grants:
+            pending_provision = db.query(PendingGoogleIdentityLinkModel).filter_by(
+                user_id=nguoi_dung.id, status="UNPROVISIONED",
+            ).first()
+        if pending_provision is None:
+            raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.")
+    if approval_id and (pending_provision is None or pending_provision.id != approval_id):
+        raise HTTPException(status_code=409, detail="Yêu cầu không còn chờ cấp tài khoản hoặc không khớp email.")
 
     co_so = db.get(FacilityModel, assigned_facility_id)
     if co_so is None or not co_so.is_active:
@@ -1536,16 +1549,19 @@ def create_admin_user(
     _lock_facility_config(db, co_so)
     department = _resolve_department(db, co_so, user_data.department)
 
-    nguoi_dung = UserModel(
-        id=str(uuid.uuid4()),
-        email=email,
-        email_verified=False,
-        full_name=user_data.full_name,
-        department=department,
-        facility_id=assigned_facility_id,
-    )
-    db.add(nguoi_dung)
     try:
+        if pending_provision is not None and not approval_id:
+            if db.query(PendingGoogleIdentityLinkModel).filter_by(
+                id=pending_provision.id, status="UNPROVISIONED",
+            ).update({PendingGoogleIdentityLinkModel.trang_thai: "PENDING"}, synchronize_session=False) != 1:
+                raise HTTPException(status_code=409, detail="Yêu cầu đã được cấp tài khoản.")
+        elif nguoi_dung is None:
+            nguoi_dung = UserModel(id=str(uuid.uuid4()), email=email, email_verified=False)
+            db.add(nguoi_dung)
+        nguoi_dung.full_name = user_data.full_name
+        nguoi_dung.department = department
+        nguoi_dung.facility_id = assigned_facility_id
+        nguoi_dung.is_active = True
         db.flush()
         db.add(UserRoleGrantModel(user_id=nguoi_dung.id, role="DOCTOR"))
         db.add(
@@ -1558,9 +1574,16 @@ def create_admin_user(
                 timestamp=datetime.now(UTC),
             )
         )
+        if approval_id:
+            _apply_google_link_approval(db, pending_provision, nguoi_dung, current_user, expected_status="UNPROVISIONED")
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
+        if approval_id:
+            raise HTTPException(status_code=409, detail="Không thể cấp tài khoản và duyệt liên kết Google.") from exc
         raise HTTPException(status_code=409, detail="Địa chỉ email đã được cấp cho một tài khoản.") from exc
     return {
         "status": "SUCCESS",
@@ -1578,18 +1601,23 @@ def list_pending_google_links(
     query = (
         db.query(PendingGoogleIdentityLinkModel, UserModel)
         .join(UserModel, PendingGoogleIdentityLinkModel.user_id == UserModel.id)
-        .filter(PendingGoogleIdentityLinkModel.status == "PENDING")
+        .filter(PendingGoogleIdentityLinkModel.status.in_(("PENDING", "UNPROVISIONED")))
         .order_by(PendingGoogleIdentityLinkModel.created_at.asc())
     )
     if not is_global_admin(current_user):
-        query = query.filter(UserModel.facility_id == current_user.facility_id, ~UserModel.is_global_admin)
+        query = query.filter(
+            PendingGoogleIdentityLinkModel.status == "PENDING",
+            UserModel.facility_id == current_user.facility_id,
+            ~UserModel.is_global_admin,
+        )
     return [
         {
             "id": pending.id,
             "user_id": user.id,
-            "full_name": user.full_name,
+            "full_name": user.full_name if pending.status == "PENDING" else None,
             "email": pending.email,
             "created_at": pending.created_at,
+            "requires_provisioning": pending.status == "UNPROVISIONED",
         }
         for pending, user in query.all()
     ]
@@ -1605,18 +1633,42 @@ def approve_google_identity_link(
     pending = db.get(PendingGoogleIdentityLinkModel, link_id)
     if pending is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu liên kết.")
-    if pending.status != "PENDING":
-        raise HTTPException(status_code=409, detail="Yêu cầu liên kết đã được xử lý.")
     if pending.user_id != payload.user_id:
         raise HTTPException(status_code=409, detail="Yêu cầu chỉ được liên kết với tài khoản đã xác định.")
 
     nguoi_dung = db.get(UserModel, pending.user_id)
-    if nguoi_dung is None or not nguoi_dung.is_active:
-        raise HTTPException(status_code=409, detail="Tài khoản được yêu cầu không còn hoạt động.")
-    if not is_global_admin(current_user) and (
-        is_global_admin(nguoi_dung) or nguoi_dung.facility_id != current_user.facility_id
+    if nguoi_dung is None or (
+        not is_global_admin(current_user)
+        and (pending.status == "UNPROVISIONED" or is_global_admin(nguoi_dung)
+             or nguoi_dung.facility_id != current_user.facility_id)
     ):
         raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu liên kết.")
+    if pending.status == "UNPROVISIONED":
+        raise HTTPException(status_code=409, detail="Cần cấp tài khoản trước khi duyệt yêu cầu.")
+    if pending.status != "PENDING":
+        raise HTTPException(status_code=409, detail="Yêu cầu liên kết đã được xử lý.")
+    if not nguoi_dung.is_active:
+        raise HTTPException(status_code=409, detail="Tài khoản được yêu cầu không còn hoạt động.")
+    try:
+        _apply_google_link_approval(db, pending, nguoi_dung, current_user, expected_status="PENDING")
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.") from exc
+    return {"status": "SUCCESS", "link_id": pending.id, "user_id": nguoi_dung.id}
+
+
+def _apply_google_link_approval(
+    db: Session,
+    pending: PendingGoogleIdentityLinkModel,
+    nguoi_dung: UserModel,
+    current_user: UserModel,
+    *,
+    expected_status: str,
+) -> None:
     if (nguoi_dung.email or "").casefold() != pending.email.casefold():
         raise HTTPException(status_code=409, detail="Email yêu cầu không khớp tài khoản đã cấp.")
     if nguoi_dung.google_subject and nguoi_dung.google_subject != pending.google_subject:
@@ -1629,27 +1681,33 @@ def approve_google_identity_link(
     if subject_owner:
         raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.")
 
-    nguoi_dung.google_subject = pending.google_subject
-    nguoi_dung.email_verified = True
-    pending.status = "APPROVED"
-    pending.reviewed_at = datetime.now(UTC)
-    pending.reviewed_by_user_id = current_user.id
-    db.add(
-        AuditLogModel(
-            entity_name="google_identity_link",
-            entity_id=pending.id,
-            action_type="GOOGLE_IDENTITY_LINK_APPROVE",
-            actor_id=current_user.id,
-            details={"target_user_id": nguoi_dung.id, "provider": "google"},
-            timestamp=datetime.now(UTC),
-        )
-    )
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Google identity đã được liên kết với tài khoản khác.") from exc
-    return {"status": "SUCCESS", "link_id": pending.id, "user_id": nguoi_dung.id}
+    reviewed_at = datetime.now(UTC)
+    updated_user = db.query(UserModel).filter(
+        UserModel.id == nguoi_dung.id,
+        UserModel.is_active.is_(True),
+        func.lower(UserModel.email) == pending.email.casefold(),
+        or_(UserModel.google_subject.is_(None), UserModel.google_subject == pending.google_subject),
+    ).update({
+        UserModel.dinh_danh_google_subject: pending.google_subject,
+        UserModel.email_da_xac_thuc: True,
+    }, synchronize_session=False)
+    updated_link = db.query(PendingGoogleIdentityLinkModel).filter_by(
+        id=pending.id, status=expected_status,
+    ).update({
+        PendingGoogleIdentityLinkModel.trang_thai: "APPROVED",
+        PendingGoogleIdentityLinkModel.duyet_luc: reviewed_at,
+        PendingGoogleIdentityLinkModel.nguoi_duyet_id: current_user.id,
+    }, synchronize_session=False)
+    if updated_user != 1 or updated_link != 1:
+        raise HTTPException(status_code=409, detail="Tài khoản hoặc yêu cầu đã thay đổi. Hãy làm mới danh sách.")
+    db.add(AuditLogModel(
+        entity_name="google_identity_link",
+        entity_id=pending.id,
+        action_type="GOOGLE_IDENTITY_LINK_APPROVE",
+        actor_id=current_user.id,
+        details={"target_user_id": nguoi_dung.id, "provider": "google"},
+        timestamp=reviewed_at,
+    ))
 
 
 @router.patch("/api/admin/users/{user_id}")

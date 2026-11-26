@@ -64,13 +64,13 @@ Quy tắc viết (văn phong siêu âm y khoa):
 1. Không tự tính thể tích: CHỈ viết ", thể tích <the_tich_ml> mL" khi đầu vào có sẵn "the_tich_ml". Tuyệt đối không tự suy diễn hoặc ghi "thể tích không xác định".
 2. Phân biệt buồng trứng và tổn thương:
    - Nếu có "buong_trung_kich_thuoc_mm": mở đầu bằng "<Ben> kích thước <buong_trung_kich_thuoc_mm> mm" (thêm thể tích nếu có).
-   - Nếu KHÔNG CÓ "buong_trung_kich_thuoc_mm": KHÔNG ghi kích thước buồng trứng. Phải ghi: "<Ben> có <hinh_thai>, <các mục dac_diem>, kích thước <kich_thuoc_mm> mm."
+   - "kich_thuoc_mm" là kích thước tổn thương. Nếu thiếu hình thái thì gọi là cấu trúc khu trú. Nếu thiếu cả số đo và hình thái thì bỏ hẳn câu đó. Không điền tên, kích thước buồng trứng, hoặc thể tích còn thiếu.
 3. BẮT BUỘC giữ đủ mọi mục trong "dac_diem" (ví dụ: "thành mỏng, nhẵn", "có phản âm bên trong", "có bóng cản âm", "có vách ngăn"). Không được bỏ sót.
-4. Không bịa số đo: Nếu đầu vào KHÔNG CÓ "kich_thuoc_mm", TUYỆT ĐỐI KHÔNG ghi số đo kích thước, không tự bịa mm/cm.
+4. Chỉ dùng đơn vị mm cho các số đo kích thước đã cấp. Không dùng pixel, không đổi sang cm. Giữ nguyên từng số và đơn vị.
 5. "diagnostic_impression":
    - BẮT BUỘC: Nếu đầu vào có "o_rads", "diagnostic_impression" PHẢI là "<o_rads>." (Ví dụ: "O-RADS 2.").
    - Nếu đầu vào KHÔNG CÓ "o_rads", để "".
-6. Nếu chỉ có nang noãn ("so_nang_noan_tren_lat_cat"): ghi "Trên lát cắt <ben> ghi nhận N nang noãn" (thêm ", trong đó có K nang đường kính 2–9 mm" khi có). Không tự thêm tổn thương dạng nang hay u nếu không có "hinh_thai".
+6. Khi có "so_nang_noan_tren_lat_cat", luôn thêm một câu "Trên lát cắt <ben> ghi nhận N nang noãn", kể cả khi đã mô tả kích thước và hình thái. Thêm "trong đó có K nang đường kính 2–9 mm" chỉ khi có số K. Chép đủ các câu có trong "cau_do_da_xac_nhan". Trường đó chứa câu từ dữ liệu nguồn; không thêm dữ kiện để viết trôi chảy hơn.
 7. Tối đa 100 từ, không lặp từ, không lặp câu.
 
 Ví dụ:
@@ -90,6 +90,7 @@ _OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {"findings": {"type": "string"}, "diagnostic_impression": {"type": "string"}},
     "required": ["findings", "diagnostic_impression"],
+    "additionalProperties": False,
 }
 _OLLAMA_OPTIONS = {"temperature": 0.1, "top_p": 0.9, "top_k": 20, "repeat_penalty": 1.1, "num_predict": 384}
 
@@ -550,7 +551,7 @@ def draft_clinical_notes(
     """Draft the Vietnamese findings/impression paragraph using local Ollama or the safe template.
 
     Returns:
-        (notes_text, status): status is 'suggested' or 'insufficient_data'
+        (notes_text, status): suggested, template_fallback, or insufficient_data.
     """
     sanitized = build_sanitized_llm_payload(
         laterality,
@@ -572,7 +573,21 @@ def draft_clinical_notes(
             http_client = client or httpx.Client(timeout=ASSESSMENT_LLM_TIMEOUT)
             try:
                 model_name = _resolve_effective_model(http_client, ASSESSMENT_LLM_BASE_URL, ASSESSMENT_LLM_MODEL)
-                prompt = json.dumps(_prompt_payload(sanitized), ensure_ascii=False)
+                payload = _prompt_payload(sanitized)
+                impression = f"{payload['o_rads']}." if payload.get("o_rads") else ""
+                approved_findings = template_notes.removesuffix(f" {impression}") if impression else template_notes
+                payload["cau_do_da_xac_nhan"] = approved_findings
+                prompt = json.dumps(payload, ensure_ascii=False)
+                output_schema = {
+                    **_OUTPUT_SCHEMA,
+                    "properties": {
+                        **_OUTPUT_SCHEMA["properties"],
+                        "diagnostic_impression": {"type": "string", "enum": [impression]},
+                    },
+                }
+                if sanitized.get("follicle_count"):
+                    # Keep the entire slice-count statement, even when lesion findings are also present.
+                    output_schema["properties"]["findings"] = {"type": "string", "enum": [approved_findings]}
                 reason = None
                 for _ in range(ASSESSMENT_LLM_ATTEMPTS):
                     retry_note = f"\nBản trước bị loại vì: {reason}. Viết lại, chỉ dùng dữ liệu đầu vào." if reason else ""
@@ -583,7 +598,7 @@ def draft_clinical_notes(
                             "system": SYSTEM_PROMPT,
                             "prompt": prompt + retry_note,
                             "stream": False,
-                            "format": _OUTPUT_SCHEMA,
+                            "format": output_schema,
                             "options": _OLLAMA_OPTIONS,
                         },
                         timeout=ASSESSMENT_LLM_TIMEOUT,
@@ -613,5 +628,6 @@ def draft_clinical_notes(
                     http_client.close()
         except Exception as exc:
             logger.debug("Ollama generation not available (%s); falling back to safe template.", exc)
+        return template_notes, "template_fallback"
 
     return template_notes, "suggested"

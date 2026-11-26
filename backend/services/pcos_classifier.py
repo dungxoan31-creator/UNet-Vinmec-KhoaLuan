@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from torchvision.models import resnet34  # noqa: E402
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Path | None = None
-EXPECTED_PCOS_CHECKSUM = "0e823078d7f77e712f79c175b330e68e49477414c4ac1d110b0fd3420abc1f1f"
+EXPECTED_PCOS_CHECKSUM = "6b082728f696160d9eac04e2485119af8e055349c6eed8b47e24a3d1327d8783"
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -139,4 +140,12 @@ def withhold_pcos_suggestion(result: dict[str, Any] | None) -> dict[str, Any] | 
     }
 
 
-pcos_classifier = PCOSPatternClassifier()
+# The serving singleton names its candidate checkpoint explicitly; the bare class stays
+# unconfigured. Without it, PCOS screening never runs and auto-routing to the follicle
+# model never fires, so polycystic ovaries were segmented as one large lesion.
+# APP_PCOS_CHECKPOINT overrides the path; an empty value disables screening.
+_SERVING_CHECKPOINT = os.getenv(
+    "APP_PCOS_CHECKPOINT",
+    str(ROOT / "checkpoints/pcos_classifier_verified_20261118/pcos_resnet34_best.pth"),
+)
+pcos_classifier = PCOSPatternClassifier(_SERVING_CHECKPOINT or None)

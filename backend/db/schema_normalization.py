@@ -16,6 +16,8 @@ from sqlalchemy import MetaData
 from sqlalchemy.dialects import sqlite as sqlite_dialect
 from sqlalchemy.schema import CreateIndex, CreateTable
 
+from backend.db.clinical_guards_viet import CLINICAL_GUARDS_VIET
+
 MA_MIGRATION = "20261124_schema_normalization"
 MA_PRUNING = "20261125_schema_pruning"
 MA_CHUAN_HOA_20261126 = "20261126_canonical_keys_and_naming"
@@ -947,6 +949,11 @@ def ap_dung_chuan_hoa(conn: sqlite3.Connection, *, expected_fingerprint: str | N
 
 def ap_dung_chuan_hoa_khi_khoi_dong(conn: sqlite3.Connection) -> None:
     """Keep patient consolidation offline so the verified backup is always available."""
+    if _co_bang(conn, "ca_kham") and any(_co_bang(conn, name) for name in RATE_LIMIT_TABLES_RETIRED):
+        raise LoiChuanHoa(
+            "Run scripts/apply_schema_normalization.py --db <path> --canonical-naming "
+            "to back up and retire the obsolete authentication table."
+        )
     if _co_bang(conn, "patient_directory") or (
         _co_bang(conn, "patients") and "display_name" not in _cot(conn, "patients")
     ):
@@ -1614,10 +1621,19 @@ def ap_dung_chuan_hoa_khoa_va_ten(
 
 # --------------------------------------------------------------------------- 2026-11-26 physical Vietnamese schema
 MA_VIET_HOA_20261126 = "20261126_physical_vietnamese_schema"
+RATE_LIMIT_TABLES_RETIRED = ("auth_rate_limits", "gioi_han_xac_thuc")
+
+
+def _bo_bang_gioi_han_xac_thuc(conn: sqlite3.Connection, expected_fingerprint: str | None) -> None:
+    for table in RATE_LIMIT_TABLES_RETIRED:
+        if not _co_bang(conn, table):
+            continue
+        if expected_fingerprint is None and _mot(conn, f'SELECT 1 FROM "{table}" LIMIT 1'):
+            raise LoiChuanHoa(f"{table} contains historical data; run the offline migration with a verified backup")
+        conn.execute(f'DROP TABLE "{table}"')
 
 ANH_XA_BANG_VIET_HOA = {
     "audit_logs": "nhat_ky_kiem_toan",
-    "auth_rate_limits": "gioi_han_xac_thuc",
     "case_leases": "khoa_ca_kham",
     "facilities": "co_so_y_te",
     "hitl_events": "su_kien_tuong_tac",
@@ -1670,9 +1686,6 @@ ANH_XA_COT_VIET_HOA = {
     "created_at": "tao_luc",
     "timestamp": "tao_luc",
 
-    "subject_key": "khoa_dinh_danh",
-    "window_started_at": "thoi_gian_bat_dau_so",
-    "attempt_count": "so_lan_thu",
 
     "facility_id": "co_so_y_te_id",
     "facility_code": "ma_co_so_viet_tat",
@@ -1915,7 +1928,6 @@ ANH_XA_COT_THEO_BANG = {
         "actor_id": "nguoi_thao_tac_id",
         "details": "chi_tiet_json",
     },
-    "gioi_han_xac_thuc": {"subject_key": "khoa_dinh_danh"},
     "hang_doi_xoa_tep": {"pending_file_deletion_id": "hang_doi_xoa_tep_id"},
     "bo_dem_ca_kham": {"visit_number_sequence_id": "bo_dem_ca_kham_id"},
 }
@@ -2099,7 +2111,7 @@ TRIGGER_TIENG_VIET = (
     AND EXISTS (SELECT 1 FROM dot_gan_vung b WHERE b.danh_gia_id = OLD.danh_gia_id)
     BEGIN SELECT RAISE(ABORT, 'A review with a region assignment cannot change images.'); END;
     """,
-) + IMAGE_LINEAGE_TRIGGERS_VIET + HITL_STUDY_GUARD_TRIGGERS_VIET
+) + IMAGE_LINEAGE_TRIGGERS_VIET + HITL_STUDY_GUARD_TRIGGERS_VIET + CLINICAL_GUARDS_VIET
 
 
 def can_viet_hoa_toan_dien(conn: sqlite3.Connection) -> bool:
@@ -2137,6 +2149,7 @@ def ap_dung_viet_hoa_toan_dien(
         if expected_fingerprint is not None and before_digest != expected_fingerprint:
             raise LoiChuanHoa("Database changed after backup. Stop all writers before retrying.")
 
+        _bo_bang_gioi_han_xac_thuc(conn, expected_fingerprint)
         # Capture before counts of all existing tables
         existing_tables = [
             row[0]
@@ -2259,7 +2272,6 @@ def ap_dung_viet_hoa_toan_dien(
 
 # --------------------------------------------------------------------------- 2026-11-26 Vietnamese physical primary keys
 MA_CHUAN_HOA_KHOA_CHINH_20261126 = "20261126_vietnamese_primary_key_columns"
-TEN_INDEX_GIOI_HAN_XAC_THUC = "ix_gioi_han_xac_thuc_khoang_thoi_gian"
 TRIGGER_CU_VIET_HOA = frozenset(
     {
         "trg_nhat_ky_kiem_toan_no_update",
@@ -2284,6 +2296,9 @@ TRIGGER_CU_VIET_HOA = frozenset(
 def _ten_triggers_hien_tai() -> set[str]:
     return {re.search(r"CREATE TRIGGER\s+(\w+)", sql, re.I).group(1) for sql in TRIGGER_TIENG_VIET}
 
+
+def _ten_triggers_bo_sung() -> set[str]:
+    return {sql.split()[2] for sql in CLINICAL_GUARDS_VIET}
 
 def _metadata_khoa_chinh(conn: sqlite3.Connection):
     from backend.db import clinical_hardening
@@ -2351,7 +2366,7 @@ def can_chuan_hoa_ten_khoa_chinh(conn: sqlite3.Connection) -> bool:
     from backend.db import clinical_hardening
 
     metadata = _metadata_khoa_chinh(conn)
-    expected_tables = set(metadata.tables) | {"gioi_han_xac_thuc"}
+    expected_tables = set(metadata.tables)
     current_tables = {
         row[0]
         for row in conn.execute(
@@ -2429,22 +2444,14 @@ def can_chuan_hoa_ten_khoa_chinh(conn: sqlite3.Connection) -> bool:
         if sorted(actual_fks) != sorted(expected_fks):
             return True
 
-    rate_pk = tuple(row[1] for row in sorted(
-        (row for row in conn.execute('PRAGMA table_info("gioi_han_xac_thuc")') if row[5]),
-        key=lambda row: row[5],
-    ))
-    if rate_pk != ("khoa_dinh_danh",):
-        raise LoiChuanHoa("gioi_han_xac_thuc.khoa_dinh_danh must remain the primary key")
-    rate_indexes = {name for name, _sig in _indexes(conn, "gioi_han_xac_thuc")}
-    if rate_indexes != {TEN_INDEX_GIOI_HAN_XAC_THUC}:
-        return True
-
     trigger_names = {
         row[0]
         for row in conn.execute("SELECT name FROM sqlite_schema WHERE type='trigger'")
     }
     expected_triggers = _ten_triggers_hien_tai() if clinical_hardening.applied(conn) else set()
-    if trigger_names not in (expected_triggers, set()):
+    # A missing additive guard is installed in place; it does not require a table rebuild.
+    supplemental = _ten_triggers_bo_sung() if expected_triggers else set()
+    if trigger_names - supplemental not in (expected_triggers - supplemental, set()):
         return True
     if any(
         re.search(r"\b(?:OLD|NEW|[a-z_]+)\.id\b", (row[1] or ""), re.I)
@@ -2468,10 +2475,6 @@ def _kiem_tra_index_nguon(conn: sqlite3.Connection, metadata) -> None:
                 signatures.add(_chu_ky_index(probe, table.name, name))
         expected[table.name] = signatures
     probe.close()
-    expected["gioi_han_xac_thuc"] = {
-        ("gioi_han_xac_thuc", False, False, (("thoi_gian_bat_dau_so", 0, "BINARY"),), "")
-    }
-
     for table, allowed in expected.items():
         current_pk = tuple(
             row[1]
@@ -2551,7 +2554,8 @@ def ap_dung_chuan_hoa_ten_khoa_chinh(
         tables = {row[0] for row in conn.execute(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )}
-        expected_tables = set(metadata.tables) | {"gioi_han_xac_thuc"}
+        expected_tables = set(metadata.tables)
+        tables.difference_update(RATE_LIMIT_TABLES_RETIRED)
         if tables != expected_tables:
             raise LoiChuanHoa(f"Unexpected table set; missing={sorted(expected_tables-tables)}, extra={sorted(tables-expected_tables)}")
         views = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type='view'")}
@@ -2565,15 +2569,20 @@ def ap_dung_chuan_hoa_ten_khoa_chinh(
         allowed_triggers = _ten_triggers_hien_tai() | TRIGGER_CU_VIET_HOA
         if existing_triggers - allowed_triggers:
             raise LoiChuanHoa(f"Unrecognized triggers block migration: {sorted(existing_triggers-allowed_triggers)}")
-        if hardening and existing_triggers not in (
-            _ten_triggers_hien_tai(),
+        supplemental = _ten_triggers_bo_sung()
+        if hardening and existing_triggers - supplemental not in (
+            _ten_triggers_hien_tai() - supplemental,
             TRIGGER_CU_VIET_HOA,
-            _ten_triggers_hien_tai() | TRIGGER_CU_VIET_HOA,
+            (_ten_triggers_hien_tai() - supplemental) | TRIGGER_CU_VIET_HOA,
         ):
             raise LoiChuanHoa("Clinical-hardening trigger set is incomplete; refusing to change it")
         if not hardening and existing_triggers:
             raise LoiChuanHoa("Triggers exist without a complete hardening set; refusing to change their behavior")
 
+        _bo_bang_gioi_han_xac_thuc(conn, expected_fingerprint)
+        if not can_chuan_hoa_ten_khoa_chinh(conn):
+            applied = True
+            return
         _kiem_tra_index_nguon(conn, metadata)
         before_counts = {}
         source_columns = {}
@@ -2617,20 +2626,6 @@ def ap_dung_chuan_hoa_ten_khoa_chinh(
                 f'FROM "{name}" ORDER BY "{pk_col}"'
             ).fetchall()
 
-        rate_cols = set(_cot(conn, "gioi_han_xac_thuc"))
-        if rate_cols != {"khoa_dinh_danh", "thoi_gian_bat_dau_so", "so_lan_thu"}:
-            raise LoiChuanHoa("gioi_han_xac_thuc columns differ from its preserved special schema")
-        rate_row = conn.execute(
-            "SELECT khoa_dinh_danh FROM gioi_han_xac_thuc ORDER BY khoa_dinh_danh LIMIT 1"
-        ).fetchone()
-        rate_count = conn.execute("SELECT COUNT(*) FROM gioi_han_xac_thuc").fetchone()[0]
-        rate_data = conn.execute(
-            "SELECT khoa_dinh_danh, thoi_gian_bat_dau_so, so_lan_thu "
-            "FROM gioi_han_xac_thuc ORDER BY khoa_dinh_danh"
-        ).fetchall()
-
-        conn.execute("DROP INDEX IF EXISTS ix_gioi_han_xac_thuc_window")
-        conn.execute(f'DROP INDEX IF EXISTS "{TEN_INDEX_GIOI_HAN_XAC_THUC}"')
         for name in sorted(existing_triggers):
             conn.execute(f'DROP TRIGGER "{name}"')
 
@@ -2683,18 +2678,6 @@ def ap_dung_chuan_hoa_ten_khoa_chinh(
         for table in metadata.sorted_tables:
             for index in table.indexes:
                 conn.execute(str(CreateIndex(index).compile(dialect=sqlite_dialect.dialect())))
-
-        if rate_count != len(rate_data) or (rate_row[0] if rate_row else None) != (rate_data[0][0] if rate_data else None):
-            raise LoiChuanHoa("Rate-limit table primary-key values changed during migration")
-        conn.execute(
-            f'CREATE INDEX "{TEN_INDEX_GIOI_HAN_XAC_THUC}" '
-            "ON gioi_han_xac_thuc (thoi_gian_bat_dau_so)"
-        )
-        if conn.execute(
-            "SELECT khoa_dinh_danh, thoi_gian_bat_dau_so, so_lan_thu "
-            "FROM gioi_han_xac_thuc ORDER BY khoa_dinh_danh"
-        ).fetchall() != rate_data:
-            raise LoiChuanHoa("Rate-limit table values changed during migration")
 
         if hardening:
             for sql in TRIGGER_TIENG_VIET:

@@ -28,8 +28,8 @@ def xac_minh_token_ma_google(credential: str, client_id: str) -> DinhDanhGoogleD
             credential,
             google_requests.Request(),
             audience=client_id,
-            # Local workstation clocks can trail Google by a few seconds.
-            clock_skew_in_seconds=10,
+            # Workstation clocks can lag Google's clock by more than ten seconds.
+            clock_skew_in_seconds=30,
         )
     except Exception as exc:
         # The Google verifier checks signature, audience, issuer, and expiry.

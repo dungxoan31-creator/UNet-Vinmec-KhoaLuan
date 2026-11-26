@@ -5,8 +5,8 @@ CREATE TABLE bo_dem_ca_kham (
 	bo_dem_ca_kham_id INTEGER NOT NULL,
 	gia_tri_tiep_theo INTEGER NOT NULL,
 	CONSTRAINT pk_bo_dem_ca_kham PRIMARY KEY (bo_dem_ca_kham_id),
-	CONSTRAINT ck_bo_dem_ca_kham_pham_vi CHECK (gia_tri_tiep_theo BETWEEN 1 AND 1000000),
-	CONSTRAINT ck_bo_dem_ca_kham_don_ban_ghi CHECK (bo_dem_ca_kham_id = 1)
+	CONSTRAINT ck_bo_dem_ca_kham_don_ban_ghi CHECK (bo_dem_ca_kham_id = 1),
+	CONSTRAINT ck_bo_dem_ca_kham_pham_vi CHECK (gia_tri_tiep_theo BETWEEN 1 AND 1000000)
 );
 
 CREATE TABLE co_so_y_te (
@@ -18,8 +18,8 @@ CREATE TABLE co_so_y_te (
 	tao_luc DATETIME,
 	CONSTRAINT pk_co_so_y_te PRIMARY KEY (co_so_y_te_id),
 	UNIQUE (ma_co_so_viet_tat),
-	CONSTRAINT ck_co_so_y_te_kich_hoat CHECK (typeof(kich_hoat) = 'integer' AND kich_hoat IN (0, 1)),
-	CONSTRAINT ck_co_so_y_te_cau_hinh_json CHECK (cau_hinh_json IS NULL OR json_valid(cau_hinh_json))
+	CONSTRAINT ck_co_so_y_te_cau_hinh_json CHECK (cau_hinh_json IS NULL OR json_valid(cau_hinh_json)),
+	CONSTRAINT ck_co_so_y_te_kich_hoat CHECK (typeof(kich_hoat) = 'integer' AND kich_hoat IN (0, 1))
 );
 
 CREATE TABLE hang_doi_xoa_tep (
@@ -75,11 +75,11 @@ CREATE TABLE benh_nhan (
 	CONSTRAINT pk_benh_nhan PRIMARY KEY (benh_nhan_id),
 	UNIQUE (ma_benh_nhan),
 	CONSTRAINT ck_benh_nhan_kich_hoat CHECK (kich_hoat IN (0, 1)),
-	CONSTRAINT fk_benh_nhan_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
-	CONSTRAINT fk_benh_nhan_nguoi_tiep_nhan_id_nguoi_dung FOREIGN KEY(nguoi_tiep_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT ck_benh_nhan_phien_ban CHECK (typeof(phien_ban) = 'integer' AND phien_ban >= 1),
-	CONSTRAINT ck_benh_nhan_ngay_sinh_duong_lich CHECK (ngay_sinh IS NULL OR (date(ngay_sinh, '+0 days') IS NOT NULL AND date(ngay_sinh, '+0 days') = ngay_sinh)),
+	CONSTRAINT fk_benh_nhan_nguoi_tiep_nhan_id_nguoi_dung FOREIGN KEY(nguoi_tiep_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT uq_benh_nhan_co_so_cccd UNIQUE (co_so_y_te_id, ma_bam_cccd_hmac),
+	CONSTRAINT fk_benh_nhan_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
+	CONSTRAINT ck_benh_nhan_ngay_sinh_duong_lich CHECK (ngay_sinh IS NULL OR (date(ngay_sinh, '+0 days') IS NOT NULL AND date(ngay_sinh, '+0 days') = ngay_sinh)),
 	CONSTRAINT uq_benh_nhan_id_co_so_y_te_id UNIQUE (benh_nhan_id, co_so_y_te_id)
 );
 
@@ -89,9 +89,9 @@ CREATE TABLE phan_quyen_nguoi_dung (
 	vai_tro VARCHAR(20) NOT NULL,
 	tao_luc DATETIME NOT NULL,
 	CONSTRAINT pk_phan_quyen_nguoi_dung PRIMARY KEY (phan_quyen_nguoi_dung_id),
-	CONSTRAINT uq_phan_quyen_nguoi_dung_vai_tro UNIQUE (nguoi_dung_id, vai_tro),
 	CONSTRAINT ck_phan_quyen_nguoi_dung_vai_tro CHECK (vai_tro IN ('ADMIN', 'DOCTOR')),
-	CONSTRAINT fk_phan_quyen_nguoi_dung_nguoi_dung_id_nguoi_dung FOREIGN KEY(nguoi_dung_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE
+	CONSTRAINT fk_phan_quyen_nguoi_dung_nguoi_dung_id_nguoi_dung FOREIGN KEY(nguoi_dung_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE,
+	CONSTRAINT uq_phan_quyen_nguoi_dung_vai_tro UNIQUE (nguoi_dung_id, vai_tro)
 );
 
 CREATE TABLE yeu_cau_lien_ket_google (
@@ -104,8 +104,8 @@ CREATE TABLE yeu_cau_lien_ket_google (
 	duyet_luc DATETIME,
 	nguoi_duyet_id VARCHAR(36),
 	CONSTRAINT pk_yeu_cau_lien_ket_google PRIMARY KEY (yeu_cau_lien_ket_google_id),
-	CONSTRAINT fk_yeu_cau_lien_ket_google_nguoi_duyet_id_nguoi_dung FOREIGN KEY(nguoi_duyet_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT fk_yeu_cau_lien_ket_google_nguoi_dung_id_nguoi_dung FOREIGN KEY(nguoi_dung_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE,
+	CONSTRAINT fk_yeu_cau_lien_ket_google_nguoi_duyet_id_nguoi_dung FOREIGN KEY(nguoi_duyet_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT uq_yeu_cau_lien_ket_google_dinh_danh_google UNIQUE (dinh_danh_google_subject)
 );
 
@@ -131,16 +131,16 @@ CREATE TABLE ca_kham (
 	bac_si_phu_trach_id VARCHAR(36),
 	tao_luc DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
 	CONSTRAINT pk_ca_kham PRIMARY KEY (ca_kham_id),
-	CONSTRAINT ck_ca_kham_la_ca_mo_phong CHECK (la_ca_demo IN (0, 1)),
-	CONSTRAINT ck_ca_kham_phien_ban_danh_gia CHECK (typeof(phien_ban_danh_gia) = 'integer' AND phien_ban_danh_gia >= 0),
-	CONSTRAINT fk_ca_kham_bac_si_phu_trach_id_nguoi_dung FOREIGN KEY(bac_si_phu_trach_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT fk_ca_kham_benh_nhan_co_so FOREIGN KEY(benh_nhan_id, co_so_y_te_id) REFERENCES benh_nhan (benh_nhan_id, co_so_y_te_id),
+	CONSTRAINT fk_ca_kham_bac_si_phu_trach_id_nguoi_dung FOREIGN KEY(bac_si_phu_trach_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT ck_ca_kham_phien_ban_danh_gia CHECK (typeof(phien_ban_danh_gia) = 'integer' AND phien_ban_danh_gia >= 0),
 	CONSTRAINT ck_ca_kham_trang_thai_bao_cao CHECK (trang_thai_bao_cao IS NOT NULL AND trang_thai_bao_cao IN ('ANALYZED', 'APPROVED', 'LOCKED', 'PARTIALLY_REVIEWED', 'PENDING', 'REVIEWED', 'SIGNED_PRELIM')),
 	CONSTRAINT ck_ca_kham_ngay_kham_duong_lich CHECK ((substr(ngay_kham, 1, 10) BETWEEN '0001-01-01' AND '9999-12-31' AND date(substr(ngay_kham, 1, 10), '+0 days') IS substr(ngay_kham, 1, 10)) AND (length(ngay_kham) = 10 OR (length(ngay_kham) = 16 AND substr(ngay_kham, 11, 1) = ' ' AND substr(ngay_kham, 12, 5) GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ngay_kham, 12, 2) < '24'))),
 	CONSTRAINT ck_ca_kham_ben_buong_trung CHECK (ben_buong_trung IS NOT NULL AND ben_buong_trung IN ('BOTH', 'LEFT', 'RIGHT', 'UNKNOWN')),
-	CONSTRAINT ck_ca_kham_trang_thai_kham CHECK (trang_thai_kham IS NOT NULL AND trang_thai_kham IN ('COMPLETED', 'IN_PROGRESS', 'WAITING')),
 	CONSTRAINT fk_ca_kham_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
-	CONSTRAINT ck_ca_kham_trang_thai_doi_ben CHECK (trang_thai_doi_ben IS NOT NULL AND trang_thai_doi_ben IN ('NORMAL', 'NOT_VISUALIZED', 'SURGICALLY_ABSENT', 'SUSPECTED', 'UNKNOWN'))
+	CONSTRAINT ck_ca_kham_trang_thai_kham CHECK (trang_thai_kham IS NOT NULL AND trang_thai_kham IN ('COMPLETED', 'IN_PROGRESS', 'WAITING')),
+	CONSTRAINT ck_ca_kham_trang_thai_doi_ben CHECK (trang_thai_doi_ben IS NOT NULL AND trang_thai_doi_ben IN ('NORMAL', 'NOT_VISUALIZED', 'SURGICALLY_ABSENT', 'SUSPECTED', 'UNKNOWN')),
+	CONSTRAINT ck_ca_kham_la_ca_mo_phong CHECK (la_ca_demo IN (0, 1))
 );
 
 CREATE TABLE dot_danh_gia (
@@ -153,8 +153,8 @@ CREATE TABLE dot_danh_gia (
 	tao_luc DATETIME,
 	CONSTRAINT pk_dot_danh_gia PRIMARY KEY (dot_danh_gia_id),
 	UNIQUE (ma_yeu_cau),
-	CONSTRAINT ck_dot_danh_gia_json CHECK (json_valid(du_lieu_phan_hoi_json)),
-	CONSTRAINT fk_dot_danh_gia_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id)
+	CONSTRAINT fk_dot_danh_gia_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
+	CONSTRAINT ck_dot_danh_gia_json CHECK (json_valid(du_lieu_phan_hoi_json))
 );
 
 CREATE TABLE hinh_anh (
@@ -177,10 +177,10 @@ CREATE TABLE hinh_anh (
 	CONSTRAINT pk_hinh_anh PRIMARY KEY (hinh_anh_id),
 	CONSTRAINT fk_hinh_anh_anh_thay_the_id_hinh_anh FOREIGN KEY(anh_thay_the_id) REFERENCES hinh_anh (hinh_anh_id),
 	CONSTRAINT ck_hinh_anh_trang_thai_chat_luong CHECK (trang_thai_chat_luong IN ('PENDING_REVIEW', 'ACCEPTED', 'NEEDS_REUPLOAD', 'REJECTED')),
-	CONSTRAINT fk_hinh_anh_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
 	CONSTRAINT ck_hinh_anh_kich_thuoc CHECK ((chieu_rong IS NULL OR (typeof(chieu_rong) = 'integer' AND chieu_rong >= 1)) AND (chieu_cao IS NULL OR (typeof(chieu_cao) = 'integer' AND chieu_cao >= 1))),
-	CONSTRAINT ck_hinh_anh_nguon_hieu_chuan CHECK (nguon_hieu_chuan IS NULL OR upper(nguon_hieu_chuan) IN ('NONE', 'UNKNOWN', 'MANUAL', 'MANUAL_CALIPER', 'DICOM', 'ESTIMATED', 'OCR_DEVICE')),
 	CONSTRAINT ck_hinh_anh_ben_ton_thuong CHECK (ben_ton_thuong IS NULL OR ben_ton_thuong IN ('R', 'L')),
+	CONSTRAINT fk_hinh_anh_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
+	CONSTRAINT ck_hinh_anh_nguon_hieu_chuan CHECK (nguon_hieu_chuan IS NULL OR upper(nguon_hieu_chuan) IN ('NONE', 'UNKNOWN', 'MANUAL', 'MANUAL_CALIPER', 'DICOM', 'ESTIMATED', 'OCR_DEVICE')),
 	CONSTRAINT uq_hinh_anh_ca_kham_noi_dung_sha256 UNIQUE (ca_kham_id, ma_bam_noi_dung_sha256)
 );
 
@@ -194,8 +194,8 @@ CREATE TABLE khoa_ca_kham (
 	het_han_luc DATETIME NOT NULL,
 	CONSTRAINT pk_khoa_ca_kham PRIMARY KEY (ca_kham_id),
 	UNIQUE (ma_bam_token),
-	CONSTRAINT fk_khoa_ca_kham_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id) ON DELETE CASCADE,
-	CONSTRAINT fk_khoa_ca_kham_nguoi_so_huu_id_nguoi_dung FOREIGN KEY(nguoi_so_huu_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE
+	CONSTRAINT fk_khoa_ca_kham_nguoi_so_huu_id_nguoi_dung FOREIGN KEY(nguoi_so_huu_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE,
+	CONSTRAINT fk_khoa_ca_kham_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id) ON DELETE CASCADE
 );
 
 CREATE TABLE thong_bao (
@@ -208,8 +208,8 @@ CREATE TABLE thong_bao (
 	doc_luc DATETIME,
 	tao_luc DATETIME NOT NULL,
 	CONSTRAINT pk_thong_bao PRIMARY KEY (thong_bao_id),
-	CONSTRAINT fk_thong_bao_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
-	CONSTRAINT fk_thong_bao_nguoi_nhan_id_nguoi_dung FOREIGN KEY(nguoi_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id)
+	CONSTRAINT fk_thong_bao_nguoi_nhan_id_nguoi_dung FOREIGN KEY(nguoi_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT fk_thong_bao_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id)
 );
 
 CREATE TABLE ket_qua_ai (
@@ -228,8 +228,8 @@ CREATE TABLE ket_qua_ai (
 	tao_luc DATETIME,
 	CONSTRAINT pk_ket_qua_ai PRIMARY KEY (ket_qua_ai_id),
 	CONSTRAINT ck_ket_qua_ai_diem_so CHECK ((diem_tin_cay IS NULL OR (typeof(diem_tin_cay) IN ('integer', 'real') AND diem_tin_cay >= 0 AND diem_tin_cay <= 1)) AND (diem_chat_luong_iqa IS NULL OR (typeof(diem_chat_luong_iqa) IN ('integer', 'real') AND diem_chat_luong_iqa >= 0 AND diem_chat_luong_iqa <= 1))),
-	CONSTRAINT ck_ket_qua_ai_thoi_gian_suy_luan CHECK (thoi_gian_suy_luan_ms IS NULL OR (typeof(thoi_gian_suy_luan_ms) = 'integer' AND thoi_gian_suy_luan_ms >= 0)),
 	CONSTRAINT fk_ket_qua_ai_hinh_anh_id_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id),
+	CONSTRAINT ck_ket_qua_ai_thoi_gian_suy_luan CHECK (thoi_gian_suy_luan_ms IS NULL OR (typeof(thoi_gian_suy_luan_ms) = 'integer' AND thoi_gian_suy_luan_ms >= 0)),
 	CONSTRAINT uq_ket_qua_ai_hinh_anh UNIQUE (ket_qua_ai_id, hinh_anh_id)
 );
 
@@ -247,8 +247,8 @@ CREATE TABLE phien_tuong_tac (
 	CONSTRAINT ck_phien_tuong_tac_trang_thai CHECK (trang_thai IS NOT NULL AND trang_thai IN ('ABORTED', 'ACTIVE', 'COMPLETED', 'INCOMPLETE', 'IN_PROGRESS')),
 	CONSTRAINT fk_phien_tuong_tac_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
 	CONSTRAINT fk_phien_tuong_tac_dot_danh_gia_id_dot_danh_gia FOREIGN KEY(dot_danh_gia_id) REFERENCES dot_danh_gia (dot_danh_gia_id),
-	CONSTRAINT ck_phien_tuong_tac_vai_tro CHECK (vai_tro_nguoi_tham_gia IN ('clinician', 'technical_tester')),
-	CONSTRAINT ck_phien_tuong_tac_nguon_goc CHECK (nguon_goc_du_lieu IN ('demo', 'live', 'technical_fixture'))
+	CONSTRAINT ck_phien_tuong_tac_nguon_goc CHECK (nguon_goc_du_lieu IN ('demo', 'live', 'technical_fixture')),
+	CONSTRAINT ck_phien_tuong_tac_vai_tro CHECK (vai_tro_nguoi_tham_gia IN ('clinician', 'technical_tester'))
 );
 
 CREATE TABLE danh_gia (
@@ -270,14 +270,14 @@ CREATE TABLE danh_gia (
 	ma_bam_mat_na_ground_truth VARCHAR(64),
 	tao_luc DATETIME,
 	CONSTRAINT pk_danh_gia PRIMARY KEY (danh_gia_id),
+	CONSTRAINT fk_danh_gia_hinh_anh_id_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id),
+	CONSTRAINT ck_danh_gia_hanh_dong_bac_si CHECK (hanh_dong_bac_si IS NOT NULL AND hanh_dong_bac_si IN ('ACCEPTED_RAW', 'MODIFIED', 'REJECTED_ALL')),
+	CONSTRAINT fk_danh_gia_ket_qua_ai_hinh_anh FOREIGN KEY(ket_qua_ai_id, hinh_anh_id) REFERENCES ket_qua_ai (ket_qua_ai_id, hinh_anh_id),
 	CONSTRAINT ck_danh_gia_thong_so_do_dac CHECK ((duong_kinh_lon_nhat_mm IS NULL OR (typeof(duong_kinh_lon_nhat_mm) IN ('integer', 'real') AND duong_kinh_lon_nhat_mm >= 0 AND duong_kinh_lon_nhat_mm <= 1.7976931348623157e308)) AND (duong_kinh_truc_giao_mm IS NULL OR (typeof(duong_kinh_truc_giao_mm) IN ('integer', 'real') AND duong_kinh_truc_giao_mm >= 0 AND duong_kinh_truc_giao_mm <= 1.7976931348623157e308)) AND (tong_dien_tich_cm2 IS NULL OR (typeof(tong_dien_tich_cm2) IN ('integer', 'real') AND tong_dien_tich_cm2 >= 0 AND tong_dien_tich_cm2 <= 1.7976931348623157e308))),
 	CONSTRAINT ck_danh_gia_thoi_gian CHECK (thoi_gian_danh_gia_giay IS NULL OR (typeof(thoi_gian_danh_gia_giay) = 'integer' AND thoi_gian_danh_gia_giay >= 0)),
-	CONSTRAINT ck_danh_gia_nhan_chuan CHECK ((nguoi_xac_nhan_ground_truth_id IS NOT NULL AND julianday(xac_nhan_ground_truth_luc) IS NOT NULL AND ma_bam_mat_na_ground_truth IS NOT NULL AND length(ma_bam_mat_na_ground_truth) = 64 AND ma_bam_mat_na_ground_truth NOT GLOB '*[^0-9a-f]*') OR (nguoi_xac_nhan_ground_truth_id IS NULL AND xac_nhan_ground_truth_luc IS NULL AND ma_bam_mat_na_ground_truth IS NULL)),
 	CONSTRAINT fk_danh_gia_nguoi_xac_nhan_ground_truth_id_nguoi_dung FOREIGN KEY(nguoi_xac_nhan_ground_truth_id) REFERENCES nguoi_dung (nguoi_dung_id),
-	CONSTRAINT fk_danh_gia_bac_si_id_nguoi_dung FOREIGN KEY(bac_si_id) REFERENCES nguoi_dung (nguoi_dung_id),
-	CONSTRAINT fk_danh_gia_ket_qua_ai_hinh_anh FOREIGN KEY(ket_qua_ai_id, hinh_anh_id) REFERENCES ket_qua_ai (ket_qua_ai_id, hinh_anh_id),
-	CONSTRAINT ck_danh_gia_hanh_dong_bac_si CHECK (hanh_dong_bac_si IS NOT NULL AND hanh_dong_bac_si IN ('ACCEPTED_RAW', 'MODIFIED', 'REJECTED_ALL')),
-	CONSTRAINT fk_danh_gia_hinh_anh_id_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id)
+	CONSTRAINT ck_danh_gia_nhan_chuan CHECK ((nguoi_xac_nhan_ground_truth_id IS NOT NULL AND julianday(xac_nhan_ground_truth_luc) IS NOT NULL AND ma_bam_mat_na_ground_truth IS NOT NULL AND length(ma_bam_mat_na_ground_truth) = 64 AND ma_bam_mat_na_ground_truth NOT GLOB '*[^0-9a-f]*') OR (nguoi_xac_nhan_ground_truth_id IS NULL AND xac_nhan_ground_truth_luc IS NULL AND ma_bam_mat_na_ground_truth IS NULL)),
+	CONSTRAINT fk_danh_gia_bac_si_id_nguoi_dung FOREIGN KEY(bac_si_id) REFERENCES nguoi_dung (nguoi_dung_id)
 );
 
 CREATE TABLE su_kien_tuong_tac (
@@ -315,10 +315,10 @@ CREATE TABLE dot_gan_vung (
 	du_lieu_phan_hoi_json JSON NOT NULL,
 	tao_luc DATETIME NOT NULL,
 	CONSTRAINT pk_dot_gan_vung PRIMARY KEY (dot_gan_vung_id),
-	CONSTRAINT fk_dot_gan_vung_danh_gia_id_danh_gia FOREIGN KEY(danh_gia_id) REFERENCES danh_gia (danh_gia_id),
-	CONSTRAINT fk_dot_gan_vung_nguoi_thao_tac_id_nguoi_dung FOREIGN KEY(nguoi_thao_tac_id) REFERENCES nguoi_dung (nguoi_dung_id),
 	CONSTRAINT ck_dot_gan_vung_phien_ban CHECK (typeof(phien_ban_danh_gia) = 'integer' AND phien_ban_danh_gia >= 0),
-	CONSTRAINT ck_dot_gan_vung_json CHECK (json_valid(du_lieu_phan_hoi_json))
+	CONSTRAINT ck_dot_gan_vung_json CHECK (json_valid(du_lieu_phan_hoi_json)),
+	CONSTRAINT fk_dot_gan_vung_danh_gia_id_danh_gia FOREIGN KEY(danh_gia_id) REFERENCES danh_gia (danh_gia_id),
+	CONSTRAINT fk_dot_gan_vung_nguoi_thao_tac_id_nguoi_dung FOREIGN KEY(nguoi_thao_tac_id) REFERENCES nguoi_dung (nguoi_dung_id)
 );
 
 CREATE TABLE su_kien_do_vung (
@@ -348,14 +348,6 @@ CREATE TABLE su_kien_do_vung (
 	CONSTRAINT ck_su_kien_do_vung_nhan CHECK (nhan IN ('D1', 'D2')),
 	CONSTRAINT ck_su_kien_do_vung_duong_kinh CHECK (typeof(duong_kinh_pixel) IN ('integer', 'real') AND duong_kinh_pixel >= 0 AND duong_kinh_pixel <= 1.7976931348623157e308 AND (duong_kinh_mm IS NULL OR (typeof(duong_kinh_mm) IN ('integer', 'real') AND duong_kinh_mm >= 0 AND duong_kinh_mm <= 1.7976931348623157e308)))
 );
-
-CREATE TABLE gioi_han_xac_thuc (
-    khoa_dinh_danh VARCHAR(64) NOT NULL,
-    thoi_gian_bat_dau_so DATETIME NOT NULL,
-    so_lan_thu INTEGER NOT NULL,
-    CONSTRAINT pk_gioi_han_xac_thuc PRIMARY KEY (khoa_dinh_danh)
-);
-CREATE INDEX ix_gioi_han_xac_thuc_khoang_thoi_gian ON gioi_han_xac_thuc (thoi_gian_bat_dau_so);
 
 CREATE INDEX ix_hang_doi_xoa_tep_duong_dan_tuong_doi ON hang_doi_xoa_tep (duong_dan_tuong_doi);
 CREATE INDEX ix_nhat_ky_kiem_toan_lich_su_thuc_the ON nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, tao_luc, nhat_ky_kiem_toan_id);
@@ -542,3 +534,210 @@ CREATE TRIGGER IF NOT EXISTS trg_phien_tuong_tac_ca_kham_bat_bien_sua
           AND anh.ca_kham_id <> NEW.ca_kham_id
     )
     BEGIN SELECT RAISE(ABORT, 'HITL session visit is referenced by events.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_bac_si_dung_co_so_sua BEFORE UPDATE OF bac_si_id, hinh_anh_id ON danh_gia WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.bac_si_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = (SELECT ca_kham_id FROM hinh_anh WHERE hinh_anh_id = NEW.hinh_anh_id))
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: reviews_reviewer'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_nguoi_xac_nhan_dung_ca_sua BEFORE UPDATE OF nguoi_xac_nhan_ground_truth_id, hinh_anh_id ON danh_gia WHEN (NEW.nguoi_xac_nhan_ground_truth_id IS NULL OR (
+             EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_xac_nhan_ground_truth_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = (SELECT ca_kham_id FROM hinh_anh WHERE hinh_anh_id = NEW.hinh_anh_id))
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND NEW.nguoi_xac_nhan_ground_truth_id = (
+                 SELECT bac_si_phu_trach_id FROM ca_kham WHERE ca_kham_id = (SELECT ca_kham_id FROM hinh_anh WHERE hinh_anh_id = NEW.hinh_anh_id)
+             ))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: reviews_confirmation'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_nguoi_xac_nhan_dung_ca_them BEFORE INSERT ON danh_gia WHEN (NEW.nguoi_xac_nhan_ground_truth_id IS NULL OR (
+             EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_xac_nhan_ground_truth_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = (SELECT ca_kham_id FROM hinh_anh WHERE hinh_anh_id = NEW.hinh_anh_id))
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND NEW.nguoi_xac_nhan_ground_truth_id = (
+                 SELECT bac_si_phu_trach_id FROM ca_kham WHERE ca_kham_id = (SELECT ca_kham_id FROM hinh_anh WHERE hinh_anh_id = NEW.hinh_anh_id)
+             ))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: reviews_confirmation'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_thong_bao_nguoi_nhan_dung_co_so_sua BEFORE UPDATE OF nguoi_nhan_id, ca_kham_id ON thong_bao WHEN (NEW.ca_kham_id IS NULL OR EXISTS (
+             SELECT 1 FROM nguoi_dung WHERE nguoi_dung_id = NEW.nguoi_nhan_id
+             AND co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+         )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: notifications_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_thong_bao_nguoi_nhan_dung_co_so_them BEFORE INSERT ON thong_bao WHEN (NEW.ca_kham_id IS NULL OR EXISTS (
+             SELECT 1 FROM nguoi_dung WHERE nguoi_dung_id = NEW.nguoi_nhan_id
+             AND co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+         )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: notifications_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_khoa_ca_kham_chu_so_huu_va_thoi_han_sua BEFORE UPDATE OF nguoi_so_huu_id, ca_kham_id, khoa_luc, het_han_luc ON khoa_ca_kham WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_so_huu_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND julianday(NEW.het_han_luc) > julianday(NEW.khoa_luc)) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: case_leases_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_khoa_ca_kham_chu_so_huu_va_thoi_han_them BEFORE INSERT ON khoa_ca_kham WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_so_huu_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND julianday(NEW.het_han_luc) > julianday(NEW.khoa_luc)) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: case_leases_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_phien_tuong_tac_nguoi_thao_tac_va_dot_danh_gia_sua BEFORE UPDATE OF nguoi_thao_tac_id, ca_kham_id, dot_danh_gia_id ON phien_tuong_tac WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND (NEW.dot_danh_gia_id IS NULL OR EXISTS (
+                 SELECT 1 FROM dot_danh_gia b WHERE b.dot_danh_gia_id = NEW.dot_danh_gia_id
+                 AND b.ca_kham_id = NEW.ca_kham_id
+             ))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: hitl_sessions_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_phien_tuong_tac_nguoi_thao_tac_va_dot_danh_gia_them BEFORE INSERT ON phien_tuong_tac WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = NEW.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+             AND (NEW.dot_danh_gia_id IS NULL OR EXISTS (
+                 SELECT 1 FROM dot_danh_gia b WHERE b.dot_danh_gia_id = NEW.dot_danh_gia_id
+                 AND b.ca_kham_id = NEW.ca_kham_id
+             ))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: hitl_sessions_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_su_kien_tuong_tac_nguoi_thao_tac_hop_le_sua BEFORE UPDATE OF nguoi_thao_tac_id, phien_tuong_tac_id, loai_su_kien ON su_kien_tuong_tac WHEN (EXISTS (
+        SELECT 1 FROM phien_tuong_tac s
+        WHERE s.phien_tuong_tac_id = NEW.phien_tuong_tac_id
+          AND (
+            (NEW.nguoi_thao_tac_id = s.nguoi_thao_tac_id AND EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = s.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    ))
+            OR (NEW.loai_su_kien = 'CONFIRM_SUCCEEDED' AND EXISTS (
+                SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+                WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.kich_hoat = 1 AND g.vai_tro = 'ADMIN'
+            ))
+          )
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: hitl_events_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_su_kien_tuong_tac_nguoi_thao_tac_hop_le_them BEFORE INSERT ON su_kien_tuong_tac WHEN (EXISTS (
+        SELECT 1 FROM phien_tuong_tac s
+        WHERE s.phien_tuong_tac_id = NEW.phien_tuong_tac_id
+          AND (
+            (NEW.nguoi_thao_tac_id = s.nguoi_thao_tac_id AND EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.co_so_y_te_id IS (SELECT co_so_y_te_id FROM ca_kham WHERE ca_kham_id = s.ca_kham_id)
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    ))
+            OR (NEW.loai_su_kien = 'CONFIRM_SUCCEEDED' AND EXISTS (
+                SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+                WHERE u.nguoi_dung_id = NEW.nguoi_thao_tac_id AND u.kich_hoat = 1 AND g.vai_tro = 'ADMIN'
+            ))
+          )
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: hitl_events_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_nguoi_dung_co_so_nhat_quan_sua BEFORE UPDATE OF co_so_y_te_id ON nguoi_dung WHEN (NEW.co_so_y_te_id IS OLD.co_so_y_te_id OR NOT (EXISTS (SELECT 1 FROM ca_kham WHERE bac_si_phu_trach_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM benh_nhan WHERE nguoi_tiep_nhan_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM danh_gia WHERE bac_si_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM danh_gia WHERE nguoi_xac_nhan_ground_truth_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM khoa_ca_kham WHERE nguoi_so_huu_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM thong_bao WHERE nguoi_nhan_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM phien_tuong_tac WHERE nguoi_thao_tac_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM su_kien_tuong_tac WHERE nguoi_thao_tac_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM dot_danh_gia WHERE nguoi_thao_tac_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM dot_gan_vung WHERE nguoi_thao_tac_id = OLD.nguoi_dung_id) OR EXISTS (SELECT 1 FROM su_kien_do_vung WHERE nguoi_thao_tac_id = OLD.nguoi_dung_id))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: users_linked_scope'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_dieu_kien_hoan_tat_sua BEFORE UPDATE OF trang_thai_kham, trang_thai_bao_cao, benh_nhan_id, bac_si_phu_trach_id, ben_buong_trung ON ca_kham WHEN (NOT (NEW.trang_thai_kham = 'COMPLETED' OR NEW.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED'))
+                OR ((NEW.benh_nhan_id IS NOT NULL
+        AND EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = NEW.bac_si_phu_trach_id AND u.co_so_y_te_id IS NEW.co_so_y_te_id
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+        AND NEW.trang_thai_bao_cao IN ('REVIEWED', 'SIGNED_PRELIM', 'APPROVED', 'LOCKED')
+        AND (NEW.trang_thai_bao_cao <> 'LOCKED' OR NEW.trang_thai_kham = 'COMPLETED')
+        AND EXISTS (SELECT 1 FROM hinh_anh i WHERE i.ca_kham_id = NEW.ca_kham_id AND NOT EXISTS (
+        SELECT 1 FROM hinh_anh replacement WHERE replacement.anh_thay_the_id = i.hinh_anh_id
+    ))
+        AND (NEW.ben_buong_trung <> 'BOTH' OR 2 = (
+            SELECT COUNT(DISTINCT i.ben_ton_thuong) FROM hinh_anh i
+            WHERE i.ca_kham_id = NEW.ca_kham_id AND NOT EXISTS (
+        SELECT 1 FROM hinh_anh replacement WHERE replacement.anh_thay_the_id = i.hinh_anh_id
+    ) AND i.ben_ton_thuong IN ('L', 'R')
+        ))
+        AND NOT EXISTS (
+            SELECT 1 FROM hinh_anh i WHERE i.ca_kham_id = NEW.ca_kham_id AND NOT EXISTS (
+        SELECT 1 FROM hinh_anh replacement WHERE replacement.anh_thay_the_id = i.hinh_anh_id
+    )
+              AND (i.trang_thai_chat_luong IN ('NEEDS_REUPLOAD','REJECTED') OR NOT EXISTS (
+                SELECT 1 FROM danh_gia r JOIN nguoi_dung reviewer ON reviewer.nguoi_dung_id = r.bac_si_id
+                WHERE r.danh_gia_id = (SELECT newest.danh_gia_id FROM danh_gia newest
+        WHERE newest.hinh_anh_id = i.hinh_anh_id ORDER BY newest.tao_luc DESC, newest.danh_gia_id DESC LIMIT 1) AND (r.bac_si_id IS NOT NULL
+        AND json_type(r.mat_na_rle_xac_nhan) IN ('object', 'array')
+        AND (r.phan_hoi_hitl_json IS NULL OR json_type(r.phan_hoi_hitl_json) = 'null'
+            OR (json_type(r.phan_hoi_hitl_json) = 'object' AND (
+                json_type(r.phan_hoi_hitl_json, '$.review_status') IS NULL
+                OR json_extract(r.phan_hoi_hitl_json, '$.review_status') IS 'COMPLETED'
+            ))))
+                  AND reviewer.co_so_y_te_id IS NEW.co_so_y_te_id
+            ))
+        )) AND (NEW.trang_thai_bao_cao NOT IN ('SIGNED_PRELIM', 'APPROVED')
+        OR (NEW.trang_thai_bao_cao IS OLD.trang_thai_bao_cao
+            AND NEW.benh_nhan_id IS OLD.benh_nhan_id
+            AND NEW.bac_si_phu_trach_id IS OLD.bac_si_phu_trach_id
+            AND NEW.ben_buong_trung IS OLD.ben_buong_trung)
+        OR EXISTS (
+            SELECT 1 FROM nhat_ky_kiem_toan a
+            WHERE a.nhat_ky_kiem_toan_id = (
+                SELECT b.nhat_ky_kiem_toan_id FROM nhat_ky_kiem_toan b
+                WHERE b.ten_thuc_the = 'study' AND b.thuc_the_id = NEW.ca_kham_id
+                    AND b.loai_hanh_dong = 'CLINICAL_CASE_SIGNOFF'
+                ORDER BY b.tao_luc DESC, b.nhat_ky_kiem_toan_id DESC LIMIT 1
+            )
+            AND json_extract(a.chi_tiet_json, '$.status') = NEW.trang_thai_bao_cao
+            AND json_extract(a.chi_tiet_json, '$.digest_version') = 2
+            AND json_extract(a.chi_tiet_json, '$.review_revision') IS NEW.phien_ban_danh_gia
+            AND json_extract(a.chi_tiet_json, '$.patient_id') IS NEW.benh_nhan_id
+            AND json_extract(a.chi_tiet_json, '$.facility_id') IS NEW.co_so_y_te_id
+            AND json_extract(a.chi_tiet_json, '$.doctor_id') = a.nguoi_thao_tac_id
+            AND EXISTS (
+        SELECT 1 FROM nguoi_dung u JOIN phan_quyen_nguoi_dung g ON g.nguoi_dung_id = u.nguoi_dung_id
+        WHERE u.nguoi_dung_id = a.nguoi_thao_tac_id AND u.co_so_y_te_id IS NEW.co_so_y_te_id
+          AND u.kich_hoat = 1 AND g.vai_tro = 'DOCTOR'
+    )
+            AND length(trim(json_extract(a.chi_tiet_json, '$.conclusion'))) > 0
+            AND length(json_extract(a.chi_tiet_json, '$.signoff_digest')) = 64
+        )))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: visits.final_state'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_phien_ban_tang_dan_sua BEFORE UPDATE OF phien_ban_danh_gia ON ca_kham WHEN (NEW.phien_ban_danh_gia >= OLD.phien_ban_danh_gia) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: visits_revision'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_giu_trang_thai_da_ky_sua BEFORE UPDATE OF trang_thai_kham, trang_thai_bao_cao ON ca_kham WHEN (OLD.trang_thai_bao_cao NOT IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED')
+                   OR (NEW.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED')
+                     AND NOT (OLD.trang_thai_bao_cao IN ('APPROVED', 'LOCKED') AND NEW.trang_thai_bao_cao = 'SIGNED_PRELIM')
+                     AND NOT (OLD.trang_thai_bao_cao = 'LOCKED' AND NEW.trang_thai_bao_cao <> 'LOCKED')
+                     AND NOT (OLD.trang_thai_kham = 'COMPLETED' AND NEW.trang_thai_kham <> 'COMPLETED'))) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: visits_signed_state'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_tuoi_hop_le_them BEFORE INSERT ON ca_kham WHEN (NEW.tuoi_benh_nhan IS NULL OR (
+        (CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) <> '' AND (CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) NOT GLOB '*[^0-9]*' AND CAST((CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) AS INTEGER) BETWEEN 0 AND 150
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: visits_age'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hinh_anh_khoang_cach_pixel_hop_le_them BEFORE INSERT ON hinh_anh WHEN (NEW.khoang_cach_pixel_mm IS NULL OR (
+        typeof(NEW.khoang_cach_pixel_mm) IN ('integer', 'real') AND NEW.khoang_cach_pixel_mm > 0
+        AND NEW.khoang_cach_pixel_mm <= 1.7976931348623157e308
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: images_spacing'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_tuoi_hop_le_sua BEFORE UPDATE OF tuoi_benh_nhan ON ca_kham WHEN (NEW.tuoi_benh_nhan IS NULL OR (
+        (CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) <> '' AND (CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) NOT GLOB '*[^0-9]*' AND CAST((CASE WHEN substr(NEW.tuoi_benh_nhan, -5) = ' tuổi'
+        THEN substr(NEW.tuoi_benh_nhan, 1, length(NEW.tuoi_benh_nhan) - 5) ELSE CAST(NEW.tuoi_benh_nhan AS TEXT) END) AS INTEGER) BETWEEN 0 AND 150
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: visits_age'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hinh_anh_khoang_cach_pixel_hop_le_sua BEFORE UPDATE OF khoang_cach_pixel_mm ON hinh_anh WHEN (NEW.khoang_cach_pixel_mm IS NULL OR (
+        typeof(NEW.khoang_cach_pixel_mm) IN ('integer', 'real') AND NEW.khoang_cach_pixel_mm > 0
+        AND NEW.khoang_cach_pixel_mm <= 1.7976931348623157e308
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: images_spacing'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_giu_noi_dung_da_duyet_sua BEFORE UPDATE ON danh_gia WHEN (NOT (EXISTS (
+        SELECT 1 FROM ca_kham c JOIN hinh_anh i ON i.ca_kham_id = c.ca_kham_id
+        WHERE i.hinh_anh_id IN (OLD.hinh_anh_id, NEW.hinh_anh_id)
+          AND (c.trang_thai_kham = 'COMPLETED' OR c.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED'))
+    )) OR NOT (
+        NEW.danh_gia_id IS NOT OLD.danh_gia_id OR NEW.hinh_anh_id IS NOT OLD.hinh_anh_id OR NEW.ket_qua_ai_id IS NOT OLD.ket_qua_ai_id OR NEW.bac_si_id IS NOT OLD.bac_si_id OR NEW.hanh_dong_bac_si IS NOT OLD.hanh_dong_bac_si OR NEW.mat_na_rle_xac_nhan IS NOT OLD.mat_na_rle_xac_nhan OR NEW.duong_kinh_lon_nhat_mm IS NOT OLD.duong_kinh_lon_nhat_mm OR NEW.duong_kinh_truc_giao_mm IS NOT OLD.duong_kinh_truc_giao_mm OR NEW.tong_dien_tich_cm2 IS NOT OLD.tong_dien_tich_cm2 OR NEW.loai_ton_thuong IS NOT OLD.loai_ton_thuong OR NEW.ghi_chu_lam_sang IS NOT OLD.ghi_chu_lam_sang OR NEW.thoi_gian_danh_gia_giay IS NOT OLD.thoi_gian_danh_gia_giay OR NEW.tao_luc IS NOT OLD.tao_luc OR json_remove(coalesce(NEW.phan_hoi_hitl_json, '{}'), '$.overlay_qc')
+            IS NOT json_remove(coalesce(OLD.phan_hoi_hitl_json, '{}'), '$.overlay_qc')
+    )) IS NOT TRUE BEGIN SELECT RAISE(ABORT, 'Clinical integrity: reviews_finalized'); END;

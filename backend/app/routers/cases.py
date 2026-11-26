@@ -343,7 +343,7 @@ def transition_exam_status(
                 expected_revision=payload.expected_revision,
             )
         if payload.action == "complete":
-            _validate_exam_completion(study, db)
+            _validate_exam_completion(study, db, require_notes=True)
         elif payload.action == "reopen":
             study.report_status = "PARTIALLY_REVIEWED"
 
@@ -544,7 +544,7 @@ def assign_case(
         )
     )
     if target_user.id != current_user.id:
-        study_display_code = f"Visit {study.visit_no}" if study.visit_no else "Chưa cấp mã Visit"
+        study_display_code = study.visit_no or "chưa cấp mã"
         db.add(
             NotificationModel(
                 id=str(uuid.uuid4()),
@@ -1516,6 +1516,7 @@ def _case_report_snapshot(db: Session, study: StudyModel) -> dict[str, Any]:
                 "pcos_classification": withhold_pcos_suggestion(
                     (last_p.response_extras_json or {}).get("pcos_classification")
                 ),
+                "unified_findings": (last_p.response_extras_json or {}).get("unified_findings"),
             }
 
         review_data = None
@@ -1748,7 +1749,10 @@ def get_image_source_png(
         require_clinical_facility_access(current_user, None)
 
     if not ban_ghi_anh.raw_path or not os.path.isfile(ban_ghi_anh.raw_path):
-        raise HTTPException(status_code=404, detail="Source image unavailable.")
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy tệp ảnh gốc trên máy chủ. Vui lòng liên hệ quản trị viên để khôi phục tệp.",
+        )
 
     decoded = decode_ultrasound_image(ban_ghi_anh.raw_path)
     if decoded is None:
@@ -2351,6 +2355,7 @@ def get_case_report_preview(
     )
 
     report_data = _extract_report_data_for_study(study, db, with_images=True)
+    report_data["syntheticData"] = SYNTHETIC_DEMO_MODE or bool(study.is_demo)
     verified = None
     if study.report_status in {"SIGNED_PRELIM", "APPROVED"}:
         verified, signed_rows = _verified_signoff(db, study)
@@ -2498,6 +2503,8 @@ def sign_off_case(
         allow_finalized=study.report_status == "SIGNED_PRELIM",
         allow_completed=True,
     )
+    if payload.final_status == "SIGNED_PRELIM":
+        raise HTTPException(status_code=422, detail="Chỉ hỗ trợ duyệt phiếu; không tạo chữ ký sơ bộ mới.")
     try:
         khoa_ca_benh_de_ghi(db, study.id)
         db.refresh(study)

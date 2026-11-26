@@ -580,21 +580,31 @@ def create_schema(connection, source_metadata):
 
 def apply(conn, *, expected_fingerprint=None):
     """Install validated constraints and views, leaving all failure cases unchanged."""
-    if applied(conn):
+    from backend.db.schema_normalization import _ten_triggers_hien_tai
+
+    canonical = conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ca_kham'").fetchone()
+
+    def already_installed():
+        if not canonical:
+            return applied(conn)
+        installed = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type='trigger'")}
+        return _ten_triggers_hien_tai() <= installed
+
+    if already_installed():
         return False
     changed = False
 
     def upgrade():
         nonlocal changed
-        if applied(conn):
-            return
-        if conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='ca_kham'").fetchone():
-            _install_guards(conn)
-            changed = True
+        if already_installed():
             return
         before = _fingerprint(conn)
         if expected_fingerprint is not None and before != expected_fingerprint:
             raise LoiChuanHoa("Database changed after the backup.")
+        if canonical:
+            _install_guards(conn)
+            changed = True
+            return
         failures = preflight(conn)
         if failures:
             raise LoiChuanHoa(f"Clinical integrity preflight failed: {json.dumps(failures, sort_keys=True)}")
