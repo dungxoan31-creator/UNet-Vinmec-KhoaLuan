@@ -52,12 +52,15 @@ class OvarianUltrasoundDataset(Dataset):
         target_size=(512, 512),
         is_train=False,
         seed=42,
+        cache_images=False,
     ):
         self.df = pd.read_csv(csv_file)
         self.thu_muc_csv = os.path.abspath(os.path.dirname(csv_file))
         self.target_size = target_size
         self.is_train = is_train
         self.preprocessor = UltrasoundPreprocessor(target_size=target_size)
+        self.cache_images = bool(cache_images)
+        self._cache: list[tuple[np.ndarray, np.ndarray, str, str]] | None = None
 
         # Keep spatial geometry unchanged during training.
         if self.is_train and A is not None:
@@ -70,6 +73,9 @@ class OvarianUltrasoundDataset(Dataset):
             )
         else:
             self.transform = None
+
+        if self.cache_images:
+            self._cache = [self._load_preprocessed(i) for i in range(len(self.df))]
 
     def _xac_dinh_duong_dan(self, value):
         if os.path.isabs(value):
@@ -90,7 +96,7 @@ class OvarianUltrasoundDataset(Dataset):
     def __len__(self):
         return len(self.df)
 
-    def __getitem__(self, idx):
+    def _load_preprocessed(self, idx):
         row = self.df.iloc[idx]
         img_path = self._xac_dinh_duong_dan(str(row["image_path"]).replace("\\", "/"))
         duong_dan_mat_na = self._xac_dinh_duong_dan(str(row["mask_path"]).replace("\\", "/"))
@@ -123,6 +129,15 @@ class OvarianUltrasoundDataset(Dataset):
 
         # 3. CLAHE Contrast Enhancement
         enhanced_img = self.preprocessor.clahe.apply(padded_img)
+        return enhanced_img, mat_na_da_dem, ma_ca_benh, img_path
+
+    def __getitem__(self, idx):
+        if self._cache is not None:
+            enhanced_img, mat_na_da_dem, ma_ca_benh, img_path = self._cache[idx]
+            enhanced_img = enhanced_img.copy()
+            mat_na_da_dem = mat_na_da_dem.copy()
+        else:
+            enhanced_img, mat_na_da_dem, ma_ca_benh, img_path = self._load_preprocessed(idx)
 
         # 4. Augmentation (if train)
         if self.transform is not None:

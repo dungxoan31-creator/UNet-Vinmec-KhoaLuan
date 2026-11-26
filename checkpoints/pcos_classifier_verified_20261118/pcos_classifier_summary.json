@@ -1,11 +1,16 @@
 {
+  "experiment_id": "pcos-image-classification-42-1795701878",
   "title": "PCOS-labelled Ultrasound Image Classifier Candidate",
   "model_architecture": "ResNet34 (Pretrained ImageNet -> 2-class)",
   "task": "source-labelled image classification; not a clinical PCOS diagnosis",
   "candidate_only": true,
   "research_use_only": true,
   "source_patient_identity_verified": false,
-  "split_manifest": "E:\\UNet-Vinmec-KhoaLuan\\ai_training\\splits\\pcos_classification_verified_20261118\\manifest.json",
+  "split_level": "source-provided image split; patient identity unavailable",
+  "random_seed": 42,
+  "preprocessing": "BGR decode, LAB CLAHE, RGB letterbox 256, ImageNet normalization",
+  "split_manifest": "ai_training\\splits\\pcos_classification_verified_20261118\\manifest.json",
+  "dataset_manifest_sha256": "bce6b94c5655524a030ae89ea7c225afe614fd2ee72e71bb5f1cffaf373606ef",
   "classes": [
     "Normal",
     "PCOS"
@@ -15,97 +20,148 @@
     "val": 358,
     "test": 393
   },
-  "epochs": 10,
+  "epochs": 12,
+  "training_configuration": {
+    "epochs": 12,
+    "batch_size": 16,
+    "learning_rate": 0.0001,
+    "seed": 42,
+    "device": "cuda",
+    "threshold": 0.5
+  },
+  "code_version": "uncommitted-worktree",
   "best_epoch": 2,
   "best_val_f1": 1.0,
   "test_metrics": {
-    "accuracy": 0.9770992366412213,
-    "f1_score": 0.9763779527559056,
-    "auc_roc": 0.9966055140961857
+    "count": 393,
+    "accuracy": 0.9796437659033079,
+    "precision": 0.9893617021276596,
+    "recall": 0.96875,
+    "f1_score": 0.9789473684210527,
+    "macro_f1": 0.9796214674617578,
+    "auc_roc": 0.9951544361525704,
+    "confusion_matrix": [
+      [
+        199,
+        2
+      ],
+      [
+        6,
+        186
+      ]
+    ],
+    "class_metrics": {
+      "Normal": {
+        "precision": 0.9707317073170731,
+        "recall": 0.9900497512437811,
+        "f1": 0.9802955665024631
+      },
+      "PCOS": {
+        "precision": 0.9893617021276596,
+        "recall": 0.96875,
+        "f1": 0.9789473684210527
+      }
+    }
   },
-  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\pcos_classifier_verified_20261118\\pcos_resnet34_best.pth",
-  "best_checkpoint_sha256": "0e823078d7f77e712f79c175b330e68e49477414c4ac1d110b0fd3420abc1f1f",
-  "training_time_seconds": 513.4,
+  "best_checkpoint": "checkpoints\\pcos_classifier_verified_20261118\\pcos_resnet34_best.pth",
+  "best_checkpoint_sha256": "6b082728f696160d9eac04e2485119af8e055349c6eed8b47e24a3d1327d8783",
+  "training_time_seconds": 268.9,
   "history": [
     {
       "epoch": 1,
-      "train_loss": 0.04797326279481031,
-      "val_loss": 0.025311471081374253,
-      "val_acc": 0.9832402234636871,
-      "val_f1": 0.9853658536585366,
-      "val_auc": 0.9998410932782457
+      "train_loss": 0.048597927800558056,
+      "val_loss": 0.02723871842760633,
+      "val_acc": 0.9776536312849162,
+      "val_f1": 0.9806763285024155,
+      "val_auc": 0.9998093119338948
     },
     {
       "epoch": 2,
-      "train_loss": 0.024484183427817916,
-      "val_loss": 0.0036401368551710416,
+      "train_loss": 0.026559501740314632,
+      "val_loss": 0.004092384793401532,
       "val_acc": 1.0,
       "val_f1": 1.0,
       "val_auc": 1.0
     },
     {
       "epoch": 3,
-      "train_loss": 0.010870749019436141,
-      "val_loss": 0.003424427847577412,
+      "train_loss": 0.014440315388345455,
+      "val_loss": 0.004504091752986152,
       "val_acc": 1.0,
       "val_f1": 1.0,
       "val_auc": 1.0
     },
     {
       "epoch": 4,
-      "train_loss": 0.015281704224276552,
-      "val_loss": 0.07669280060445485,
-      "val_acc": 0.9692737430167597,
-      "val_f1": 0.9721518987341772,
-      "val_auc": 0.9999682186556491
+      "train_loss": 0.017215310308362416,
+      "val_loss": 0.07779279291191968,
+      "val_acc": 0.9636871508379888,
+      "val_f1": 0.9669211195928753,
+      "val_auc": 0.9999364373112982
     },
     {
       "epoch": 5,
-      "train_loss": 0.010379423005193997,
-      "val_loss": 0.0060879742745387575,
+      "train_loss": 0.015104938132919098,
+      "val_loss": 0.00511856462856525,
       "val_acc": 0.9972067039106145,
       "val_f1": 0.9975308641975309,
       "val_auc": 1.0
     },
     {
       "epoch": 6,
-      "train_loss": 0.0074334719446338205,
-      "val_loss": 0.00810298607045653,
+      "train_loss": 0.00694854906596614,
+      "val_loss": 0.008490962201004431,
       "val_acc": 0.9972067039106145,
       "val_f1": 0.9975308641975309,
       "val_auc": 0.9999682186556491
     },
     {
       "epoch": 7,
-      "train_loss": 0.004149268972202137,
-      "val_loss": 0.003814530308832416,
+      "train_loss": 0.002502997777351459,
+      "val_loss": 0.0033902863794300292,
       "val_acc": 0.9972067039106145,
       "val_f1": 0.9975308641975309,
       "val_auc": 1.0
     },
     {
       "epoch": 8,
-      "train_loss": 0.0019296704636922227,
-      "val_loss": 0.008529858873494642,
-      "val_acc": 0.9972067039106145,
-      "val_f1": 0.9975429975429976,
-      "val_auc": 0.9999682186556491
+      "train_loss": 0.004534920455192092,
+      "val_loss": 0.009203437016960537,
+      "val_acc": 0.9916201117318436,
+      "val_f1": 0.9926650366748166,
+      "val_auc": 1.0
     },
     {
       "epoch": 9,
-      "train_loss": 0.0008570697606346835,
-      "val_loss": 0.0063670514581961315,
+      "train_loss": 0.00230146075596626,
+      "val_loss": 0.004858874526363528,
       "val_acc": 0.9972067039106145,
-      "val_f1": 0.9975429975429976,
-      "val_auc": 0.9999682186556491
+      "val_f1": 0.9975308641975309,
+      "val_auc": 1.0
     },
     {
       "epoch": 10,
-      "train_loss": 0.0021418916845388192,
-      "val_loss": 0.00631589075459013,
+      "train_loss": 0.0015578923165768016,
+      "val_loss": 0.006482317121164828,
       "val_acc": 0.9972067039106145,
       "val_f1": 0.9975429975429976,
+      "val_auc": 1.0
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.0004735944569409919,
+      "val_loss": 0.005685657994678442,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975308641975309,
       "val_auc": 0.9999682186556491
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.0007856424107633365,
+      "val_loss": 0.005268921627920581,
+      "val_acc": 0.9972067039106145,
+      "val_f1": 0.9975308641975309,
+      "val_auc": 1.0
     }
   ]
 }

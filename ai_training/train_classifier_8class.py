@@ -173,18 +173,28 @@ def xay_dung_mo_hinh_bo_phan_loai(
 
 
 class TapDuLieuPhanLoaiVinmec(Dataset):
-    def __init__(self, records: list[dict[str, Any]], kich_thuoc_anh: int = 384, la_huan_luyen: bool = False):
+    def __init__(
+        self,
+        records: list[dict[str, Any]],
+        kich_thuoc_anh: int = 384,
+        la_huan_luyen: bool = False,
+        cache_images: bool = False,
+    ):
         if kich_thuoc_anh < 64:
             raise ValueError("image_size must be at least 64 pixels")
         self.records = records
         self.image_size = kich_thuoc_anh
         self.is_train = la_huan_luyen
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        self.cache_images = cache_images
+        self._cache: list[np.ndarray] | None = (
+            [self._load_letterboxed(Path(r["image_path"])) for r in records] if cache_images else None
+        )
 
     def __len__(self) -> int:
         return len(self.records)
 
-    def _load_image(self, path: Path) -> np.ndarray:
+    def _load_letterboxed(self, path: Path) -> np.ndarray:
         image_bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
         if image_bgr is None:
             raise ValueError(f"Could not decode VINMEC image: {path}")
@@ -206,6 +216,10 @@ class TapDuLieuPhanLoaiVinmec(Dataset):
         x_offset = (self.image_size - new_width) // 2
         y_offset = (self.image_size - new_height) // 2
         canvas[y_offset : y_offset + new_height, x_offset : x_offset + new_width] = resized
+        return canvas
+
+    def _load_image(self, path: Path) -> np.ndarray:
+        canvas = self._load_letterboxed(path)
         if self.is_train:
             if random.random() < 0.5:
                 canvas = cv2.flip(canvas, 1)
@@ -216,7 +230,16 @@ class TapDuLieuPhanLoaiVinmec(Dataset):
 
     def __getitem__(self, index: int) -> dict[str, Any]:
         ban_ghi = self.records[index]
-        anh = self._load_image(Path(ban_ghi["image_path"]))
+        if self._cache is not None:
+            anh = self._cache[index].copy()
+            if self.is_train:
+                if random.random() < 0.5:
+                    anh = cv2.flip(anh, 1)
+                contrast = random.uniform(0.95, 1.05)
+                brightness = random.uniform(-4.0, 4.0)
+                anh = np.clip(anh.astype(np.float32) * contrast + brightness, 0, 255).astype(np.uint8)
+        else:
+            anh = self._load_image(Path(ban_ghi["image_path"]))
         tensor = torch.from_numpy(anh.transpose(2, 0, 1).copy()).float().div_(255.0)
         mean = torch.tensor(IMAGENET_MEAN, dtype=tensor.dtype).view(3, 1, 1)
         std = torch.tensor(IMAGENET_STD, dtype=tensor.dtype).view(3, 1, 1)
@@ -411,10 +434,10 @@ def huan_luyen_bo_phan_loai(
     danh_sach_ban_ghi_kiem_dinh = phan_tich_danh_sach_nhan_lop(val_labels, images_dir)
     split_audit = validate_image_level_partitions(danh_sach_ban_ghi_huan_luyen, danh_sach_ban_ghi_kiem_dinh)
     tap_du_lieu_huan_luyen = TapDuLieuPhanLoaiVinmec(
-        danh_sach_ban_ghi_huan_luyen, kich_thuoc_anh=image_size, la_huan_luyen=True
+        danh_sach_ban_ghi_huan_luyen, kich_thuoc_anh=image_size, la_huan_luyen=True, cache_images=True
     )
     tap_du_lieu_kiem_dinh = TapDuLieuPhanLoaiVinmec(
-        danh_sach_ban_ghi_kiem_dinh, kich_thuoc_anh=image_size, la_huan_luyen=False
+        danh_sach_ban_ghi_kiem_dinh, kich_thuoc_anh=image_size, la_huan_luyen=False, cache_images=True
     )
     train_counts = Counter(record["label"] for record in danh_sach_ban_ghi_huan_luyen)
     raw_weights = [

@@ -118,17 +118,21 @@ def sha256_file(path: Path) -> str:
 
 
 class PCOSImageDataset(Dataset):
-    def __init__(self, csv_path: Path, image_size: int = 256, is_train: bool = True):
+    def __init__(self, csv_path: Path, image_size: int = 256, is_train: bool = True, cache_images: bool = False):
         import pandas as pd
 
         self.df = pd.read_csv(csv_path)
         self.image_size = image_size
         self.is_train = is_train
+        self.cache_images = bool(cache_images)
+        self._cache: list[tuple[np.ndarray, int]] | None = (
+            [self._load_letterboxed(i) for i in range(len(self.df))] if self.cache_images else None
+        )
 
     def __len__(self) -> int:
         return len(self.df)
 
-    def __getitem__(self, idx: int) -> dict[str, Any]:
+    def _load_letterboxed(self, idx: int) -> tuple[np.ndarray, int]:
         row = self.df.iloc[idx]
         img_rel = row["image_path"]
         img_path = ROOT / img_rel
@@ -153,6 +157,14 @@ class PCOSImageDataset(Dataset):
         canvas = np.zeros((self.image_size, self.image_size, 3), dtype=np.uint8)
         x_off, y_off = (self.image_size - nw) // 2, (self.image_size - nh) // 2
         canvas[y_off : y_off + nh, x_off : x_off + nw] = resized
+        return canvas, label
+
+    def __getitem__(self, idx: int) -> dict[str, Any]:
+        if self._cache is not None:
+            canvas, label = self._cache[idx]
+            canvas = canvas.copy()
+        else:
+            canvas, label = self._load_letterboxed(idx)
 
         # Simple augmentation for training
         if self.is_train and random.random() > 0.5:
@@ -226,9 +238,9 @@ def train_pcos_classifier(
     val_csv = split_dir / "val.csv"
     test_csv = split_dir / "test.csv"
 
-    train_ds = PCOSImageDataset(train_csv, image_size=256, is_train=True)
-    val_ds = PCOSImageDataset(val_csv, image_size=256, is_train=False)
-    test_ds = PCOSImageDataset(test_csv, image_size=256, is_train=False)
+    train_ds = PCOSImageDataset(train_csv, image_size=256, is_train=True, cache_images=True)
+    val_ds = PCOSImageDataset(val_csv, image_size=256, is_train=False, cache_images=True)
+    test_ds = PCOSImageDataset(test_csv, image_size=256, is_train=False, cache_images=True)
 
     logger.info(
         "PCOS Datasets loaded: %d train, %d val, %d test images",

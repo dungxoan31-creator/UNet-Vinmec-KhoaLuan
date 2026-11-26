@@ -66,10 +66,11 @@ def augment(img):
 class DS(Dataset):
     def __init__(self, recs, size, train):
         self.r, self.size, self.train = recs, size, train
+        self.cached = [letterbox_rgb_u8(r["image_path"], size) for r in recs]
     def __len__(self):
         return len(self.r)
     def __getitem__(self, i):
-        img = letterbox_rgb_u8(self.r[i]["image_path"], self.size)
+        img = self.cached[i].copy()
         if self.train:
             img = augment(img)
         x = (img.astype(np.float32) / 255.0 - MEAN) / STD

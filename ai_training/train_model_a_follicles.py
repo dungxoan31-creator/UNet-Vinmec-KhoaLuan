@@ -44,16 +44,20 @@ DEFAULT_INIT = ROOT / "checkpoints" / "unetplusplus_all_sources_overfit_20261115
 class FollicleUltrasoundDataset(Dataset):
     """Clean, high-performance dataset for follicle segmentation with zero DLL dependencies."""
 
-    def __init__(self, csv_file: str | Path, is_train: bool = False, seed: int = 42) -> None:
+    def __init__(self, csv_file: str | Path, is_train: bool = False, seed: int = 42, cache_images: bool = False) -> None:
         self.df = pd.read_csv(csv_file)
         self.is_train = is_train
         self.preprocessor = UltrasoundPreprocessor(target_size=(512, 512))
         self.rng = random.Random(seed)
+        self.cache_images = bool(cache_images)
+        self._cache: list[tuple[np.ndarray, np.ndarray]] | None = (
+            [self._load_pair(i) for i in range(len(self.df))] if self.cache_images else None
+        )
 
     def __len__(self) -> int:
         return len(self.df)
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def _load_pair(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
         row = self.df.iloc[idx]
         img_p = Path(ROOT) / str(row["image_path"]).replace("\\", "/")
         mask_p = Path(ROOT) / str(row["mask_path"]).replace("\\", "/")
@@ -71,6 +75,15 @@ class FollicleUltrasoundDataset(Dataset):
         # Contrast limited adaptive histogram equalization (CLAHE) on ultrasound image
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         norm_img = clahe.apply(pad_img)
+        return norm_img, pad_mask
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        if self._cache is not None:
+            norm_img, pad_mask = self._cache[idx]
+            norm_img = norm_img.copy()
+            pad_mask = pad_mask.copy()
+        else:
+            norm_img, pad_mask = self._load_pair(idx)
 
         # Data augmentation for training: random horizontal flip
         if self.is_train and self.rng.random() < 0.5:
@@ -200,10 +213,10 @@ def run_training(
     if not train_csv.is_file() or not val_csv.is_file():
         raise FileNotFoundError(f"Missing train.csv or val.csv in {split_dir}")
 
-    train_ds = FollicleUltrasoundDataset(train_csv, is_train=True, seed=seed)
-    val_ds = FollicleUltrasoundDataset(val_csv, is_train=False, seed=seed)
+    train_ds = FollicleUltrasoundDataset(train_csv, is_train=True, seed=seed, cache_images=True)
+    val_ds = FollicleUltrasoundDataset(val_csv, is_train=False, seed=seed, cache_images=True)
     test_csv = split_dir / "test.csv"
-    test_ds = FollicleUltrasoundDataset(test_csv, is_train=False, seed=seed) if test_csv.is_file() else None
+    test_ds = FollicleUltrasoundDataset(test_csv, is_train=False, seed=seed, cache_images=True) if test_csv.is_file() else None
     logger.info("%s dataset loaded: %d train images, %d validation images", task_name, len(train_ds), len(val_ds))
 
     train_loader = DataLoader(

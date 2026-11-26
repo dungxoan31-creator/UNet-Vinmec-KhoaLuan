@@ -29,12 +29,60 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from ai_training.dataset_loader import OvarianUltrasoundDataset
+from ai_training.dataset_loader import OvarianUltrasoundDataset, cv2_imread_unicode
 from ai_training.loss import AdvancedHybridLoss
 from ai_training.train_baseline_unet import kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen
+from backend.core.dataset_paths import resolve_dataset_path
 
 GRAY_MEAN = 0.449
 GRAY_STD = 0.226
+
+
+def _validate_boosted_splits(thu_muc_tap_chia: Path) -> dict:
+    """Validate train/val/test integrity, tolerating legacy unified splits without mask_sha256."""
+    try:
+        return kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(thu_muc_tap_chia)
+    except ValueError as exc:
+        if "mask_sha256" not in str(exc):
+            raise
+
+    import csv
+
+    import cv2
+
+    manifest = json.loads((thu_muc_tap_chia / "manifest.json").read_text(encoding="utf-8"))
+    expected_counts = manifest.get("split_counts", manifest.get("counts", {}))
+    seen_hashes: dict[str, tuple[str, str]] = {}
+    counts: dict[str, int] = {}
+    for split in ("train", "val", "test"):
+        csv_path = thu_muc_tap_chia / f"{split}.csv"
+        with csv_path.open(newline="", encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream))
+        if expected_counts.get(split) is not None and len(rows) != expected_counts[split]:
+            raise ValueError(f"{split} sample count mismatch in {csv_path}")
+        for row in rows:
+            img_p = resolve_dataset_path(ROOT, str(row["image_path"]).replace("\\", "/")).resolve()
+            msk_p = resolve_dataset_path(ROOT, str(row["mask_path"]).replace("\\", "/")).resolve()
+            if not img_p.is_file() or not msk_p.is_file():
+                raise ValueError(f"Missing image or mask in {csv_path}: {row.get('case_id')}")
+            img_hash = sha256_file(img_p)
+            rec_hash = str(row.get("image_sha256") or "").strip().lower()
+            if rec_hash and rec_hash != img_hash:
+                raise ValueError(f"Image SHA-256 mismatch in {csv_path}: {row.get('case_id')}")
+            if img_hash in seen_hashes:
+                raise ValueError(f"Duplicate image hash across splits: {seen_hashes[img_hash]} and {(split, row.get('case_id'))}")
+            seen_hashes[img_hash] = (split, str(row.get("case_id") or ""))
+            msk = cv2_imread_unicode(str(msk_p), cv2.IMREAD_GRAYSCALE)
+            if msk is None or not np.isin(np.unique(msk), (0, 1, 255)).all():
+                raise ValueError(f"Invalid binary mask in {csv_path}: {msk_p}")
+        counts[split] = len(rows)
+    return {
+        "status": "image_level_verified_legacy_manifest",
+        "patient_level_independence_verified": False,
+        "integrity_checked_splits": ["train", "val", "test"],
+        "test_split_integrity_inspected": True,
+        "split_counts": counts,
+    }
 
 
 def sha256_file(path: Path) -> str:
@@ -152,6 +200,8 @@ def chay_huan_luyen(
     decoder_lr: float = 1e-4,
     patience: int = 7,
     seed: int = 42,
+    *,
+    evaluate_test: bool = False,
 ) -> dict:
     random.seed(seed)
     np.random.seed(seed)
@@ -166,7 +216,7 @@ def chay_huan_luyen(
     thu_muc_dau_ra = thu_muc_dau_ra.resolve()
     thu_muc_dau_ra.mkdir(parents=True, exist_ok=True)
 
-    split_integrity = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(thu_muc_tap_chia)
+    split_integrity = _validate_boosted_splits(thu_muc_tap_chia)
     manifest = json.loads((thu_muc_tap_chia / "manifest.json").read_text(encoding="utf-8"))
     split_provenance = {
         "split_dir": str(thu_muc_tap_chia),
@@ -179,8 +229,9 @@ def chay_huan_luyen(
         str(thu_muc_tap_chia / "train.csv"),
         is_train=True,
         seed=seed,
+        cache_images=True,
     )
-    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "val.csv"), is_train=False)
+    tap_du_lieu_kiem_dinh = OvarianUltrasoundDataset(str(thu_muc_tap_chia / "val.csv"), is_train=False, cache_images=True)
     validate_splits(tap_du_lieu_huan_luyen, tap_du_lieu_kiem_dinh, manifest)
 
     generator = torch.Generator().manual_seed(seed)
@@ -338,6 +389,25 @@ def chay_huan_luyen(
             flush=True,
         )
 
+    test_csv = thu_muc_tap_chia / "test.csv"
+    test_benchmark = None
+    if evaluate_test:
+        test_ds = OvarianUltrasoundDataset(str(test_csv), is_train=False)
+        test_loader = DataLoader(
+            test_ds,
+            batch_size=kich_thuoc_batch,
+            shuffle=False,
+            num_workers=0,
+            pin_memory=torch.cuda.is_available(),
+        )
+        test_stats = danh_gia_loader(mo_hinh, test_loader, criterion, device, tta_horizontal_flip=True, threshold=0.40)
+        test_benchmark = {"split": "test", "sample_count": len(test_ds), "threshold": 0.40, "horizontal_flip_tta": True, **test_stats}
+        print(
+            f"Held-out Test (TTA 0.40, n={len(test_ds)}) -> Dice: {test_stats['dice']:.4f}, "
+            f"IoU: {test_stats['iou']:.4f}, Recall: {test_stats['recall']:.4f}, Precision: {test_stats['precision']:.4f}",
+            flush=True,
+        )
+
     run_summary = {
         "architecture": f"U-Net++ ({ten_encoder}) with {loai_attention or 'no'} attention",
         "encoder": ten_encoder,
@@ -353,6 +423,7 @@ def chay_huan_luyen(
         "best_checkpoint_sha256": sha256_file(best_checkpoint_path),
         "best_validation": lich_su[best_epoch - 1]["validation"] if best_epoch > 0 else None,
         "tta_threshold_calibration": threshold_results,
+        "test_benchmark": test_benchmark,
         "total_duration_seconds": round(time.perf_counter() - started_time, 2),
         "patient_level_independence_verified": False,
         "test_split_used_for_training_or_selection": False,
@@ -373,6 +444,7 @@ if __name__ == "__main__":
     parser.add_argument("--decoder_lr", type=float, default=1e-4)
     parser.add_argument("--patience", type=int, default=6)
     parser.add_argument("--output_dir", type=str, default="checkpoints/boosted_unetplusplus_scse")
+    parser.add_argument("--evaluate-test", action="store_true", help="Evaluate the held-out split after training and validation.")
     args = parser.parse_args()
 
     split_dir = ROOT / "ai_training/splits/unified_vinmec_clean_2026-10-06"
@@ -389,4 +461,5 @@ if __name__ == "__main__":
         encoder_lr=args.encoder_lr,
         decoder_lr=args.decoder_lr,
         patience=args.patience,
+        evaluate_test=args.evaluate_test,
     )

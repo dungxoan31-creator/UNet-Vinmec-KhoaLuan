@@ -1,0 +1,834 @@
+{
+  "generated_by": "ai_training/audit_and_normalize_datasets.py",
+  "raw_dataset_preserved": true,
+  "coco_ovary_audit": {
+    "source": "dataset/pcos-over-segmentasyon.v4i.coco-segmentation",
+    "finding": "Category ID 0 (supercategory='none') has 0 annotations in every split; ID 2 holds all ovary polygons.",
+    "splits": {
+      "train": {
+        "images": 3243,
+        "categories": [
+          {
+            "id": 0,
+            "name": "ovary",
+            "supercategory": "none"
+          },
+          {
+            "id": 1,
+            "name": "follicle",
+            "supercategory": "ovary"
+          },
+          {
+            "id": 2,
+            "name": "ovary",
+            "supercategory": "ovary"
+          }
+        ],
+        "annotation_counts_by_category_id": {
+          "1": 4105,
+          "2": 392
+        },
+        "duplicate_ovary_category_ids": [
+          0,
+          2
+        ],
+        "active_ovary_category_ids": [
+          2
+        ],
+        "canonical_mapping": {
+          "follicle": 1,
+          "ovary": 2
+        },
+        "unused_placeholder_ids": [
+          0
+        ]
+      },
+      "valid": {
+        "images": 328,
+        "categories": [
+          {
+            "id": 0,
+            "name": "ovary",
+            "supercategory": "none"
+          },
+          {
+            "id": 1,
+            "name": "follicle",
+            "supercategory": "ovary"
+          },
+          {
+            "id": 2,
+            "name": "ovary",
+            "supercategory": "ovary"
+          }
+        ],
+        "annotation_counts_by_category_id": {
+          "1": 465,
+          "2": 45
+        },
+        "duplicate_ovary_category_ids": [
+          0,
+          2
+        ],
+        "active_ovary_category_ids": [
+          2
+        ],
+        "canonical_mapping": {
+          "follicle": 1,
+          "ovary": 2
+        },
+        "unused_placeholder_ids": [
+          0
+        ]
+      },
+      "test": {
+        "images": 160,
+        "categories": [
+          {
+            "id": 0,
+            "name": "ovary",
+            "supercategory": "none"
+          },
+          {
+            "id": 1,
+            "name": "follicle",
+            "supercategory": "ovary"
+          },
+          {
+            "id": 2,
+            "name": "ovary",
+            "supercategory": "ovary"
+          }
+        ],
+        "annotation_counts_by_category_id": {
+          "1": 208,
+          "2": 24
+        },
+        "duplicate_ovary_category_ids": [
+          0,
+          2
+        ],
+        "active_ovary_category_ids": [
+          2
+        ],
+        "canonical_mapping": {
+          "follicle": 1,
+          "ovary": 2
+        },
+        "unused_placeholder_ids": [
+          0
+        ]
+      }
+    }
+  },
+  "workbook_quarantine": {
+    "source_workbook": "dataset/updated train dataset/class_label.xlsx",
+    "headers": [
+      "imagePath",
+      "Class label (whether the ultrasound images appears normal or has some abnormality)",
+      "Class label (whether polycsytic ovary is visible or not visible)"
+    ],
+    "unique_image_hashes": 3120,
+    "unmatched_rows": [
+      {
+        "excel_row": 3157,
+        "raw_values": [
+          "nan",
+          "Unknown",
+          "Not-visible"
+        ]
+      }
+    ],
+    "appears_abnormal_conflict_count": 32,
+    "morphology_visible_conflict_count": 4,
+    "all_conflicts_masked_as_unknown_in_manifest": true,
+    "appears_abnormal_conflicts": [
+      {
+        "image_sha256": "c50aefd6651771fc30b6ccc2d2363aeefdf45befbc9a5f46a6dce49ec85a465b",
+        "split": "test",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 605,
+            "filename": "image0067.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2229,
+            "filename": "image2769.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "cf02293c4caa07387c2ad17a27d676be2db27c44656e9aed58c3697f7ccf9bdb",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 623,
+            "filename": "image0088.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2244,
+            "filename": "image2790.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "b252501e68ba5793bb61cd13ff8265153dfeeb82b6cbf83ae26bd9ece23c4af1",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 631,
+            "filename": "image0096.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2251,
+            "filename": "image2798.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "41ce123d1585ada2c5265cdc5e8c9dca5e391cb9f86da8a80f4c4748ecadf2b1",
+        "split": "test",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 640,
+            "filename": "image0105.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2259,
+            "filename": "image2807.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "658c0829d8343fd8b906832613b58b1ab337ced5ba87fe633374c5d45053b7ba",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 645,
+            "filename": "image0110.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2264,
+            "filename": "image2812.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "b74b33a44ca43b8c94f35aa5b22ef498f28bfbf1773de14e85b940def65ac70d",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 657,
+            "filename": "image0122.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2273,
+            "filename": "image2824.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "c9f38b2d876519fae7784213e71718d74a1ee67d2f4527efc2df45feb18aa094",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 719,
+            "filename": "image0259.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2383,
+            "filename": "image2961.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "1789b94e7675161742af0c72d01c201179d3d361ca0f99f344d55abf3984f96f",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 721,
+            "filename": "image0262.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2385,
+            "filename": "image2964.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "803bf404c2e77bb0d97a9d80a3c89b00406e5afdbac97851e5061e185c1597b5",
+        "split": "test",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 748,
+            "filename": "image0289.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2406,
+            "filename": "image2991.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "10a4ec019f6ff449b1727fb7fd654bb2232e7058c95b9f179fa11a0b6c2cc034",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 756,
+            "filename": "image0297.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2413,
+            "filename": "image2999.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "29bc22bc1b28c7d5a0a3758e59c09ce74e1f9a7f0818d5a3cd5e5c31eb1b9eac",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 758,
+            "filename": "image0299.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2415,
+            "filename": "image3001.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "17106d4d0e47fa0611c203610e978df5fec05230bd860630742386f4691b7e94",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 798,
+            "filename": "image0339.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2447,
+            "filename": "image3041.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "c7ceead603d8b440559fed29a18f77d0226ee57db3a804f4abd851413bc4c0a2",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 802,
+            "filename": "image0343.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2451,
+            "filename": "image3045.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "60ff33a011c24347490e27e39f2eb8bfd2ee8744f5a2a1c6d86e846d37bf022e",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 822,
+            "filename": "image0363.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2470,
+            "filename": "image3065.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "be2a57dc3c03d025acf79af408e987edb8b816a57d81523a4b11724a1d2fc335",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 847,
+            "filename": "image0398.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2500,
+            "filename": "image3100.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "45e5b291665e63c7c07b5228beb2b124b42730128c551217ab9df8934dad84c6",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 866,
+            "filename": "image0417.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2517,
+            "filename": "image3119.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "f2ae60258ec282ff531be34265347173577a57b3b0f226f983f6a7a1c3de4905",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 971,
+            "filename": "image0531.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2622,
+            "filename": "image3233.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "d50c1150d4273f870c1d504f7299f303ddb40c9342bcfbee1610004caafbb9a3",
+        "split": "test",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 991,
+            "filename": "image0551.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2639,
+            "filename": "image3253.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "815afc9603bade485f937746a03cb48a982c1520a239bef9d4e504f14f39e0e9",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 995,
+            "filename": "image0557.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2645,
+            "filename": "image3259.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "c6efcbcb4dcd9522bec5d3f4b0bd7d9ab4d814931534f69021acb7292bb7444d",
+        "split": "test",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1006,
+            "filename": "image0568.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2655,
+            "filename": "image3270.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "8bf02b2e15358ee46c954cd26bd0dee6ba198559b86be5f6d04aa804bb026bed",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1036,
+            "filename": "image0598.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2681,
+            "filename": "image3300.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "c91c5a3349af8d01c9efca4a83f6fff3ed01bca4091d51163d777bee6c20afd8",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1049,
+            "filename": "image0612.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2693,
+            "filename": "image3314.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "b8342cb83e4fa95941ac8e981a70d027dedd121dd77fccc7d07171650a6a4a29",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1095,
+            "filename": "image0659.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2732,
+            "filename": "image3361.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "541302c885f4f442487bc9355dcb4beffb84967ee68e4b402b587841e5a9b49c",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1147,
+            "filename": "image0715.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2781,
+            "filename": "image3417.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "265235214ac6437093e38661255634c52278a2c16a83fd9b8ec0fd25100cc49d",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1151,
+            "filename": "image0720.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2784,
+            "filename": "image3422.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "41a0e80089282eaf5439952cfcc8dcaae0c0c60dde8d2c9f65ba2e3f06eec599",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1195,
+            "filename": "image0770.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2831,
+            "filename": "image3473.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "8f2825193260147b7110281e33e833322cac917caaaaaa314554268814632f94",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1196,
+            "filename": "image0771.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2832,
+            "filename": "image3474.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "e61a9509f66d38434db81988c4e7b814cccc789494bd8ecb4c72528099fd483e",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1197,
+            "filename": "image0772.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2833,
+            "filename": "image3475.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "fa5ea15cb6ae107d1ac64829dd11c250067709abefb6e80aed51e54cbcdf45b0",
+        "split": "val",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1269,
+            "filename": "image0849.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2899,
+            "filename": "image3552.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "aa1156982e5998dd6af8a98d2b708b07581fe4a804709f6167f620231cbff999",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1334,
+            "filename": "image0921.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2963,
+            "filename": "image3624.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "cdca4895f3681aabdaf1d4c48f9d33425004f9838849a7a46b2bea21c5272243",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1335,
+            "filename": "image0922.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2964,
+            "filename": "image3625.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "3a06f9c005569c8b8560392af9e05c8427d435d97ad21406f7aece7c8ffdc5bd",
+        "split": "train",
+        "manifest_appears_abnormal": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1398,
+            "filename": "image0996.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 3033,
+            "filename": "image3699.jpg",
+            "appears_abnormal": "Appears normal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      }
+    ],
+    "morphology_visible_conflicts": [
+      {
+        "image_sha256": "37b74c9a5d13000033de5c9513c008c4542204805b7094f8bc0db18e3246925d",
+        "split": "test",
+        "manifest_morphology_visible": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1545,
+            "filename": "image1156.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Visible"
+          },
+          {
+            "excel_row": 1831,
+            "filename": "image1937.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "14ea7e5d8a716e11a68d38a335620a65d1412b3bade7b279036b9a2e1d6f8fbd",
+        "split": "train",
+        "manifest_morphology_visible": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1665,
+            "filename": "image1640.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 1993,
+            "filename": "image2421.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "60d1ebf835370462fd103d4a88891e01d5b6d532768697dc7a60dccbc77439f9",
+        "split": "train",
+        "manifest_morphology_visible": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1690,
+            "filename": "image1672.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2017,
+            "filename": "image2453.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Visible"
+          }
+        ]
+      },
+      {
+        "image_sha256": "6a642d9bec16da3fc5c824988ed6323dcf9ee35a0af3e5e6902a26402837e8d9",
+        "split": "train",
+        "manifest_morphology_visible": -1,
+        "conflicting_rows": [
+          {
+            "excel_row": 1780,
+            "filename": "image1838.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Not-visible"
+          },
+          {
+            "excel_row": 2109,
+            "filename": "image2619.jpg",
+            "appears_abnormal": "Appears abnormal",
+            "morphology_visible": "Visible"
+          }
+        ]
+      }
+    ]
+  }
+}

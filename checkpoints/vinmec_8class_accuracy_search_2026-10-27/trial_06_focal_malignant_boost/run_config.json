@@ -1,0 +1,259 @@
+{
+  "task": "VINMEC 2D image-level 8-class global category classification",
+  "intended_use": "research only; not a clinical diagnosis or care recommendation",
+  "architecture": "ResNet34",
+  "pretrained_imagenet": true,
+  "encoder_frozen": false,
+  "input": {
+    "channels": 3,
+    "image_size": [
+      256,
+      256
+    ],
+    "color": "RGB; CLAHE applied to luminance channel to preserve Doppler chroma",
+    "resize": "aspect-preserving letterbox",
+    "normalization": {
+      "mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "std": [
+        0.229,
+        0.224,
+        0.225
+      ]
+    },
+    "manual_masks_used": false
+  },
+  "class_id_to_name": {
+    "0": "chocolate_cyst",
+    "1": "serous_cystadenoma",
+    "2": "teratoma",
+    "3": "theca_cell_tumor",
+    "4": "simple_cyst",
+    "5": "normal_ovary",
+    "6": "mucinous_cystadenoma",
+    "7": "high_grade_serous_cystadenocarcinoma"
+  },
+  "inverse_frequency_weights": {
+    "chocolate_cyst": 0.5530973672866821,
+    "serous_cystadenoma": 0.8169934749603271,
+    "teratoma": 0.5482456088066101,
+    "theca_cell_tumor": 2.1929824352264404,
+    "simple_cyst": 2.659574508666992,
+    "normal_ovary": 0.6944444179534912,
+    "mucinous_cystadenoma": 1.7605633735656738,
+    "high_grade_serous_cystadenocarcinoma": 9.868420600891113
+  },
+  "loss_class_weights": {
+    "chocolate_cyst": 0.5530973672866821,
+    "serous_cystadenoma": 0.8169934749603271,
+    "teratoma": 0.5482456088066101,
+    "theca_cell_tumor": 2.1929824352264404,
+    "simple_cyst": 2.659574508666992,
+    "normal_ovary": 0.6944444179534912,
+    "mucinous_cystadenoma": 1.7605633735656738,
+    "high_grade_serous_cystadenocarcinoma": 9.868420600891113
+  },
+  "split": {
+    "train_counts": {
+      "chocolate_cyst": 226,
+      "serous_cystadenoma": 153,
+      "teratoma": 228,
+      "theca_cell_tumor": 57,
+      "simple_cyst": 47,
+      "normal_ovary": 180,
+      "mucinous_cystadenoma": 71,
+      "high_grade_serous_cystadenocarcinoma": 38
+    },
+    "validation_counts": {
+      "chocolate_cyst": 110,
+      "serous_cystadenoma": 66,
+      "teratoma": 108,
+      "theca_cell_tumor": 31,
+      "simple_cyst": 19,
+      "normal_ovary": 87,
+      "mucinous_cystadenoma": 33,
+      "high_grade_serous_cystadenocarcinoma": 15
+    },
+    "train_validation_filename_overlap": 0,
+    "train_validation_image_hash_overlap": 0,
+    "split_level": "image-level",
+    "patient_identity_available": false,
+    "patient_level_independence_verified": false
+  },
+  "train_label_file": "E:\\UNet-Vinmec-KhoaLuan\\dataset\\metadata\\vinmec_2d_train_cls.txt",
+  "train_label_file_sha256": "cda2246d8915675424aa903e7dd7188e9000ff1c494461fcd585f1963cc7c0a1",
+  "validation_label_file": "E:\\UNet-Vinmec-KhoaLuan\\dataset\\metadata\\vinmec_2d_val_cls.txt",
+  "validation_label_file_sha256": "07a822b1605847438b1c24688c4fd64350021e4aba2a6495e9cd8e0c2e404868",
+  "train_count": 1000,
+  "validation_count": 469,
+  "validation_role": "model selection partition; not an independent or patient-level clinical test",
+  "test_split_used": false,
+  "patient_identity_available": false,
+  "patient_level_independence_verified": false,
+  "seed": 44,
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "batch_size": 8,
+  "epochs_requested": 24,
+  "epochs_completed": 24,
+  "best_epoch": 24,
+  "best_selection_metric": "macro_f1",
+  "best_selection_score": 0.598,
+  "best_validation_accuracy": 0.6844,
+  "best_validation_macro_f1": 0.598,
+  "best_validation_metrics": {
+    "accuracy": 0.6844,
+    "macro_f1": 0.598,
+    "balanced_accuracy": 0.5934,
+    "per_class": {
+      "chocolate_cyst": {
+        "support": 110,
+        "precision": 0.7422,
+        "recall": 0.8636,
+        "f1": 0.7983
+      },
+      "serous_cystadenoma": {
+        "support": 66,
+        "precision": 0.6081,
+        "recall": 0.6818,
+        "f1": 0.6429
+      },
+      "teratoma": {
+        "support": 108,
+        "precision": 0.8506,
+        "recall": 0.6852,
+        "f1": 0.759
+      },
+      "theca_cell_tumor": {
+        "support": 31,
+        "precision": 0.6061,
+        "recall": 0.6452,
+        "f1": 0.625
+      },
+      "simple_cyst": {
+        "support": 19,
+        "precision": 0.6429,
+        "recall": 0.4737,
+        "f1": 0.5455
+      },
+      "normal_ovary": {
+        "support": 87,
+        "precision": 0.663,
+        "recall": 0.7011,
+        "f1": 0.6816
+      },
+      "mucinous_cystadenoma": {
+        "support": 33,
+        "precision": 0.5217,
+        "recall": 0.3636,
+        "f1": 0.4286
+      },
+      "high_grade_serous_cystadenocarcinoma": {
+        "support": 15,
+        "precision": 0.2778,
+        "recall": 0.3333,
+        "f1": 0.303
+      }
+    },
+    "confusion_matrix": [
+      [
+        95,
+        2,
+        3,
+        2,
+        0,
+        6,
+        0,
+        2
+      ],
+      [
+        4,
+        45,
+        0,
+        5,
+        0,
+        5,
+        7,
+        0
+      ],
+      [
+        9,
+        7,
+        74,
+        2,
+        2,
+        7,
+        1,
+        6
+      ],
+      [
+        3,
+        2,
+        0,
+        20,
+        1,
+        3,
+        1,
+        1
+      ],
+      [
+        1,
+        5,
+        0,
+        1,
+        9,
+        3,
+        0,
+        0
+      ],
+      [
+        9,
+        2,
+        8,
+        1,
+        2,
+        61,
+        0,
+        4
+      ],
+      [
+        6,
+        10,
+        1,
+        0,
+        0,
+        4,
+        12,
+        0
+      ],
+      [
+        1,
+        1,
+        1,
+        2,
+        0,
+        3,
+        2,
+        5
+      ]
+    ],
+    "sample_count": 469
+  },
+  "optimizer": "AdamW",
+  "loss": "MulticlassFocalLoss (gamma=2.0, malignant_boost=3.0)",
+  "loss_type": "focal",
+  "focal_gamma": 2.0,
+  "malignant_boost": 3.0,
+  "sampling_strategy": "shuffle",
+  "encoder_learning_rate": 5e-05,
+  "classifier_head_learning_rate": 0.0005,
+  "selection_metric": "validation macro_f1",
+  "duration_seconds": 326.63,
+  "best_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\vinmec_8class_accuracy_search_2026-10-27\\trial_06_focal_malignant_boost\\vinmec_resnet34_8class_best.pth",
+  "best_checkpoint_sha256": "c7d82ac3310f9a6dd68702a583dcdf4e9dbf08075b439a2261192f0eaa98f158",
+  "last_checkpoint": "E:\\UNet-Vinmec-KhoaLuan\\checkpoints\\vinmec_8class_accuracy_search_2026-10-27\\trial_06_focal_malignant_boost\\vinmec_resnet34_8class_last.pth",
+  "last_checkpoint_sha256": "2a548c4005a2e90f4413ed6a6a3e0976d37688a3c73554c012270b1f8ab2c32d"
+}

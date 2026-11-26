@@ -160,9 +160,30 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _tune_threshold_on_val(targets: Sequence[int], probabilities: Sequence[float]) -> tuple[float, dict[str, Any]]:
+    """Select threshold on validation only to maximize macro-F1 (ties broken toward 0.5)."""
+    best_thr = 0.5
+    best_metrics = binary_metrics(targets, [int(p >= 0.5) for p in probabilities], probabilities)
+    best_f1 = best_metrics["macro_f1"] or 0.0
+    for step in range(15, 91, 5):
+        thr = round(step / 100.0, 2)
+        preds = [int(p >= thr) for p in probabilities]
+        m = binary_metrics(targets, preds, probabilities)
+        mf1 = m["macro_f1"] or 0.0
+        if mf1 > best_f1 + 1e-6 or (abs(mf1 - best_f1) <= 1e-6 and abs(thr - 0.5) < abs(best_thr - 0.5)):
+            best_f1 = mf1
+            best_thr = thr
+            best_metrics = m
+    return best_thr, best_metrics
+
+
 def _evaluate(
-    model: nn.Module, loader: DataLoader, task_fields: Sequence[str], device: torch.device
-) -> tuple[dict[str, Any], dict[str, Any]]:
+    model: nn.Module,
+    loader: DataLoader,
+    task_fields: Sequence[str],
+    device: torch.device,
+    thresholds: dict[str, float] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[float]]]:
     model.eval()
     targets_by_task: dict[str, list[int]] = {field: [] for field in task_fields}
     probabilities_by_task: dict[str, list[float]] = {field: [] for field in task_fields}
@@ -182,8 +203,12 @@ def _evaluate(
                     sources_by_task[task].append(str(sources[row_index]))
     metrics: dict[str, Any] = {}
     for task in task_fields:
-        predictions = [int(value >= 0.5) for value in probabilities_by_task[task]]
-        metrics[task] = binary_metrics(targets_by_task[task], predictions, probabilities_by_task[task])
+        thr = float((thresholds or {}).get(task, 0.5))
+        predictions = [int(value >= thr) for value in probabilities_by_task[task]]
+        metrics[task] = {
+            **binary_metrics(targets_by_task[task], predictions, probabilities_by_task[task]),
+            "decision_threshold": thr,
+        }
         per_source: dict[str, Any] = {}
         for source in sorted(set(sources_by_task[task]) - {""}):
             indexes = [i for i, value in enumerate(sources_by_task[task]) if value == source]
@@ -194,7 +219,7 @@ def _evaluate(
             )
         if per_source:
             metrics[task]["by_source"] = per_source
-    return metrics, targets_by_task
+    return metrics, targets_by_task, probabilities_by_task
 
 
 def train_multitask_classifier(
@@ -207,6 +232,9 @@ def train_multitask_classifier(
     lr: float = 1e-4,
     seed: int = 42,
     device_name: str | None = None,
+    pos_weight_mode: str = "linear",
+    focal_gamma: float = 0.0,
+    tune_thresholds: bool = False,
 ) -> dict[str, Any]:
     random.seed(seed)
     np.random.seed(seed)
@@ -229,19 +257,27 @@ def train_multitask_classifier(
     train_ds = MultiTaskImageDataset(split_dir / "train.csv", task_fields, is_train=True, seed=seed)
     val_ds = MultiTaskImageDataset(split_dir / "val.csv", task_fields, seed=seed)
     test_ds = MultiTaskImageDataset(split_dir / "test.csv", task_fields, seed=seed)
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=0)
-    test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=0)
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=0, pin_memory=(device.type == "cuda"))
+    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=0, pin_memory=(device.type == "cuda"))
+    test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=0, pin_memory=(device.type == "cuda"))
 
     model = MultiHeadResNet34(task_fields).to(device)
     positive_weights = {}
     for task in task_fields:
         values = frames["train"][task].astype(int)
         positives, negatives = int((values == 1).sum()), int((values == 0).sum())
-        positive_weights[task] = torch.tensor(negatives / positives, device=device)
+        ratio = negatives / max(positives, 1)
+        if pos_weight_mode == "sqrt":
+            w = float(np.sqrt(ratio))
+        elif pos_weight_mode == "none":
+            w = 1.0
+        else:
+            w = float(ratio)
+        positive_weights[task] = torch.tensor(w, device=device, dtype=torch.float32)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     criterion = nn.BCEWithLogitsLoss(reduction="none")
+    scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
     out_dir.mkdir(parents=True, exist_ok=True)
     checkpoint = out_dir / "multitask_resnet34_best.pth"
     best_score = -1.0
@@ -254,30 +290,39 @@ def train_multitask_classifier(
         loss_sum = 0.0
         batches = 0
         for batch in train_loader:
-            images = batch["image"].to(device)
-            labels = batch["labels"].to(device)
+            images = batch["image"].to(device, non_blocking=True)
+            labels = batch["labels"].to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
-            logits = model(images)
-            task_losses = []
-            for index, task in enumerate(task_fields):
-                known = labels[:, index] >= 0
-                if known.any():
-                    raw = criterion(logits[known, index], labels[known, index])
-                    weights = torch.where(labels[known, index] > 0.5, positive_weights[task], 1.0)
-                    task_losses.append((raw * weights).mean())
-            if not task_losses:
-                continue
-            loss = torch.stack(task_losses).mean()
-            loss.backward()
+            with torch.amp.autocast("cuda", enabled=(device.type == "cuda")):
+                logits = model(images)
+                task_losses = []
+                for index, task in enumerate(task_fields):
+                    known = labels[:, index] >= 0
+                    if known.any():
+                        t_logits = logits[known, index]
+                        t_labels = labels[known, index]
+                        raw = criterion(t_logits, t_labels)
+                        if focal_gamma > 0:
+                            probs = torch.sigmoid(t_logits)
+                            p_t = probs * t_labels + (1.0 - probs) * (1.0 - t_labels)
+                            raw = raw * ((1.0 - p_t) ** focal_gamma)
+                        weights = torch.where(t_labels > 0.5, positive_weights[task], 1.0)
+                        task_losses.append((raw * weights).mean())
+                if not task_losses:
+                    continue
+                loss = torch.stack(task_losses).mean()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             if not all(
                 parameter.grad is None or torch.isfinite(parameter.grad).all() for parameter in model.parameters()
             ):
                 raise FloatingPointError("Nonfinite gradient in multi-task classifier")
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             loss_sum += float(loss.item())
             batches += 1
         scheduler.step()
-        val_metrics, _ = _evaluate(model, val_loader, task_fields, device)
+        val_metrics, _, _ = _evaluate(model, val_loader, task_fields, device)
         macro_f1 = float(np.mean([val_metrics[task]["macro_f1"] for task in task_fields]))
         history.append(
             {
@@ -293,8 +338,15 @@ def train_multitask_classifier(
             torch.save(model.state_dict(), checkpoint)
 
     model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True))
-    val_metrics, _ = _evaluate(model, val_loader, task_fields, device)
-    test_metrics, _ = _evaluate(model, test_loader, task_fields, device)
+    val_metrics_default, val_targets, val_probs = _evaluate(model, val_loader, task_fields, device)
+    selected_thresholds = {task: 0.5 for task in task_fields}
+    if tune_thresholds:
+        for task in task_fields:
+            thr, _ = _tune_threshold_on_val(val_targets[task], val_probs[task])
+            selected_thresholds[task] = thr
+    val_metrics, _, _ = _evaluate(model, val_loader, task_fields, device, thresholds=selected_thresholds)
+    test_metrics, _, _ = _evaluate(model, test_loader, task_fields, device, thresholds=selected_thresholds)
+    test_metrics_default, _, _ = _evaluate(model, test_loader, task_fields, device)
     summary = {
         "experiment_id": f"{manifest.get('source_dataset', manifest.get('task', 'image-classification'))}-{seed}-{int(time.time())}",
         "task": "multi-task image classification",
@@ -314,8 +366,10 @@ def train_multitask_classifier(
             "learning_rate": lr,
             "seed": seed,
             "device": str(device),
-            "positive_class_weighting": True,
-            "decision_threshold": 0.5,
+            "positive_class_weighting": pos_weight_mode,
+            "focal_gamma": focal_gamma,
+            "tune_thresholds_on_val": tune_thresholds,
+            "decision_thresholds": selected_thresholds,
         },
         "code_version": "uncommitted-worktree",
         "seed": seed,
@@ -323,7 +377,9 @@ def train_multitask_classifier(
         "best_epoch": best_epoch,
         "best_validation_macro_f1_mean": best_score,
         "validation_metrics": val_metrics,
+        "validation_metrics_at_0_5": val_metrics_default,
         "test_metrics": test_metrics,
+        "test_metrics_at_0_5": test_metrics_default,
         "checkpoint": str(checkpoint),
         "checkpoint_sha256": _sha256(checkpoint),
         "training_time_seconds": round(time.perf_counter() - start, 1),
@@ -345,6 +401,9 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default=None)
+    parser.add_argument("--pos-weight-mode", choices=("linear", "sqrt", "none"), default="linear")
+    parser.add_argument("--focal-gamma", type=float, default=0.0)
+    parser.add_argument("--tune-thresholds", action="store_true")
     args = parser.parse_args()
     manifest_path = args.split_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -358,6 +417,9 @@ def main() -> None:
         lr=args.lr,
         seed=args.seed,
         device_name=args.device,
+        pos_weight_mode=args.pos_weight_mode,
+        focal_gamma=args.focal_gamma,
+        tune_thresholds=args.tune_thresholds,
     )
 
 
