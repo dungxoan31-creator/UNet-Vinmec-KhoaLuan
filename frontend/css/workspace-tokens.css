@@ -1,7 +1,6 @@
 :root {
-  /* Strictly 3 font families: Segoe UI (Primary), Arial (1st fallback), Tahoma (2nd fallback) */
-  --font: "Segoe UI", Arial, Tahoma, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font: "Segoe UI", Arial, sans-serif;
+  --font-mono: Consolas, monospace;
   --text-base: 15px;
   --text-xs: 12px;
   --text-sm: 13px;
@@ -40,8 +39,8 @@
   --bg-soft: #EAF4FA;
 
   --text-primary: #243746;
-  --text-secondary: #64748B;
-  --text-muted: #64748B;
+  --text-secondary: #52627A;
+  --text-muted: #52627A;
   --text-on-dark: #FFFFFF;
 
   --border-default: #E2E8F0;
@@ -69,7 +68,7 @@
   --secondary: #EAF4FA;
   --accent: #187DBB;
   --text-primary: #243746;
-  --text-secondary: #64748B;
+  --text-secondary: #52627A;
   --border: #E2E8F0;
   --success: #166534;
   --success-text: #12654A;
@@ -86,7 +85,7 @@
   --border-strong: #B8CBD8;
   --control-border: #64748B;
   --text: #243746;
-  --muted: #64748B;
+  --muted: #52627A;
   --accent-text: #0059B8;
   --accent-hover: #0059B8;
   --accent-soft: #EAF4FA;

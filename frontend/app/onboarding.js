@@ -23,8 +23,8 @@ export function startTour() {
     ...(hasRole("DOCTOR")
       ? [
           [
-            "Chuẩn bị cặp ảnh",
-            "Mỗi ca cần ảnh Trái và Phải. Hệ thống tự kiểm tra, tải và phân đoạn sau khi đủ hai ảnh hợp lệ.",
+            "Xác nhận bên buồng trứng",
+            "Ca hai bên cần một ảnh mỗi bên. Đối chiếu và xác nhận bên cho ảnh đã chọn trước khi phân đoạn.",
           ],
           [
             "Quan sát ảnh trước",
@@ -32,7 +32,7 @@ export function startTour() {
           ],
           [
             "Hiệu chỉnh có kiểm soát",
-            "B vẽ, E tẩy, L tạo đa giác. Ctrl+Z hoàn tác. Mask rỗng không phải kết luận chẩn đoán.",
+            "B vẽ, E tẩy, L tạo đa giác. Ctrl+Z hoàn tác. Đường viền trống không thay cho nhận định lâm sàng.",
           ],
           [
             "Hiệu chuẩn và lưu rà soát",

@@ -208,7 +208,7 @@ function bangCaBenh(rows) {
     return empty("Không có ca phù hợp", hasRole("DOCTOR") && !hasRole("ADMIN")
       ? "Hiện tại bạn chưa được phân công ca bệnh nào. Vui lòng liên hệ Trưởng khoa/Quản trị viên điều phối hoặc tạo ca mới."
       : "Thử thay đổi bộ lọc hoặc tạo ca mới.");
-  return `<div class="table-wrap"><table><thead><tr><th>Mã Visit</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khám</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr data-exam-row="${esc(c.study_id)}"><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a><small>${esc(nhanBanGhiBenhNhan(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.exam_status || c.status)}</td><td>${esc(c.study_date)}</td><td><div class="actions">${caseActions(c)}</div></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Mã ca khám</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khám</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr data-exam-row="${esc(c.study_id)}"><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a><small>${esc(nhanBanGhiBenhNhan(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.exam_status || c.status)}</td><td>${esc(c.study_date)}</td><td><div class="actions">${caseActions(c)}</div></td></tr>`).join("")}</tbody></table></div>`;
 }
 export async function hienThiDanhSachCaBenh(root) {
   return (await import("./worklist.js")).renderWorklist(root);
@@ -243,8 +243,18 @@ export async function renderDashboard(root) {
     pageHead(
       "Tổng quan",
       "",
-      '<a class="btn primary" href="#intake">Tiếp nhận</a>',
+      state.capabilities.synthetic_demo_mode
+        ? '<a class="btn primary" href="#intake">Tiếp nhận</a>'
+        : button("Bắt đầu khám", "start-exam", "primary"),
     ) + `<div id="dashData">${loading()}</div>`;
+  const start = $("[data-action=start-exam]", root);
+  let closeIntake;
+  if (start) start.onclick = async () => {
+    const identity = state.user?.id;
+    const active = () => start.isConnected && state.user?.id === identity;
+    const { openExamIntakeWindow } = await import("./intake.js");
+    if (active() && !document.querySelector("dialog[open]")) closeIntake = openExamIntakeWindow({ active });
+  };
   try {
     const localToday = (() => {
       const d = new Date();
@@ -271,8 +281,9 @@ export async function renderDashboard(root) {
         counts.today,
         "Theo ngày khám",
       ],
-      ["Đang chờ khám", (counts.waiting || 0) + (counts.in_progress || 0), ""],
-      ["Đã khám", counts.completed, ""],
+      ["Đang chờ khám", counts.waiting || 0, ""],
+      ["Đang khám", counts.in_progress || 0, ""],
+      ["Khám xong", counts.completed, ""],
     ]
       .map(
         (m) =>
@@ -294,6 +305,7 @@ export async function renderDashboard(root) {
     $("#dashData").innerHTML = errorBox(e.message);
     $("[data-action=retry]").onclick = () => renderDashboard(root);
   }
+  return () => closeIntake?.();
 }
 const caseHistoryLabels = {
   CASE_CREATED: "Tiếp nhận ca",

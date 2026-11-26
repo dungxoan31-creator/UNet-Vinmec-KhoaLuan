@@ -183,6 +183,10 @@ export function renderAuth(mode = "login") {
   clearInterval(lockTimer);
   const expired = mode === "expired";
   const authError = new URLSearchParams(location.hash.split("?")[1] || "").get("auth_error");
+  const pending = authError === "pending";
+  const signInMessage = pending
+    ? "Đã gửi yêu cầu đăng nhập. Hãy đăng nhập lại sau khi quản trị viên duyệt."
+    : authError === "signin" ? "Không thể đăng nhập bằng tài khoản Google. Kiểm tra quyền truy cập hoặc liên hệ quản trị viên." : "";
   const shield = '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 3 27 7v8c0 7-7 12-11 14C12 27 5 22 5 15V7Z" stroke="currentColor" stroke-width="2"/><path d="m11 15 4 4 7-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   return `<main class="auth-layout" id="main">
     <aside class="auth-aside" aria-labelledby="authIntroTitle">
@@ -207,7 +211,7 @@ export function renderAuth(mode = "login") {
         <h2 id="authLoginTitle">${expired ? "Phiên làm việc đã hết hạn" : "Đăng nhập"}</h2>
         <p class="muted">${expired ? "Bản nháp được giữ trên thiết bị. Đăng nhập Google bằng tài khoản đã được cấp để tiếp tục." : "Đăng nhập bằng tài khoản Google được cấp quyền để truy cập hệ thống."}</p>
         <div id="googleSignInMount" class="google-signin-mount" aria-label="Đăng nhập bằng Google"><span id="googleSignInStatus" class="small muted" role="status">Đang tải đăng nhập Google…</span></div>
-        <p id="authError" class="form-error" role="alert">${authError === "signin" ? "Không thể đăng nhập bằng tài khoản Google. Kiểm tra quyền truy cập hoặc liên hệ quản trị viên." : ""}</p>
+        <p id="authError" class="${pending ? "small muted" : "form-error"}" role="${pending ? "status" : "alert"}">${signInMessage}</p>
         <div class="auth-access-note">${shield}<span>Chỉ dành cho nhân viên y tế được cấp quyền</span></div>
         <p class="auth-help"><button type="button" class="auth-help-btn" id="authHelpBtn"><span class="auth-help-prefix">Không thể đăng nhập?</span> <span class="auth-help-action">Liên hệ quản trị viên hệ thống.</span></button></p>
       </div>

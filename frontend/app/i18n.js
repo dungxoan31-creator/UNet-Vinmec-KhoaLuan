@@ -51,12 +51,12 @@ export const tuDienNgonNgu = dictionaries;
 export const examStatusLabels = {
   WAITING: "Chờ khám",
   IN_PROGRESS: "Đang khám",
-  COMPLETED: "Đã khám",
+  COMPLETED: "Khám xong",
 };
 export const examStatusFilters = [
   ["", "Tất cả"],
-  ["OPEN", "Đang chờ khám"],
-  ["COMPLETED", "Đã khám"],
+  ["OPEN", "Chưa khám xong"],
+  ["COMPLETED", "Khám xong"],
 ];
 export const danhSachNhanTrangThai = {
   ...examStatusLabels,

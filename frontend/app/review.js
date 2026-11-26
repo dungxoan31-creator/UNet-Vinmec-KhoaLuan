@@ -1,4 +1,4 @@
-import { state, hasRole, clearDraft, setBusy } from "./state.js";
+import { state, hasRole, clearDraft, saveDraft, setBusy } from "./state.js";
 import { request } from "./api.js";
 
 import { encode } from "./coordinates.js";
@@ -41,7 +41,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
     ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.report_status)
   )
     return { status: "blocked", reason: "not-editable" };
-  const missingClinicalNote = c.images.find(image => !String(image.notes || "").trim());
+  const missingClinicalNote = !draft && c.images.find(image => !String(image.notes || "").trim());
   if (missingClinicalNote)
     return blocked("clinical-note-required", `Bổ sung mô tả và nhận định lâm sàng cho ảnh buồng trứng ${dinhDangBen(missingClinicalNote.laterality)} trước khi lưu.`);
   if (!c.images.length || (!draft && (c.images.some(anh => !anh.seen) ||
@@ -54,13 +54,16 @@ export async function saveResearchReview({ draft = false, completeExam = false }
       { imageId: warnedImage.image_id, laterality: warnedImage.laterality });
   if (!draft && c.images.some(i => i.disposition === "EXCLUDED" && !i.exclusionReason?.trim()))
     return blocked("exclusion-reason", "Ghi lý do cho từng ảnh bị loại khỏi kết luận trước khi hoàn tất.");
-  if (!navigator.onLine) {
-    state.pendingReview = { caseId: c.study_id, userId: identity, draft };
-    toast(
-      "Chưa đồng bộ. Bản rà soát sẽ gửi lại khi có mạng trong phiên này.",
-    );
+  const keepOfflineDraft = () => {
+    const pending = state.pendingReview;
+    if (draft && !(pending?.caseId === c.study_id && pending.userId === identity &&
+        pending.revision === (c.review_revision ?? 0) && pending.draft === true))
+      state.pendingReview = { caseId: c.study_id, userId: identity, revision: c.review_revision ?? 0, draft: true };
+    saveDraft();
+    toast(draft ? "Bản nháp chờ đồng bộ." : "Chưa hoàn tất ca. Hãy thử lại khi có kết nối.");
     return { status: "offline", studyId: c.study_id };
-  }
+  };
+  if (!navigator.onLine) return keepOfflineDraft();
   const pendingTelemetryAck = state.pendingReviewTelemetryAck;
   if (pendingTelemetryAck?.studyId === c.study_id && !state.dirty) {
     if (
@@ -228,6 +231,11 @@ export async function saveResearchReview({ draft = false, completeExam = false }
         : {}),
     };
 
+    if (draft && sameSession()) {
+      state.pendingReview = { caseId: c.study_id, userId: identity, revision: expectedRevision,
+        draft: true, requestId, submittedImages: reviewBodies };
+      saveDraft();
+    }
     const result = await request("/api/reviews/batch", {
           method: "POST",
           body: batchPayload,
@@ -338,6 +346,13 @@ export async function saveResearchReview({ draft = false, completeExam = false }
       });
     }
     await tracker.flush().catch(() => {});
+    if (draft && sameSession() && (!navigator.onLine || e?.status === 0 || e?.name === "TypeError"))
+      return keepOfflineDraft();
+    if (draft && sameSession() && e?.status >= 400 && e.status < 500 &&
+        state.pendingReview?.requestId === requestId) {
+      state.pendingReview = null;
+      saveDraft();
+    }
     toast(e.message, true);
     return { status: e?.status === 409 ? "conflict" : "failed", studyId: c.study_id, message: e.message };
   } finally {

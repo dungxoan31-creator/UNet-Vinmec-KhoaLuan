@@ -412,7 +412,7 @@ export function renderReportDocument(study, assets) {
     const body = side === "U"
       ? `<div class="report-evidence-unassigned"><h2>ẢNH CHƯA XÁC ĐỊNH BÊN</h2>${benBangChungBaoCao(oneSide.U, "U")}</div>`
       : `<div class="report-evidence-grid single-column">${benBangChungBaoCao(oneSide[side], side)}</div>`;
-      return `<section class="report-page report-evidence-page"><header class="report-evidence-header"><h1>HÌNH ẢNH KHÁM · ẢNH ${entry.imageNumber}</h1>${demoNotice}<div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>${esc(benBaoCao(entry.image))}</p></div></header>${body}<footer class="report-footer"><span>Study ID: ${esc(study.study_id)}</span><span>Revision: ${esc(study.review_revision ?? 0)}</span><span>Trang ${index + 2}/${pageCount}</span></footer></section>`;
+      return `<section class="report-page report-evidence-page"><header class="report-evidence-header"><h1>HÌNH ẢNH KHÁM · ẢNH ${entry.imageNumber}</h1>${demoNotice}<div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Mã ca khám <strong>${esc(visitNumber)}</strong></p><p>${esc(benBaoCao(entry.image))}</p></div></header>${body}<footer class="report-footer"><span>Study ID: ${esc(study.study_id)}</span><span>Revision: ${esc(study.review_revision ?? 0)}</span><span>Trang ${index + 2}/${pageCount}</span></footer></section>`;
   }).join("");
 
   return `<article class="report" aria-label="Kết quả khám buồng trứng">
@@ -425,7 +425,7 @@ export function renderReportDocument(study, assets) {
       </header>
 
 
-      <div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Visit: <strong>${esc(visitNumber)}</strong></p><p>Ngày khám: <strong>${esc(ngayBaoCao(study.study_date))}</strong></p></div>
+      <div class="report-patient-line"><p>Hồ sơ tại cơ sở: <strong>${esc(study.patient_name || "Không gắn hồ sơ")}</strong></p><p class="report-pseudonym-line">Mã hồ sơ: <strong class="report-pseudonym">${esc(study.patient_id || "Chưa cấp")}</strong></p><p>Mã ca khám <strong>${esc(visitNumber)}</strong></p><p>Ngày khám: <strong>${esc(ngayBaoCao(study.study_date))}</strong></p></div>
 
       <section class="report-block report-case-block">
         <h2>THÔNG TIN CA</h2>
@@ -619,7 +619,7 @@ export function buildVinmecReportData(study, assets = [], orderedImages) {
   const activeImages = new Set(activeReportImages(entries.map(({ image }) => image)));
   const sides = { right: [], left: [], unknown: [] };
   for (const entry of entries) {
-    const { image, assets: [raw] = [] } = entry;
+    const { image, assets: [raw, annotated, , overlaySource] = [] } = entry;
     if (!activeImages.has(image)) continue;
     const review = image.review;
     const feedback = review?.hitl_feedback || {};
@@ -644,6 +644,7 @@ export function buildVinmecReportData(study, assets = [], orderedImages) {
     sides[side].push({
       imageId: image.image_id,
       raw: raw || "",
+      verifiedOverlay: overlaySource === "verified" ? annotated || "" : "",
       morphology: reportText(review?.morphology_description) || reportLesionType(review?.lesion_type),
       notes: reportText(review?.clinical_notes),
       measurement: physical.join(" · "),
@@ -780,7 +781,7 @@ function vinmecImageCandidates(data) {
   ).sort((a, b) => a.index - b.index);
 }
 
-export function renderVinmecReportMarkup(data, selectedImages) {
+export function renderVinmecReportMarkup(data, selectedImages, showVerifiedOverlay = false) {
   const optional = (id, label, value) => reportText(value)
     ? `<div class="datum"><span class="key">${label}</span><strong id="vm_${id}">${esc(value)}</strong></div>`
     : `<span id="vm_${id}" hidden></span>`;
@@ -824,12 +825,14 @@ export function renderVinmecReportMarkup(data, selectedImages) {
 
   const cards = vinmecImageCandidates(data)
     .filter(entry => !selectedImages || selectedImages.has(entry.imageId)).slice(0, 2);
-  const imageBlocks = cards.map(({ side, raw }, i) => {
+  const imageBlocks = cards.map(({ side, raw, verifiedOverlay }, i) => {
     const sideLabel = vinmecSideLabels[side];
-    return `<div class="image-block raw-block vinmec-card" data-card-side="${side}" data-card-kind="raw">
+    const overlay = showVerifiedOverlay && verifiedOverlay;
+    const caption = overlay ? "Đường viền phân đoạn đã xác nhận" : "Ảnh gốc";
+    return `<div class="image-block raw-block vinmec-card" data-card-side="${side}" data-card-kind="${overlay ? "verified" : "raw"}">
       <div class="image-label">${sideLabel} <span>Ảnh số ${String(i + 1).padStart(2, "0")}</span></div>
-      <div class="image-box vinmec-ph"><img src="${esc(raw)}" alt="Ảnh siêu âm gốc · ${sideLabel}" /></div>
-      <div class="image-caption vinmec-cap"><span>Ảnh gốc</span></div>
+      <div class="image-box vinmec-ph"><img src="${esc(overlay || raw)}" alt="${overlay ? caption : "Ảnh siêu âm gốc"} · ${sideLabel}" /></div>
+      <div class="image-caption vinmec-cap"><span>${caption}</span></div>
     </div>`;
   }).join("");
 
@@ -843,7 +846,7 @@ export function renderVinmecReportMarkup(data, selectedImages) {
         <address class="hospital-address"><span id="vm_departmentName"${data.departmentName ? "" : " hidden"}>${esc(data.departmentName)}</span></address>
       </div>
       <div class="barcode-wrap vinmec-rpid">
-        <small>Mã phiếu</small>
+        <small>Mã ca khám</small>
         ${renderVisitBarcode(data.rpid)}
         <b id="vm_rpid">${esc(data.rpid)}</b>
       </div>
@@ -851,12 +854,13 @@ export function renderVinmecReportMarkup(data, selectedImages) {
 
     <div class="document-title vinmec-times">
       <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
+      <p class="vinmec-report-disclosure"><strong>${esc(data.documentStatus || "BẢN XEM TRƯỚC · CHƯA PHÁT HÀNH")}</strong></p>
       <p class="secondary">Ngày siêu âm: <strong id="vm_orderDate">${esc(data.orderDate)}</strong></p>
     </div>
 
     <section class="patient-box vinmec-pt" aria-label="Thông tin người bệnh">
       <div class="datum vinmec-name"><span class="key">Họ và tên</span><strong id="vm_patientName">${esc(data.patientName)}</strong></div>
-      <div class="datum"><span class="key">Mã người bệnh</span><strong id="vm_patientId">${esc(data.patientId)}</strong></div>
+      <div class="datum"><span class="key">Mã bệnh nhân</span><strong id="vm_patientId">${esc(data.patientId)}</strong></div>
       <div class="datum"><span class="key">Ngày sinh</span><strong id="vm_patientDob">${esc(data.patientDob)}</strong></div>
       ${optional("patientAge", "Tuổi lúc khám", data.patientAge)}
       <div class="datum"><span class="key">Giới tính</span><strong id="vm_patientGender">${esc(data.patientGender)}</strong></div>
@@ -1059,15 +1063,16 @@ export async function hienThiBaoCao(root, id) {
       throw Error("Ca khám chưa có ảnh siêu âm. Vui lòng tải ảnh trong phần Tiếp nhận trước khi xuất phiếu.");
     }
     const readiness = reportReadiness(c, requiredRevision, hasUnsavedReportChanges(c));
-    const syntheticReport = state.capabilities.synthetic_demo_mode || c.is_demo === true;
-    if (syntheticReport) {
-      for (const image of c.images) {
+    const syntheticMode = state.capabilities.synthetic_demo_mode;
+    const syntheticReport = syntheticMode || c.is_demo === true;
+    for (const image of c.images) {
+      if (syntheticReport || confirmedReportReview(image.review)) {
         const review = image.review;
         const ai = image.prediction;
         const excluded = (review?.disposition || review?.hitl_feedback?.disposition) === "EXCLUDED";
         const verified = review?.verified_mask_rle;
-        const allowAI = !review || (review.prediction_id === ai?.prediction_id &&
-          review.result_source !== "MANUAL" && review.doctor_action !== "REJECTED_ALL");
+        const allowAI = syntheticReport && (!review || (review.prediction_id === ai?.prediction_id &&
+          review.result_source !== "MANUAL" && review.doctor_action !== "REJECTED_ALL"));
         const mask = excluded ? null : verified || (allowAI ? ai?.rle_mask : null);
         try {
           image.mask = mask ? decode(mask) : null;
@@ -1079,7 +1084,7 @@ export async function hienThiBaoCao(root, id) {
       }
     }
     const assets = await mapWithConcurrency(c.images, REPORT_IMAGE_CONCURRENCY, image =>
-      syntheticReport || confirmedReportReview(image.review) ? reportImages(image, syntheticReport) : []);
+      syntheticReport || confirmedReportReview(image.review) ? reportImages(image) : []);
     if (!active()) return;
 
     const orderedImages = c.images
@@ -1091,8 +1096,13 @@ export async function hienThiBaoCao(root, id) {
       .map((entry, index) => ({ ...entry, imageNumber: index + 1 }));
 
     const initialVinmecData = buildVinmecReportData(c, assets, orderedImages);
+    const researchNotice = syntheticReport ? "DỮ LIỆU TỔNG HỢP · CHỈ DÙNG CHO NGHIÊN CỨU"
+      : "CHỈ DÙNG CHO NGHIÊN CỨU · KHÔNG PHÁT HÀNH LÂM SÀNG";
+    initialVinmecData.documentStatus = researchNotice +
+      (initialVinmecData.isApproved || initialVinmecData.isPreliminary ? "" : " · CHƯA DUYỆT CHUYÊN MÔN");
     const imageCandidates = vinmecImageCandidates(initialVinmecData);
     const selectedImages = new Set(imageCandidates.slice(0, 2).map(entry => entry.imageId));
+    let showVerifiedOverlay = false;
 
     const attachBanners = () => {
       target.insertAdjacentHTML("afterbegin", `<p class="banner ${readiness.canPrint ? "" : "warning"}" data-report-state="${readiness.code}" role="status">${esc(readiness.message)}</p>`);
@@ -1114,15 +1124,26 @@ export async function hienThiBaoCao(root, id) {
               <img src="${esc(raw)}" alt="">
               <span>${vinmecSideLabels[side]} · ${index + 1}</span>
             </label>`).join("")}
+            ${imageCandidates.some(image => image.verifiedOverlay) ? `<label>
+              <input type="checkbox" data-report-overlay${showVerifiedOverlay ? " checked" : ""}>
+              Hiện đường viền đã xác nhận
+            </label>` : ""}
           </fieldset>` : ""}
           <div class="vinmec-view-wrapper canvas" id="vinmecReportWrapper">
             <article class="sheet vinmec-page" id="vinmecPage" aria-label="Nội dung phiếu kết quả">
-              ${renderVinmecReportMarkup(initialVinmecData, selectedImages)}
+              ${renderVinmecReportMarkup(initialVinmecData, selectedImages, showVerifiedOverlay)}
             </article>
           </div>
         `;
         updateDoctorSignature(target, initialVinmecData?.doctorName);
         const imageChoices = [...target.querySelectorAll("[data-report-image]")];
+        const renderPage = () => {
+          target.querySelector("#vinmecPage").innerHTML = renderVinmecReportMarkup(initialVinmecData, selectedImages, showVerifiedOverlay);
+        };
+        target.querySelector("[data-report-overlay]")?.addEventListener("change", event => {
+          showVerifiedOverlay = event.target.checked;
+          renderPage();
+        });
         const updateImageChoices = () => {
           for (const choice of imageChoices) choice.disabled = !choice.checked && selectedImages.size >= 2;
         };
@@ -1131,7 +1152,7 @@ export async function hienThiBaoCao(root, id) {
             if (choice.checked) selectedImages.add(choice.dataset.reportImage);
             else selectedImages.delete(choice.dataset.reportImage);
             updateImageChoices();
-            target.querySelector("#vinmecPage").innerHTML = renderVinmecReportMarkup(initialVinmecData, selectedImages);
+            renderPage();
           };
         }
         updateImageChoices();
@@ -1170,7 +1191,8 @@ export async function hienThiBaoCao(root, id) {
         if (!active()) return;
         fresh.images = activeReportImages(fresh.images);
         const current = reportReadiness(fresh, c.review_revision, hasUnsavedReportChanges(fresh));
-        if (!current.canPrint || fresh.study_id !== c.study_id || fresh.report_status !== c.report_status ||
+        if (!current.canPrint || state.capabilities.synthetic_demo_mode !== syntheticMode ||
+            fresh.is_demo !== c.is_demo || fresh.study_id !== c.study_id || fresh.report_status !== c.report_status ||
             JSON.stringify(buildVinmecReportData(fresh)) !== JSON.stringify(buildVinmecReportData(c)) ||
             fresh.images.length !== c.images.length ||
             c.images.some(image => !fresh.images.some(candidate => candidate.image_id === image.image_id &&
@@ -1198,8 +1220,12 @@ export async function hienThiBaoCao(root, id) {
         const print = document.createElement("div");
         print.id = "printRoot";
         print.hidden = true;
+        const disclosure = document.createElement("p");
+        disclosure.className = "printed-report-disclosure";
+        disclosure.textContent = researchNotice;
+        print.append(disclosure);
         if (!active()) return;
-        const report = target.querySelector(syntheticReport ? ".report" : "#vinmecPage")?.cloneNode(true);
+        const report = target.querySelector("#vinmecPage, .report")?.cloneNode(true);
         if (!report) throw new Error("Không tìm thấy phiếu để in. Vui lòng tải lại phiếu.");
         report.removeAttribute("id");
         report.querySelectorAll("[id]:not(svg [id])").forEach(element => element.removeAttribute("id"));

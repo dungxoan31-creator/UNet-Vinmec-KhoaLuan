@@ -1,4 +1,6 @@
 import { encode, decode } from "./coordinates.js";
+import { matchesSubmittedReview } from "./review-content.js";
+import { toast } from "./ui.js";
 const read = (key, fallback) => {
   try {
     return typeof localStorage !== "undefined"
@@ -374,11 +376,22 @@ export function saveDraft() {
   if (!state.case || state.draftConflict) return;
   state.dirty = true;
   try {
+    const pending = state.pendingReview;
+    const pendingSync = pending?.caseId === state.case.study_id &&
+      pending.userId === state.user?.id &&
+      pending.revision === (state.case.review_revision ?? 0) && pending.draft === true;
+    const submitted = pendingSync && pending.submittedImages;
+    const requestId = submitted?.length === state.case.images.length &&
+      state.case.images.every(image => submitted.some(body => matchesSubmittedReview(image, body)))
+      ? pending.requestId : null;
     localStorage.setItem(
       draftKey(state.case.study_id),
       JSON.stringify({
         updated_at: Date.now(),
         base_version: state.case.version ?? null,
+        base_revision: state.case.review_revision ?? 0,
+        pending_sync: pendingSync,
+        ...(requestId ? { request_id: requestId } : {}),
         base_reviews: state.case.images.map((i) => ({
           image_id: i.image_id,
           review_id: i.review?.review_id ?? null,
@@ -404,6 +417,17 @@ export function saveDraft() {
     window.dispatchEvent(new CustomEvent("ova:storage-error"));
   }
 }
+function sameSavedMask(mask, image) {
+  if (mask == null || !image?.review?.verified_mask_rle) return false;
+  try {
+    const persisted = decode(image.review.verified_mask_rle);
+    const local = Array.isArray(mask) ? mask : decode(mask);
+    return local.length === persisted.length && persisted.every((pixel, index) => local[index] === pixel);
+  } catch {
+    return false;
+  }
+}
+
 function hasMeaningfulClinicalEdits(draft, c) {
   if (!draft || !Array.isArray(draft.images)) return false;
   for (const saved of draft.images) {
@@ -418,7 +442,7 @@ function hasMeaningfulClinicalEdits(draft, c) {
     if (saved.disposition && saved.disposition !== (current?.disposition || "INCLUDED")) return true;
     if ((saved.exclusionReason || "").trim() !== (current?.exclusionReason || "").trim()) return true;
     if (Boolean(saved.manualReview) !== Boolean(current?.manualReview)) return true;
-    if (saved.mask != null) return true;
+    if (saved.mask != null && !sameSavedMask(saved.mask, current)) return true;
   }
   return false;
 }
@@ -432,9 +456,33 @@ export function restoreDraft(c) {
     return false;
   };
   if (typeof draft !== "object" || Array.isArray(draft)) return conflict();
+  if (draft.pending_sync === true && typeof draft.request_id === "string" && draft.request_id &&
+      Number.isInteger(draft.base_revision) && c.review_revision !== draft.base_revision) {
+    if (c.review_revision !== draft.base_revision + 1 || c.latest_review_request_id !== draft.request_id)
+      return conflict();
+    try {
+      const localMasksMatch = caseMaskDraftSnapshots(c).every(({ draft: local }) => {
+        const image = c.images.find(item => item.image_id === local?.image_id && item.laterality === local?.side);
+        return local?.schema_version === 2 && local.study_id === c.study_id && sameSavedMask(local.mask_rle, image);
+      });
+      if (!localMasksMatch || !Array.isArray(draft.images) || draft.images.length !== c.images.length ||
+        !c.images.every(image => draft.images.filter(saved => saved?.image_id === image.image_id).length === 1) ||
+        draft.images.some(saved =>
+        saved?.mask != null && !sameSavedMask(saved.mask, c.images.find(image => image.image_id === saved.image_id))))
+        return conflict();
+    } catch {
+      return conflict();
+    }
+    clearDraft(c);
+    state.pendingReview = null;
+    if (typeof document !== "undefined" && document.getElementById("toasts"))
+      toast("Bản nháp đã được đồng bộ trước đó.");
+    return false;
+  }
   const versionsMatch =
     Object.hasOwn(draft, "base_version") &&
-    draft.base_version === (c.version ?? null);
+    draft.base_version === (c.version ?? null) &&
+    (!Object.hasOwn(draft, "base_revision") || draft.base_revision === (c.review_revision ?? 0));
   const reviewsMatch =
     Array.isArray(draft.base_reviews) &&
     draft.base_reviews.length === c.images.length &&
@@ -525,6 +573,9 @@ export function restoreDraft(c) {
     anh.disposition = saved.disposition || "INCLUDED";
     anh.exclusionReason = saved.exclusionReason || "";
   }
+  if (draft.pending_sync === true && draft.base_revision === (c.review_revision ?? 0))
+    state.pendingReview = { caseId: c.study_id, userId: state.user.id, revision: draft.base_revision,
+      draft: true, ...(draft.request_id ? { requestId: draft.request_id } : {}) };
   return true;
 }
 export function keepServerVersion() {
@@ -542,11 +593,11 @@ export function keepServerVersion() {
   state.draftConflict = null;
   state.dirty = false;
 }
-export function clearDraft() {
+export function clearDraft(study = state.case) {
   try {
-    if (state.case) {
-      localStorage.removeItem(draftKey(state.case.study_id));
-      removeCaseMaskDrafts(state.case);
+    if (study) {
+      localStorage.removeItem(draftKey(study.study_id));
+      removeCaseMaskDrafts(study);
     }
   } catch {
     // The server ACK remains valid even if a stale local draft cannot be removed.

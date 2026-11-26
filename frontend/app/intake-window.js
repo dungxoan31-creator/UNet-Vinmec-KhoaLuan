@@ -70,7 +70,7 @@ export function openIntakeWindow({ active, formatPatientCode, nowLocal, initialP
   let draft = { gender: "female", responsible_doctor_id: state.user.id };
   let finished = false;
   const trigger = document.activeElement;
-  const dialog = modal("Tiếp nhận khách hàng", "", event => {
+  const dialog = modal("Tiếp nhận bệnh nhân", "", event => {
     if (step !== "registration" || busy || closing || !validation?.validateAll()) {
       form.querySelector("[aria-invalid=true]")?.focus();
       return;
@@ -129,7 +129,7 @@ export function openIntakeWindow({ active, formatPatientCode, nowLocal, initialP
       bind("discard-intake", finish);
     } else finish();
   }
-  close.onclick = cancel;
+  close.onclick = finish;
   dialog.addEventListener("cancel", cancel);
   back.onclick = () => {
     if (step === "patient") return backFromPatient === "duplicate" ? showDuplicate() : showSearch();
@@ -407,7 +407,8 @@ export function openIntakeWindow({ active, formatPatientCode, nowLocal, initialP
     busy = true;
     cancelRead();
     message("");
-    const controls = [...form.querySelectorAll("button, input, select")].filter(control => !control.disabled);
+    const controls = [...form.querySelectorAll("button, input, select")]
+      .filter(control => control !== close && !control.disabled);
     controls.forEach(control => { control.disabled = true; });
     const progress = document.createElement("span");
     progress.setAttribute("role", "status");
@@ -419,7 +420,7 @@ export function openIntakeWindow({ active, formatPatientCode, nowLocal, initialP
     finally {
       busy = false;
       progress.remove();
-      dialog.removeAttribute("aria-busy");
+      if (!finished) dialog.removeAttribute("aria-busy");
       controls.forEach(control => { if (control.isConnected) control.disabled = false; });
     }
   }
@@ -449,6 +450,7 @@ export function openIntakeWindow({ active, formatPatientCode, nowLocal, initialP
       const headers = { "Idempotency-Key": key };
       if (confirmation) headers["X-Intake-Confirmation"] = confirmation;
       const result = await request(url, { method: "POST", headers, body: payload });
+      if (!alive()) return;
       recoveredStudy = { study_id: result.study_id, patient_directory_id: registration ? result.id : result.patient_directory_id };
       await openStudy(recoveredStudy.study_id, recoveredStudy.patient_directory_id, { created: true });
     }, error => {

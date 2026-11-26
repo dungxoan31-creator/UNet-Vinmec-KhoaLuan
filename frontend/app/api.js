@@ -187,7 +187,21 @@ export async function protectedImage(duongDan, timeoutMs = DEFAULT_REQUEST_TIMEO
         error.retryAfter = r.headers.get("Retry-After");
         throw error;
       }
-      if (!r.ok) throw new ApiError("Không tải được ảnh.", r.status);
+      if (!r.ok) {
+        const data = await r.json().catch((error) => {
+          if (error.name === "AbortError") throw error;
+          return null;
+        });
+        if (signal.aborted || sessionVersion !== state.sessionVersion)
+          throw new DOMException("Đã hủy hoặc đổi phiên", "AbortError");
+        const detail = data?.detail;
+        throw new ApiError(
+          typeof detail === "string" && detail.trim() && detail !== "Not Found"
+            ? detail
+            : "Không tải được ảnh.",
+          r.status,
+        );
+      }
       const imageUrl = URL.createObjectURL(await r.blob());
       if (signal.aborted || sessionVersion !== state.sessionVersion) {
         URL.revokeObjectURL(imageUrl);
@@ -198,7 +212,14 @@ export async function protectedImage(duongDan, timeoutMs = DEFAULT_REQUEST_TIMEO
   );
 }
 
-export function taiLenTep(
+export async function uploadFileSha256(file) {
+  if (!globalThis.crypto?.subtle?.digest)
+    throw new Error("Cần kết nối HTTPS hoặc mở ứng dụng trên máy này để xác nhận bên ảnh.");
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function taiLenTep(
   tep,
   studyId,
   side,
@@ -207,6 +228,7 @@ export function taiLenTep(
   leaseHeaders = {},
   idempotencyKey,
 ) {
+  const digest = await uploadFileSha256(tep);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let settled = false;
@@ -265,6 +287,7 @@ export function taiLenTep(
     form.append("file", tep);
     form.append("study_id", studyId);
     form.append("laterality", side);
+    form.append("laterality_confirmation", `${side}:${digest}`);
     if (signal?.aborted)
       return settle(reject, new DOMException("Đã hủy", "AbortError"));
     abortListener = () => xhr.abort();

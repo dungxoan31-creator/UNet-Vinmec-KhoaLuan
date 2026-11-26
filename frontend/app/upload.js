@@ -10,6 +10,8 @@ export const MAX_INTAKE_IMAGE_BYTES = 24 * 1024 * 1024;
 export function thongBaoThatBaiSuyLuan(error) {
   if (["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason))
     return "AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định. Ảnh đã tải được giữ lại; có thể tiếp tục bằng vẽ tay. Quản trị viên cần hoàn tất bằng chứng kiểm định trước khi bật AI.";
+  if (error.modelUnavailabilityReason === "CHECKPOINT_UNAVAILABLE")
+    return "AI chưa sẵn sàng. Ảnh đã tải được giữ lại; có thể tiếp tục bằng vẽ tay.";
   if (error.modelUnavailabilityReason === "INVALID_MODEL_OUTPUT")
     return "Kết quả AI cho ảnh này không hợp lệ và đã bị loại bỏ. Ảnh đã tải được giữ lại; hãy tiếp tục bằng vẽ tay.";
   if (error.name === "AbortError")
@@ -45,13 +47,9 @@ export function acknowledgeUploadRevision(result, lease, target) {
 
 export async function batDauHaiBen(danhSachTep, metadata) {
   if (state.busy) return;
-  // Keep the legacy single-File contract while allowing ordered image lists per side.
   const imageEntries = Object.fromEntries(["L", "R"].map(side => [
     side,
-    (Array.isArray(danhSachTep?.[side]) ? danhSachTep[side] : danhSachTep?.[side] ? [danhSachTep[side]] : []).map((item, index) => ({
-      file: item && typeof item === "object" && "file" in item ? item.file : item,
-      index,
-    })),
+    danhSachTep[side],
   ]));
   const uploadSides = ["L", "R"].filter(side => imageEntries[side].length > 0);
   const imageCount = uploadSides.reduce((total, side) => total + imageEntries[side].length, 0);
@@ -59,6 +57,8 @@ export async function batDauHaiBen(danhSachTep, metadata) {
   const contralateralStatus = metadata.contralateral_status ?? (imageEntries.L.length && imageEntries.R.length ? "UNKNOWN" : null);
   if (!uploadSides.length)
     return toast("Cần ít nhất một ảnh buồng trứng trước khi chạy.", true);
+  if (imageEntries.L.concat(imageEntries.R).some(entry => !entry.confirmed || !entry.contentSha256))
+    return toast("Đối chiếu ảnh và xác nhận bên trước khi phân tích.", true);
   if (uploadSides.length === 1 && !["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(contralateralStatus))
     return toast("Cần ghi nhận đúng tình trạng bên không có ảnh trước khi chạy.", true);
   if (imageCount > 2)
@@ -155,7 +155,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       (pending.requested_patient_ref !== undefined && pending.requested_patient_ref !== targetPatientRef)
     ) {
       pending = null;
-      const entries = uploadSides.flatMap(side => imageEntries[side].map(entry => ({ ...entry, side })));
+      const entries = uploadSides.flatMap(side => imageEntries[side].map((entry, index) => ({ ...entry, side, index })));
       const body = new FormData();
       if (metadata.start_exam) body.append("start_exam", "true");
       if (metadata.study_id) {
@@ -175,6 +175,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       for (const entry of entries) {
         body.append("files", entry.file);
         body.append("lateralities", entry.side);
+        body.append("laterality_confirmations", `${entry.side}:${entry.contentSha256}`);
       }
       for (const side of uploadSides) stage(side, `Đang kiểm tra và tải ${imageEntries[side].length} ảnh…`);
       let result;
@@ -302,12 +303,6 @@ export async function batDauHaiBen(danhSachTep, metadata) {
           error_type: err.name,
           http_status: err.status,
         });
-        if (metadata.openManualWhenUnavailable && err.status === 503 &&
-            ["CHECKPOINT_UNAVAILABLE", "CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(err.modelUnavailabilityReason)) {
-          open();
-          toast("AI chưa sẵn sàng. Ảnh đã được lưu để bác sĩ tiếp tục rà soát thủ công.", true);
-          return;
-        }
         throw err;
       }
       check();
@@ -345,12 +340,12 @@ export async function batDauHaiBen(danhSachTep, metadata) {
         ? "Chưa xác nhận được kết quả lưu ca và ảnh. Thử lại với cùng bộ ảnh để đối soát."
         : thongBaoThatBaiSuyLuan(error);
       const validationBlocked = ["CANDIDATE_ONLY", "VALIDATION_EVIDENCE_REQUIRED"].includes(error.modelUnavailabilityReason);
-      const title = validationBlocked ? "AI đang chờ kiểm định" : "Không thể phân tích AI";
+      const modelBlocked = validationBlocked || error.modelUnavailabilityReason === "CHECKPOINT_UNAVAILABLE";
+      const title = error.intakeCommitUncertain ? "Chưa xác nhận lưu ca"
+        : validationBlocked ? "AI đang chờ kiểm định" : "Không thể phân tích AI";
       target.innerHTML =
         errorBox(userMessage, null, title) +
-        `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Tiếp tục bằng vẽ tay", "manual-fallback", "primary") : ""}${!validationBlocked ? button("Thử lại phân tích AI", "retry-upload-error", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
-      const intakeHint = $("#intakeHint");
-      if (intakeHint) intakeHint.textContent = validationBlocked ? "AI đang chờ kiểm định. Có thể tiếp tục khám bằng vẽ tay." : "Không thể chạy phân tích AI. Bạn có thể tiếp tục bằng vẽ tay hoặc thử lại.";
+        `<div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${pending?.images.length >= 1 ? button("Tiếp tục bằng vẽ tay", "manual-fallback", "primary") : ""}${!modelBlocked ? button(error.intakeCommitUncertain ? "Đối soát và thử lại" : "Thử lại phân tích AI", "retry-upload-error", "quiet") : ""}${error.qualityImage && state.capabilities.iqa_override ? button("Bỏ qua cảnh báo & tiếp tục", "iqa-override", "quiet") : ""}</div>`;
       if (target.isConnected) target.scrollIntoView({ block: "center", behavior: "auto" });
       $("[data-action=retry-upload-error]")?.addEventListener("click", () => {
         if (metadata.onRetry) { metadata.onRetry(); return; }

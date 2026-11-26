@@ -144,7 +144,7 @@ function shell(route, section) {
         <img class="${BRAND_CLASS}" src="${BRAND_LOGO_SRC}" alt="${BRAND_ALT}" width="1616" height="973" decoding="async">
         <span class="brand-product">Siêu âm<small>Buồng trứng</small></span>
       </a>
-      ${can("cases") ? `<button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã Visit <kbd>Ctrl K</kbd></button>` : ""}
+      ${can("cases") ? `<button class="btn top-search" id="quickSearch" type="button">${icon("search")}Tìm hồ sơ hoặc mã ca khám <kbd>Ctrl K</kbd></button>` : ""}
       <span class="spacer"></span>
       ${clinicalFacilityHeader()}
       <button class="icon-btn" id="themeToggle" type="button" aria-label="Chuyển giao diện sáng tối">${icon("sun")}</button>
@@ -291,7 +291,7 @@ export async function quickSearch() {
   if (!can("cases")) return;
   modal(
     "Tìm nhanh",
-    '<input id="quickQuery" type="search" class="wide" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Từ khóa"><div id="quickResults" style="margin-top:16px"></div>',
+    '<input id="quickQuery" type="search" class="wide" placeholder="Mã ca khám, tên hồ sơ hoặc mã nghiên cứu" aria-label="Từ khóa"><div id="quickResults" style="margin-top:16px"></div>',
   );
   const query = $("#quickQuery");
   if (!query) return;

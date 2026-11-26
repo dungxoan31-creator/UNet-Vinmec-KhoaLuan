@@ -2,7 +2,7 @@
   width: min(210mm, calc(100% - 32px));
   margin: 0 auto 24px;
   color: #161616;
-  font: 14px/1.5 "Segoe UI", Arial, Tahoma, sans-serif;
+  font: 14px/1.5 "Segoe UI", Arial, sans-serif;
   overflow-wrap: anywhere;
 }
 
@@ -91,7 +91,7 @@
 }
 
 .report-pseudonym {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-mono, Consolas, monospace);
   font-size: 10px;
   letter-spacing: 0;
   white-space: nowrap;
@@ -382,7 +382,7 @@
 }
 
 .report .mono {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: var(--font-mono, Consolas, monospace);
 }
 
 @media screen and (max-width: 720px) {
@@ -478,6 +478,18 @@
     background: #fff;
   }
 
+  .printed-report-disclosure {
+    position: fixed;
+    bottom: 3mm;
+    right: 10mm;
+    left: 10mm;
+    margin: 0;
+    color: #172b3d;
+    background: #fff;
+    text-align: center;
+    font: 700 9pt sans-serif;
+  }
+
   body > *:not(#printRoot) {
     display: none !important;
   }
@@ -490,6 +502,13 @@
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
+}
+
+.document-title .vinmec-report-disclosure {
+  margin: 4px 0 6px;
+  color: #243746;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 /* The print document is assembled from the authenticated preview on demand. */
@@ -1189,7 +1208,7 @@
 
 .report-workspace-title h1 {
   margin: 0;
-  font-family: var(--font, "Segoe UI", Arial, Tahoma, sans-serif);
+  font-family: var(--font, "Segoe UI", Arial, sans-serif);
   font-size: 22px;
   line-height: 1.35;
   font-weight: 700;
@@ -1198,7 +1217,7 @@
 
 .report-workspace-title p {
   margin: 5px 0 0;
-  font-family: var(--font, "Segoe UI", Arial, Tahoma, sans-serif);
+  font-family: var(--font, "Segoe UI", Arial, sans-serif);
   font-size: 13px;
   line-height: 1.5;
   color: #64748B;
@@ -1219,7 +1238,7 @@
   min-height: 40px;
   padding: 0 16px;
   border-radius: 8px;
-  font-family: var(--font, "Segoe UI", Arial, Tahoma, sans-serif);
+  font-family: var(--font, "Segoe UI", Arial, sans-serif);
   font-size: 14px;
   font-weight: 600;
   line-height: 1.25;
@@ -1258,7 +1277,7 @@
   gap: 8px;
   padding-top: 11px;
   border-top: 1px solid #F1F5F9;
-  font-family: var(--font, "Segoe UI", Arial, Tahoma, sans-serif);
+  font-family: var(--font, "Segoe UI", Arial, sans-serif);
   font-size: 12px;
   line-height: 1.5;
   color: #64748B;

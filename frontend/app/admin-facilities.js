@@ -49,7 +49,7 @@ function renderFacilities(facilities) {
           ? rows
               .map(
                 (facility) =>
-                  `<div class="list-row"><div><strong>${esc(facility.name)}</strong><p class="muted small">Mã ${esc(facility.facility_code)}</p><p>${esc(facility.address || "Chưa cập nhật địa chỉ")}</p></div></div>`,
+                  `<div class="list-row"><div><strong>${esc(facility.name)}</strong><p class="muted small">Mã ${esc(facility.facility_code)}</p><p>${esc(facility.address || "Chưa cập nhật địa chỉ")}</p>${facility.phone ? `<p>${esc(facility.phone)}</p>` : ""}</div></div>`,
               )
               .join("")
           : empty("Không có cơ sở trong nhóm này")

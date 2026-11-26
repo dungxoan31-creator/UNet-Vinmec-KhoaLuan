@@ -56,7 +56,7 @@ export async function renderWorklist(root) {
       hasRole("ADMIN") ? "Danh sách ca khám tại cơ sở." : "Các ca khám được phân công cho bạn.",
       isDoctor ? '<a class="btn primary" href="#intake">Tiếp nhận</a>' : "",
     ) +
-    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã Visit, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái">${examStatusFilters
+    `<div class="filters"><input id="caseSearch" type="search" placeholder="Mã ca khám, tên hồ sơ hoặc mã nghiên cứu" aria-label="Tìm ca"><select id="caseStatus" aria-label="Trạng thái">${examStatusFilters
           .map(([key, nhan]) => `<option value="${key}">${nhan}</option>`)
           .join(
             "",
@@ -95,7 +95,7 @@ export async function renderWorklist(root) {
   };
   const renderTable = () =>
     `<div class="table-wrap"><table class="case-results-table"><colgroup><col class="case-visit-col"><col><col><col class="case-images-col"><col class="case-status-col"><col class="case-date-col"><col class="case-action-col"></colgroup><thead><tr>${[
-      ["visit_no", "Mã Visit"],
+      ["visit_no", "Mã ca khám"],
       ["patient", "Tên bệnh nhân"],
       ["physician", "Bác sĩ phụ trách"],
       ["images", "Ảnh siêu âm"],

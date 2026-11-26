@@ -637,9 +637,9 @@ function finishGroup(group) {
 
 export function formatAuditTime(ts) {
   if (!ts) return "—";
-  const m = String(ts).match(/^(\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}):(\d{2})$/);
+  const m = String(ts).match(/^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2}):(\d{2})$/);
   if (m) {
-    return `<span class="audit-time-val">${m[1]}<span class="audit-time-sec">:${m[2]}</span></span>`;
+    return `<span class="audit-time-val"><span class="audit-time-date">${m[1]}</span> <span class="audit-time-clock">${m[2]}<span class="audit-time-sec">:${m[3]}</span></span></span>`;
   }
   return `<span class="audit-time-val">${esc(ts)}</span>`;
 }
@@ -766,21 +766,27 @@ function renderDetailsCard(item, userMap = null) {
     <div class="audit-detail-grid">
       <div class="audit-detail-item">
         <span class="label">Người thực hiện</span>
-        <span class="val"><strong>${esc(actorName)}</strong> <small class="mono muted" style="font-size:11px;">(Tài khoản: ${esc(item.actor_id)})</small></span>
+        <div class="val audit-detail-value">
+          <strong>${esc(actorName)}</strong>
+          <small class="mono muted audit-detail-meta">Tài khoản: ${esc(item.actor_id)}</small>
+        </div>
       </div>
       <div class="audit-detail-item">
         <span class="label">Hành động</span>
-        <span class="val">${esc(label)} <small class="mono muted" style="font-size:11px;">[${esc(item.action_type)}]</small></span>
+        <div class="val audit-detail-value">
+          <span>${esc(label)}</span>
+          <small class="mono muted audit-detail-meta">${esc(item.action_type)}</small>
+        </div>
       </div>
       <div class="audit-detail-item">
         <span class="label">Đối tượng (${esc(entityLabel)})</span>
-        <span class="val">
+        <div class="val audit-detail-value">
           <strong class="audit-object-name">${esc(objectName)}</strong>
-          <div class="mono id-with-copy" style="margin-top:4px;">
+          <div class="mono id-with-copy">
             <span class="id-text" title="${esc(item.entity_id)}">${esc(item.entity_id)}</span>
             <button type="button" class="btn-copy" data-copy="${esc(item.entity_id)}" title="Sao chép mã đối tượng">Sao chép</button>
           </div>
-        </span>
+        </div>
       </div>
       <div class="audit-detail-item">
         <span class="label">Kết quả thực hiện</span>
@@ -788,7 +794,7 @@ function renderDetailsCard(item, userMap = null) {
       </div>
       ${
         detailKeys.length
-          ? `<div class="audit-detail-item full-width">
+          ? `<div class="audit-detail-item">
               <span class="label">Thông tin bổ sung</span>
               <div class="val audit-tags">
                 ${detailKeys
@@ -823,7 +829,7 @@ export async function hienThiKiemToan(target) {
       <label class="small">Từ <input name="from" type="date" aria-label="Từ ngày"></label>
       <label class="small">Đến <input name="to" type="date" aria-label="Đến ngày"></label>
       <label class="audit-group-toggle" title="Gộp các hoạt động xem ảnh liên tiếp cùng người thực hiện">
-        <input type="checkbox" name="group_events" checked>
+        <input type="checkbox" name="group_events">
         <span>Gộp lặp</span>
       </label>
       <div class="toolbar-actions">
@@ -838,7 +844,7 @@ export async function hienThiKiemToan(target) {
   let total = 0;
   let rows = [];
   let version = 0;
-  let groupEnabled = true;
+  let groupEnabled = false;
   const expandedRowIds = new Set();
   const userMap = new Map();
 
