@@ -206,10 +206,10 @@ test("groupAuditEntries does not group events beyond time threshold", () => {
   assert.equal(grouped[1].isGroup, false);
 });
 
-test("formatAuditTime formats timestamp with seconds correctly", () => {
+test("formatAuditTime separates the date from the clock and preserves seconds", () => {
   const formatted = formatAuditTime("21/11/2026 15:22:53");
-  assert.match(formatted, /21\/11\/2026 15:22/);
-  assert.match(formatted, /:53/);
+  assert.match(formatted, /class="audit-time-date">21\/11\/2026<\/span>/);
+  assert.match(formatted, /class="audit-time-clock">15:22<span class="audit-time-sec">:53<\/span>/);
 
   assert.equal(formatAuditTime(null), "—");
 });

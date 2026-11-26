@@ -1,5 +1,6 @@
 """The same bytes must not be assigned to both views of one study."""
 
+from hashlib import sha256
 import hashlib
 import json
 import sqlite3
@@ -67,28 +68,42 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(tmp
                 "X-Case-Expected-Revision": "0",
                 "Idempotency-Key": str(key),
             }
-            first = client.post(
+            unconfirmed = client.post(
                 "/api/upload",
                 headers=headers,
                 data={"study_id": "study", "laterality": "R"},
+                files={"file": ("left-scan.png", contents, "image/png")},
+            )
+            assert unconfirmed.status_code == 422, unconfirmed.text
+            stale_confirmation = client.post(
+                "/api/upload",
+                headers=headers,
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"L:{sha256(contents).hexdigest()}"},
+                files={"file": ("left-scan.png", contents, "image/png")},
+            )
+            assert stale_confirmation.status_code == 422, stale_confirmation.text
+            first = client.post(
+                "/api/upload",
+                headers=headers,
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
                 files={"file": ("left-scan.png", contents, "image/png")},
             )
             replay = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "study", "laterality": "R"},
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
                 files={"file": ("left-scan.png", contents, "image/png")},
             )
             mismatched = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "study", "laterality": "L"},
+                data={"study_id": "study", "laterality": "L", "laterality_confirmation": f"L:{sha256(contents).hexdigest()}"},
                 files={"file": ("left-scan.png", contents, "image/png")},
             )
             different_key_duplicate = client.post(
                 "/api/upload",
                 headers={**headers, "Idempotency-Key": str(uuid4())},
-                data={"study_id": "study", "laterality": "R"},
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
                 files={"file": ("left-scan.png", contents, "image/png")},
             )
 
@@ -190,7 +205,7 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
                 return client.post(
                     "/api/upload",
                     headers=headers,
-                    data={"study_id": "study", "laterality": "R"},
+                    data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
                     files={"file": ("same-left-scan.png", contents, "image/png")},
                 )
 
@@ -251,7 +266,7 @@ def test_identical_image_rejected_within_study(
             first = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "study", "laterality": "R"},
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
                 files={"file": (upload_filename, contents, "image/png")},
             )
             assert first.status_code == 200, first.text
@@ -276,7 +291,7 @@ def test_identical_image_rejected_within_study(
             second = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "study", "laterality": "L"},
+                data={"study_id": "study", "laterality": "L", "laterality_confirmation": f"L:{sha256(contents).hexdigest()}"},
                 files={"file": ("same.png", contents, "image/png")},
             )
         assert second.status_code == 409
@@ -364,7 +379,7 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(tmp_path, m
                     client.post(
                         "/api/upload",
                         headers=headers,
-                        data={"study_id": "study", "laterality": "L"},
+                        data={"study_id": "study", "laterality": "L", "laterality_confirmation": f"L:{sha256(encoded.tobytes()).hexdigest()}"},
                         files={"file": (f"left-view-{index}.png", encoded.tobytes(), "image/png")},
                     )
                 )
@@ -373,7 +388,7 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(tmp_path, m
             wrong_side = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "study", "laterality": "R"},
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(encoded.tobytes()).hexdigest()}"},
                 files={"file": ("right-view.png", encoded.tobytes(), "image/png")},
             )
         assert [response.status_code for response in responses] == [200, 200]
@@ -449,7 +464,7 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
             return client.post(
                 "/api/upload",
                 headers=headers_quyen_giu,
-                data={"study_id": "study", "laterality": side},
+                data={"study_id": "study", "laterality": side, "laterality_confirmation": f"{side}:{sha256(contents).hexdigest()}"},
                 files={"file": (f"{side}.png", contents, "image/png")},
             )
 
@@ -785,7 +800,7 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(tmp_p
                     "X-Case-Page-Instance-Id": lease["page_instance_id"],
                     "X-Case-Expected-Revision": "0",
                 },
-                data={"study_id": "study", "laterality": "R"},
+                data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(buffer.tobytes()).hexdigest()}"},
                 files={"file": ("lease-expiry.png", buffer.tobytes(), "image/png")},
             )
 

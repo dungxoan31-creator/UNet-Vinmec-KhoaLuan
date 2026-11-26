@@ -17,7 +17,7 @@ def test_inference_engine_loads_scse_checkpoint():
         architecture="unetplusplus_resnet34_scse",
         horizontal_flip_tta=True,
         threshold=0.40,
-        expected_checkpoint_sha256="67624bbb0e50e236df7b5c82736eaadab1ff1fff5547c5e813bca545c2dd2045",
+        expected_checkpoint_sha256="6cb7be5fa71c749a83f6e6bb956baf0aa7a223ad912b1153b6f328eec5cf170f",
     )
 
     assert engine.la_mo_hinh_san_sang is True

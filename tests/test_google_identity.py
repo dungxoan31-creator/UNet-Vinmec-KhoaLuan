@@ -45,8 +45,10 @@ def test_verify_google_id_token_rejects_invalid_claims(monkeypatch, invalid_clai
     [
         (0, 3600, "test-client", "https://accounts.google.com", False, True),
         (5, 3600, "test-client", "https://accounts.google.com", False, True),
-        (11, 3600, "test-client", "https://accounts.google.com", False, False),
-        (-3600, -11, "test-client", "https://accounts.google.com", False, False),
+        (11, 3600, "test-client", "https://accounts.google.com", False, True),
+        (30, 3600, "test-client", "https://accounts.google.com", False, True),
+        (31, 3600, "test-client", "https://accounts.google.com", False, False),
+        (-3600, -31, "test-client", "https://accounts.google.com", False, False),
         (0, 3600, "wrong-client", "https://accounts.google.com", False, False),
         (0, 3600, "test-client", "https://invalid.example", False, False),
         (0, 3600, "test-client", "https://accounts.google.com", True, False),

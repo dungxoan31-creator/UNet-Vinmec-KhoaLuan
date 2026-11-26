@@ -26,6 +26,7 @@ def _review_single_image(db, visit):
     db.flush()
     db.add(ReviewModel(id=str(uuid4()), image_id=image.id, doctor_user_id=visit.assignee_id,
                        doctor_action="REJECTED_ALL",
+                       clinical_notes="Đã đối chiếu ảnh tổng hợp bên trái.",
                        verified_mask_rle={"shape": [1, 1], "counts": [1], "first_val": 0}))
     db.flush()
     visit.report_status = "REVIEWED"

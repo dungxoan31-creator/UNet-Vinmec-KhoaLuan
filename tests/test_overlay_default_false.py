@@ -18,10 +18,11 @@ from backend.db.database import (
     StudyModel,
     UserModel,
 )
+from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
 
 @pytest.fixture
-def overlay_test_env(tmp_path):
+def overlay_test_env(synthetic_fixture_image):
     prefix = uuid.uuid4().hex[:8]
     test_db = SessionLocal()
 
@@ -44,10 +45,6 @@ def overlay_test_env(tmp_path):
     test_db.add(doc)
     test_db.commit()
 
-    from tests.test_vinmec_api_smoke import synthetic_fixture_image
-
-    img_path = synthetic_fixture_image()
-
     study = StudyModel(
         id=f"study-ov-{prefix}",
         study_date="2026-11-01",
@@ -62,7 +59,7 @@ def overlay_test_env(tmp_path):
         id=f"img-ov-{prefix}",
         study_id=study.id,
         filename=f"img_{prefix}.png",
-        raw_path=str(img_path),
+        raw_path=str(synthetic_fixture_image),
         laterality="R",
         source_content_sha256=f"dummy-sha-{prefix}",
     )

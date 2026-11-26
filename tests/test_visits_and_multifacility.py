@@ -266,7 +266,7 @@ def test_facility_creation_and_listing(auth_client):
         json={
             "facility_code": " fac-c ",
             "name": " Facility Gamma ",
-            "config": {"directory": {"facility_type": "CLINIC", "address": "123 Main Street"}},
+            "config": {"directory": {"facility_type": "CLINIC", "address": "123 Main Street", "phone": "024 3974 3556"}},
         },
         headers=admin_headers,
     )
@@ -275,6 +275,7 @@ def test_facility_creation_and_listing(auth_client):
     assert resp_ok.json()["name"] == "Facility Gamma"
     assert resp_ok.json()["facility_type"] == "CLINIC"
     assert resp_ok.json()["address"] == "123 Main Street"
+    assert resp_ok.json()["phone"] == "024 3974 3556"
     assert client.post(
         "/api/v1/facilities",
         json={"facility_code": " fac-C ", "name": "Duplicate"},

@@ -134,6 +134,14 @@ test("one intake window preserves drafts and clinical history through recovery, 
       await modal.getByText("Chọn ca khám", { exact: true }).waitFor();
     };
     assert.equal(await start.count(), 1);
+    const close = modal.getByRole("button", { name: "Đóng", exact: true });
+    await start.click();
+    await action("add-patient").click();
+    await input("display_name").fill(profile.display_name);
+    await close.click();
+    await modal.waitFor({ state: "hidden", timeout: 3000 });
+    assert.equal(await start.evaluate(node => node === document.activeElement), true);
+
     await start.click();
     assert.equal(await page.locator("dialog[open]").count(), 1);
     assert.equal(await modal.locator(".intake-choice").count(), 2);
@@ -178,6 +186,18 @@ test("one intake window preserves drafts and clinical history through recovery, 
     assert.equal(registrationRequests, 1);
     assert.equal(await modal.isVisible(), true);
     await page.unroute("**/api/patient-directory?start_exam=true&*");
+    const recoveryRoute = "**/api/cases/intake-recovery";
+    let releaseRecovery;
+    const heldRecovery = new Promise(resolve => { releaseRecovery = resolve; });
+    await page.route(recoveryRoute, async route => {
+      await heldRecovery;
+      await route.continue();
+    });
+    await action("recover-intake").click();
+    await close.click({ timeout: 3000 });
+    await modal.waitFor({ state: "hidden", timeout: 3000 });
+    releaseRecovery();
+    await page.unroute(recoveryRoute);
     await page.reload();
     await start.click();
     await action("open-saved-intake").click();

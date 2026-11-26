@@ -24,18 +24,14 @@ from backend.db.database import (
 pytestmark = pytest.mark.usefixtures("doctor_access")
 
 
-def synthetic_fixture_image():
-    from scripts.generate_synthetic_e2e_fixtures import THU_MUC_FIXTURES, sinh_fixtures
+@pytest.fixture
+def synthetic_fixture_image(tmp_path):
+    from scripts.generate_synthetic_e2e_fixtures import sinh_fixtures
 
-    anh = THU_MUC_FIXTURES / "synthetic_left.png"
-    if not anh.is_file():
-        sinh_fixtures()
-    if not anh.is_file():
-        raise FileNotFoundError(f"Synthetic E2E fixture was not generated: {anh}")
-    return anh
+    return sinh_fixtures(tmp_path / "fixtures") / "synthetic_left.png"
 
 
-def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_case_lease):
+def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_case_lease, synthetic_fixture_image):
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.app.routers import inference
@@ -43,7 +39,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
 
     bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
-    duong_dan_anh = synthetic_fixture_image()
+    duong_dan_anh = synthetic_fixture_image
     assert duong_dan_anh.is_file()
     assert model_registry.lay_bo_chuyen_doi_chinh().is_loaded
 
@@ -180,7 +176,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
         db_engine.dispose()
 
 
-def test_upload_with_unknown_study_does_not_leave_file(tmp_path, monkeypatch):
+def test_upload_with_unknown_study_does_not_leave_file(tmp_path, monkeypatch, synthetic_fixture_image):
     from backend.app.main import app
     from backend.app.routers import inference
 
@@ -198,7 +194,7 @@ def test_upload_with_unknown_study_does_not_leave_file(tmp_path, monkeypatch):
 
     app.dependency_overrides[lay_db] = temporary_db
     try:
-        duong_dan_anh = synthetic_fixture_image()
+        duong_dan_anh = synthetic_fixture_image
         with TestClient(app) as client, duong_dan_anh.open("rb") as anh:
             phan_hoi = client.post(
                 "/api/upload",

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -127,6 +128,10 @@ def test_exam_status_lifecycle(exam_api):
     with session.begin() as db:
         db.get(ImageModel, "exam-image").quality_status = "ACCEPTED"
 
+    assert "bổ sung nhận định lâm sàng" in change("complete", 1).json()["detail"]
+    with session.begin() as db:
+        db.get(ReviewModel, "exam-review").clinical_notes = "Đã rà soát ảnh buồng trứng trái."
+
     res = change("complete", 1)
     print("RES_COMPLETE:", res.status_code, res.text)
     assert res.json()["exam_status"] == "COMPLETED"
@@ -213,6 +218,35 @@ def test_exam_filter_sort_and_statistics(exam_api):
     assert (finished["total_cases"], finished["completed_cases"]) == (2, 2)
 
 
+def test_intake_requires_confirmation_bound_to_uploaded_bytes(exam_api):
+    import hashlib
+    import json
+
+    import cv2
+    import numpy as np
+
+    client, session, _ = exam_api
+    pixels = np.arange(192 * 192, dtype=np.uint8).reshape((192, 192))
+    left = cv2.imencode(".png", pixels)[1].tobytes()
+    right = cv2.imencode(".png", np.rot90(pixels))[1].tobytes()
+    data = {"case": json.dumps({"study_date": "2026-11-22", "active_ovary_side": "BOTH"}),
+            "lateralities": ["L", "R"]}
+    files = [("files", ("left.png", right, "image/png")), ("files", ("right.png", left, "image/png"))]
+    headers = {"Idempotency-Key": str(uuid4())}
+    assert client.post("/api/intake/cases", data=data, files=files, headers=headers).status_code == 422
+    data["laterality_confirmations"] = [
+        f"L:{hashlib.sha256(left).hexdigest()}", f"R:{hashlib.sha256(right).hexdigest()}"
+    ]
+    assert client.post("/api/intake/cases", data=data, files=files, headers=headers).status_code == 422
+    with session() as db:
+        assert db.query(ImageModel).count() == 0
+    data["laterality_confirmations"] = [
+        f"L:{hashlib.sha256(right).hexdigest()}", f"R:{hashlib.sha256(left).hexdigest()}"
+    ]
+    saved = client.post("/api/intake/cases", data=data, files=files, headers=headers)
+    assert saved.status_code == 200, saved.text
+
+
 def test_persisted_images_control_status_and_rollback(exam_api):
     import json
 
@@ -227,14 +261,15 @@ def test_persisted_images_control_status_and_rollback(exam_api):
     data = {"case": json.dumps({"study_date": "2026-11-22", "active_ovary_side": "LEFT",
                                "contralateral_status": "NOT_VISUALIZED"}),
             "study_id": study_id, "expected_revision": 0, "lateralities": "L"}
-    invalid = client.post("/api/intake/cases", data=data,
+    bad_image = b"invalid image"
+    invalid = client.post("/api/intake/cases", data={**data, "laterality_confirmations": f"L:{sha256(bad_image).hexdigest()}"},
                           headers={"Idempotency-Key": str(uuid4())},
-                          files=[("files", ("bad.png", b"invalid image", "image/png"))])
+                          files=[("files", ("bad.png", bad_image, "image/png"))])
     assert invalid.status_code == 400, invalid.text
     assert client.get(url).json()["exam_status"] == "WAITING"
     pixels = np.arange(192 * 192, dtype=np.uint8).reshape((192, 192))
     image = cv2.imencode(".png", pixels)[1].tobytes()
-    saved = client.post("/api/intake/cases", data=data,
+    saved = client.post("/api/intake/cases", data={**data, "laterality_confirmations": f"L:{sha256(image).hexdigest()}"},
                         headers={"Idempotency-Key": str(uuid4())},
                         files=[("files", ("valid.png", image, "image/png"))])
     assert saved.status_code == 200, saved.text
@@ -328,12 +363,15 @@ def test_s1_first_persisted_image_starts_exam_and_open_preserves_status(exam_api
         "study_id": study_id,
         "expected_revision": str(revision),
     }
-    failed = client.post("/api/intake/cases", data=data, headers={"Idempotency-Key": str(uuid4())},
-                         files=[("files", ("bad.png", b"invalid image" * 20, "image/png"))])
+    bad_image = b"invalid image" * 20
+    failed = client.post("/api/intake/cases", data={**data, "laterality_confirmations": f"L:{sha256(bad_image).hexdigest()}"},
+                         headers={"Idempotency-Key": str(uuid4())},
+                         files=[("files", ("bad.png", bad_image, "image/png"))])
     assert failed.status_code == 400, failed.text
     assert client.get(url).json()["exam_status"] == "WAITING"  # never before persistence
 
-    saved = client.post("/api/intake/cases", data=data, headers={"Idempotency-Key": str(uuid4())},
+    saved = client.post("/api/intake/cases", data={**data, "laterality_confirmations": f"L:{sha256(good).hexdigest()}"},
+                        headers={"Idempotency-Key": str(uuid4())},
                         files=[("files", ("left.png", good, "image/png"))])
     assert saved.status_code == 200, saved.text
     assert saved.json()["exam_status"] == "IN_PROGRESS"

@@ -419,6 +419,14 @@ def test_hitl_study_guard_prevents_invalidating_existing_events(tmp_path, monkey
     engine = _co_so_du_lieu_moi(tmp_path)
     database = _khoi_tao_engine(engine, tmp_path, monkeypatch, ten_tep_co_so_du_lieu="reference-integrity.sqlite3")
     try:
+        with database.SessionLocal() as db:
+            db.add(database.UserModel(
+                id="doctor-1", email="guard-doctor@example.test", full_name="Synthetic Doctor",
+                facility_id="fac-1", is_active=True,
+            ))
+            db.flush()
+            db.add(database.UserRoleGrantModel(user_id="doctor-1", role="DOCTOR"))
+            db.commit()
         database.init_db()
         _add_other_study_image(engine)
         with engine.begin() as connection:

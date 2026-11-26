@@ -883,7 +883,7 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             expect(page.locator("th[aria-sort=ascending]")).to_have_count(1)
             expect(page.locator("#caseResults th")).to_have_text(
                 [
-                    "Mã Visit ↑",
+                    "Mã ca khám ↑",
                     "Tên bệnh nhân",
                     "Bác sĩ phụ trách",
                     "Ảnh siêu âm",
@@ -952,7 +952,7 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             page.screenshot(path=str(tmp_path / "worklist-390.png"), full_page=True)
             for side in ("L", "R"):
                 assert api_calls[f"/api/images/wl-{env['prefix']}-{side}/source.png"] == 1
-            expect(page.locator("#caseStatus option")).to_have_text(["Tất cả", "Đang chờ khám", "Đã khám"])
+            expect(page.locator("#caseStatus option")).to_have_text(["Tất cả", "Chưa khám xong", "Khám xong"])
             with page.expect_response(lambda response: response.url.endswith("/api/workspace/cases/search")):
                 page.locator("#caseStatus").select_option("OPEN")
             expect(page.locator(".worklist-grid-card")).to_have_count(10)

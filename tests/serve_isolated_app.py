@@ -3,6 +3,7 @@ import logging
 import os
 import sqlite3
 import sys
+from tempfile import gettempdir
 from contextlib import closing
 from pathlib import Path
 
@@ -11,11 +12,27 @@ from sqlalchemy.orm import sessionmaker
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-RUNTIME = Path(os.environ.get("APP_DATA_DIR", ROOT / "artifacts" / "review-e2e-runtime")).resolve()
-RUNTIME.mkdir(parents=True, exist_ok=True)
+RUNTIME = Path(os.environ["APP_DATA_DIR"]).resolve(strict=True)
+DB = Path(os.environ.get("APP_DB_PATH", RUNTIME / "technical_test.sqlite3")).resolve()
+if (
+    RUNTIME.parent != Path(gettempdir()).resolve()
+    or not RUNTIME.is_dir()
+    or RUNTIME.is_relative_to(ROOT)
+    or not RUNTIME.name.startswith(("ova-safety-e2e-", "clinical-workstation-e2e-"))
+    or DB.parent != RUNTIME
+    or DB.suffix not in {".db", ".sqlite3"}
+    or os.environ.get("DATABASE_URL")
+):
+    raise RuntimeError("Browser E2E requires a disposable SQLite runtime in the system temp directory")
+
+if not DB.exists():
+    with closing(sqlite3.connect(":memory:")) as seed, closing(sqlite3.connect(DB)) as target:
+        seed.executescript((ROOT / "backend/db/schema_tieng_viet.sql").read_text(encoding="utf-8"))
+        seed.backup(target)
 
 os.environ["APP_DATA_DIR"] = str(RUNTIME)
-os.environ["APP_DB_PATH"] = os.environ.get("APP_DB_PATH", str(RUNTIME / "technical_test.sqlite3"))
+os.environ["APP_DB_PATH"] = str(DB)
+os.environ["APP_BACKUP_DIR"] = str(RUNTIME / "backups")
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long-2026")
 os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "test-only-patient-id-hmac-key-2026-10-21")
 os.environ.setdefault("APP_DOCTOR_FACILITY_ID", "fac-vinmec-times-city")

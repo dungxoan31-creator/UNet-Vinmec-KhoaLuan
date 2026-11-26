@@ -32,8 +32,6 @@ def _create_pre_pruning_sqlite(db_path) -> None:
         conn.execute("PRAGMA foreign_keys = OFF")
         indexes = []
         for table in ANH_XA_BANG_VIET_HOA:
-            if table == "auth_rate_limits":
-                continue
             temporary = f"{table}__legacy_fixture"
             ddl, table_indexes = _ddl_orm(table, temporary)
             ddl = re.sub(rf"(?i)(CREATE TABLE\s+){re.escape(temporary)}\b", rf"\g<1>{table}", ddl, count=1)

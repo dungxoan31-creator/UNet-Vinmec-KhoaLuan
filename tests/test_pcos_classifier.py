@@ -37,6 +37,15 @@ def test_pcos_classifier_requires_an_explicit_candidate_checkpoint():
     assert result["research_use_only"] is True
 
 
+def test_serving_singleton_names_verified_checkpoint_for_auto_routing():
+    # Regression: an unconfigured singleton silently disabled follicle auto-routing.
+    from backend.services.pcos_classifier import pcos_classifier
+
+    assert pcos_classifier.checkpoint_path is not None
+    assert pcos_classifier.checkpoint_path.name == "pcos_resnet34_best.pth"
+    assert pcos_classifier.checkpoint_path.parent.name == "pcos_classifier_verified_20261118"
+
+
 def test_withhold_pcos_suggestion_withholds_predicted_pcos_and_normal():
     predicted_pcos = {
         "status": "PREDICTED",

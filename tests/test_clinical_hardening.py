@@ -2,6 +2,7 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
+from hashlib import sha256
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,12 +21,13 @@ NOW = "2026-11-24 01:00:00"
 @pytest.fixture
 def database(tmp_path):
     path = tmp_path / "clinical.db"
-    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    source = tmp_path / "seed.db"
+    engine = create_engine(f"sqlite:///{source.as_posix()}")
     Base.metadata.create_all(bind=engine)
     engine.dispose()
-    with closing(sqlite3.connect(path, isolation_level=None)) as conn:
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.executescript("""
+    with closing(sqlite3.connect(source, isolation_level=None)) as seed:
+        seed.execute("PRAGMA foreign_keys = ON")
+        seed.executescript("""
             INSERT INTO co_so_y_te(co_so_y_te_id,ma_co_so_viet_tat,ten,kich_hoat)
               VALUES ('A','A','Facility A',1),('B','B','Facility B',1);
             INSERT INTO nguoi_dung(nguoi_dung_id,email,email_da_xac_thuc,ho_va_ten,co_so_y_te_id,kich_hoat,phien_ban_token)
@@ -44,12 +46,15 @@ def database(tmp_path):
                      ('draft','A',NULL,NULL,'2024-02-29',NULL,'WAITING','PENDING','UNKNOWN','UNKNOWN',0);
             INSERT INTO hinh_anh(hinh_anh_id,ca_kham_id,ten_tep,duong_dan_goc,ben_ton_thuong,chieu_rong,chieu_cao,trang_thai_chat_luong)
               VALUES ('iA','vA','a.png','synthetic/a.png','L',100,100,'ACCEPTED');
-            INSERT INTO danh_gia(danh_gia_id,hinh_anh_id,bac_si_id,hanh_dong_bac_si,mat_na_rle_xac_nhan,tao_luc)
-              VALUES ('rA','iA','d1','MODIFIED','{}','2026-11-24 01:00:00');
+            INSERT INTO danh_gia(danh_gia_id,hinh_anh_id,bac_si_id,hanh_dong_bac_si,mat_na_rle_xac_nhan,tao_luc,ghi_chu_lam_sang)
+              VALUES ('rA','iA','d1','MODIFIED','{}','2026-11-24 01:00:00','Synthetic review of the left image.');
             INSERT INTO phien_tuong_tac(phien_tuong_tac_id,ca_kham_id,nguoi_thao_tac_id,vai_tro_nguoi_tham_gia,nguon_goc_du_lieu,trang_thai)
               VALUES ('sA','vA','d1','clinician','technical_fixture','ACTIVE');
         """)
-        yield conn, path
+        with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+            seed.backup(conn)
+            conn.execute("PRAGMA foreign_keys = ON")
+            yield conn, path
 
 
 @pytest.mark.parametrize("statement", [
@@ -140,6 +145,44 @@ def test_installed_guard_rejects_cross_facility_reassignment(database):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("UPDATE ca_kham SET bac_si_phu_trach_id='d2' WHERE ca_kham_id='vA'")
     assert conn.execute("SELECT bac_si_phu_trach_id FROM ca_kham WHERE ca_kham_id='vA'").fetchone() == ("d1",)
+
+
+def test_additive_guards_up_down_up_preserves_every_table(database):
+    from backend.db.schema_normalization import TRIGGER_TIENG_VIET, _ten_triggers_bo_sung
+
+    conn, _ = database
+    supplemental = _ten_triggers_bo_sung()
+    for sql in TRIGGER_TIENG_VIET:
+        if sql.split()[2] not in supplemental:
+            conn.execute(sql)
+
+    def snapshot():
+        tables = {}
+        for (table,) in conn.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+            rows = sorted(map(repr, conn.execute(f'SELECT * FROM "{table}"').fetchall()))
+            tables[table] = (len(rows), sha256(json.dumps(rows).encode()).hexdigest())
+        triggers = dict(conn.execute("SELECT name, sql FROM sqlite_schema WHERE type='trigger'"))
+        return tables, triggers
+
+    baseline = snapshot()
+    conn.set_authorizer(
+        lambda action, *_: sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_DROP_TABLE else sqlite3.SQLITE_OK
+    )
+    assert migration.apply(conn)
+    first_up = snapshot()
+    assert first_up[0] == baseline[0]
+    assert first_up[1].keys() - baseline[1].keys() == supplemental
+
+    for trigger in sorted(supplemental):
+        conn.execute(f'DROP TRIGGER "{trigger}"')
+    assert snapshot() == baseline
+
+    assert migration.apply(conn)
+    assert not migration.apply(conn)
+    assert snapshot() == first_up
+    assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
 
 
 def test_research_export_preserves_patient_group_and_pinned_review(database, tmp_path):

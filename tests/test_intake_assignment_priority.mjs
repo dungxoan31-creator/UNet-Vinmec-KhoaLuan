@@ -66,7 +66,7 @@ with SessionLocal() as db:
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-name").length === 4);
     assert.deepEqual(await names.allTextContents(), [1, 0, 23, 22].map(label));
     assert.deepEqual(await page.locator(".intake-status-pill").allTextContents(),
-      ["Chờ khám", "Chờ khám", "Đã khám", "Đã khám"]);
+      ["Chờ khám", "Chờ khám", "Khám xong", "Khám xong"]);
     assert.equal(await page.getByText("Chờ trên 24 giờ").count(), 2);
     assert.equal(await page.locator("[data-select]").count(), 0);
     assert.equal(await page.getByRole("button", { name: "Chỉ xem" }).count(), 3);

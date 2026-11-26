@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -26,7 +27,11 @@ async function openIntake(t, { warnRight, dicomSides = {} }) {
     if (url.pathname === "/api/intake/extract-metadata") {
       const name = /filename="([^"]+)"/.exec(route.request().postDataBuffer().toString("latin1"))?.[1];
       const value = dicomSides[name];
-      return json({ metadata: value ? { laterality: { value, source: "dicom" } } : {} });
+      const preview = url.searchParams.has("include_preview")
+        ? /\r\n\r\n([^]*?)\r\n--/.exec(route.request().postDataBuffer().toString("latin1"))?.[1]
+        : null;
+      return json({ metadata: value ? { laterality: { value, source: "dicom" } } : {},
+        ...(preview ? { preview_png: Buffer.from(preview, "latin1").toString("base64") } : {}) });
     }
     if (url.pathname.endsWith("/lease")) return json({ granted: true, lease_token: "synthetic-lease-token-000000000000", expected_review_revision: 2 });
     if (url.pathname === "/api/intake/cases") {
@@ -81,9 +86,20 @@ async function chooseBothSides(page, pixels) {
   }
 }
 
-test("AI starts by itself after intake commits both confirmed sides", async t => {
+test("matched filenames require an explicit bilateral confirmation before intake and AI", async t => {
   const { page, calls, errors, pixels } = await openIntake(t, { warnRight: false });
   await chooseBothSides(page, pixels);
+  await page.locator("#startSegmentationBtn:enabled").waitFor();
+  assert.deepEqual(await page.locator("[data-confirm-file]").evaluateAll(inputs => inputs.map(input => input.checked)), [false, false]);
+  assert.equal(calls.reservations, 0);
+  assert.deepEqual(calls.pipeline, []);
+  const submitted = page.waitForRequest(request => new URL(request.url()).pathname === "/api/intake/cases");
+  await page.locator("#startSegmentationBtn").click();
+  const payload = (await submitted).postDataBuffer().toString("latin1");
+  for (const [index, side] of ["L", "R"].entries()) {
+    const digest = createHash("sha256").update(Buffer.from(pixels[index], "base64")).digest("hex");
+    assert.ok(payload.includes(`name="laterality_confirmations"\r\n\r\n${side}:${digest}\r\n`));
+  }
   await page.waitForURL("**/#viewer/s1");
   assert.equal(calls.reservations, 1);
   assert.deepEqual(calls.pipeline, [["quality", "left-image"], ["quality", "right-image"], ["predict", "left-image"], ["predict", "right-image"]]);
@@ -122,6 +138,7 @@ test("recovery accepts a single-frame DICOM selection and keeps metadata lateral
   });
   const fileCard = page.locator("#files-L");
   await fileCard.getByText("DICOM gợi ý bên R, khác bên L.", { exact: false }).waitFor();
+  await fileCard.getByRole("img").waitFor();
   assert.equal(await fileCard.getByText("DICOM: máy chủ hiện chỉ nhận ảnh siêu âm một khung.", { exact: false }).count(), 1);
   assert.equal(await fileCard.locator("[data-confirm-file]").isChecked(), false);
   assert.equal(calls.reservations, 0);
@@ -131,6 +148,7 @@ test("recovery accepts a single-frame DICOM selection and keeps metadata lateral
 test("a quality warning on one side holds back only that image and keeps the override flow", async t => {
   const { page, calls, errors, pixels } = await openIntake(t, { warnRight: true });
   await chooseBothSides(page, pixels);
+  await page.locator("#startSegmentationBtn").click();
   await page.locator("[data-action=iqa-override]").waitFor();
   assert.deepEqual(calls.pipeline, [["quality", "left-image"], ["quality", "right-image"], ["predict", "left-image"]]);
   await page.waitForTimeout(300);

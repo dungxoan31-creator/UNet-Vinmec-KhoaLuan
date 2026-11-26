@@ -171,24 +171,29 @@ def test_up_drops_redundant_facts_and_keeps_every_row(tmp_path):
 
 
 def test_rollback_restores_schema_and_every_value(tmp_path):
-    conn = _legacy_db(tmp_path / "legacy.db")
-    schema_before = _schema(conn)
-    tables = [t for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'") if t != "audit_logs"]
-    data_before = {t: _rows(conn, t) for t in tables}
-
-    with sqlite3.connect(tmp_path / "original.db") as backup:
+    with closing(_legacy_db(tmp_path / "legacy.db")) as conn, closing(sqlite3.connect(tmp_path / "original.db")) as backup:
+        schema_sql = "SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name"
+        table_sql = """SELECT name FROM sqlite_schema
+            WHERE type='table' AND name <> 'audit_logs' AND name NOT LIKE 'sqlite_%'"""
+        schema_before = conn.execute(schema_sql).fetchall()
+        data_before = {table: _rows(conn, table) for (table,) in conn.execute(table_sql)}
         conn.backup(backup)
-        migration.ap_dung_chuan_hoa(conn)
+        assert migration.ap_dung_chuan_hoa(conn)
+        schema_up = conn.execute(schema_sql).fetchall()
+        data_up = {table: _rows(conn, table) for (table,) in conn.execute(table_sql)}
         migration.ha_cap_chuan_hoa(conn, backup)
-        assert _schema(conn) == schema_before
-        for table in tables:
-            assert _rows(conn, table) == data_before[table], table
+        assert conn.execute(schema_sql).fetchall() == schema_before
+        assert {table: _rows(conn, table) for (table,) in conn.execute(table_sql)} == data_before
         assert conn.execute("SELECT action_type FROM audit_logs ORDER BY id").fetchall() == [
             ("SCHEMA_MIGRATION_UP",), ("SCHEMA_MIGRATION_DOWN",),
         ]
         with pytest.raises(migration.LoiChuanHoa):
             migration.ha_cap_chuan_hoa(conn, backup)
         assert migration.ap_dung_chuan_hoa(conn)
+        assert conn.execute(schema_sql).fetchall() == schema_up
+        assert {table: _rows(conn, table) for (table,) in conn.execute(table_sql)} == data_up
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
 @pytest.mark.parametrize(

@@ -149,6 +149,21 @@ test("protected image timeout aborts the fetch and surfaces a retryable 408", as
   }
 });
 
+test("protectedImage shows the server reason for a missing source file", async () => {
+  const oldFetch = globalThis.fetch;
+  const path = "/api/images/missing/source.png";
+  const detail = "Không tìm thấy tệp ảnh gốc trên máy chủ. Vui lòng liên hệ quản trị viên để khôi phục tệp.";
+  try {
+    globalThis.fetch = async () => Response.json({ detail }, { status: 404 });
+    await assert.rejects(protectedImage(path), { status: 404, message: detail });
+
+    globalThis.fetch = async () => new Response("<html>Bad Gateway</html>", { status: 502 });
+    await assert.rejects(protectedImage(path), { status: 502, message: "Không tải được ảnh." });
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
 test("protectedImage dispatches ova:expired event on 401 response", async () => {
   const oldFetch = globalThis.fetch;
   const oldWindow = globalThis.window;
@@ -175,6 +190,8 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
   const oldXhr = globalThis.XMLHttpRequest;
   const oldDocument = globalThis.document;
   let xhr;
+  let onSend;
+  const sent = () => new Promise(resolve => { onSend = resolve; });
   class FakeXhr {
     constructor() {
       this.upload = {};
@@ -183,13 +200,14 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
     }
     open(method, duongDan) { this.method = method; this.path = duongDan; }
     setRequestHeader(name, value) { this.headers[name] = value; }
-    send(form) { this.form = form; }
+    send(form) { this.form = form; onSend?.(); }
     abort() { this.aborted = true; this.onabort?.(); }
   }
   globalThis.XMLHttpRequest = FakeXhr;
   globalThis.document = { cookie: "ova_csrf_token=upload-csrf-token" };
   try {
     const controller = new AbortController();
+    const uploadSent = sent();
     const resultPromise = taiLenTep(
       new Blob(["synthetic-ultrasound-bytes"], { type: "image/png" }),
       "synthetic-study",
@@ -199,6 +217,7 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
       { "X-Case-Lease-Token": "synthetic-lease" },
       "b8ee983e-ccea-4f8c-9065-42b1183f37b6",
     );
+    await uploadSent;
     assert.equal(xhr.method, "POST");
     assert.equal(xhr.path, "/api/upload");
     assert.equal(xhr.timeout, 600_000);
@@ -206,11 +225,13 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
     assert.equal(xhr.headers["X-CSRF-Token"], "upload-csrf-token");
     assert.equal(xhr.headers["Idempotency-Key"], "b8ee983e-ccea-4f8c-9065-42b1183f37b6");
     assert.equal(xhr.headers["X-Case-Lease-Token"], "synthetic-lease");
+    assert.match(xhr.form.get("laterality_confirmation"), /^L:[a-f0-9]{64}$/);
     xhr.status = 200;
     xhr.responseText = '{"image_id":"synthetic-image"}';
     xhr.onload();
     assert.deepEqual(await resultPromise, { image_id: "synthetic-image" });
 
+    const timeoutSent = sent();
     const timeoutPromise = taiLenTep(
       new Blob(["synthetic-ultrasound-bytes"], { type: "image/png" }),
       "synthetic-study",
@@ -220,6 +241,7 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
       {},
       "b8ee983e-ccea-4f8c-9065-42b1183f37b6",
     );
+    await timeoutSent;
     xhr.ontimeout();
     await assert.rejects(
       timeoutPromise,

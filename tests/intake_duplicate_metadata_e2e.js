@@ -5,6 +5,7 @@ const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
+const { openBusinessSession } = require('./helpers/business_session.cjs');
 
 function crc32(bytes) {
   let crc = 0xffffffff;
@@ -88,7 +89,11 @@ async function main() {
   try {
     const page = await server.browser.newPage();
     page.on('pageerror', error => errors.push(error.message));
-    await signInWithGoogle(page, server.base, 'doctor');
+    if (process.env.E2E_BUSINESS_SESSION === '1') {
+      await openBusinessSession(page, server, 'doctor');
+    } else {
+      await signInWithGoogle(page, server.base, 'doctor');
+    }
     await page.evaluate(() => { location.hash = '#intake'; });
     const selectFirst = page.locator('[data-select="0"]');
     if (await selectFirst.count() > 0) {
@@ -171,23 +176,24 @@ async function main() {
       'a successfully decoded image must clear the previously recorded unavailable-side status');
     assert.equal(await page.locator('[data-unavailable-status=R]').inputValue(), '');
 
-    while (await page.locator('#files-L [data-remove-file]').count())
-      await page.locator('#files-L [data-remove-file]').first().click();
+    while (await page.locator('[data-remove-file]').count())
+      await page.locator('[data-remove-file]').first().click();
     const batch = Array.from({ length: 6 }, (_, index) =>
       addPngTextChunk(leftSource, targetSize, `metadata-batch-${index}`));
+    const caseImageLimit = 2;
     const initialMetadataRequestCount = metadataRequestCount;
     delayMetadataResponses = true;
     maxMetadataRequests = activeMetadataRequests;
     const metadataBatchStarted = Date.now();
     await chonDanhSachTep(page, 'L', batch, 'batch.png', 1700000000010);
     const metadataBatchDeadline = Date.now() + 10000;
-    while ((metadataRequestCount < initialMetadataRequestCount + batch.length || activeMetadataRequests > 0) &&
+    while ((metadataRequestCount < initialMetadataRequestCount + caseImageLimit || activeMetadataRequests > 0) &&
       Date.now() < metadataBatchDeadline)
       await new Promise(resolve => setTimeout(resolve, 20));
     const metadataBatchDurationMs = Date.now() - metadataBatchStarted;
     delayMetadataResponses = false;
-    assert.equal(await page.locator('#files-L .intake-file-item').count(), batch.length);
-    assert.equal(metadataRequestCount - initialMetadataRequestCount, batch.length,
+    assert.equal(await page.locator('#files-L .intake-file-item').count(), caseImageLimit);
+    assert.equal(metadataRequestCount - initialMetadataRequestCount, caseImageLimit,
       'every accepted image must finish its metadata request');
     assert.equal(activeMetadataRequests, 0);
     assert.equal(maxMetadataRequests, 2,
@@ -197,7 +203,7 @@ async function main() {
       sameName: true, sameSizeBytes: payloads[0].length, sameLastModified: 1700000000000,
       selectedImages: 2, renamedDuplicateRejected: true, crossSideDropDuplicateRejected: true,
       concurrentDuplicateCounts: concurrentCounts, duplicateDropPreservedUnavailableSide: true,
-      lateralityRestoredByValidImage: true, bulkMetadataRequests: batch.length,
+      lateralityRestoredByValidImage: true, bulkMetadataRequests: caseImageLimit,
       metadataConcurrency: maxMetadataRequests, metadataBatchDurationMs, pageErrors: errors.length }));
   } finally {
     await server.close();

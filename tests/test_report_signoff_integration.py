@@ -228,6 +228,7 @@ def test_new_preliminary_signoffs_are_rejected_without_writes(
     client: TestClient, clinical_setup: dict, db_session: Session
 ):
     study_id = clinical_setup["study_id"]
+    _record_completed_review(db_session, study_id)
     db_session.get(StudyModel, study_id).status = "REVIEWED"
     db_session.commit()
     headers = {"Authorization": f"Bearer {clinical_setup['token_assigned']}"}
@@ -291,12 +292,22 @@ def test_report_can_use_a_valid_legacy_signoff(client: TestClient, clinical_setu
     detail = client.get(f"/api/cases/{study_id}", headers=auth)
     assert detail.json()["report_signoff"]["status"] == status
     if status == "SIGNED_PRELIM":
+        rejected = client.post(
+            f"/api/cases/{study_id}/sign-off", headers=auth,
+            json={"final_status": "SIGNED_PRELIM", "conclusion": conclusion, "expected_revision": 0},
+        )
+        assert rejected.status_code == 422
+        current = client.get(f"/api/cases/{study_id}", headers=auth).json()
+        assert current["report_signoff"] == detail.json()["report_signoff"]
+        assert current["review_revision"] == 0
         approval = client.post(
             f"/api/cases/{study_id}/sign-off", headers=auth,
             json={"final_status": "APPROVED", "conclusion": conclusion, "expected_revision": 0},
         )
         assert approval.status_code == 200, approval.text
         assert approval.json()["status"] == "APPROVED"
+        assert approval.json()["review_revision"] == 1
+        assert len(approval.json()["signoff_digest"]) == 64
 
 
 def test_pdf_uses_report_metadata_from_case_facility(

@@ -5,10 +5,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser, dropFirstCommittedIntakeResponse } = require('./helpers/isolated_browser.cjs');
+const { openBusinessSession } = require('./helpers/business_session.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 const json = (route, data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
 const out = path.resolve(process.env.CLINICAL_SAFETY_EVIDENCE_DIR || path.join(__dirname, '../artifacts/qa-clinical-fixed'));
+const businessSessionOnly = process.env.E2E_BUSINESS_SESSION === '1';
 fs.mkdirSync(out, { recursive: true });
 function seedSignedPrelimQueue(server, count, fixturePath, maCoSo = '', studyCodePrefix = 'SYNTHETIC-SIGNED') {
   const root = path.resolve(__dirname, '..');
@@ -29,6 +31,12 @@ function seedSignedPrelimQueue(server, count, fixturePath, maCoSo = '', studyCod
   return JSON.parse(stdout);
 }
 async function login(page, server, checks = null, credentials = {}) {
+  if (businessSessionOnly) {
+    await openBusinessSession(page, server, credentials.username || 'doctor');
+    await page.locator('#environmentUnknownBanner').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#syntheticDemoBanner').isHidden(), true);
+    return;
+  }
   await installGoogleIdentityStub(page, server.base, credentials.username || 'doctor');
   await page.goto(server.base + '/#login');
   if (checks) {
@@ -62,12 +70,14 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => { window.__printCalls = 0; window.print = () => { window.__printCalls++; }; });
     await login(page, server, checks);
-    const browserCredentialExposure = await page.evaluate(() => ({
-      sessionToken: sessionStorage.getItem('ova.token'),
-      visibleAccessCookie: document.cookie.split(';').some(cookie => cookie.trim().startsWith('ova_access_token=')),
-    }));
-    assert.deepEqual(browserCredentialExposure, { sessionToken: null, visibleAccessCookie: false });
-    checks.push('SEC-001 browser session uses an HttpOnly cookie; access token is not exposed to JavaScript');
+    if (!businessSessionOnly) {
+      const browserCredentialExposure = await page.evaluate(() => ({
+        sessionToken: sessionStorage.getItem('ova.token'),
+        visibleAccessCookie: document.cookie.split(';').some(cookie => cookie.trim().startsWith('ova_access_token=')),
+      }));
+      assert.deepEqual(browserCredentialExposure, { sessionToken: null, visibleAccessCookie: false });
+      checks.push('SEC-001 browser session uses an HttpOnly cookie; access token is not exposed to JavaScript');
+    }
     const intakeToken = await apiBearerToken(page, server);
     for (const [index, name] of ['Synthetic Patient 1', 'Synthetic Patient 2', 'Synthetic Patient 3', 'Synthetic Patient 4'].entries()) {
       // Directory records require full synthetic demographics (business rule since the two-role intake).
@@ -202,6 +212,10 @@ async function main() {
     const dicomMetadataResponse = await dicomMetadataResponsePromise;
     assert.equal(dicomMetadataResponse.status(), 200, await dicomMetadataResponse.text());
     const dicomMetadataBody = await dicomMetadataResponse.json();
+    assert.equal(Buffer.from(dicomMetadataBody.preview_png, 'base64').subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const dicomPreview = page.locator('#files-L .intake-file-item').filter({ hasText: 'synthetic_ovary.dcm' });
+    await dicomPreview.getByRole('img').waitFor();
+    assert.equal(await dicomPreview.locator('[data-confirm-file]').isChecked(), false);
     assert.equal(dicomMetadataBody.metadata.pid.value, '', 'DICOM patient identifiers stay out of intake responses');
     assert.equal(dicomMetadataBody.metadata.pid.source, 'default');
     assert.equal(dicomMetadataBody.metadata.study_date.value, '2026-10-25T14:30');
@@ -316,7 +330,7 @@ async function main() {
     await page.locator('[data-file=L]').setInputFiles(tep('scan-left.png'));
     await page.locator('#stage-L').getByText('Ảnh sẵn sàng').waitFor();
     await page.locator('[data-unavailable=R]').check();
-    assert.match(await page.locator('#intakeHint').textContent(), /tình trạng/i);
+    assert.match(await page.locator('#intakeHint').textContent(), /chưa xác nhận|tình trạng/i);
 
     let createCaseRequests = 0, releaseCreateCase, notifyCreateCase;
     const createCaseStarted = new Promise(resolve => { notifyCreateCase = resolve; });
@@ -331,9 +345,11 @@ async function main() {
     const failedCaseCreateResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
     await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
+    assert.equal(createCaseRequests, 0, 'Recording an unavailable side does not confirm the uploaded image.');
+    await page.locator('#startSegmentationBtn').click();
     await createCaseStarted;
     assert.equal(await page.locator('[data-unavailable-status=R]').isDisabled(), true);
-    assert.equal(createCaseRequests, 1, 'Final laterality confirmation starts one automatic intake request.');
+    assert.equal(createCaseRequests, 1, 'Explicit laterality confirmation starts one intake request.');
     releaseCreateCase();
     const failedCaseCreateResponse = await failedCaseCreateResponsePromise;
     assert.equal(failedCaseCreateResponse.status(), 503);
@@ -415,7 +431,23 @@ async function main() {
       return maskDraftKey('safety-study', 'safety-L');
     });
     const legacyUnscopedMaskKey = 'draft_mask_safety-study_safety-L';
-    await page.evaluate(({ mask: matNa, scopedKey, legacyKey }) => {
+    const pendingDraftKey = await page.evaluate(async () => {
+      const { draftKey } = await import('/static/app/state.js');
+      return draftKey('safety-study');
+    });
+    const missingSourceDetail = 'Không tìm thấy tệp ảnh gốc trên máy chủ. Vui lòng liên hệ quản trị viên để khôi phục tệp.';
+    await page.route('**/api/images/safety-L/source.png', async route => {
+      await page.evaluate(key => localStorage.setItem(key, '{"images":[{"image_id":"safety-L","notes":"Synthetic draft"}]}'), pendingDraftKey);
+      return json(route, { detail: missingSourceDetail }, 404);
+    }, { times: 1 });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.evaluate(() => { location.hash = '#viewer/safety-study'; });
+    const sourceError = page.locator('.banner[role=alert]').filter({ hasText: missingSourceDetail });
+    await sourceError.waitFor();
+    assert.equal(await page.locator('[data-action=download-conflict]').count(), 0);
+    assert.ok(await page.evaluate(key => localStorage.getItem(key), pendingDraftKey));
+    await page.evaluate(({ mask: matNa, scopedKey, legacyKey, pendingKey }) => {
+      localStorage.removeItem(pendingKey);
       localStorage.setItem(scopedKey, JSON.stringify({
         schema_version: 2, study_id: 'safety-study', image_id: 'safety-L', side: 'L',
         base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: matNa,
@@ -424,9 +456,9 @@ async function main() {
         schema_version: 1, study_id: 'safety-study', image_id: 'safety-L', side: 'L',
         base_version: 1, base_review_id: null, saved_at: Date.now(), mask_rle: matNa,
       }));
-    }, { mask: rle, scopedKey: userScopedMaskKey, legacyKey: legacyUnscopedMaskKey });
-    await page.setViewportSize({ width: 1366, height: 768 });
-    await page.evaluate(() => { location.hash = '#viewer/safety-study'; });
+    }, { mask: rle, scopedKey: userScopedMaskKey, legacyKey: legacyUnscopedMaskKey, pendingKey: pendingDraftKey });
+    await sourceError.getByRole('button', { name: 'Thử lại' }).click();
+    checks.push('Missing source is reported without an assignment warning and can be retried');
     await waitForAppState(page, snapshot => snapshot.case?.study_id === 'safety-study' &&
       snapshot.case.images[0]?.seen && snapshot.case.images[0]?.mask_samples?.['1000'] === 1 &&
       !snapshot.dom.measurement_d1?.includes('Đang cập nhật'),
@@ -487,7 +519,7 @@ async function main() {
     await page.locator('[data-action=quick-print]').click();
     await page.waitForFunction(() => location.hash.includes('revision=1'));
     // Current Vinmec layout has no .report-footer; wait for the rendered report body instead.
-    await page.locator('#reportData').getByText('Mã phiếu').first().waitFor();
+    await page.locator('#reportData').getByText('Mã ca khám', { exact: true }).first().waitFor();
     await page.waitForFunction(() => window.__printCalls === 1);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), userScopedMaskKey), null,
       'a successfully acknowledged review must remove the per-side mask draft');

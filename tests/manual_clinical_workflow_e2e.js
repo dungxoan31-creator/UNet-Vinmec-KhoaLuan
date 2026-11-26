@@ -1,13 +1,15 @@
-/* Full manual clinical journey while AI is gated: login -> patient -> case -> images -> manual mask
+/* Full manual clinical journey while AI is gated: patient -> case -> images -> manual mask
  * -> assessment -> save -> browser reload -> report from persisted records -> print.
  * Runs on a disposable server + SQLite database; asserts against API responses and DB rows. */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { seedBusinessSession } = require('./helpers/business_session.cjs');
 const { signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 
@@ -41,22 +43,49 @@ async function main() {
   const server = await startIsolatedBrowser();
   const pageErrors = [];
   const evidence = { steps: [] };
+  const evidenceDir = process.env.MANUAL_WORKFLOW_EVIDENCE_DIR;
+  const network = [];
+  let page;
+  let failed = false;
   try {
-    const page = await server.browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const schemaSql = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name";
+    const schemaBefore = queryDb(server, schemaSql);
+    const sizeSql = "SELECT page_size * page_count AS bytes FROM pragma_page_size(), pragma_page_count()";
+    const sizeBefore = queryDb(server, sizeSql);
+    const rowCountSql = `SELECT (SELECT COUNT(*) FROM benh_nhan) AS patients,
+      (SELECT COUNT(*) FROM ca_kham) AS cases, (SELECT COUNT(*) FROM hinh_anh) AS images,
+      (SELECT COUNT(*) FROM danh_gia) AS reviews`;
+    const [rowsBefore] = queryDb(server, rowCountSql);
+    page = await server.browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    if (evidenceDir) {
+      fs.mkdirSync(evidenceDir, { recursive: true });
+      await page.context().tracing.start({ screenshots: true, snapshots: true });
+      page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin === server.base && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/')) {
+          network.push({ path: url.pathname, method: response.request().method(), status: response.status() });
+        }
+      });
+    }
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.addInitScript(() => {
       window.__printCalls = 0;
       window.print = () => { window.__printCalls += 1; };
     });
 
-    // 1. Login (Google SSO stub on the isolated origin).
-    await signInWithGoogle(page, server.base, 'doctor');
+    // 1. Allow a business-only run while preserving the existing release entry point.
+    if (process.env.E2E_BUSINESS_SESSION === '1') {
+      await seedBusinessSession(page.context(), server, 'doctor');
+      await page.goto(server.base + '/#dashboard');
+    } else {
+      await signInWithGoogle(page, server.base, 'doctor');
+      evidence.steps.push('login');
+    }
     await page.locator('#dashData .metrics').waitFor();
-    evidence.steps.push('login');
 
     // 2. Patient: create a directory record with synthetic demographics.
-    await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#page [data-action="start-exam"]').click();
+    assert.equal(await page.locator('#dashData .metrics').isVisible(), true);
     await page.locator('#modal [data-action=add-patient]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     const form = page.locator('#modal form');
@@ -88,13 +117,26 @@ async function main() {
     assert.equal(await serverExamStatus(), 'WAITING', 'Resuming the workspace must not change exam status.');
     await page.locator('[data-file=L]').waitFor();
     await page.locator('[name=study-date]').fill('2026-11-13T09:00');
-    // Intake starts AI by itself once both sides are confirmed, so the waiters must exist before the files.
+    // Selecting files alone never confirms their laterality.
     const createResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/intake/cases');
     const predictResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname.startsWith('/api/predict/'));
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
+    await page.locator('#startSegmentationBtn:enabled').waitFor();
+    assert.deepEqual(await page.locator('[data-confirm-file]').evaluateAll(inputs => inputs.map(input => input.checked)), [false, false]);
+    assert.equal(await serverExamStatus(), 'WAITING');
+    await page.reload();
+    await page.locator('[data-file=L]').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('[data-confirm-file]').count(), 0);
+    assert.equal(await serverExamStatus(), 'WAITING');
+    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
+    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
+    await page.locator('#startSegmentationBtn:enabled').waitFor();
+    assert.deepEqual(await page.locator('[data-confirm-file]').evaluateAll(inputs => inputs.map(input => input.checked)), [false, false]);
+    if (evidenceDir) await page.screenshot({ path: path.join(evidenceDir, 'intake-before-confirmation.png'), fullPage: true });
+    await page.locator('#startSegmentationBtn').click();
     const created = await createResponse;
     assert.equal(created.status(), 200, await created.text());
     const encounter = await created.json();
@@ -114,6 +156,8 @@ async function main() {
     // 4. Manual review: open the persisted case without AI and brush the right ovary.
     await waitForAppState(page, s => !s.busy, { message: 'inference failure settled' });
     await page.locator('[data-action=manual-fallback]').click();
+    let silentInference = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/predict/')) silentInference++; });
     await page.waitForFunction(() => location.hash.startsWith('#viewer/'), null, { timeout: 30000 });
     await waitForAppState(page, s => !s.busy && s.case?.images?.length === 2 && s.route === 'viewer',
       { timeout: 30000, message: 'manual viewer loaded' });
@@ -164,23 +208,74 @@ async function main() {
     const context = page.context();
     const revisionBeforeSave = (await caseState(page)).revision;
     await context.setOffline(true);
-    await page.locator('[data-action="save-review"]').click();
-    await page.locator('#modal button[type=submit]').click();
-    await waitForAppState(page, s => !s.busy && s.dirty, { message: 'offline review remains unsaved' });
+    await page.locator('[data-action="save-draft"]').click();
+    await page.getByText('Bản nháp chờ đồng bộ', { exact: true }).first().waitFor();
+    await waitForAppState(page, s => !s.busy && s.dirty && s.pendingReview && !s.dom.navigator_online,
+      { message: 'offline review queued for synchronization' });
     assert.equal(queryDb(server, 'SELECT phien_ban_danh_gia FROM ca_kham WHERE ca_kham_id = ?', [studyId])[0].phien_ban_danh_gia,
       revisionBeforeSave);
-    const saveResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
+    // Let the real server commit the reconnect write and discard its response to Chromium.
+    let resolveCommit, rejectCommit;
+    const committed = new Promise((resolve, reject) => { resolveCommit = resolve; rejectCommit = reject; });
+    await page.route('**/api/reviews/batch', async route => {
+      try {
+        const payload = route.request().postDataJSON();
+        const saved = await route.fetch({ maxRetries: 0 });
+        assert.equal(saved.status(), 200, await saved.text());
+        const ack = await saved.json();
+        await context.setOffline(true);
+        await route.abort('internetdisconnected');
+        resolveCommit({ payload, ack });
+      } catch (error) {
+        rejectCommit(error);
+        await route.abort().catch(() => {});
+      }
+    }, { times: 1 });
+    const scheduled = page.waitForRequest('**/api/reviews/batch', { timeout: 15000 });
+    const [{ payload, ack: savedAck }] = await Promise.all([committed, scheduled, context.setOffline(false)]);
+    assert.equal(payload.review_status, 'DRAFT');
+    assert.equal(payload.complete_exam ?? false, false);
+    assert.equal(savedAck.review_revision, revisionBeforeSave + 1);
+
+    await waitForAppState(page, s => !s.busy && s.pendingReview && !s.dom.navigator_online,
+      { message: 'the committed draft response did not reach the offline browser' });
+    const savedBatches = () => queryDb(server, 'SELECT ma_yeu_cau FROM dot_danh_gia WHERE ca_kham_id = ?', [studyId]);
+    assert.deepEqual(savedBatches(), [{ ma_yeu_cau: payload.request_id }]);
+    const savedReviews = () => queryDb(server, `SELECT a.ben_ton_thuong AS side, count(*) AS reviews
+      FROM danh_gia r JOIN hinh_anh a ON a.hinh_anh_id = r.hinh_anh_id
+      WHERE a.ca_kham_id = ? GROUP BY a.ben_ton_thuong ORDER BY a.ben_ton_thuong`, [studyId]);
+    assert.deepEqual(savedReviews(), [{ side: 'L', reviews: 1 }, { side: 'R', reviews: 1 }]);
+    const savedAudit = () => queryDb(server, `SELECT count(*) AS events FROM nhat_ky_kiem_toan
+      WHERE json_extract(chi_tiet_json, '$.batch_request_id') = ?
+        AND json_extract(chi_tiet_json, '$.new_revision') = ?`, [payload.request_id, savedAck.review_revision]);
+    assert.deepEqual(savedAudit(), [{ events: 2 }]);
+
+    // Suppress reconnect in the old document so the new page must reconcile the saved request.
+    await page.evaluate(() => {
+      window.addEventListener('online', event => { event.stopImmediatePropagation(); }, { capture: true, once: true });
+    });
     await context.setOffline(false);
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    const saved = await saveResponse;
-    assert.equal(saved.status(), 200, await saved.text());
-    const savedAck = await saved.json();
+    page.once('dialog', dialog => dialog.accept());
+    await page.reload();
+    await waitForAppState(page, s => s.editing?.allowed && !s.dirty && !s.draftConflict &&
+      !s.pendingReview && s.case?.review_revision === savedAck.review_revision,
+      { timeout: 15000, message: 'committed draft acknowledged in a clean, editable viewer' });
+    assert.deepEqual(savedBatches(), [{ ma_yeu_cau: payload.request_id }]);
+    assert.deepEqual(savedReviews(), [{ side: 'L', reviews: 1 }, { side: 'R', reviews: 1 }]);
+    assert.deepEqual(savedAudit(), [{ events: 2 }]);
+    const partial = await (await page.request.get(`${server.base}/api/cases/${studyId}`)).json();
+    assert.equal(partial.images.find(image => image.laterality === 'R').review.clinical_notes, 'Nang đơn thùy, thành mỏng, dịch trong.');
+    assert.equal(partial.images.find(image => image.laterality === 'L').review.clinical_notes, '');
     await waitForAppState(page, s => !s.busy && s.dirty === false, { timeout: 15000, message: 'save settled' });
     assert.notEqual(await page.locator('#assessmentSaveStatus').innerText(), 'Lưu không thành công');
     evidence.steps.push('offline-save-resent-status-cleared', 'saved');
 
     // Finish: one /api/reviews/batch transaction saves and completes; exam-status is only a fallback.
+    await page.locator('[data-action=side-L]').click();
+    await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
+    await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp bên trái.');
+    await page.locator('[data-action=side-R]').click();
+    await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
     let examStatusCalls = 0;
     page.on('request', r => { if (new URL(r.url()).pathname.endsWith('/exam-status')) examStatusCalls += 1; });
     const completeResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
@@ -210,9 +305,9 @@ async function main() {
       r.phan_hoi_hitl_json AS hitl_feedback
       FROM danh_gia r JOIN hinh_anh i ON i.hinh_anh_id = r.hinh_anh_id
       WHERE i.ca_kham_id = ? AND r.danh_gia_id IN (
-        SELECT MAX(r2.danh_gia_id) FROM danh_gia r2 JOIN hinh_anh i2 ON i2.hinh_anh_id = r2.hinh_anh_id
-        WHERE i2.ca_kham_id = ? GROUP BY r2.hinh_anh_id
-      ) ORDER BY i.ben_ton_thuong`, [studyId, studyId]);
+        SELECT r2.danh_gia_id FROM danh_gia r2
+        WHERE r2.hinh_anh_id = i.hinh_anh_id ORDER BY r2.tao_luc DESC, r2.danh_gia_id DESC LIMIT 1
+      ) ORDER BY i.ben_ton_thuong`, [studyId]);
     assert.equal(rows.length, 2, JSON.stringify(rows));
     for (const row of rows) {
       const feedback = JSON.parse(row.hitl_feedback);
@@ -265,6 +360,9 @@ async function main() {
     assert.match(await page.locator('#vm_patientGender').innerText(), /Nữ/);
     assert.match(reportText, /O-RADS 2/);
     assert.equal(await page.locator('#vinmecPage [data-card-kind=raw]').count(), 2);
+    assert.match(reportText, /CHỈ DÙNG CHO NGHIÊN CỨU.*CHƯA DUYỆT CHUYÊN MÔN/i);
+    await page.locator('[data-report-overlay]').check();
+    assert.equal(await page.locator('#vinmecPage [data-card-kind=verified][data-card-side=right]').count(), 1);
     assert.doesNotMatch(reportText, /Lớp phủ đã rà soát|Mask AI/);
     evidence.steps.push('report-from-server');
 
@@ -275,8 +373,18 @@ async function main() {
     await page.waitForFunction(() => window.__printCalls === 1, null, { timeout: 15000 });
     const printed = await page.locator('#printRoot').innerText();
     assert.match(printed, /Nguyễn Thị Quy Trình/);
-    assert.equal(await page.locator('#printRoot [data-card-kind=raw]').count(), 2);
+    assert.equal(await page.locator('#printRoot [data-card-kind=raw]').count(), 1);
+    assert.equal(await page.locator('#printRoot [data-card-kind=verified][data-card-side=right]').count(), 1);
+    assert.match(printed, /CHỈ DÙNG CHO NGHIÊN CỨU.*KHÔNG PHÁT HÀNH LÂM SÀNG/i);
     assert.doesNotMatch(printed, /STALE-IN-MEMORY-NOTE|Lớp phủ đã rà soát|Mask AI/);
+    assert.equal(silentInference, 0, 'Opening, changing side and reloading must not retry AI after choosing manual review.');
+    if (evidenceDir) {
+      await page.screenshot({ path: path.join(evidenceDir, 'reviewed-overlay.png'), fullPage: true });
+      await page.emulateMedia({ media: 'print' });
+      assert.equal(await page.locator('#app').isVisible(), false);
+      await page.pdf({ path: path.join(evidenceDir, 'research-report.pdf'), format: 'A4', printBackground: true });
+      await page.emulateMedia({ media: 'screen' });
+    }
     evidence.steps.push('printed');
 
     // 11. Reopening a completed review keeps the saved state read-only.
@@ -308,6 +416,7 @@ async function main() {
     const signedPdf = await page.request.get(signoffPath + '/report-preview');
     assert.equal(signedPdf.status(), 200, await signedPdf.text());
     assert.match(signedPdf.headers()['content-type'], /^application\/pdf/);
+    if (evidenceDir) fs.writeFileSync(path.join(evidenceDir, 'server-research-report.pdf'), await signedPdf.body());
     const signedCase = await (await page.request.get(signoffPath)).json();
     assert.equal(signedCase.exam_status, 'COMPLETED');
     assert.equal(signedCase.report_status, 'APPROVED');
@@ -371,9 +480,34 @@ async function main() {
     evidence.steps.push('returning-patient-one-image-exam-and-retired-history-redirect');
 
     assert.deepEqual(pageErrors, [], 'The manual journey must not raise browser exceptions.');
+    assert.deepEqual(queryDb(server, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    assert.deepEqual(queryDb(server, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(queryDb(server, schemaSql), schemaBefore);
+    const schemaByType = {};
+    for (const row of schemaBefore) schemaByType[row.type] = (schemaByType[row.type] || 0) + 1;
+    const [columns] = queryDb(server, `SELECT SUM((SELECT COUNT(*) FROM pragma_table_xinfo(sqlite_schema.name))) AS columns
+      FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`);
+    const [rowsAfter] = queryDb(server, rowCountSql);
+    assert.deepEqual(rowsAfter, { patients: rowsBefore.patients + 1, cases: rowsBefore.cases + 2,
+      images: rowsBefore.images + 3, reviews: rowsBefore.reviews + 5 });
+    evidence.sqlite = { ...schemaByType, ...columns, before: sizeBefore[0].bytes, after: queryDb(server, sizeSql)[0].bytes,
+      rowsBefore, rowsAfter };
     console.log(JSON.stringify({ status: 'PASS', flow: 'manual clinical workflow with AI gated', ...evidence }));
+  } catch (error) {
+    failed = true;
+    if (page && evidenceDir) {
+      await page.screenshot({ path: path.join(evidenceDir, 'manual-workflow-failure.png'), fullPage: true });
+      fs.writeFileSync(path.join(evidenceDir, 'manual-workflow-failure.json'),
+        JSON.stringify({ ...evidence, failure: error.message, pageErrors, network }, null, 2));
+    }
+    throw error;
   } finally {
-    await server.close();
+    try {
+      if (page && evidenceDir) await page.context().tracing.stop(failed ?
+        { path: path.join(evidenceDir, 'manual-workflow-failure.zip') } : {});
+    } finally {
+      await server.close();
+    }
   }
 }
 

@@ -22,6 +22,7 @@ NOTE: Sử dụng synthetic inference adapter, không cần model checkpoint th�
       xem docs/E2E_CHECKLIST.md → cột "Đã tự động hóa ở API?"
 """
 
+from hashlib import sha256
 import io
 import os
 import sys
@@ -265,7 +266,7 @@ def e2e_image(e2e_client, e2e_actors, e2e_case):
         img_bytes = buf.tobytes()
     res = e2e_client.post(
         "/api/upload",
-        data={"study_id": ma_ca_benh, "laterality": "L"},
+        data={"study_id": ma_ca_benh, "laterality": "L", "laterality_confirmation": f"L:{sha256(img_bytes).hexdigest()}"},
         files={"file": ("synthetic_left.jpg", io.BytesIO(img_bytes), "image/jpeg")},
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
     )

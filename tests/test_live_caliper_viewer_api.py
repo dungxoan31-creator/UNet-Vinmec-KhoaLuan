@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
 from backend.db.database import (
     Base,
@@ -118,15 +119,14 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
         app.dependency_overrides.pop(lay_db, None)
 
 
-def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_case_lease):
+def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_case_lease, synthetic_fixture_image):
     from backend.app.config import model_registry
     from backend.app.main import app
     from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
-    from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
     bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
-    duong_dan_anh = synthetic_fixture_image()
+    duong_dan_anh = synthetic_fixture_image
     assert duong_dan_anh.is_file()
     assert model_registry.lay_bo_chuyen_doi_chinh().is_loaded
 

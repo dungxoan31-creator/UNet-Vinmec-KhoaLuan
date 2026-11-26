@@ -279,3 +279,50 @@ def test_approval_links_only_the_pending_subject_to_its_existing_user(provisioni
         assert approved.status == "APPROVED"
         assert approved.reviewed_by_user_id == provisioning_client["admin_id"]
         assert db.query(AuditLogModel).filter_by(action_type="GOOGLE_IDENTITY_LINK_APPROVE").count() == 1
+
+
+@pytest.mark.parametrize("subject_conflict", [False, True])
+def test_unprovisioned_request_is_provisioned_and_approved_in_one_transaction(provisioning_client, subject_conflict):
+    client = provisioning_client["client"]
+    engine = provisioning_client["engine"]
+    user_id = "waiting-doctor"
+    email = "waiting@example.test"
+    subject = "waiting-google-subject"
+    with Session(engine) as db:
+        db.add(UserModel(id=user_id, email=email, full_name="Chưa có họ tên", is_active=False, facility_id=None))
+        db.flush()
+        pending = PendingGoogleIdentityLinkModel(
+            user_id=user_id, google_subject=subject, email=email, status="UNPROVISIONED",
+        )
+        db.add(pending)
+        if subject_conflict:
+            db.get(UserModel, provisioning_client["doctor_id"]).google_subject = subject
+        db.commit()
+        pending_id = pending.id
+
+    response = client.post("/api/admin/users", headers=provisioning_client["admin_headers"], json={
+        "email": email,
+        "full_name": "New Doctor",
+        "department": "Khoa Siêu âm",
+        "facility_id": "FAC-DEFAULT-TEST",
+        "pending_google_link_id": pending_id,
+    })
+
+    assert response.status_code == (409 if subject_conflict else 200), response.text
+    with Session(engine) as db:
+        user = db.get(UserModel, user_id)
+        pending = db.get(PendingGoogleIdentityLinkModel, pending_id)
+        if subject_conflict:
+            assert pending.status == "UNPROVISIONED"
+            assert not user.is_active and not user.roles and user.facility_id is None
+            assert user.full_name == "Chưa có họ tên"
+            assert user.google_subject is None
+        else:
+            assert pending.status == "APPROVED"
+            assert pending.reviewed_by_user_id == provisioning_client["admin_id"]
+            assert user.is_active and user.email_verified and user.roles == ["DOCTOR"]
+            assert user.full_name == "New Doctor"
+            assert user.google_subject == subject
+        approval_logs = db.query(AuditLogModel).filter_by(action_type="GOOGLE_IDENTITY_LINK_APPROVE").count()
+        provisioning_logs = db.query(AuditLogModel).filter_by(action_type="ADMIN_USER_CREATE").count()
+        assert approval_logs == provisioning_logs == (0 if subject_conflict else 1)

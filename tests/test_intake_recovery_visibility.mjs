@@ -75,6 +75,7 @@ test("Visit is issued with the submitted images and retry reuses the same intake
     });
   }
   await page.locator("[data-action=start-reserved-exam]").waitFor({ state: "hidden" });
+  await page.locator("#startSegmentationBtn").click();
   await page.locator('[data-action=retry-upload-error]').waitFor();
   assert.equal(await page.locator('[data-visit-no]').textContent(), "Chờ đối soát");
   assert.equal(await page.locator('[name=study-date]').isDisabled(), true);

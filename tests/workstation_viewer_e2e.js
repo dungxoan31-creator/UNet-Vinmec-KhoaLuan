@@ -80,6 +80,7 @@ function clinicalApiCallsSince(startIndex) {
 }
 const calibratedImages = new Set();
 let banSuaDoiBanXemXetMayChu = 0;
+let singleSideUploadCase = false;
 let banChupBaoCaoSanSang = false;
 let rejectNextCalibration = false;
 let loiHttpHieuChuanKyVong = false;
@@ -148,7 +149,7 @@ function caBenhTongHop() {
     report_status: "PENDING",
     version: 1,
     review_revision: banSuaDoiBanXemXetMayChu,
-    images: ["L", "R"].map((laterality) => ({
+    images: (singleSideUploadCase ? ["R"] : ["L", "R"]).map((laterality) => ({
       image_id: `synthetic-image-${laterality}`,
       laterality,
       width: laterality === "L" ? 640 : 512,
@@ -544,15 +545,23 @@ async function test_notes_paragraph_auto_drafts_and_never_overwrites_physician_t
   assert.equal(draft.clinical_findings.d1_mm, undefined, "uncalibrated pixel sizes are never sent as findings");
   assert.doesNotMatch(await page.locator("#notes").inputValue(), /Gợi ý|AI|px/);
 
+  calls.clinicalDraftMode = "fallback";
   await page.locator("#oradsScore").selectOption("O-RADS 2");
+  await page.getByText(/Bản nháp lỗi thời/).waitFor();
   await page.waitForFunction(() => document.querySelector("#notes").value.includes("O-RADS 2"), null, { timeout: 10000 });
+  await page.getByText("Dùng mẫu nhận định từ dữ liệu đã ghi. Vui lòng rà soát.", { exact: true }).waitFor();
   assert.equal(calls.clinicalDrafts.at(-1).clinical_findings.orads, "O-RADS 2", "an O-RADS change regenerates the paragraph");
 
   await page.locator("#notes").fill("Nhận định riêng của bác sĩ.");
+  await page.locator("#notes").blur();
+  calls.clinicalDraftMode = "failure";
   await page.locator("#oradsScore").selectOption("O-RADS 3");
-  await page.waitForTimeout(1500);
+  const failureNotice = page.getByText("Không tạo được bản nháp. Bạn vẫn có thể nhập nhận định.", { exact: true });
+  await failureNotice.waitFor();
+  assert.equal(await failureNotice.count(), 1);
   assert.equal(await page.locator("#notes").inputValue(), "Nhận định riêng của bác sĩ.",
     "physician-written notes are never overwritten by a regenerated draft");
+  calls.clinicalDraftMode = null;
 
   await page.evaluate((saved) => {
     const right = window.__e2eState.case.images.find((anh) => anh.laterality === "R");
@@ -590,7 +599,7 @@ async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls
 async function test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_dirty_state(page, calls) {
   const toggle = page.locator('[data-action="overlay-visibility"]');
   assert.equal(await toggle.count(), 1, "the accessible overlay control is present");
-  assert.equal(await toggle.getAttribute("aria-label"), "Hiện/ẩn lớp phủ phân đoạn");
+  assert.equal(await toggle.getAttribute("aria-label"), "Hiện hoặc ẩn đường viền phân đoạn");
 
   const waitForOverlay = async (visible) => {
     await page.waitForFunction(
@@ -711,6 +720,9 @@ function completeReviewAck(payload) {
       image_id: banXemXet.image_id,
       prediction_id: banXemXet.prediction_id,
       doctor_action: banXemXet.doctor_action,
+      review_status: banXemXet.review_status,
+      disposition: banXemXet.disposition,
+      exclusion_reason: banXemXet.exclusion_reason,
       review_id: `synthetic-review-${banXemXet.image_id}`,
     })),
   };
@@ -755,44 +767,24 @@ async function advanceRevisionViaLease(page, expectedRevision) {
 
 async function test_online_retry_updates_live_viewer_lease(page) {
   await page.locator('[data-action="side-L"]').click();
-  const offline = await page.evaluate(async () => {
-    const state = window.__e2eState;
-    // Import the exact module instance the app loaded (its URL carries the cache-busting version).
-    const viewerUrl = performance.getEntriesByType("resource").map((entry) => entry.name)
-      .find((name) => /\/static\/app\/viewer\.js(\?|$)/.test(name)) || "/static/app/viewer.js";
-    const { currentViewer } = await import(viewerUrl);
-    state.dirty = true;
-    state.pendingReview = null;
-    state.pendingReviewTelemetryAck = null;
-    state.currentReviewRequestId = null;
-    state.lastClinicalSnapshot = null;
-    for (const anh of state.case.images) {
-      anh.notes = "Synthetic offline review note";
-      anh.morphologyDesc = "";
-      anh.orads = "";
-    }
-    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
-    const viewer = currentViewer();
-    if (!viewer?.retryPendingReview)
-      throw new Error("The rendered viewer does not expose its pending review retry.");
-    const result = await viewer.retryPendingReview();
-    return {
-      status: result.status,
-      reason: result.reason,
-      revision: state.case.review_revision,
-      caseStatus: state.case.status,
-      busy: state.busy,
-      editable: state.editing?.allowed,
-      allSeen: state.case.images.every((anh) => anh.seen),
-      pendingCaseId: state.pendingReview?.caseId,
-      pendingUserId: state.pendingReview?.userId,
-      caseId: state.case.study_id,
-      userId: state.user.id,
-    };
-  });
-  assert.equal(offline.status, "offline", `Offline review should queue, got ${JSON.stringify(offline)}`);
-  assert.equal(offline.pendingCaseId, offline.caseId);
-  assert.equal(offline.pendingUserId, offline.userId);
+  async function queueDraft(note) {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    });
+    await page.locator("#notes").fill(note);
+    await page.locator('[data-action="save-draft"]').click();
+    await page.getByText(/Bản nháp chờ đồng bộ/).first().waitFor();
+    const snapshot = await page.evaluate(() => {
+      const state = window.__e2eState;
+      return { pending: state.pendingReview, caseId: state.case.study_id,
+        userId: state.user.id, revision: state.case.review_revision };
+    });
+    assert.deepEqual(snapshot.pending, {
+      caseId: snapshot.caseId, userId: snapshot.userId, revision: snapshot.revision, draft: true,
+    });
+    return snapshot;
+  }
+  const offline = await queueDraft("Synthetic offline review note");
   assert.equal(offline.revision, banSuaDoiBanXemXetMayChu);
 
   await page.evaluate(() => {
@@ -829,10 +821,10 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   await advanceRevisionViaLease(page, offline.revision);
   const revisionAfterFailureProbe = offline.revision + 1;
 
+  const retriedDraft = await queueDraft("Synthetic offline review note at the current revision");
+  assert.equal(retriedDraft.revision, revisionAfterFailureProbe);
   await page.evaluate(() => {
-    const state = window.__e2eState;
-    state.pendingReview = { caseId: state.case.study_id, userId: state.user.id };
-    state.dirty = true;
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   });
   const successGate = armReviewBatchGate();
   const successRequest = page.waitForRequest((request) =>
@@ -843,6 +835,8 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   await successGate.started;
   const successPayload = congChanBatchBanXemXet.payload;
   assert.equal(successPayload.expected_revision, revisionAfterFailureProbe);
+  assert.equal(successPayload.review_status, "DRAFT");
+  assert.equal(successPayload.complete_exam ?? false, false);
   successGate.release({ status: 200, body: completeReviewAck(successPayload) });
   await page.waitForFunction((revision) =>
     window.__e2eState.busy === false && window.__e2eState.case.review_revision === revision,
@@ -853,7 +847,10 @@ async function test_online_retry_updates_live_viewer_lease(page) {
 
   // A completed exam moves to COMPLETED / REVIEWED; existing rules then lock clinical writes.
   await page.evaluate(() => {
+    if (window.__e2eState.case.report_status !== "PARTIALLY_REVIEWED")
+      throw new Error("A saved draft changed the report to an invalid state.");
     window.__e2eState.case.exam_status = "COMPLETED";
+    window.__e2eState.case.report_status = "REVIEWED";
     document.querySelector("#page")?.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
   });
   const afterSuccess = await page.evaluate(() => {
@@ -884,12 +881,19 @@ async function main() {
     });
     const page = await context.newPage();
     let simulatedUpload;
+    let observedInjectedDraftFailure = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") {
         const expected409 = "Failed to load resource: the server responded with a status of 409 (Conflict)";
         if (loiHttpHieuChuanKyVong && message.text() === expected409) {
           loiHttpHieuChuanKyVong = false;
+          return;
+        }
+        const expected502 = "Failed to load resource: the server responded with a status of 502 (Bad Gateway)";
+        if (calls.clinicalDraftMode === "failure" && message.text() === expected502 &&
+            message.location().url.endsWith(`/api/v1/cases/${caseId}/assessment-suggestions`)) {
+          observedInjectedDraftFailure += 1;
           return;
         }
         errors.push([message.text(), message.location().url].filter(Boolean).join(" · "));
@@ -939,6 +943,8 @@ async function main() {
       if (pathName === `/api/v1/cases/${caseId}/assessment-suggestions` && method === "POST") {
         const body = request.postDataJSON();
         calls.clinicalDrafts.push(body);
+        if (calls.clinicalDraftMode === "failure")
+          return json(route, { detail: "Synthetic provider error" }, 502);
         const findings = body.clinical_findings || {};
         const orads = findings.orads;
         const side = body.image_id.endsWith("-L") ? "trái" : "phải";
@@ -946,7 +952,8 @@ async function main() {
         const calculated = findings.iota === "Nang đơn thùy dịch trong" &&
           (findings.echo_features || []).includes("Thành mỏng, nhẵn") ? "O-RADS 2" : null;
         return json(route, { status: "suggested", morphology: { value: null }, orads: { value: calculated },
-          notes: { text: `Buồng trứng ${side} có nang đơn thùy.${orads ? ` ${orads}.` : ""}`, status: "suggested", is_ai_draft: true } });
+          notes: { text: `Buồng trứng ${side} có nang đơn thùy.${orads ? ` ${orads}.` : ""}`,
+            status: calls.clinicalDraftMode === "fallback" ? "template_fallback" : "suggested", is_ai_draft: true } });
       }
       if (pathName === `/api/v1/cases/${caseId}/assessment-suggestions` && method === "GET")
         return json(route, assessmentResponses.get(url.searchParams.get("image_id")) ??
@@ -1831,6 +1838,7 @@ async function main() {
     // The report template is the Vinmec page (article#vinmecPage); the legacy .report article is gone.
     await page.locator("#reportData #vinmecPage").waitFor();
     banChupBaoCaoSanSang = false;
+    singleSideUploadCase = true;
     await page.evaluate((id) => { location.hash = `#viewer/${id}`; }, caseId);
     const imagePicker = page.locator("#viewerImageSelect");
     await imagePicker.selectOption("synthetic-image-R");
@@ -1840,19 +1848,22 @@ async function main() {
     const imageDialog = page.locator("#modal");
     assert.match(await imageDialog.innerText(), /buồng trứng phải/i);
     await imageDialog.locator('input[type="file"]').setInputFiles(ensureSyntheticFixtures().right);
-    await imageDialog.getByRole("button", { name: "Tải và mở ảnh" }).click();
+    const submitUpload = imageDialog.getByRole("button", { name: "Xác nhận bên phải và tải ảnh" });
+    await submitUpload.click();
     await imageDialog.getByText("Phản hồi tải ảnh không hợp lệ.").waitFor();
-    await imageDialog.getByRole("button", { name: "Tải và mở ảnh" }).click();
+    await submitUpload.click();
     await page.waitForFunction(() => {
       const picker = document.querySelector("#viewerImageSelect");
       return picker?.value === "synthetic-image-new" && !picker.disabled;
     });
-    assert.equal(await imagePicker.locator("option").count(), 3);
+    assert.equal(await imagePicker.locator("option").count(), 2);
+    assert.equal(await page.locator('[data-action="add-viewer-image"]').isVisible(), false);
     await imagePicker.selectOption("synthetic-image-R");
     await page.waitForFunction(() => document.querySelector("#viewerImageSelect")?.value === "synthetic-image-R" &&
       !document.querySelector("#viewerImageSelect").disabled);
     console.log("PASS: select a new file for the current side and return to the previous image in the same viewer");
 
+    assert.equal(observedInjectedDraftFailure, 1, "Only the one injected Ollama transport failure is expected");
     assert.deepEqual(errors, [], errors.join("\n"));
     assert.deepEqual(calls.blockedWrites, [], calls.blockedWrites.join("\n"));
     assert.equal(calls.measurements.length > 0, true, "Viewer measurement calls were exercised");

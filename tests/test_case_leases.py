@@ -1,5 +1,6 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 
 import pytest
 from fastapi.testclient import TestClient
@@ -102,11 +103,12 @@ def test_initial_intake_commits_case_and_selected_images_together(lease_api, mon
     }
     headers = {"Idempotency-Key": str(uuid.uuid4())}
     left_part = ("files", ("left.png", left, "image/png"))
+    bad_image = b"invalid image" * 20
     broken = client.post(
         "/api/intake/cases",
-        data=data,
+        data={**data, "laterality_confirmations": [f"L:{sha256(left).hexdigest()}", f"R:{sha256(bad_image).hexdigest()}"]},
         headers=headers,
-        files=[left_part, ("files", ("bad.png", b"invalid image" * 20, "image/png"))],
+        files=[left_part, ("files", ("bad.png", bad_image, "image/png"))],
     )
     assert broken.status_code == 400, broken.text
     with test_session() as db:
@@ -115,6 +117,7 @@ def test_initial_intake_commits_case_and_selected_images_together(lease_api, mon
     assert not list(uploads.glob("*"))
 
     files = [left_part, ("files", ("right.png", right, "image/png"))]
+    data["laterality_confirmations"] = [f"L:{sha256(left).hexdigest()}", f"R:{sha256(right).hexdigest()}"]
     replace = inference.os.replace
     publish_count = 0
 
@@ -544,7 +547,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
     assert map_encoded
     uncertainty_map_png = map_buffer.tobytes()
     upload_args = {
-        "data": {"study_id": "lease-study", "laterality": "R"},
+        "data": {"study_id": "lease-study", "laterality": "R", "laterality_confirmation": f"R:{sha256(byte_anh.tobytes()).hexdigest()}"},
         "files": {"file": ("right.png", byte_anh.tobytes(), "image/png")},
     }
     assert client.post("/api/upload", **upload_args).status_code == 423

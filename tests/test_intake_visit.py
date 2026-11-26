@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from uuid import uuid4
 
 import cv2
@@ -149,15 +150,17 @@ def test_registration_and_first_upload_reuse_the_confirmed_study(doctor_access, 
         headers = {"Idempotency-Key": str(uuid4())}
         pixels = np.arange(192 * 192, dtype=np.uint8).reshape((192, 192))
         image = cv2.imencode(".png", pixels)[1].tobytes()
+        data["laterality_confirmations"] = f"L:{sha256(image).hexdigest()}"
+        bad_image = b"not a PNG" * 20
         files = [("files", ("synthetic.png", image, "image/png"))]
         stale = client.post("/api/intake/cases", data={**data, "expected_revision": 1}, files=files, headers=headers)
         assert stale.status_code == 409, stale.text
         assert (
             client.post(
                 "/api/intake/cases",
-                data=data,
+                data={**data, "laterality_confirmations": f"L:{sha256(bad_image).hexdigest()}"},
                 headers=headers,
-                files=[("files", ("invalid.png", b"not a PNG" * 20, "image/png"))],
+                files=[("files", ("invalid.png", bad_image, "image/png"))],
             ).status_code
             == 400
         )

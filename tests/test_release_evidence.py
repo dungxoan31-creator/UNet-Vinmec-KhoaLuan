@@ -171,15 +171,15 @@ def test_prototype_only_does_not_mark_evaluation_complete():
 
 
 def test_handoff_does_not_claim_current_supervised_pilot_or_zip_export_readiness():
-    manual = (ROOT / "docs" / "evaluation" / "manual_acceptance.md").read_text(encoding="utf-8")
-    handoff = (ROOT / "docs" / "evaluation" / "thesis_handoff.md").read_text(encoding="utf-8")
-
-    assert "không phải nghiệm thu cho codebase hiện tại" in manual
-    assert "tuyên bố lịch sử, chưa xác minh ở codebase hiện tại" in manual
-    assert "prototype_ready_for_supervised_pilot" not in manual
-    # The handoff keeps the gate status explicit and never claims pilot readiness or independent evaluation.
+    handoff = (ROOT / "README.md").read_text(encoding="utf-8")
+    selection = json.loads((ROOT / "evaluation" / "selected_model.json").read_text(encoding="utf-8"))
+    assert "tuyên bố lịch sử, chưa xác minh ở codebase hiện tại" in handoff
+    assert "Chỉ dùng log của lần chạy hiện tại để quyết định nghiệm thu" in handoff
+    assert selection["independent_test_status"] == "BLOCKED"
+    assert selection["test_evaluation"] is None
     assert "`independent_test_status: BLOCKED`" in handoff
     assert "không dùng kết quả trên tập này để khẳng định đánh giá độc lập" in handoff
+    assert "Phát hành lâm sàng và xuất ZIP hồ sơ cần quyết định riêng" in handoff
     assert "prototype_ready_for_supervised_pilot" not in handoff
     assert "sẵn sàng cho Supervised Pilot" not in handoff
 

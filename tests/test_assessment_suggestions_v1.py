@@ -130,7 +130,7 @@ def test_draft_clinical_notes_ollama_offline_handles_gracefully():
             "Nang đơn thùy dịch trong",
             "O-RADS 2",
         )
-        assert status == "suggested"
+        assert status == "template_fallback"
         assert text is not None
         assert "nang đơn thùy, dịch trống âm" in text
         assert "35 × 25 mm" in text
@@ -181,7 +181,7 @@ def test_draft_falls_back_to_template_when_llm_changes_a_digit():
             "L", {"calibrated": True, "max_diameter_mm": 35.0, "ortho_diameter_mm": 25.0},
             {"status": "PREDICTED", "suggested_label": "simple_cyst"}, "Nang đơn thùy dịch trong", "O-RADS 2",
         )
-    assert status == "suggested"
+    assert status == "template_fallback"
     assert "35 × 25 mm" in text and "26" not in text
 
 
@@ -568,7 +568,7 @@ def test_prompt_withholds_raw_label_score_and_pixel_sizes():
     assert "nhầy" not in json.dumps(prompt, ensure_ascii=False), "an unvalidated class label never reaches the prompt"
     # The pixel draft is rejected twice (one regeneration), then the template writes no numbers.
     assert post.call_count == 2
-    assert status == "suggested" and "px" not in text and not any(ch.isdigit() for ch in text)
+    assert status == "template_fallback" and "px" not in text and not any(ch.isdigit() for ch in text)
 
 
 def test_validate_llm_notes_rejects_definitive_diagnosis_wording():
@@ -585,7 +585,7 @@ def test_viewer_findings_take_priority_and_reach_the_template():
             "R", {"calibrated": False, "max_diameter_mm": 300.0}, {"status": "PREDICTED", "suggested_label": "simple_cyst"},
             "Nang nhiều thùy", None, findings=findings,
         )
-    assert status == "suggested"
+    assert status == "template_fallback"
     assert text == "Buồng trứng phải có nang đơn thùy, dịch trống âm, kích thước 32 × 25 mm. O-RADS 2."
 
 
@@ -713,3 +713,49 @@ def test_lesion_size_is_not_restated_as_ovary_size():
     assert validate_llm_notes(generate_template_notes(lesion), lesion) == (True, None)
     ovary = build_sanitized_llm_payload("R", None, None, None, None, None, {"ovary_dims_mm": [35.0, 24.0, 28.0], "ovary_volume_ml": 12.3})
     assert validate_llm_notes("Buồng trứng phải kích thước 35 × 24 × 28 mm, thể tích 12,3 mL.", ovary) == (True, None)
+
+
+def test_suggested_echo_features_and_uncalibrated_clinical_missing_reason(v1_test_env):
+    from backend.services.assessment_suggestion_service import (
+        SUGGESTED_ECHO_FEATURES_BY_LABEL,
+        evaluate_suggested_echo_features,
+    )
+
+    assert evaluate_suggested_echo_features({"status": "PREDICTED", "suggested_label": "simple_cyst"}) == [
+        "Thành mỏng, nhẵn"
+    ]
+    assert evaluate_suggested_echo_features({"status": "PREDICTED", "suggested_label": "teratoma"}) == [
+        "Bóng cản âm",
+        "Phản âm bên trong",
+    ]
+    assert evaluate_suggested_echo_features({"status": "PREDICTED", "suggested_label": "normal_ovary"}) == []
+    assert evaluate_suggested_echo_features({"status": "ABSTAIN", "suggested_label": None}) == []
+    assert len(SUGGESTED_ECHO_FEATURES_BY_LABEL) == 7
+
+    client = v1_test_env["client"]
+    study_id = v1_test_env["study_id"]
+    image_id = v1_test_env["image_id"]
+    headers = v1_test_env["headers_assigned"]
+
+    get_resp = client.get(
+        f"/api/v1/cases/{study_id}/assessment-suggestions?image_id={image_id}&include_notes=true",
+        headers=headers,
+    )
+    assert get_resp.status_code == 200
+    assert get_resp.json()["echo_features"] == ["Thành mỏng, nhẵn"]
+
+    teratoma_uncal = client.post(
+        f"/api/v1/cases/{study_id}/assessment-suggestions",
+        json={
+            "image_id": image_id,
+            "ai_diagnosis": {"status": "PREDICTED", "suggested_label": "teratoma"},
+            "measurements": {"calibrated": False, "max_diameter_mm": None},
+            "clinical_findings": {"iota": "Nang đơn thùy có phần đặc"},
+        },
+        headers=headers,
+    )
+    assert teratoma_uncal.status_code == 200
+    teratoma_data = teratoma_uncal.json()
+    assert teratoma_data["echo_features"] == ["Bóng cản âm", "Phản âm bên trong"]
+    assert teratoma_data["orads"]["value"] is None
+    assert teratoma_data["orads"]["missing"] == ["calibrated_max_diameter_mm"]

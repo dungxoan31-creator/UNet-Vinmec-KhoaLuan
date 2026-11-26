@@ -1177,8 +1177,10 @@ def test_review_acks_land_after_atomic_exam_completion(auth_tokens, test_case_se
         "lease_token": c["lease_token"], "page_instance_id": c["page_instance_id"], "hitl_session_id": session_id,
         "reviews": [
             {"image_id": c["img_l_id"], "prediction_id": c["pred_l_id"], "doctor_action": "ACCEPTED_RAW",
+             "clinical_notes": "Nhận định ảnh trái cho ca kiểm thử tổng hợp.",
              "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
             {"image_id": c["img_r_id"], "prediction_id": c["pred_r_id"], "doctor_action": "ACCEPTED_RAW",
+             "clinical_notes": "Nhận định ảnh phải cho ca kiểm thử tổng hợp.",
              "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
         ],
     })
@@ -1234,8 +1236,10 @@ def test_review_acks_land_after_separate_exam_completion(auth_tokens, test_case_
         "lease_token": c["lease_token"], "page_instance_id": c["page_instance_id"], "hitl_session_id": session_id,
         "reviews": [
             {"image_id": c["img_l_id"], "prediction_id": c["pred_l_id"], "doctor_action": "ACCEPTED_RAW",
+             "clinical_notes": "Nhận định ảnh trái cho ca kiểm thử tổng hợp.",
              "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
             {"image_id": c["img_r_id"], "prediction_id": c["pred_r_id"], "doctor_action": "ACCEPTED_RAW",
+             "clinical_notes": "Nhận định ảnh phải cho ca kiểm thử tổng hợp.",
              "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
         ],
     })

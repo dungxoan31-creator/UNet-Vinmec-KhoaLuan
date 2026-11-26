@@ -79,6 +79,13 @@ def _assert_generic_sign_in_failure(response):
     assert "ova_csrf_token" not in response.cookies
 
 
+def _assert_pending_sign_in(response):
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("/#login?auth_error=pending")
+    assert "ova_access_token" not in response.cookies
+    assert "ova_csrf_token" not in response.cookies
+
+
 def test_google_callback_rejects_invalid_csrf_pair(google_auth_client, monkeypatch):
     client, _engine = google_auth_client
     from backend.app.routers import auth
@@ -97,36 +104,49 @@ def test_google_callback_rejects_invalid_csrf_pair(google_auth_client, monkeypat
     assert verifier_called == []
 
 
-@pytest.mark.parametrize("account_state", ["unknown", "already_linked_elsewhere", "inactive"])
-def test_google_login_never_auto_provisions_or_rebinds_subject(
+@pytest.mark.parametrize("account_state", ["already_linked_elsewhere", "inactive"])
+def test_google_login_never_rebinds_or_reactivates_an_account(
     google_auth_client, monkeypatch, account_state
 ):
     client, engine = google_auth_client
-    if account_state == "unknown":
-        identity = {"subject": "unprovisioned-subject", "email": "new.person@gmail.com"}
-    else:
-        _them_bac_si(
-            engine,
-            ma_nguoi_dung=f"{account_state}-user",
-            email="doctor@example.org" if account_state == "already_linked_elsewhere" else "doctor@gmail.com",
-            doi_tuong_google="old-google-subject" if account_state == "already_linked_elsewhere" else None,
-            active=account_state != "inactive",
-        )
-        identity = {
-            "subject": "new-google-subject",
-            "email": "doctor@example.org" if account_state == "already_linked_elsewhere" else "doctor@gmail.com",
-        }
-    _install_verified_identity(monkeypatch, **identity)
+    email = "doctor@example.org" if account_state == "already_linked_elsewhere" else "doctor@gmail.com"
+    _them_bac_si(
+        engine,
+        ma_nguoi_dung=f"{account_state}-user",
+        email=email,
+        doi_tuong_google="old-google-subject" if account_state == "already_linked_elsewhere" else None,
+        active=account_state != "inactive",
+    )
+    _install_verified_identity(monkeypatch, subject="new-google-subject", email=email)
 
     response = _post_google_callback(client)
 
     _assert_generic_sign_in_failure(response)
     with Session(engine) as db:
-        assert db.query(UserModel).count() == (0 if account_state == "unknown" else 1)
+        assert db.query(UserModel).count() == 1
+        assert db.query(PendingGoogleIdentityLinkModel).count() == 0
         if account_state == "already_linked_elsewhere":
             assert db.get(UserModel, "already_linked_elsewhere-user").google_subject == "old-google-subject"
         if account_state == "inactive":
             assert db.get(UserModel, "inactive-user").google_subject is None
+
+
+def test_unknown_google_user_can_request_access_without_receiving_permissions(google_auth_client, monkeypatch):
+    client, engine = google_auth_client
+    _install_verified_identity(monkeypatch, subject="unprovisioned-subject", email="new.person@gmail.com")
+
+    _assert_pending_sign_in(_post_google_callback(client))
+    _assert_pending_sign_in(_post_google_callback(client))
+    with Session(engine) as db:
+        pending = db.query(PendingGoogleIdentityLinkModel).one()
+        user = db.get(UserModel, pending.user_id)
+        assert pending.status == "UNPROVISIONED"
+        assert user.email == pending.email == "new.person@gmail.com"
+        assert not user.is_active
+        assert user.google_subject is None
+        assert user.facility_id is None
+        assert user.department is None
+        assert not user.role_grants
 
 
 def test_unmanaged_email_creates_pending_request_without_session(google_auth_client, monkeypatch):
@@ -140,7 +160,7 @@ def test_unmanaged_email_creates_pending_request_without_session(google_auth_cli
 
     response = _post_google_callback(client)
 
-    _assert_generic_sign_in_failure(response)
+    _assert_pending_sign_in(response)
     with Session(engine) as db:
         pending = db.query(PendingGoogleIdentityLinkModel).one()
         assert pending.user_id == "yahoo-doctor"
@@ -177,7 +197,7 @@ def test_linked_google_user_receives_existing_session_cookie(google_auth_client,
     assert "access_token" not in response.text
 
 
-def test_google_managed_email_links_to_existing_user_and_issues_session(google_auth_client, monkeypatch):
+def test_google_managed_doctor_waits_for_first_sign_in_approval(google_auth_client, monkeypatch):
     client, engine = google_auth_client
     _them_bac_si(engine, ma_nguoi_dung="gmail-doctor", email="Doctor@gmail.com")
     _install_verified_identity(
@@ -188,10 +208,26 @@ def test_google_managed_email_links_to_existing_user_and_issues_session(google_a
 
     response = _post_google_callback(client)
 
-    assert response.status_code == 303
-    assert response.headers["location"].endswith("/")
-    assert response.cookies.get("ova_access_token")
+    _assert_pending_sign_in(response)
     with Session(engine) as db:
         user = db.get(UserModel, "gmail-doctor")
-        assert user.google_subject == "new-gmail-subject"
-        assert user.email_verified is True
+        pending = db.query(PendingGoogleIdentityLinkModel).one()
+        assert pending.user_id == user.id
+        assert pending.google_subject == "new-gmail-subject"
+        assert pending.status == "PENDING"
+        assert user.google_subject is None
+        assert not user.email_verified
+
+
+def test_google_managed_admin_can_bootstrap_approval_access(google_auth_client, monkeypatch):
+    client, engine = google_auth_client
+    _them_bac_si(engine, ma_nguoi_dung="first-admin", email="admin@gmail.com")
+    with Session(engine) as db:
+        db.add(UserRoleGrantModel(user_id="first-admin", role="ADMIN"))
+        db.commit()
+    _install_verified_identity(monkeypatch, subject="first-admin-subject", email="admin@gmail.com")
+
+    response = _post_google_callback(client)
+
+    assert response.headers["location"].endswith("/")
+    assert response.cookies.get("ova_access_token")

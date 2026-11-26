@@ -342,3 +342,34 @@ def active_case_lease():
         }
 
     return acquire
+
+
+@pytest.fixture
+def seed_historical_prelim():
+    """Recreate a persisted preliminary signature without creating one through the API."""
+    from datetime import UTC, datetime
+
+    from backend.app.routers.cases import _extract_report_data_for_study, _signoff_digest
+    from backend.db.database import AuditLogModel
+
+    def seed(db, study):
+        doctor = db.get(UserModel, study.assignee_id)
+        timestamp = datetime.now(UTC)
+        details = {
+            "doctor_id": doctor.id, "doctor_name": doctor.full_name, "doctor_title": doctor.title or "BS",
+            "status": "SIGNED_PRELIM", "facility_id": study.facility_id, "patient_id": study.patient_id,
+            "conclusion": "Kết luận sơ bộ kiểm thử", "signed_at": timestamp.strftime("%d/%m/%Y %H:%M"),
+            "digest_version": 2, "review_revision": study.review_revision + 1,
+            "image_measurements": _extract_report_data_for_study(study, db)["imageMeasurements"],
+        }
+        db.add(AuditLogModel(
+            entity_name="study", entity_id=study.id, action_type="CLINICAL_CASE_SIGNOFF",
+            actor_id=doctor.id, timestamp=timestamp,
+            details={**details, "signoff_digest": _signoff_digest(study.id, timestamp, details)},
+        ))
+        db.flush()
+        study.report_status = "SIGNED_PRELIM"
+        study.review_revision = details["review_revision"]
+        db.commit()
+
+    return seed

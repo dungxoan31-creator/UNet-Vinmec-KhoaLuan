@@ -1,5 +1,6 @@
 """Real authenticated API coverage for encounter ownership (disposable DB only)."""
 
+from hashlib import sha256
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -10,7 +11,7 @@ from test_case_assignment import assignment_env as assignment_env
 from backend.db.database import AuditLogModel, CaseLeaseModel, ImageModel, NotificationModel, PatientModel, ReviewModel, StudyModel
 
 
-def _prepare_completed_case(env, study, state):
+def _prepare_completed_case(env, study, state, seed_historical_prelim):
     db = env["db"]
     if not study.patient_id:
         patient = PatientModel(
@@ -40,14 +41,16 @@ def _prepare_completed_case(env, study, state):
             image_id=image.id,
             doctor_user_id=study.assignee_id,
             doctor_action="ACCEPTED_RAW",
+            clinical_notes="Đã rà soát ảnh tổng hợp bên trái.",
             verified_mask_rle={"shape": [1, 1], "counts": [1], "first_val": 0},
         )
     )
     study.exam_status = "COMPLETED" if state in {"SIGNED_PRELIM", "APPROVED", "LOCKED"} else "IN_PROGRESS"
     study.report_status = "REVIEWED"
     db.commit()
-    if state in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
-        final_status = "SIGNED_PRELIM" if state == "SIGNED_PRELIM" else "APPROVED"
+    if state == "SIGNED_PRELIM":
+        seed_historical_prelim(db, study)
+    elif state in {"APPROVED", "LOCKED"}:
         signoff_res = env["client"].post(
             f"/api/cases/{study.id}/sign-off",
             headers=headers(env, "doc_a1"),
@@ -55,7 +58,7 @@ def _prepare_completed_case(env, study, state):
                 "conclusion": "Kết luận kiểm thử",
                 "recommendations": "Theo dõi",
                 "orads_category": "O-RADS 2",
-                "final_status": final_status,
+                "final_status": "APPROVED",
                 "expected_revision": study.review_revision,
             },
         )
@@ -67,9 +70,9 @@ def _prepare_completed_case(env, study, state):
 
 
 @pytest.mark.parametrize("state", ["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"])
-def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state):
+def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state, seed_historical_prelim):
     env, study = encounter
-    _prepare_completed_case(env, study, state)
+    _prepare_completed_case(env, study, state, seed_historical_prelim)
     assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a2")).status_code == 404
     assert assign(env, study, who="doc_a2", revision=study.review_revision).status_code == 409
     response = assign(env, study, who="admin_a", target=env["doc_a2"].id, revision=study.review_revision)
@@ -304,7 +307,7 @@ def test_previous_owner_cannot_use_expired_token_or_upload(encounter):
     assert rejected.status_code == 404, rejected.text
 
 
-def test_separate_visits_and_legacy_reception_are_preserved(encounter):
+def test_separate_visits_and_legacy_reception_are_preserved(encounter, seed_historical_prelim):
     from backend.db.database import PatientModel
 
     env, study = encounter
@@ -327,7 +330,7 @@ def test_separate_visits_and_legacy_reception_are_preserved(encounter):
     )
     env["db"].add(other)
     env["db"].commit()
-    _prepare_completed_case(env, other, "LOCKED")
+    _prepare_completed_case(env, other, "LOCKED", seed_historical_prelim)
     assert assign(env, study).status_code == 200
     env["db"].refresh(patient)
     env["db"].refresh(other)
@@ -405,7 +408,7 @@ def test_initial_upload_rejects_assignment_change_away_and_back(encounter, monke
     response = env["client"].post(
         "/api/upload",
         headers=headers(env, "doc_a1"),
-        data={"study_id": study.id, "laterality": "L"},
+        data={"study_id": study.id, "laterality": "L", "laterality_confirmation": f"L:{sha256(encoded.tobytes()).hexdigest()}"},
         files={"file": ("synthetic-aba.png", encoded.tobytes(), "image/png")},
     )
     assert response.status_code == 409, response.text

@@ -35,7 +35,7 @@ test("patient directory fits its container and retains all fields and actions", 
     await page.locator(".intake-patient-list tbody tr").first().waitFor();
     const headers = await page.locator(".intake-patient-list th").allTextContents();
     assert.deepEqual(headers.map(text => text.replace(/\s+[↕↑↓]$/u, "")),
-      ["Mã BN", "Mã Visit", "Họ tên", "Ngày sinh (Tuổi)", "SĐT", "Ngày tiếp nhận", "Bác sĩ phụ trách", "Trạng thái", "Thao tác"]);
+      ["Mã bệnh nhân", "Mã ca khám", "Họ tên", "Ngày sinh (Tuổi)", "SĐT", "Ngày tiếp nhận", "Bác sĩ phụ trách", "Trạng thái", "Thao tác"]);
     assert.equal(await page.locator(".intake-datetime").getAttribute("datetime"), items[0].received_at);
     const reports = [];
     for (const [width, height] of [[1920,1080], [1440,900], [1366,768], [1280,720], [1024,768], [768,1024], [390,844]]) {
@@ -116,7 +116,7 @@ test("patient directory fits its container and retains all fields and actions", 
     await page.locator('[data-action="clear-patient-filters"]').click();
     await page.locator('[data-patient-filter="examination_status"]').selectOption("COMPLETED");
     await page.waitForFunction(() => document.querySelectorAll(".intake-status-pill").length === 1 &&
-      document.querySelector(".intake-status-pill")?.textContent === "Đã khám");
+      document.querySelector(".intake-status-pill")?.textContent === "Khám xong");
     await page.locator('[data-view-case="study-123"]').click();
     assert.equal(await page.evaluate(() => location.hash), "#viewer/study-123");
   } finally {

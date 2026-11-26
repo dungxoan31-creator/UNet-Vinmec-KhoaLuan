@@ -77,7 +77,7 @@ test("finish-case completes the exam after a clean save; Ctrl+S only saves", () 
   assert.match(fn, /saveReviewAndAcknowledge\(/);
   assert.match(fn, /changeExamStatus\([^)]*"complete"/);
   assert.match(fn, /Hoàn tất ca khám/);
-  assert.match(code, /button\("Hoàn tất ca", "save-review", "primary"/);
+  assert.match(code, /button\("Hoàn tất ca khám", "save-review", "primary"/);
 });
 
 

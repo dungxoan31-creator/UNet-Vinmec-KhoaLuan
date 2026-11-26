@@ -1,5 +1,6 @@
 """Deterministic image quality and replacement lifecycle contracts."""
 
+from hashlib import sha256
 import sqlite3
 from pathlib import Path
 from uuid import uuid4
@@ -123,7 +124,7 @@ def _upload(
     return client.post(
         "/api/upload",
         headers=request_headers,
-        data={"study_id": "study", "laterality": "R"},
+        data={"study_id": "study", "laterality": "R", "laterality_confirmation": f"R:{sha256(contents).hexdigest()}"},
         files={"file": ("scan.png", contents, "image/png")},
     )
 

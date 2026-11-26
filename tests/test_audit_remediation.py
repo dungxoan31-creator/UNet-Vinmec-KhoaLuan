@@ -1,5 +1,7 @@
 """Regression checks for synthetic cases discovered by the independent audit."""
 
+from hashlib import sha256
+
 import cv2
 import numpy as np
 import pytest
@@ -111,14 +113,14 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
             first = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "s", "laterality": "R"},
+                data={"study_id": "s", "laterality": "R", "laterality_confirmation": f"R:{sha256(content).hexdigest()}"},
                 files={"file": ("first.dcm", content, "application/dicom")},
             )
             headers["X-Case-Expected-Revision"] = "1"
             second = client.post(
                 "/api/upload",
                 headers=headers,
-                data={"study_id": "s", "laterality": "L"},
+                data={"study_id": "s", "laterality": "L", "laterality_confirmation": f"L:{sha256(content).hexdigest()}"},
                 files={"file": ("second.dcm", content, "application/dicom")},
             )
             assert first.status_code == 200, first.text
@@ -206,7 +208,7 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
                 return client.post(
                     "/api/upload",
                     headers=headers,
-                    data={"study_id": "s", "laterality": side},
+                    data={"study_id": "s", "laterality": side, "laterality_confirmation": f"{side}:{sha256(content).hexdigest()}"},
                     files={"file": ("synthetic.dcm", content, "application/dicom")},
                 )
 

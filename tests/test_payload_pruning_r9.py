@@ -15,6 +15,7 @@ import torch.nn as nn
 
 from backend.schemas.schemas import PhanHoiSuyLuan
 from backend.services.inference_engine import InferenceEngine
+from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
 
 class DummyModel(nn.Module):
@@ -159,7 +160,7 @@ def test_router_run_ai_prediction_parameter_signature():
     assert "generate_overlay" in sig.parameters or "include_overlay" in sig.parameters
 
 
-def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, active_case_lease):
+def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, active_case_lease, synthetic_fixture_image):
     """End-to-end integration test: router respects generate_overlay=false and defaults to true."""
     from fastapi import Depends
     from fastapi.testclient import TestClient
@@ -172,11 +173,10 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     from backend.app.routers import auth, inference
     from backend.db.database import Base, FacilityModel, UserModel, lay_db
     from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
-    from tests.test_vinmec_api_smoke import synthetic_fixture_image
 
     bat_suy_luan_tong_hop(monkeypatch, model_registry)
 
-    duong_dan_anh = synthetic_fixture_image()
+    duong_dan_anh = synthetic_fixture_image
     db_engine = create_engine(f"sqlite:///{tmp_path / 'r9_test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(db_engine)
     upload_dir = tmp_path / "uploads"

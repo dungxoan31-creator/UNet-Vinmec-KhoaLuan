@@ -549,6 +549,26 @@ def test_physical_schema_object_names_and_indexes_are_canonical(tmp_path):
             "trg_dot_gan_vung_ban_chup_bat_bien",
             "trg_dot_gan_vung_ban_chup_khong_thay_the",
             "trg_danh_gia_hinh_anh_bat_bien",
+            "trg_danh_gia_bac_si_dung_co_so_sua",
+            "trg_danh_gia_nguoi_xac_nhan_dung_ca_them",
+            "trg_danh_gia_nguoi_xac_nhan_dung_ca_sua",
+            "trg_thong_bao_nguoi_nhan_dung_co_so_them",
+            "trg_thong_bao_nguoi_nhan_dung_co_so_sua",
+            "trg_khoa_ca_kham_chu_so_huu_va_thoi_han_them",
+            "trg_khoa_ca_kham_chu_so_huu_va_thoi_han_sua",
+            "trg_phien_tuong_tac_nguoi_thao_tac_va_dot_danh_gia_them",
+            "trg_phien_tuong_tac_nguoi_thao_tac_va_dot_danh_gia_sua",
+            "trg_su_kien_tuong_tac_nguoi_thao_tac_hop_le_them",
+            "trg_su_kien_tuong_tac_nguoi_thao_tac_hop_le_sua",
+            "trg_nguoi_dung_co_so_nhat_quan_sua",
+            "trg_ca_kham_dieu_kien_hoan_tat_sua",
+            "trg_ca_kham_phien_ban_tang_dan_sua",
+            "trg_ca_kham_giu_trang_thai_da_ky_sua",
+            "trg_ca_kham_tuoi_hop_le_them",
+            "trg_ca_kham_tuoi_hop_le_sua",
+            "trg_hinh_anh_khoang_cach_pixel_hop_le_them",
+            "trg_hinh_anh_khoang_cach_pixel_hop_le_sua",
+            "trg_danh_gia_giu_noi_dung_da_duyet_sua",
         }
         stale_trigger_columns = [
             (name, match.group(0))
@@ -598,7 +618,7 @@ def test_physical_schema_object_names_and_indexes_are_canonical(tmp_path):
 def test_physical_key_migration_preserves_data_and_removes_redundant_indexes(tmp_path):
     import sqlite3
 
-    from backend.db.schema_normalization import ap_dung_chuan_hoa_ten_khoa_chinh
+    from backend.db.schema_normalization import LoiChuanHoa, _fingerprint, ap_dung_chuan_hoa_ten_khoa_chinh
 
     db_file = tmp_path / "old_primary_keys.db"
     engine = _create_clean_database(tmp_path, db_file.name)
@@ -711,7 +731,21 @@ def test_physical_key_migration_preserves_data_and_removes_redundant_indexes(tmp
 
     conn = sqlite3.connect(db_file, isolation_level=None)
     conn.execute("PRAGMA foreign_keys = ON")
-    assert ap_dung_chuan_hoa_ten_khoa_chinh(conn) is True
+    with pytest.raises(LoiChuanHoa, match="verified backup"):
+        ap_dung_chuan_hoa_ten_khoa_chinh(conn)
+    backup = sqlite3.connect(tmp_path / "backup.sqlite3")
+    try:
+        conn.backup(backup)
+        assert ap_dung_chuan_hoa_ten_khoa_chinh(conn, expected_fingerprint=_fingerprint(backup)) is True
+        assert backup.execute("SELECT khoa_dinh_danh, so_lan_thu FROM gioi_han_xac_thuc").fetchall() == [
+            ("google:account-1", 2)
+        ]
+    finally:
+        backup.close()
+    assert ap_dung_chuan_hoa_ten_khoa_chinh(conn) is False
+    assert conn.execute(
+        "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchone() == (19,)
     assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
@@ -723,9 +757,7 @@ def test_physical_key_migration_preserves_data_and_removes_redundant_indexes(tmp
         assert tuple(conn.execute(
             f'SELECT "{target_pk}" FROM "{table}" ORDER BY "{target_pk}"'
         ).fetchall()) == old_pk_values[table]
-    assert conn.execute(
-        "SELECT khoa_dinh_danh, so_lan_thu FROM gioi_han_xac_thuc"
-    ).fetchall() == [("google:account-1", 2)]
+    assert not conn.execute("PRAGMA table_info(gioi_han_xac_thuc)").fetchall()
     assert conn.execute(
         "SELECT nguon_hieu_chuan FROM hinh_anh WHERE hinh_anh_id='image-1'"
     ).fetchall() == [("MANUAL",)]
@@ -735,7 +767,7 @@ def test_physical_key_migration_preserves_data_and_removes_redundant_indexes(tmp
     names = {row[0] for row in conn.execute(
         "SELECT name FROM sqlite_schema WHERE type='index' AND sql IS NOT NULL"
     )}
-    assert "ix_gioi_han_xac_thuc_khoang_thoi_gian" in names
+    assert "ix_gioi_han_xac_thuc_khoang_thoi_gian" not in names
     assert "ix_gioi_han_xac_thuc_window" not in names
     assert "ix_benh_nhan_patient_code" not in names
     assert "ix_hinh_anh_anh_thay_the_id" not in names

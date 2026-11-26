@@ -106,7 +106,7 @@ def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation()
     assert "AI đề xuất phân đoạn" in nguon
     # O-RADS is calculated from observed descriptors when possible and stays physician-overridable.
     assert re.search(
-        r'<label class="field">(?:<span>)?ACR O-RADS(?:\s*<span class="required-mark"[^>]*>\*</span></span>)?\s*'
+        r'<label class="field"><span>ACR O-RADS</span>\s*'
         r'<select id="oradsScore" aria-describedby="oradsHelp oradsSelectedDetail">',
         nguon,
     )
@@ -128,7 +128,7 @@ def test_workstation_labels_the_assessment_as_a_clinician_finding():
 
 
 def test_dashboard_pending_metric_label_matches_its_query():
-    # Exam-status dashboard: "Đang chờ khám" is waiting + in-progress, never a review-progress label.
     nguon = Path("frontend/app/cases.js").read_text(encoding="utf-8")
-    assert '["Đang chờ khám", (counts.waiting || 0) + (counts.in_progress || 0), ""]' in nguon
+    assert '["Đang chờ khám", counts.waiting || 0, ""]' in nguon
+    assert '["Đang khám", counts.in_progress || 0, ""]' in nguon
     assert '["Đang rà soát", counts.pending' not in nguon

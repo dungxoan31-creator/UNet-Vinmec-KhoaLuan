@@ -1034,7 +1034,9 @@ def test_bilateral_study_requires_both_sides(auth_tokens, bilateral_case, active
 
 
 @pytest.mark.parametrize("final_status", ["SIGNED_PRELIM", "APPROVED", "LOCKED"])
-def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, active_case_lease, final_status):
+def test_finalized_case_rejects_review_mutations(
+    auth_tokens, bilateral_case, active_case_lease, final_status, seed_historical_prelim,
+):
     from backend.app.main import app
     from backend.db import database
 
@@ -1045,13 +1047,16 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, ac
     saved = client.post("/api/reviews/batch", json=setup_payload, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
 
-    sign_target = "APPROVED" if final_status == "LOCKED" else final_status
-    url = f"/api/cases/{bilateral_case['study_id']}/sign-off"
-    body = {"conclusion": "Kết luận bác sĩ.", "final_status": sign_target}
-    signed = client.post(
-        url, json={**body, "expected_revision": saved.json()["review_revision"]}, headers=auth_tokens["doctor"]
-    )
-    assert signed.status_code == 200, signed.text
+    if final_status == "SIGNED_PRELIM":
+        with database.SessionLocal() as db:
+            seed_historical_prelim(db, db.get(database.StudyModel, bilateral_case["study_id"]))
+    else:
+        url = f"/api/cases/{bilateral_case['study_id']}/sign-off"
+        body = {"conclusion": "Kết luận bác sĩ.", "final_status": "APPROVED"}
+        signed = client.post(
+            url, json={**body, "expected_revision": saved.json()["review_revision"]}, headers=auth_tokens["doctor"]
+        )
+        assert signed.status_code == 200, signed.text
     if final_status == "LOCKED":
         locked = client.post(f"/api/cases/{bilateral_case['study_id']}/lock", headers=auth_tokens["doctor"])
         assert locked.status_code == 200, locked.text

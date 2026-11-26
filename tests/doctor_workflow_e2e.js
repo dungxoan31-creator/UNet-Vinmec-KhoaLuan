@@ -220,6 +220,7 @@ async function main() {
     firstInferenceResponsePromise.catch(() => {});
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
+    await page.locator('#startSegmentationBtn').click();
     const caseCreateResponse = await caseCreateResponsePromise;
     assert.equal(caseCreateResponse.status(), 200, await caseCreateResponse.text());
     const committed = await caseCreateResponse.json();
@@ -229,9 +230,10 @@ async function main() {
     const firstInferenceResponse = await firstInferenceResponsePromise;
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {
-      const notice = page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i);
+      const notice = page.locator('#intakeError').getByText(/ảnh đã tải được giữ lại|có thể tiếp tục.*vẽ tay/i);
       await notice.waitFor();
       const visibleNotice = await notice.innerText();
+      await page.locator('[data-action=manual-fallback]').click();
       await page.waitForURL('**/#viewer/' + committed.study_id);
       await page.locator('#notes').waitFor();
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
@@ -247,7 +249,7 @@ async function main() {
       });
       const evidence = {
         status: 'BLOCKED',
-        blocker: 'Inference returned HTTP 503 from the serving gate: the selected manifest is candidate-only and lacks the independent-test and clinician evidence required for serving.',
+        blocker: 'Inference returned HTTP 503 from the model serving gate.',
         apiStatus: firstInferenceResponse.status(),
         unavailabilityReason: firstInferenceResponse.headers()['x-model-unavailability-reason'],
         ui: blockedUi,
@@ -345,13 +347,18 @@ async function main() {
         'A brush stroke in manual fallback must create a local draft mask.');
       assert.equal(editedManualMask.aiMaskPixels, 0,
         'Manual drawing must not fabricate or overwrite an AI-generated mask.');
+      await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp bên phải.');
+      await page.locator('[data-action=side-L]').click();
+      await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
+      await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp bên trái.');
       const saveReviewButton = page.locator('[data-action="save-review"]');
       assert.equal(await saveReviewButton.isDisabled(), false,
         'The save action must be reachable after the synthetic bilateral images are reviewed.');
       const manualSaveResponsePromise = page.waitForResponse(phanHoi =>
         phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch',
       { timeout: 30000 });
-      await saveReviewButton.click();
+      await page.locator('#viewport').focus();
+      await page.keyboard.press('Control+s');
       const manualSaveResponse = await manualSaveResponsePromise;
       assert.equal(manualSaveResponse.status(), 200, await manualSaveResponse.text());
       const savedBody = manualSaveResponse.request().postDataJSON();

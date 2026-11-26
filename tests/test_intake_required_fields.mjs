@@ -13,7 +13,7 @@ test("patient form requires demographics and retains an existing protected CCCD"
     await start.waitFor();
     assert.equal(await page.locator('#page [data-action="add-patient"], #page [data-action="existing-patient"]').count(), 0);
     await start.click();
-    await page.getByRole("heading", { name: "Tiếp nhận khách hàng", exact: true }).filter({ visible: true }).last().waitFor();
+    await page.getByRole("heading", { name: "Tiếp nhận bệnh nhân", exact: true }).filter({ visible: true }).last().waitFor();
     assert.equal(await page.locator("#modal .intake-choice").count(), 2);
     assert.equal(await page.locator("#modal input").count(), 0);
     await page.keyboard.press("Escape");

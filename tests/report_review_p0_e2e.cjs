@@ -2,12 +2,22 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
+const { openBusinessSession } = require('./helpers/business_session.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
+
+function imageForm(studyId, side, file, mimeType) {
+  const buffer = fs.readFileSync(file);
+  return {
+    study_id: studyId, laterality: side,
+    laterality_confirmation: side + ':' + createHash('sha256').update(buffer).digest('hex'),
+    file: { name: path.basename(file), mimeType, buffer },
+  };
+}
 
 async function main() {
   const fixtures = ensureSyntheticFixtures();
@@ -18,8 +28,12 @@ async function main() {
     { encoding: 'utf8' }).trim() : fixtures.left;
   // The default fixture is synthetic, served in an isolated RUO runtime through the Vinmec report route.
   const server = await startIsolatedBrowser();
+  let page;
+  let failed = false;
+  const evidenceDir = process.env.REPORT_P0_EVIDENCE_DIR;
   try {
-    const page = await server.browser.newPage({ viewport: { width: 1440, height: 1580 } });
+    page = await server.browser.newPage({ viewport: { width: 1440, height: 1580 } });
+    if (evidenceDir) await page.context().tracing.start({ screenshots: true, snapshots: true });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const headers = { Authorization: 'Bearer ' + fixtureBearerToken(server, 'doctor') };
@@ -46,9 +60,7 @@ async function main() {
     const uploaded = await page.request.post(server.base + '/api/upload', {
       headers: { ...headers, 'X-Case-Lease-Token': lease.lease_token,
         'X-Case-Page-Instance-Id': pageId, 'X-Case-Expected-Revision': String(study.review_revision) },
-      multipart: { study_id: studyId, laterality: 'L',
-        file: { name: datasetMode ? 'research_source.jpg' : 'synthetic_left.png',
-          mimeType: datasetMode ? 'image/jpeg' : 'image/png', buffer: fs.readFileSync(sourcePath) } },
+      multipart: imageForm(studyId, 'L', sourcePath, datasetMode ? 'image/jpeg' : 'image/png'),
     });
     assert.equal(uploaded.status(), 200, await uploaded.text());
     if (aiMode) {
@@ -62,8 +74,12 @@ async function main() {
       assert.ok((await predicted.json()).prediction_id);
     }
     await page.request.delete(leasePath, { headers, data: { lease_token: lease.lease_token, page_instance_id: pageId } });
-    await page.goto(server.base + '/#login');
-    await signInWithGoogle(page, server.base, 'doctor');
+    if (process.env.E2E_BUSINESS_SESSION === '1') {
+      await openBusinessSession(page, server, 'doctor');
+    } else {
+      await page.goto(server.base + '/#login');
+      await signInWithGoogle(page, server.base, 'doctor');
+    }
     await page.evaluate(id => { location.hash = '#viewer/' + id; }, studyId);
     await waitForAppState(page, snapshot => snapshot.case?.study_id === studyId &&
       snapshot.editing?.allowed && !snapshot.busy, { stableMs: 250, message: 'manual workstation ready' });
@@ -84,10 +100,8 @@ async function main() {
     assert.equal((await draftReadback.json()).images[0].review.clinical_notes, 'Ghi chú nháp P0');
     await page.evaluate(id => { location.hash = '#report/' + id; }, studyId);
     await page.locator('#vinmecPage').waitFor();
-    assert.match(await page.locator('#reportData').innerText(), /Bản nháp thủ công P0/);
-    assert.equal(await page.locator('[data-card-kind=raw][data-card-side=left]').count(), 1);
-    assert.equal(await page.locator('[data-card-side=right]').count(), 0);
-    assert.equal(await page.locator('#vinmecPage .vinmec-card').count(), 1);
+    assert.doesNotMatch(await page.locator('#vinmecPage').innerText(), /Bản nháp thủ công P0|Ghi chú nháp P0/);
+    assert.equal(await page.locator('#vinmecPage [data-card-kind=verified]').count(), 0);
     assert.equal(await page.locator('[data-action=print]').isDisabled(), true);
     await page.evaluate(id => { location.hash = '#viewer/' + id; }, studyId);
     await waitForAppState(page, snapshot => snapshot.case?.study_id === studyId &&
@@ -231,18 +245,20 @@ async function main() {
     const uploadSide = (side, file) => page.request.post(server.base + '/api/upload', {
       headers: { ...headers, 'X-Case-Lease-Token': bilateralToken,
         'X-Case-Page-Instance-Id': pageId, 'X-Case-Expected-Revision': String(revision) },
-      multipart: { study_id: bilateral.study_id, laterality: side,
-        file: { name: path.basename(file), mimeType: 'image/png', buffer: fs.readFileSync(file) } },
+      multipart: imageForm(bilateral.study_id, side, file, 'image/png'),
     });
     // Upload right first. Case laterality and image labels come from the explicit side.
     const right = await uploadSide('R', fixtures.right);
     assert.equal(right.status(), 200, await right.text());
     revision = (await right.json()).review_revision;
+    const waitingReview = await page.request.get(bilateralUrl, { headers });
+    assert.equal(waitingReview.status(), 200);
+    assert.deepEqual((await waitingReview.json()).images.map(image => image.laterality), ['R']);
     await page.evaluate(id => { location.hash = '#report/' + id; }, bilateral.study_id);
     await page.locator('#vinmecPage').waitFor();
     assert.equal(await page.locator('#vm_patientId').innerText(), patient.patient_code);
-    assert.equal(await page.locator('[data-card-side=right][data-card-kind=raw]').count(), 1);
-    assert.equal(await page.locator('[data-card-side=left]').count(), 0);
+    assert.equal(await page.locator('#vinmecPage .vinmec-card').count(), 0);
+    assert.equal(await page.locator('[data-action=print]').isDisabled(), true);
     assert.doesNotMatch(await page.locator('#vinmecPage').innerText(), /Mô tả thủ công P0/);
 
     // The real report loads a synthetic pending AI mask without a new inference request.
@@ -258,8 +274,8 @@ async function main() {
       await route.fulfill({ response, json: snapshot });
     }, { times: 1 });
     await page.reload();
-    await page.locator('#vinmecPage [data-card-kind=raw]').waitFor();
-    assert.equal(await page.locator('#vinmecPage .vinmec-card').count(), 1);
+    await page.locator('#vinmecPage').waitFor();
+    assert.equal(await page.locator('#vinmecPage .vinmec-card').count(), 0);
     assert.doesNotMatch(await page.locator('#vinmecPage').innerText(), /SUGGESTION-MARKER-P0/);
     const left = await uploadSide('L', fixtures.left);
     assert.equal(left.status(), 200, await left.text());
@@ -291,7 +307,7 @@ async function main() {
     await page.evaluate(id => { location.hash = '#report/' + id; }, studyId);
     await caseRequested;
     await page.evaluate(id => { location.hash = '#report/' + id; }, bilateral.study_id);
-    await page.locator('[data-card-side=left][data-card-kind=raw]').waitFor();
+    await page.getByText(patient.patient_code, { exact: true }).first().waitFor();
     const patientAfterSwitch = await page.locator('#vm_patientName').innerText();
     releaseResponse();
     await caseFinished;
@@ -357,8 +373,19 @@ async function main() {
     console.log(JSON.stringify({ status: 'PASS', scope: 'manual upload/save/DB read/reload/preview/RUO print/PDF/stale revision/clinical 501',
       pdfBytes: pdf.length, data: datasetMode ? 'research ultrasound dataset; isolated DB; no original patient record modified' : 'synthetic only',
       reviewSource: aiMode ? 'AI_ASSISTED' : 'MANUAL' }));
+  } catch (error) {
+    failed = true;
+    if (page && evidenceDir) {
+      await page.screenshot({ path: path.join(evidenceDir, 'failure.png'), fullPage: true });
+    }
+    throw error;
   } finally {
-    await server.close();
+    try {
+      if (page && evidenceDir) await page.context().tracing.stop(failed ?
+        { path: path.join(evidenceDir, 'failure.zip') } : {});
+    } finally {
+      await server.close();
+    }
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

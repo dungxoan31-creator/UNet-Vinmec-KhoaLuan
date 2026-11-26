@@ -23,7 +23,7 @@ test("intake filter offers two business statuses and matches the actions to the 
     assert.equal(await page.locator(".panel-head h2").textContent(), "Danh sách bệnh nhân");
 
     const filterOptions = await page.locator('[data-patient-filter="examination_status"] option').allInnerTexts();
-    assert.deepEqual(filterOptions, ["Tất cả", "Đang chờ khám", "Đã khám"]);
+    assert.deepEqual(filterOptions, ["Tất cả", "Chưa khám xong", "Khám xong"]);
     const waiting = page.locator("tr").filter({ hasText: "Synthetic Waiting" });
     const active = page.locator("tr").filter({ hasText: "Synthetic Active" });
     const examined = page.locator("tr").filter({ hasText: "Synthetic Examined" });
@@ -32,7 +32,7 @@ test("intake filter offers two business statuses and matches the actions to the 
     assert.equal(await waiting.locator("[data-select]").textContent(), "Mở ca khám");
     assert.equal(await active.locator('[data-label="Trạng thái"]').textContent(), "Đang khám");
     assert.equal(await active.locator("[data-select]").textContent(), "Tiếp tục khám");
-    assert.equal(await examined.locator('[data-label="Trạng thái"]').textContent(), "Đã khám");
+    assert.equal(await examined.locator('[data-label="Trạng thái"]').textContent(), "Khám xong");
     assert.equal(await examined.locator("[data-select]").count(), 0);
     assert.equal(await examined.locator("[data-edit-patient]").count(), 0);
     assert.equal(await waiting.locator("[data-edit-patient]").count(), 1);

@@ -167,6 +167,7 @@ async function main() {
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
+    await page.locator('#startSegmentationBtn').click();
     const createdCase = await caseCreateResponse;
     assert.equal(createdCase.status(), 200, await createdCase.text());
     const committed = await createdCase.json();
@@ -182,6 +183,7 @@ async function main() {
     const firstPredictionOutcome = await firstPredictionCommitted;
     if (firstPredictionOutcome?.status === 503 && firstPredictionOutcome.reason) {
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
+      await page.locator('[data-action=manual-fallback]').click();
       await page.waitForURL('**/#viewer/' + committed.study_id);
       await page.locator('#notes').waitFor();
       const blockedEvidence = await page.evaluate(async () => {

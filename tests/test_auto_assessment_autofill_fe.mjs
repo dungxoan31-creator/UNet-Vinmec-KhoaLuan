@@ -256,3 +256,37 @@ test("8. Image with previously confirmed review -> autofill does not run", async
 
   assert.equal(called, false);
 });
+
+test("9. AI returns echo_features -> autofills morphologyDesc when unedited and preserves physician chip edits", async () => {
+  const { triggerAutoAssessment } = createAutofillHarness();
+  const image = { image_id: "IMG-1", prediction: { prediction_id: "PRED-9" } };
+  const dom = { iotaMorphology: { value: "" }, oradsScore: { value: "" }, morphology: { value: "" }, notes: { value: "" } };
+
+  await triggerAutoAssessment(image, dom, async () => ({
+    status: "suggested",
+    morphology: { value: "Nang đơn thùy dịch trong", status: "suggested" },
+    orads: { value: null, status: "insufficient_data" },
+    echo_features: ["Thành mỏng, nhẵn"],
+  }));
+
+  assert.equal(image.morphologyDesc, "Thành mỏng, nhẵn");
+  assert.equal(image._autoFilledEcho, true);
+  assert.equal(dom.morphology.value, "Thành mỏng, nhẵn");
+
+  // Physician edits echo chips manually -> subsequent AI response must never overwrite it
+  const editedImage = {
+    image_id: "IMG-2",
+    prediction: { prediction_id: "PRED-10" },
+    morphologyDesc: "Có vách",
+    morphologyEdited: true,
+  };
+  const editedDom = { iotaMorphology: { value: "" }, oradsScore: { value: "" }, morphology: { value: "Có vách" }, notes: { value: "" } };
+  await triggerAutoAssessment(editedImage, editedDom, async () => ({
+    status: "suggested",
+    morphology: { value: "Nang đơn thùy dịch trong", status: "suggested" },
+    echo_features: ["Thành mỏng, nhẵn"],
+  }));
+
+  assert.equal(editedImage.morphologyDesc, "Có vách");
+  assert.equal(editedDom.morphology.value, "Có vách");
+});

@@ -146,13 +146,19 @@ def test_health_does_not_claim_model_ready_when_unloaded(monkeypatch):
 
 def test_candidate_model_is_not_blocked_by_validation_evidence(monkeypatch):
     """Validation evidence is no longer a serving gate; only load failure blocks AI."""
+    from types import SimpleNamespace
+
     from backend.app import config
     from backend.app.routers.health import health_check
 
-    primary = config.model_registry.lay_bo_chuyen_doi_chinh()
+    # This test checks readiness policy; actual checkpoint loading has its own integration test.
+    primary = SimpleNamespace(is_loaded=True, engine=SimpleNamespace(la_mo_hinh_san_sang=True))
+    monkeypatch.setattr(config.model_registry, "lay_bo_chuyen_doi_chinh", lambda: primary)
     monkeypatch.setattr(config, "MODEL_SELECTION", {"candidate_only": True})
-    if primary.is_loaded:
-        assert config.model_unavailability_reason() is None
+    assert config.model_unavailability_reason() is None
+    primary.engine.la_mo_hinh_san_sang = False
+    assert config.model_unavailability_reason() == "CHECKPOINT_UNAVAILABLE"
+    primary.engine.la_mo_hinh_san_sang = True
     monkeypatch.setattr(primary, "is_loaded", False)
     assert config.model_unavailability_reason() == "CHECKPOINT_UNAVAILABLE"
     assert health_check()["model_unavailability_reason"] == "CHECKPOINT_UNAVAILABLE"
