@@ -259,9 +259,10 @@ def main():
     print(f"Trạng thái         : {chan_doan['status']}")
     if chan_doan["abstain"]:
         print(f"Lý do Abstain      : {chan_doan['abstain_reason']}")
-    print(f"Bệnh dự đoán (Top1): {chan_doan['suggested_label_vi']}")
-    print(f"Tên khoa học       : {chan_doan['suggested_label']}")
-    print(f"Độ tin cậy         : {chan_doan['confidence'] * 100:.2f}%")
+    if chan_doan.get("suggested_label") is not None:
+        print(f"Bệnh dự đoán (Top1): {chan_doan['suggested_label_vi']}")
+        print(f"Tên khoa học       : {chan_doan['suggested_label']}")
+        print(f"Độ tin cậy         : {chan_doan['confidence'] * 100:.2f}%")
     print(f"Phân loại bệnh học : {chan_doan['pathology_category']}")
     print("-" * 65)
     print("BẢNG XẾP HẠNG TOP 3 BỆNH NGHI NGỜ NHẤT:")

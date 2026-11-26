@@ -195,9 +195,13 @@ def main() -> int:
     print("row-count changes:", changed or "none")
     print("integrity_check:", after["integrity_check"], "| foreign key violations:", after["foreign_key_violations"])
     print("dangling foreign key targets:", dangling or "none")
-    if args.canonical_naming and changed:
-        raise SystemExit(f"Canonical naming migration changed row counts: {changed}")
-    if args.canonical_naming:
+    if args.canonical_naming and not args.rollback:
+        unexpected_changes = {
+            table: counts for table, counts in changed.items()
+            if table not in migration.RATE_LIMIT_TABLES_RETIRED or counts[1] is not None
+        }
+        if unexpected_changes:
+            raise SystemExit(f"Canonical naming migration changed row counts: {unexpected_changes}")
         with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as check:
             if migration.can_chuan_hoa_ten_khoa_chinh(check):
                 raise SystemExit("Canonical naming migration left old physical names or objects in the schema")

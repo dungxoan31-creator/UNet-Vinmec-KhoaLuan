@@ -16,6 +16,7 @@ $environmentNames = @(
   "APP_SYNTHETIC_DEMO_FIXTURE_DIR",
   "APP_PATIENT_PID_HMAC_SECRET",
   "APP_JWT_SECRET",
+  "APP_ADMIN_EMAIL",
   "APP_CORS_ORIGINS",
   "HOST",
   "APP_DEMO_PROJECT_ROOT",
@@ -123,6 +124,9 @@ try {
   $env:APP_DATA_DIR = $seedData
   $env:APP_DB_PATH = Join-Path $seedData "ovarian_ai.db"
   $env:DATABASE_URL = ""
+  if ([string]::IsNullOrWhiteSpace($env:APP_ADMIN_EMAIL)) {
+    $env:APP_ADMIN_EMAIL = "manual-demo-admin@example.test"
+  }
 
   & $python -B $seedScript --data-dir $seedData | Out-Null
   if ($LASTEXITCODE -ne 0) {

@@ -18,7 +18,7 @@ def tao_sql() -> str:
     sys.path.insert(0, str(ROOT))
     from backend.db import clinical_hardening
     from backend.db.database import Base
-    from backend.db.schema_normalization import TEN_INDEX_GIOI_HAN_XAC_THUC, TRIGGER_TIENG_VIET
+    from backend.db.schema_normalization import TRIGGER_TIENG_VIET
 
     metadata = clinical_hardening.sqlite_metadata(Base.metadata)
     parts = [
@@ -29,19 +29,6 @@ def tao_sql() -> str:
     for table in metadata.sorted_tables:
         parts.append(str(CreateTable(table).compile(dialect=dialect())).strip() + ";")
         parts.append("")
-    parts.extend(
-        [
-            "CREATE TABLE gioi_han_xac_thuc (",
-            "    khoa_dinh_danh VARCHAR(64) NOT NULL,",
-            "    thoi_gian_bat_dau_so DATETIME NOT NULL,",
-            "    so_lan_thu INTEGER NOT NULL,",
-            "    CONSTRAINT pk_gioi_han_xac_thuc PRIMARY KEY (khoa_dinh_danh)",
-            ");",
-            f"CREATE INDEX {TEN_INDEX_GIOI_HAN_XAC_THUC} "
-            "ON gioi_han_xac_thuc (thoi_gian_bat_dau_so);",
-            "",
-        ]
-    )
     for table in metadata.sorted_tables:
         for index in sorted(table.indexes, key=lambda item: item.name):
             parts.append(str(CreateIndex(index).compile(dialect=dialect())).strip() + ";")
@@ -62,20 +49,16 @@ def xac_minh_sql(noi_dung_sql: str) -> None:
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )
     }
-    expected_tables = {
-        row[0]
-        for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-    }
-    assert len(tables) == 20, f"Expected 20 physical tables, got {len(tables)}"
+    from backend.db.database import Base
+
+    assert len(tables) == 19 and tables == set(Base.metadata.tables), tables
     for table in sorted(tables):
         columns = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
         pk = tuple(row[1] for row in sorted((row for row in columns if row[5]), key=lambda row: row[5]))
-        wanted = "khoa_dinh_danh" if table == "gioi_han_xac_thuc" else (
-            "ca_kham_id" if table == "khoa_ca_kham" else f"{table}_id"
-        )
+        wanted = "ca_kham_id" if table == "khoa_ca_kham" else f"{table}_id"
         assert pk == (wanted,), (table, pk, wanted)
         column_names = {row[1] for row in columns}
-        assert "id" not in column_names or table == "gioi_han_xac_thuc", (table, column_names)
+        assert "id" not in column_names, (table, column_names)
 
     for table in tables:
         for row in conn.execute(f'PRAGMA foreign_key_list("{table}")'):

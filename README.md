@@ -115,3 +115,11 @@ Dự án tuân thủ nghiêm ngặt các chốt chặn cơ học (Mechanical Gat
 npm.cmd run syntax-check
 node --test tests/*.mjs
 ```
+
+### Phạm vi bằng chứng nghiệm thu
+
+Trên Windows, `start.bat test` mở ứng dụng kiểm thử thủ công với dữ liệu tổng hợp. `start.bat verify` chạy bộ kiểm chứng tự động, ghi thư mục bằng chứng và trả mã thoát `0` khi đạt, `1` khi có lỗi hoặc đầu vào thay đổi, `2` khi còn điều kiện bị chặn. Bộ khởi chạy kiểm tra upstream của nhánh hiện tại và chỉ fast-forward khi cây làm việc sạch. Nếu bỏ qua cập nhật, màn hình hiển thị lý do.
+
+Các báo cáo nghiệm thu lưu từ các phiên bản trước ghi nhận kết quả của phiên bản được kiểm thử ở thời điểm đó. Những kết quả này là tuyên bố lịch sử, chưa xác minh ở codebase hiện tại. Chỉ dùng log của lần chạy hiện tại để quyết định nghiệm thu nhánh đang bàn giao.
+
+Manifest lựa chọn mô hình trong `evaluation/selected_model.json` ghi `independent_test_status: BLOCKED`. Tập kỹ thuật tổng hợp chỉ dùng để đánh giá quy trình, nên không dùng kết quả trên tập này để khẳng định đánh giá độc lập. Phát hành lâm sàng và xuất ZIP hồ sơ cần quyết định riêng dựa trên bằng chứng hiện hành.

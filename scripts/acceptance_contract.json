@@ -1,0 +1,56 @@
+{
+  "browser": {
+    "manual_clinical_workflow_e2e.js": {
+      "field": "steps",
+      "steps": {
+        "E2E-01": "login",
+        "E2E-02": "patient-created",
+        "E2E-03": "case-created-ai-gated",
+        "E2E-04": "manual-mask-edited",
+        "E2E-05": "assessment-entered",
+        "E2E-06": "offline-save-resent-status-cleared",
+        "E2E-07": "saved",
+        "E2E-08": "exam-completed",
+        "E2E-09": "reloaded",
+        "E2E-10": "report-from-server",
+        "E2E-11": "printed",
+        "E2E-12": "reviewed-case-read-only",
+        "E2E-13": "signed-pdf-at-persisted-revision",
+        "E2E-14": "returning-patient-one-image-exam-and-retired-history-redirect"
+      }
+    },
+    "clinical_safety_e2e.js": {
+      "field": "checks",
+      "steps": {
+        "E2E-15": "SEC-001 browser session uses an HttpOnly cookie; access token is not exposed to JavaScript",
+        "E2E-16": "P0 feedback warns against PHI and discloses audit storage before submission",
+        "E2E-17": "P0 unavailable bulk case export is explained and exposes no dead endpoint action",
+        "E2E-18": "P0 global administrator keeps admin access while unassigned clinical scope fails closed",
+        "E2E-19": "QA-001 stale metadata cannot cross facility-directory selection; intake has no generated PID",
+        "E2E-20": "P0 DICOM source patient IDs stay out of intake; date/spacing metadata remain reviewable proposals",
+        "E2E-21": "QA-008 metadata network failure is visible and requires an explicit clinician laterality confirmation",
+        "E2E-22": "QA-004 ambiguous pair requires explicit side confirmations",
+        "E2E-23": "QA-004 swapping files invalidates prior side confirmations",
+        "E2E-24": "P0 retry after a lost post-commit response reuses the persisted case and image IDs",
+        "E2E-25": "viewer source loading locks clinical inputs and rejects stale input events",
+        "E2E-26": "QA-002 failed save retains viewer and never prints",
+        "E2E-27": "QA-002 stale revision cannot auto-print",
+        "E2E-28": "P0 global admin and facility-scoped doctor cannot retrieve foreign clinical cases; legacy approval route returns 404"
+      }
+    },
+    "physician_assignment_e2e.cjs": {
+      "field": "workflows",
+      "steps": {
+        "E2E-29": "An active lease prevents an administrator from reassigning the examination",
+        "E2E-30": "Administrator transfer revokes old read/write access and gives the selected physician a lease",
+        "E2E-31": "A locked completed examination cannot be transferred and keeps both images read-only"
+      }
+    }
+  },
+  "checkpoints": {
+    "checkpoints/boosted_unetplusplus_scse_2026-10-27/boosted_resnet34_scse_best.pth": "6cb7be5fa71c749a83f6e6bb956baf0aa7a223ad912b1153b6f328eec5cf170f",
+    "checkpoints/vinmec_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/vinmec_resnet34_8class_best.pth": "5cf3f25a9ea7d3bbbb16d2307ee9177d48bc1935c5eaa1a92b9d7fac3f0ca664",
+    "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth": "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45",
+    "checkpoints/follicle_segmentation_corrected_full_20261118/follicle_semantic_segmentation_unetplusplus_resnet34_best.pth": "cc5128568fc35d1cfedc2459318231d811bafb1932bd0395819d1d7e74bd2a57"
+  }
+}

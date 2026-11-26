@@ -32,6 +32,20 @@ def _rooted_path(root: Path, value: str, field: str) -> Path:
 
 
 def _validate_test_artifacts(root: Path, thu_muc_tap_chia: Path, summary: dict) -> None:
+    test_csv = thu_muc_tap_chia / "test.csv"
+    manifest = thu_muc_tap_chia / "manifest.json"
+    if (
+        isinstance(summary, dict)
+        and summary.get("test_csv_sha256")
+        and summary.get("split_manifest_sha256")
+        and test_csv.is_file()
+        and manifest.is_file()
+        and (
+            summary["test_csv_sha256"] != _sha256_tep(test_csv)
+            or summary["split_manifest_sha256"] != _sha256_tep(manifest)
+        )
+    ):
+        raise ValueError("Test error-analysis summary does not match the current split artifacts")
     if (
         not isinstance(summary, dict)
         or summary.get("identity_level") != "patient-level"
@@ -40,15 +54,15 @@ def _validate_test_artifacts(root: Path, thu_muc_tap_chia: Path, summary: dict) 
         or summary.get("test_inference_performed") is not True
         or summary.get("test_split_image_data_used") is not False
     ):
-        raise ValueError("Test error analysis requires a patient-level, test-isolated evaluation summary")
+        raise ValueError("Test error analysis requires patient-level, test-isolated evidence; image-level or unverified evidence is insufficient")
     if kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(thu_muc_tap_chia) != "patient_level_verified":
         raise ValueError("Patient-level independence is not verified for the current Test split")
 
-    test_csv = thu_muc_tap_chia / "test.csv"
-    manifest = thu_muc_tap_chia / "manifest.json"
     if (
-        summary.get("test_csv_sha256") != _sha256_tep(test_csv)
-        or summary.get("split_manifest_sha256") != _sha256_tep(manifest)
+        not test_csv.is_file()
+        or not manifest.is_file()
+        or not summary.get("test_csv_sha256")
+        or not summary.get("split_manifest_sha256")
     ):
         raise ValueError("Test error-analysis summary does not match the current split artifacts")
 
