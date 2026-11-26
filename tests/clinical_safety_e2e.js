@@ -74,7 +74,7 @@ async function main() {
       const phanHoi = await page.request.post(server.base + '/api/patient-directory', {
         headers: { Authorization: `Bearer ${intakeToken}` },
         data: {
-          display_name: name, birth_date: '1990-01-01', birth_year: 1990, gender: 'female',
+          display_name: name, birth_date: '1990-01-01', gender: 'female',
           phone: `090000010${index}`, national_id: `00000000010${index}`,
         },
       });
@@ -135,32 +135,36 @@ async function main() {
       if (pathname.startsWith('/api/evaluation/')) evaluationRequests.push(pathname);
     });
     await adminPage.evaluate(() => { location.hash = '#evaluation'; });
-    await adminPage.locator('#evaluationData .panel').waitFor();
-    const evaluationCopy = await adminPage.locator('#evaluationData').innerText();
-    assert.match(evaluationCopy, /Archive lịch sử: BỊ CHẶN/);
-    assert.match(evaluationCopy, /Không hiển thị metrics hoặc ảnh mẫu/);
-    assert.equal(await adminPage.locator('#evaluationSamples, #errorGroup, [data-sample]').count(), 0,
-      'blocked legacy data must not expose sample controls or case imagery');
-    assert.deepEqual(evaluationRequests, ['/api/evaluation/metrics'],
-      'the page must not fetch unverified archived samples');
-    checks.push('P0 evaluation page withholds legacy metrics/samples and issues no sample request');
+    await adminPage.locator('.error-code').filter({ hasText: '404' }).waitFor();
+    assert.deepEqual(evaluationRequests, []);
+    checks.push('Retired evaluation page has no Workstation renderer or evaluation requests');
     await adminPage.evaluate(() => { location.hash = '#dashboard'; });
     await adminPage.waitForFunction(() => location.hash === '#dashboard');
     const tep = name => ({ name, mimeType: 'image/png', buffer: pngBytes });
     const rightPng = fs.readFileSync(fixtures.right).toString('base64');
-    await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-select="0"]').click();
+    async function openPatientIntake(tab, patientNumber) {
+      await tab.evaluate(() => { location.hash = '#intake'; });
+      await tab.locator('#page [data-action=start-exam]').click();
+      const dialog = tab.locator('#modal');
+      await dialog.locator('[data-action=existing-patient]').click();
+      await dialog.locator('[name=intake_search]').fill(`Synthetic Patient ${patientNumber}`);
+      return dialog;
+    }
+    async function openImageIntake(patientNumber) {
+      const dialog = await openPatientIntake(page, patientNumber);
+      await dialog.locator('[data-select-patient]').click();
+      await dialog.locator('[data-action=create-exam]').click();
+      await page.locator('[data-file=L]').waitFor();
+    }
+    await openImageIntake(1);
     let held, started;
     const pending = new Promise(resolve => { started = resolve; });
     await page.route('**/api/intake/extract-metadata', route => { held = route; started(); });
     await page.locator('[data-file=L]').setInputFiles(tep('left.png'));
     await pending;
     await page.locator('[data-action=change-patient]').click();
-    await page.locator('[data-select="1"]').click();
+    await openImageIntake(2);
     await page.locator('[name=study-date]').fill('2026-09-01T08:30');
-    // The assigned doctor starts the exam explicitly before image guidance and AI apply.
-    await page.locator('[data-action=start-reserved-exam]').click();
-    await page.locator('[data-action=start-reserved-exam]').waitFor({ state: 'hidden' });
     await json(held, { metadata: { pid: { value: 'SYNTHETIC-A', source: 'dicom', confidence: 1 },
       study_date: { value: '2025-01-01T10:00', source: 'dicom', confidence: 1 } } }).catch(error => {
       // Abort is expected; a late response may be undeliverable at transport level.
@@ -198,8 +202,8 @@ async function main() {
     const dicomMetadataResponse = await dicomMetadataResponsePromise;
     assert.equal(dicomMetadataResponse.status(), 200, await dicomMetadataResponse.text());
     const dicomMetadataBody = await dicomMetadataResponse.json();
-    assert.equal(dicomMetadataBody.metadata.pid.value, '000000001');
-    assert.equal(dicomMetadataBody.metadata.pid.source, 'dicom');
+    assert.equal(dicomMetadataBody.metadata.pid.value, '', 'DICOM patient identifiers stay out of intake responses');
+    assert.equal(dicomMetadataBody.metadata.pid.source, 'default');
     assert.equal(dicomMetadataBody.metadata.study_date.value, '2026-10-25T14:30');
     assert.equal(dicomMetadataBody.calibration.calibrated, true);
     assert.equal(dicomMetadataBody.calibration.pixel_spacing_mm, 0.1);
@@ -307,10 +311,8 @@ async function main() {
     checks.push('QA-006 CTA is reachable without overlap at laptop/tablet sizes; initial below-fold placement is recorded');
 
     await page.locator('[data-action=change-patient]').click();
-    await page.locator('[data-select="2"]').click();
+    await openImageIntake(3);
     await page.locator('[name=study-date]').fill('2026-10-27T09:15');
-    await page.locator('[data-action=start-reserved-exam]').click();
-    await page.locator('[data-action=start-reserved-exam]').waitFor({ state: 'hidden' });
     await page.locator('[data-file=L]').setInputFiles(tep('scan-left.png'));
     await page.locator('#stage-L').getByText('Ảnh sẵn sàng').waitFor();
     await page.locator('[data-unavailable=R]').check();
@@ -370,7 +372,8 @@ async function main() {
 
     const rle = { shape: [512, 512], first_val: 0, counts: [1000, 200, 260944] };
     const fixture = { study_id: 'safety-study', study_code: 'SYNTHETIC-SAFETY', patient_id: null,
-      status: 'ANALYZED', study_date: '2026-10-25', version: 1, review_revision: 0,
+      status: 'ANALYZED', report_status: 'ANALYZED', exam_status: 'IN_PROGRESS', assignee_id: 'e2e-doctor-user',
+      study_date: '2026-10-25', version: 1, review_revision: 0,
       images: ['L', 'R'].map(side => ({ image_id: 'safety-' + side, laterality: side, width: 512, height: 512,
         prediction: { prediction_id: 'pred-' + side, rle_mask: rle, measurements: {}, provenance: { model_name: 'synthetic-fixture' } }, review: null })) };
     let batchCalls = 0, failSave = true, reportReads = 0;
@@ -379,7 +382,6 @@ async function main() {
       ? route.fulfill({ status: 204, body: '' }) : json(route, { granted: true, lease_token: 'synthetic-lease-token', expires_at: '2099-01-01T00:00:00Z' }));
     await page.route('**/api/hitl/sessions', route => json(route, { id: 'synthetic-safety-session' }));
     await page.route('**/api/hitl/sessions/*/events', route => json(route, { accepted: true, count: 1 }));
-    await page.route('**/api/hitl/events', route => json(route, { success: true, count: 1 }));
     let holdRightSource = false, heldRightSource, notifyRightSource;
     await page.route('**/api/images/safety-*/viewer-source', route =>
       json(route, { original_image_base64: 'data:image/png;base64,' + png }));
@@ -396,14 +398,17 @@ async function main() {
       const payload = route.request().postDataJSON();
       fixture.review_revision++;
       // Mirror persist_review_batch: only a completed save of every image marks the case reviewed.
-      fixture.status = payload.review_status === 'DRAFT' ? 'PARTIALLY_REVIEWED' : 'REVIEWED';
+      fixture.status = fixture.report_status = payload.review_status === 'DRAFT' ? 'PARTIALLY_REVIEWED' : 'REVIEWED';
+      fixture.assigned_physician_name = 'synthetic-doctor';
       fixture.images.forEach(anh => {
         const body = payload.reviews.find(row => row.image_id === anh.image_id);
         anh.review = { ...body, review_id: 'saved-' + anh.image_id, doctor_id: 'synthetic-doctor' };
       });
       return json(route, { status: 'SUCCESS', study_id: fixture.study_id, review_revision: fixture.review_revision,
         reviews: fixture.images.map(anh => ({ review_id: anh.review.review_id, image_id: anh.image_id,
-          prediction_id: anh.prediction.prediction_id, doctor_action: anh.review.doctor_action })) });
+          prediction_id: anh.review.prediction_id, doctor_action: anh.review.doctor_action,
+          review_status: anh.review.review_status, disposition: anh.review.disposition,
+          exclusion_reason: anh.review.exclusion_reason })) });
     });
     const userScopedMaskKey = await page.evaluate(async () => {
       const { maskDraftKey } = await import('/static/app/state.js');
@@ -453,6 +458,9 @@ async function main() {
     await waitForAppState(page, snapshot => snapshot.case?.images?.every(anh => anh.seen),
       { message: 'both synthetic sides viewed after source load' });
     checks.push('viewer source loading locks clinical inputs and rejects stale input events');
+    await page.locator('[data-action=side-L]').click();
+    await page.locator('#notes').fill('Synthetic physician observation for the left image.');
+    await page.locator('[data-action=side-R]').click();
     await page.locator('#notes').fill('');
     await page.locator('#notes').pressSequentially('.nang1 ');
     assert.doesNotMatch(await page.locator('#notes').inputValue(), /O-RADS\s*\d|lành tính/iu);
@@ -478,16 +486,17 @@ async function main() {
     failSave = false;
     await page.locator('[data-action=quick-print]').click();
     await page.waitForFunction(() => location.hash.includes('revision=1'));
-    await page.locator('#reportData .report-footer').first().waitFor();
+    // Current Vinmec layout has no .report-footer; wait for the rendered report body instead.
+    await page.locator('#reportData').getByText('Mã phiếu').first().waitFor();
     await page.waitForFunction(() => window.__printCalls === 1);
     assert.equal(await page.evaluate(key => localStorage.getItem(key), userScopedMaskKey), null,
       'a successfully acknowledged review must remove the per-side mask draft');
     assert.notEqual(await page.evaluate(key => localStorage.getItem(key), legacyUnscopedMaskKey), null,
       'an unowned legacy draft must not be deleted as if it belonged to the current clinician');
-    assert.match(await page.locator('#reportData .report').innerText(), /synthetic-doctor/);
-    assert.doesNotMatch(await page.locator('#reportData .report').innerText(), /Người rà soát: doctor\b/);
+    assert.match(await page.locator('#vinmecPage').innerText(), /synthetic-doctor/);
+    assert.doesNotMatch(await page.locator('#vinmecPage').innerText(), /Người rà soát: doctor\b/);
     checks.push('QA-002/003 confirmed snapshot prints persisted clinician and revision');
-    const printRoot = page.locator('#printRoot .report');
+    const printRoot = page.locator('#printRoot .vinmec-page');
     await printRoot.waitFor({ state: 'attached' });
     const printText = await printRoot.innerText();
     assert.match(printText, /O-RADS 2/);
@@ -497,7 +506,7 @@ async function main() {
     await page.emulateMedia({ media: 'screen' });
     fs.writeFileSync(path.join(out, 'remediated-actual-print-text.json'), JSON.stringify({
       scope: 'synthetic saved review rendered by the real browser print handler',
-      reportPages: await printRoot.locator('.report-summary-page, .report-evidence-page').count(),
+      reportPages: await printRoot.count(),
       text: printText,
     }, null, 2));
     // A newer server revision must invalidate a previously acknowledged print request.
@@ -597,8 +606,8 @@ async function main() {
     assert.equal(await quotaPage.locator('[data-select]').count(), 4);
     assert.doesNotMatch(await quotaPage.locator('main').innerText(), /chỉ giữ trong phiên này/,
       'Facility directory records are loaded from the isolated server, not local browser storage.');
-    await quotaPage.locator('[data-select="0"]').click();
-    await quotaPage.locator('[data-file=L]').waitFor();
+    const directoryDialog = await openPatientIntake(quotaPage, 1);
+    await directoryDialog.locator('[data-select-patient]').waitFor();
     checks.push('QA-005 independent browser reads the server-backed directory regardless of local storage quota');
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(out, 'safety-results.json'), JSON.stringify({ status: 'PASS', checks, geometries,

@@ -2,7 +2,7 @@
 
 import math
 
-NGUON_HIEU_CHUAN_DANG_TIN_CAY = frozenset({"MANUAL", "DICOM"})
+NGUON_HIEU_CHUAN_DANG_TIN_CAY = frozenset({"MANUAL", "manual_caliper", "MANUAL_CALIPER", "DICOM"})
 TRUSTED_CALIBRATION_SOURCES = NGUON_HIEU_CHUAN_DANG_TIN_CAY
 
 
@@ -56,6 +56,8 @@ def phep_do_du_doan_khop_hieu_chuan(measurements, calibration, provenance) -> bo
         or measurements.get("calibration_source") != nguon
         or not la_gia_tri_vat_ly_huu_han(expected_spacing)
         or not la_gia_tri_vat_ly_huu_han(recorded_spacing)
+        or expected_spacing <= 0
+        or recorded_spacing <= 0
     ):
         return False
     if provenance.get("calibration_source") not in (None, nguon):
@@ -66,6 +68,7 @@ def phep_do_du_doan_khop_hieu_chuan(measurements, calibration, provenance) -> bo
         measurement_spacing = measurements.get("pixel_spacing_mm")
         if measurement_spacing is not None and (
             not la_gia_tri_vat_ly_huu_han(measurement_spacing)
+            or measurement_spacing <= 0
             or not math.isclose(float(expected_spacing), float(measurement_spacing), rel_tol=0.001, abs_tol=0.00005)
         ):
             return False

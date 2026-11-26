@@ -20,7 +20,6 @@ from backend.db.database import (
     PredictionModel,
     RegionAssignmentBatchModel,
     RegionCaliperEventModel,
-    RegionCDSSAssessmentModel,
     ReviewModel,
     StudyModel,
     UserModel,
@@ -41,8 +40,8 @@ def region_clinical_case(tmp_path):
     cv2.rectangle(mat_na, (200, 300), (220, 320), 1, -1)
     rle = InferenceEngine.mask_to_rle(mat_na)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id=ma_benh_nhan, anonymized_pid="SYNTHETIC-REGION-CLINICAL"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id=ma_benh_nhan, display_name="SYNTHETIC-REGION-CLINICAL", patient_code="SYNTHETIC-REGION-CLINICAL"))
         db.add(StudyModel(id=study_id, patient_id=ma_benh_nhan, study_date="2026-10-28", assignee_id="test-doctor"))
         db.add(
             ImageModel(
@@ -173,8 +172,6 @@ def test_region_write_rejects_assignment_changed_after_context_read(
                 competing_db.add(
                     RegionAssignmentBatchModel(
                         request_id=next_request_id,
-                        study_id=study_id,
-                        image_id=ma_anh,
                         review_id=ma_ban_xem_xet,
                         actor_id="test-doctor",
                         request_hash="f" * 64,
@@ -205,7 +202,6 @@ def test_region_write_rejects_assignment_changed_after_context_read(
     assert phan_hoi.status_code == 409, phan_hoi.text
     with Session(engine) as db:
         assert db.query(RegionCaliperEventModel).count() == 0
-        assert db.query(RegionCDSSAssessmentModel).count() == 0
         assert db.query(AuditLogModel).filter_by(action_type=action_type).count() == 0
 
 
@@ -235,7 +231,7 @@ def test_region_write_rechecks_context_after_waiting_for_sqlite_writer(
     study_lock_started = Event()
 
     def observe_study_write(conn, cursor, statement, parameters, context, executemany):
-        if statement.lower().startswith("update studies "):
+        if statement.lower().startswith(("update visits ", "update ca_kham ")):
             study_lock_started.set()
 
     duong_dan = duong_dan_phep_do(study_id, ma_anh, vung["region_id"])
@@ -259,8 +255,6 @@ def test_region_write_rechecks_context_after_waiting_for_sqlite_writer(
         competing_db.add(
             RegionAssignmentBatchModel(
                 request_id=next_request_id,
-                study_id=study_id,
-                image_id=ma_anh,
                 review_id=ma_ban_xem_xet,
                 actor_id="test-doctor",
                 request_hash="e" * 64,
@@ -293,7 +287,6 @@ def test_region_write_rechecks_context_after_waiting_for_sqlite_writer(
     with Session(engine) as db:
         assert db.get(RegionAssignmentBatchModel, next_request_id) is not None
         assert db.query(RegionCaliperEventModel).count() == 0
-        assert db.query(RegionCDSSAssessmentModel).count() == 0
         assert (
             db.query(AuditLogModel)
             .filter(
@@ -595,18 +588,11 @@ def test_latest_d2_is_not_hidden_by_a_capped_d1_history(
                 RegionCaliperEventModel(
                     request_id=str(uuid.uuid4()),
                     assignment_request_id=original.assignment_request_id,
-                    study_id=original.study_id,
-                    image_id=original.image_id,
-                    review_id=original.review_id,
                     region_id=original.region_id,
-                    review_revision=original.review_revision,
                     mask_sha256=original.mask_sha256,
                     label="D1",
                     measurement_revision=revision,
-                    coordinate_space=original.coordinate_space,
                     points_json=original.points_json,
-                    source_width=original.source_width,
-                    source_height=original.source_height,
                     diameter_px=original.diameter_px,
                     diameter_mm=original.diameter_mm,
                     pixel_spacing_mm=original.pixel_spacing_mm,
@@ -835,18 +821,11 @@ def test_caliper_save_response_is_stale_if_newer_revision_commits_before_respons
                 RegionCaliperEventModel(
                     request_id=str(uuid.uuid4()),
                     assignment_request_id=target.assignment_request_id,
-                    study_id=target.study_id,
-                    image_id=target.image_id,
-                    review_id=target.review_id,
                     region_id=target.region_id,
-                    review_revision=target.review_revision,
                     mask_sha256=target.mask_sha256,
                     label=target.label,
                     measurement_revision=target.measurement_revision + 1,
-                    coordinate_space=target.coordinate_space,
                     points_json=[[10.0, 21.0], [40.0, 21.0]],
-                    source_width=target.source_width,
-                    source_height=target.source_height,
                     diameter_px=target.diameter_px,
                     diameter_mm=target.diameter_mm,
                     pixel_spacing_mm=target.pixel_spacing_mm,
@@ -999,7 +978,7 @@ def test_region_writes_fail_closed_without_lease_or_on_unconfirmed_descriptors(
     assert client.post(duong_dan_phep_do(study_id, ma_anh, vung["region_id"]), json=no_lease).status_code == 422
 
     original = app.dependency_overrides[get_current_user]
-    app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech", username="tech", role="TECHNICIAN")
+    app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech", username="tech")
     try:
         assert (
             client.post(duong_dan_phep_do(study_id, ma_anh, vung["region_id"]), json=caliper_payload).status_code == 403

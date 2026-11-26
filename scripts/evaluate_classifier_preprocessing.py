@@ -25,8 +25,8 @@ def evaluate():
     from ai_training.vinmec_label_schema import DANH_SACH_LOP_VINMEC_8
     from backend.services.image_classifier import CHECKSUM, ResearchImageClassifier
 
-    train = phan_tich_danh_sach_nhan_lop(ROOT / "metadata/vinmec_2d_train_cls.txt", ROOT / "dataset/2d/images")
-    val = phan_tich_danh_sach_nhan_lop(ROOT / "metadata/vinmec_2d_val_cls.txt", ROOT / "dataset/2d/images")
+    train = phan_tich_danh_sach_nhan_lop(ROOT / "dataset/metadata/vinmec_2d_train_cls.txt", ROOT / "dataset/2d/images")
+    val = phan_tich_danh_sach_nhan_lop(ROOT / "dataset/metadata/vinmec_2d_val_cls.txt", ROOT / "dataset/2d/images")
     split_audit = validate_image_level_partitions(train, val)
     hashes = [record["image_sha256"] for record in val]
     if len(hashes) != len(set(hashes)):

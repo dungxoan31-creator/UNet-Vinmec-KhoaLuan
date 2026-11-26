@@ -155,6 +155,7 @@ export async function request(
         r.status,
       );
       error.modelUnavailabilityReason = r.headers.get("X-Model-Unavailability-Reason");
+      error.detail = data.detail;
       throw error;
     }
     return data;
@@ -203,7 +204,6 @@ export function taiLenTep(
   side,
   onProgress,
   signal,
-  inspection = null,
   leaseHeaders = {},
   idempotencyKey,
 ) {
@@ -265,10 +265,6 @@ export function taiLenTep(
     form.append("file", tep);
     form.append("study_id", studyId);
     form.append("laterality", side);
-    if (inspection?.upload_id) {
-      form.append("inspected_upload_id", inspection.upload_id);
-      form.append("frame_index", inspection.frame);
-    }
     if (signal?.aborted)
       return settle(reject, new DOMException("Đã hủy", "AbortError"));
     abortListener = () => xhr.abort();
@@ -276,9 +272,3 @@ export function taiLenTep(
     xhr.send(form);
   });
 }
-
-export const LoiApi = ApiError;
-export const tieuDePhienCookie = cookieSessionHeaders;
-export const guiYeuCauApi = request;
-export const taiLenTepAnh = taiLenTep;
-export const uploadImage = taiLenTep;

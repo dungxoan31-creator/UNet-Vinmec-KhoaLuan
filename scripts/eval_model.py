@@ -147,7 +147,7 @@ def calculate_lesion_detection_metrics(gt_presence: list[bool], pred_presence: l
 
 def create_golden_manifest(
     test_split_csv: str = "ai_training/splits/unified_vinmec_clean_2026-10-06/test.csv",
-    duong_dan_manifest_dau_ra: str = "data/golden/manifest.json",
+    duong_dan_manifest_dau_ra: str = "evaluation/golden_manifest.json",
     gioi_han_mau: int = 150,
 ) -> dict[str, Any]:
     """Builds a verified Golden Set manifest with patient isolation and SHA-256 checksums."""
@@ -206,7 +206,7 @@ def create_golden_manifest(
         "version": "2.0-golden-v1",
         "total_samples": len(samples),
         "source_split": test_split_csv,
-        "patient_level_isolation": True,
+        "patient_level_isolation": False,
         "samples": samples,
     }
 
@@ -301,7 +301,7 @@ if __name__ == "__main__":
     parser.add_argument("--create-manifest", action="store_true", help="Create Golden Set manifest from test split")
     parser.add_argument("--use-model", action="store_true", help="Run actual model inference")
     parser.add_argument("--max-samples", type=int, default=None, help="Limit number of samples")
-    parser.add_argument("--manifest", type=str, default="data/golden/manifest.json", help="Path to manifest")
+    parser.add_argument("--manifest", type=str, default="evaluation/golden_manifest.json", help="Path to manifest")
     parser.add_argument("--output-report", type=str, default="reports/golden_baseline_report.json", help="Path to output report")
     args = parser.parse_args()
 

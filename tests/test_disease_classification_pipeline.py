@@ -1,6 +1,6 @@
 """
 Tests for the integrated Image, Mask, and Disease Classification pipeline.
-Verifies ResNet-34 8-class VINMEC pathology inference, mask integration, and DiagnosticReasoningEngine.
+Verifies ResNet-34 8-class VINMEC pathology inference and mask integration.
 """
 
 import sys
@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-from ai_training.vinmec_label_schema import DANH_SACH_LOP_MMOTU_8, DANH_SACH_LOP_VINMEC_8
+from ai_training.vinmec_label_schema import DANH_SACH_LOP_VINMEC_8
 
 
 def test_disease_classifier_service_initialization():
@@ -21,7 +21,6 @@ def test_disease_classifier_service_initialization():
     assert service.device is not None
     assert len(service.class_names) == 8
     assert service.class_names == list(DANH_SACH_LOP_VINMEC_8)
-    assert service.class_names == list(DANH_SACH_LOP_MMOTU_8)
 
 
 def test_predict_disease_with_dummy_image():
@@ -58,7 +57,7 @@ def test_predict_disease_with_dummy_image():
 
     # Provenance
     assert "provenance" in result
-    assert result["provenance"]["model"] in ("VINMEC ResNet34 8-class", "MMOTU ResNet34 8-class")
+    assert result["provenance"]["model"] == "VINMEC ResNet34 8-class"
     assert result["provenance"]["checkpoint_sha256"] is not None
 
 
@@ -178,14 +177,13 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch, tmp_path):
         db.add(fac)
         doc = UserModel(
             id=f"doc-diag-{suffix}",
-            username=f"doc_diag_{suffix}",
             full_name="Dr. Diag",
             role="DOCTOR",
             facility_id=fac.id,
             is_active=True,
         )
         db.add(doc)
-        db.flush()
+        db.commit()
 
         duong_dan_tho = str(tmp_path / "diag_test.png")
         dummy_img = np.random.randint(30, 220, (256, 256), dtype=np.uint8)
@@ -202,7 +200,7 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch, tmp_path):
 
         study_id = study.id
         ma_anh = img.id
-        token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
+        token = create_access_token({"sub": doc.id, "uid": doc.id, "role": "DOCTOR", "facility_id": fac.id})
 
     with TestClient(app) as client:
         # Acquire lease first
@@ -230,7 +228,7 @@ def test_api_predict_returns_ai_diagnosis(monkeypatch, tmp_path):
         assert data["ai_diagnosis"] is not None
         phan_loai = data["ai_diagnosis"]
         assert (
-            phan_loai["suggested_label"] in DANH_SACH_LOP_MMOTU_8
+            phan_loai["suggested_label"] in DANH_SACH_LOP_VINMEC_8
             if phan_loai["status"] == "PREDICTED"
             else phan_loai["suggested_label"] is None
         )
@@ -256,14 +254,13 @@ def test_api_classify_image_endpoint(monkeypatch, tmp_path):
         db.add(fac)
         doc = UserModel(
             id=f"doc-cls-{suffix}",
-            username=f"doc_cls_{suffix}",
             full_name="Dr. Cls",
             role="DOCTOR",
             facility_id=fac.id,
             is_active=True,
         )
         db.add(doc)
-        db.flush()
+        db.commit()
 
         duong_dan_tho = str(tmp_path / "cls_test.png")
         dummy_img = np.full((128, 128), 70, dtype=np.uint8)
@@ -278,7 +275,7 @@ def test_api_classify_image_endpoint(monkeypatch, tmp_path):
         db.commit()
 
         ma_anh = img.id
-        token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
+        token = create_access_token({"sub": doc.id, "uid": doc.id, "role": "DOCTOR", "facility_id": fac.id})
 
     with TestClient(app) as client:
         # 1. Classify without mask
@@ -291,7 +288,7 @@ def test_api_classify_image_endpoint(monkeypatch, tmp_path):
         data = resp.json()
         assert data["status"] in ("PREDICTED", "ABSTAIN")
         assert (
-            data["suggested_label"] in DANH_SACH_LOP_MMOTU_8
+            data["suggested_label"] in DANH_SACH_LOP_VINMEC_8
             if data["status"] == "PREDICTED"
             else data["suggested_label"] is None
         )

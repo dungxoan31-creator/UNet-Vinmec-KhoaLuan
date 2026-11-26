@@ -1,0 +1,79 @@
+{
+ "status": "SERVED AS LABEL ARM (2026-11-23) behind the served checkpoint as HGSC safety arm",
+ "decision": "Standalone use rejected (HGSC alerts 4/15). Served only inside the safety-arm design above.",
+ "checkpoint": "vinmec_resnet34_8class_last.pth",
+ "checkpoint_sha256": "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45",
+ "recipe": {
+  "out": "full_seed42",
+  "epochs": 40,
+  "bs": 16,
+  "lr": 0.0003,
+  "wd": 0.05,
+  "ls": 0.1,
+  "size": 256,
+  "seed": 42,
+  "holdout": 0.0
+ },
+ "train_n": 1000,
+ "training_script": "training_script.py",
+ "recipe_summary": "ResNet34 ImageNet, identical runtime preprocessing (LAB-CLAHE letterbox256), affine+intensity+gamma+speckle+blur aug, AdamW wd0.05, OneCycle, label smoothing 0.1, balanced sampler, 40 epochs, last epoch kept; 469-image val never used for training or selection.",
+ "validation_469": {
+  "served_baseline": {
+   "accuracy": 0.6844,
+   "macro_f1": 0.6044,
+   "ece": 0.1966,
+   "nll": 1.5281,
+   "acc_when_predicted": 0.722,
+   "hgsc_auc": 0.87,
+   "hgsc_alert_hits": "9/15",
+   "hgsc_alert_fired": 19
+  },
+  "candidate_seed42": {
+   "accuracy": 0.7356,
+   "macro_f1": 0.6783,
+   "ece": 0.0588,
+   "nll": 0.893,
+   "acc_when_predicted": 0.8263,
+   "hgsc_auc": 0.933,
+   "hgsc_alert_hits": "4/15",
+   "hgsc_alert_fired": 5,
+   "paired_vs_served": "dAcc +0.051 CI95[+0.011,+0.092]; dMacroF1 +0.074 CI95[+0.018,+0.129]; McNemar 62 vs 38 p=0.021"
+  },
+  "candidate_seed42_flipTTA": {
+   "accuracy": 0.7292,
+   "macro_f1": 0.6717,
+   "ece": 0.0432,
+   "hgsc_alert_hits": "4/15",
+   "mcnemar_vs_served_p": 0.0396
+  },
+  "candidate_seed43_flipTTA_replication": {
+   "accuracy": 0.7377,
+   "macro_f1": 0.6759,
+   "hgsc_auc": 0.951,
+   "hgsc_alert_hits": "6/15",
+   "mcnemar_vs_served_p": 0.0144
+  }
+ },
+ "oof_5fold_train": {
+  "n": 1000,
+  "accuracy": 0.739,
+  "hgsc_auc": 0.884,
+  "hgsc_alert_sens_current_rule": 0.289
+ },
+ "limitations": "Image-level split; patient identity unavailable; near-duplicate leakage between train and val not excluded (applies equally to baseline). Not an independent or clinical test.",
+ "serving_design": "If the served checkpoint 35737b75... makes a confident HGSC call (unchanged 0.60/0.15 rule) it is kept; otherwise this model (flip TTA, same rule) supplies the label. Rule fixed before evaluation.",
+ "validation_469_combined": {
+  "accuracy_argmax": 0.7186,
+  "acc_when_predicted": 0.8189,
+  "abstain": 0.235,
+  "hgsc_alert": "9/15 (served 9/15), fired 20 (served 19)",
+  "wrong_labels_shown": "65 (served 114); discordant 22 vs 71, binomial p=3.5e-7",
+  "orads_reference": {
+   "hgsc_ref5": "9 (9)",
+   "hgsc_ref_le3": "0 (1)",
+   "benign_ref_ge4": "6/303 (10/303)",
+   "agreement_when_shown": "0.928 (0.881)"
+  },
+  "service_parity_check": "backend ResearchImageClassifier on 469 val reproduced 0.7186 / 9 of 15 / 20 fired"
+ }
+}

@@ -4,21 +4,17 @@ import test from "node:test";
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-test("report print fits the form to one page before opening the print dialog", () => {
+test("report print clones the saved preview and leaves pagination at normal scale", () => {
   const code = read("frontend/app/report-preview.js");
-  const fit = code.indexOf("fitPrintRootToOnePage(print);");
-  const print = code.indexOf("window.print();", fit);
-  assert.ok(fit > 0 && print > fit, "fitPrintRootToOnePage must run immediately before window.print()");
+  const clone = code.indexOf("?.cloneNode(true)");
+  const print = code.indexOf("window.print();", clone);
+  assert.ok(clone > 0 && print > clone);
+  assert.ok(!code.includes("fitPrintRootToOnePage"));
 });
 
-test("print-fit measures the same printable area as the CSS @page rule", () => {
+test("print uses A4 portrait and consistent margins", () => {
   const css = read("frontend/css/report-preview.css");
-  const page = css.match(/@page\s*\{[^}]*size:\s*A4 portrait;[^}]*margin:\s*(\d+)mm;/);
-  assert.ok(page, "@page must declare A4 portrait with a mm margin");
-  const margin = Number(page[1]);
-  const fit = read("frontend/app/print-fit.js");
-  assert.match(fit, new RegExp(`PRINTABLE_WIDTH_MM = ${210 - 2 * margin};`));
-  assert.match(fit, new RegExp(`PRINTABLE_HEIGHT_MM = ${297 - 2 * margin};`));
+  assert.match(css, /@page\s*\{[^}]*size:\s*A4 portrait;[^}]*margin:\s*12mm;/);
 });
 
 test("print layout rules stay scoped to #printRoot so they can be measured on screen", () => {

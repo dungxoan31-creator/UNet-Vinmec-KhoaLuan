@@ -98,11 +98,10 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
         db.commit()
 
         # Setup Doctor A
-        doc_a = db.query(UserModel).filter_by(username="dr_e2e_alpha").first()
+        doc_a = db.query(UserModel).filter_by(email="doctor.alpha@vinmec.com").first()
         if not doc_a:
             doc_a = UserModel(
                 id=str(uuid.uuid4()),
-                username="dr_e2e_alpha",
                 email="doctor.alpha@vinmec.com",
                 email_verified=True,
                 full_name="BS. Nguyễn Văn An",
@@ -116,11 +115,10 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
             db.commit()
 
         # Setup Doctor B
-        doc_b = db.query(UserModel).filter_by(username="dr_e2e_beta").first()
+        doc_b = db.query(UserModel).filter_by(email="doctor.beta@vinmec.com").first()
         if not doc_b:
             doc_b = UserModel(
                 id=str(uuid.uuid4()),
-                username="dr_e2e_beta",
                 email="doctor.beta@vinmec.com",
                 email_verified=True,
                 full_name="BS. Trần Thị Bình",
@@ -138,7 +136,6 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
         if not nguoi_dung_quan_tri:
             nguoi_dung_quan_tri = UserModel(
                 id=str(uuid.uuid4()),
-                username="admin_e2e",
                 email="admin@vinmec.com",
                 email_verified=True,
                 full_name="Quản trị viên Hệ thống",
@@ -155,33 +152,30 @@ def run_e2e_workflow(*, real_model: bool = False) -> bool:
             nguoi_dung_quan_tri.is_active = True
             db.commit()
 
-        # Capture IDs and usernames before closing session
+        # Capture IDs before closing session
         fac_a_id = fac_a.id
         fac_b_id = fac_b.id
         doc_a_id = doc_a.id
-        doc_a_username = doc_a.username
         doc_b_id = doc_b.id
-        doc_b_username = doc_b.username
         ma_quan_tri_vien = nguoi_dung_quan_tri.id
-        ten_dang_nhap_quan_tri = nguoi_dung_quan_tri.username
     finally:
         db.close()
 
     # Generate tokens
     token_doc_a = create_access_token(
-        data={"sub": doc_a_username, "role": "DOCTOR", "user_id": doc_a_id, "uid": doc_a_id, "facility_id": fac_a_id},
+        data={"sub": doc_a_id, "role": "DOCTOR", "user_id": doc_a_id, "uid": doc_a_id, "facility_id": fac_a_id},
         expires_delta=timedelta(hours=2),
     )
     headers_doc_a = {"Authorization": f"Bearer {token_doc_a}"}
 
     token_doc_b = create_access_token(
-        data={"sub": doc_b_username, "role": "DOCTOR", "user_id": doc_b_id, "uid": doc_b_id, "facility_id": fac_b_id},
+        data={"sub": doc_b_id, "role": "DOCTOR", "user_id": doc_b_id, "uid": doc_b_id, "facility_id": fac_b_id},
         expires_delta=timedelta(hours=2),
     )
     headers_doc_b = {"Authorization": f"Bearer {token_doc_b}"}
 
     token_admin = create_access_token(
-        data={"sub": ten_dang_nhap_quan_tri, "role": "ADMIN", "user_id": ma_quan_tri_vien, "uid": ma_quan_tri_vien},
+        data={"sub": ma_quan_tri_vien, "role": "ADMIN", "user_id": ma_quan_tri_vien, "uid": ma_quan_tri_vien},
         expires_delta=timedelta(hours=2),
     )
     headers_admin = {"Authorization": f"Bearer {token_admin}"}

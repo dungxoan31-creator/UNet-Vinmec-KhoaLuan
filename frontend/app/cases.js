@@ -43,8 +43,8 @@ export function caseActions(study, { inViewer = false } = {}) {
   const finalReport = isReportFinal(study);
   if (study.exam_status === "WAITING" && canWrite && isAssignee && !finalReport) {
     if (!inViewer && Array.isArray(study.images) && !study.images.length)
-      return `<a class="btn small primary" href="#viewer/${id}">Chọn ảnh khám</a>`;
-    return button("Bắt đầu khám", "exam-start", "small primary");
+      return `<a class="btn small primary" href="#viewer/${id}">Mở ca khám</a>`;
+    return button("Mở ca khám", "exam-start", "small primary");
   }
   if (study.exam_status === "IN_PROGRESS") {
     const open = inViewer ? "" : `<a class="btn small" href="#viewer/${id}">${canWrite && isAssignee && !finalReport ? "Tiếp tục khám" : "Xem ca"}</a>`;
@@ -72,7 +72,7 @@ export function bindExamActions(container, study, onChange, { headers, beforeCom
     trigger.onclick = () => {
       if (action === "reopen") {
         modal("Mở lại ca khám",
-          '<label class="field">Lý do<textarea name="reason" required maxlength="500"></textarea></label>' +
+          '<label class="field"><span>Lý do <span class="required-mark" aria-hidden="true">*</span></span><textarea name="reason" required maxlength="500"></textarea></label>' +
           '<p class="form-error" role="alert" hidden></p><div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">Mở lại ca khám</button></div>',
           async (event, dialog) => {
             const errorBox = dialog.querySelector("[role=alert]");
@@ -131,6 +131,7 @@ export async function layTrangCaBenh(
           }),
       statuses: params.statuses || null,
       ...(params.report_status ? { report_status: params.report_status } : {}),
+      ...(params.intake_unfinished ? { intake_unfinished: true } : {}),
       date: params.date || null,
       limit,
       offset,
@@ -150,24 +151,6 @@ export async function layTrangCaBenh(
 }
 
 export const getCasesPage = layTrangCaBenh;
-
-export async function layDanhSachCaBenh(params = {}, options = {}) {
-  if (state.capabilities?.case_workflow === false) {
-    const raw = await request("/api/cases", options);
-    const list = Array.isArray(raw) ? raw : (raw?.items || []);
-    return list.map((c) => ({
-      ...c,
-      study_id: c.study_id || c.id,
-
-      owner_id: c.owner_id || null,
-      images: Array.isArray(c.images)
-        ? c.images.map((anh) => ({ ...anh, laterality: anh.laterality || null }))
-        : [],
-    }));
-  }
-  const page = await getCasesPage(params, options);
-  return page.items;
-}
 
 export async function layCaBenh(id) {
   const c = await request("/api/cases/" + encodeURIComponent(id));
@@ -220,12 +203,12 @@ export async function moCaBenh(id) {
   state.side = side;
   return c;
 }
-export function bangCaBenh(rows, { select = false, action } = {}) {
+function bangCaBenh(rows) {
   if (!rows.length)
     return empty("Không có ca phù hợp", hasRole("DOCTOR") && !hasRole("ADMIN")
       ? "Hiện tại bạn chưa được phân công ca bệnh nào. Vui lòng liên hệ Trưởng khoa/Quản trị viên điều phối hoặc tạo ca mới."
       : "Thử thay đổi bộ lọc hoặc tạo ca mới.");
-  return `<div class="table-wrap"><table><thead><tr>${select ? '<th><input id="selectAll" type="checkbox" aria-label="Chọn tất cả ca trên trang"></th>' : ""}<th>Mã Visit</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khám</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr data-exam-row="${esc(c.study_id)}">${select ? `<td><input type="checkbox" class="case-select" value="${esc(c.study_id)}" aria-label="Chọn ${esc(c.visit_no || "Chưa cấp")}"></td>` : ""}<td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a><small>${esc(nhanBanGhiBenhNhan(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(action === "approval" ? c.report_status : c.exam_status)}</td><td>${esc(c.study_date)}</td><td>${action === "approval" ? `<a class="btn small" href="#viewer/${encodeURIComponent(c.study_id)}">Mở ca</a>` : `<div class="actions">${caseActions(c)}</div>`}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Mã Visit</th><th>Hai bên</th><th>Trạng thái</th><th>Ngày khám</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr data-exam-row="${esc(c.study_id)}"><td><a href="#case/${encodeURIComponent(c.study_id)}"><strong>${esc(c.visit_no || "Chưa cấp")}</strong></a><small>${esc(nhanBanGhiBenhNhan(c))}</small></td><td><span class="badge">T ${c.images?.some((i) => i.laterality === "L") ? "✓" : "—"}</span> <span class="badge">P ${c.images?.some((i) => i.laterality === "R") ? "✓" : "—"}</span></td><td>${badge(c.exam_status || c.status)}</td><td>${esc(c.study_date)}</td><td><div class="actions">${caseActions(c)}</div></td></tr>`).join("")}</tbody></table></div>`;
 }
 export async function hienThiDanhSachCaBenh(root) {
   return (await import("./worklist.js")).renderWorklist(root);
@@ -276,7 +259,13 @@ export async function renderDashboard(root) {
         new URLSearchParams({ date: localToday, queue: "doctor" }),
     );
     const { counts, items } = summary;
-    $("#dashData").innerHTML = `<div class="metrics">${[
+    const current = items.find(study => study.assignee_id === state.user?.id &&
+      study.exam_status === "IN_PROGRESS" && !isReportFinal(study));
+    const resume = current ? `<section class="banner info actions" aria-label="Ca đang khám">
+      <div><strong>Ca đang khám</strong><div>${esc(current.patient_name || nhanBanGhiBenhNhan(current))} · ${esc(current.visit_no || "Chưa cấp")}</div></div>
+      <a class="btn primary" href="#viewer/${encodeURIComponent(current.study_id)}">Tiếp tục khám ngay</a>
+    </section>` : "";
+    $("#dashData").innerHTML = `${resume}<div class="metrics">${[
       [
         "Ca hôm nay",
         counts.today,
@@ -318,6 +307,7 @@ const caseHistoryLabels = {
   APPROVED: "Phê duyệt",
   CASE_LOCKED: "Khóa hồ sơ",
   EXAM_STARTED: "Bắt đầu khám",
+  EXAM_WORKSPACE_OPENED: "Mở bàn làm việc",
   EXAM_COMPLETED: "Hoàn tất khám",
   EXAM_REOPENED: "Mở lại ca khám",
 };
@@ -357,6 +347,5 @@ export async function renderCaseDetail(root, id) {
   }
 }
 
-export const chiSoBangDieuKhienQuanTri = adminDashboardMetricsMarkup;
 export const hienThiBangDieuKhien = renderDashboard;
 export const hienThiChiTietCaBenh = renderCaseDetail;

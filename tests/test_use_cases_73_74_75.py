@@ -1,11 +1,4 @@
-"""
-Verification and Policy Regression for Use Cases UC-73, UC-74, and UC-75.
-Enforces:
-- UC-73: Research export fails closed until trusted approval, consent, and de-identification records exist.
-- UC-74: Admin Ground Truth Export remains disabled until trusted research records exist.
-- UC-75: Evaluation samples & artifact downloads strictly require authentication, return 401 for anonymous,
-         and return clear 404 for missing samples.
-"""
+"""Role boundaries for clinical creation and evaluation metrics."""
 
 from datetime import UTC, datetime
 
@@ -39,39 +32,27 @@ def test_setup(tmp_path, monkeypatch):
     with Session(engine) as db:
         nguoi_dung_bac_si = UserModel(
             id="u-doc",
-            username="doctor_test",
-            password_hash=None,
             full_name="Dr. Test",
             role="DOCTOR",
         )
         nguoi_dung_quan_tri = UserModel(
             id="u-admin",
-            username="admin_test",
-            password_hash=None,
             full_name="Admin Test",
             role="ADMIN",
         )
         tech_user = UserModel(
             id="u-tech",
-            username="tech_test",
-            password_hash=None,
             full_name="Tech Test",
-            role="TECHNICIAN",
         )
         nguoi_dung_nguoi_xem_xet = UserModel(
             id="u-reviewer",
-            username="reviewer_test",
-            password_hash=None,
             full_name="Senior Reviewer Test",
-            role="SENIOR",
         )
         db.add_all([nguoi_dung_bac_si, nguoi_dung_quan_tri, tech_user, nguoi_dung_nguoi_xem_xet])
 
         benh_nhan = PatientModel(
             id="pat-01",
-            anonymized_pid="PID-ANON-001",
-            age_bucket="30-39",
-            menopausal_status="PREMENOPAUSAL",
+            display_name="PID-ANON-001", patient_code="PID-ANON-001",
         )
         db.add(benh_nhan)
 
@@ -125,10 +106,12 @@ def test_setup(tmp_path, monkeypatch):
             id="rev-01",
             image_id="img-01",
             prediction_id="pred-01",
-            doctor_id="doctor_test",
+            doctor_id="u-doc",
             doctor_action="ACCEPTED_RAW",
             verified_mask_rle=rle,
-            is_official_ground_truth=True,
+            ground_truth_confirmed_by="u-doc",
+            ground_truth_confirmed_at=datetime.now(UTC),
+            ground_truth_mask_sha256="0" * 64,
             lesion_type="CYST",
             created_at=datetime.now(UTC),
         )
@@ -142,10 +125,10 @@ def test_setup(tmp_path, monkeypatch):
     app.dependency_overrides[lay_db] = override_db
     client = TestClient(app)
 
-    doc_token = create_access_token({"sub": "doctor_test", "role": "DOCTOR"})
-    admin_token = create_access_token({"sub": "admin_test", "role": "ADMIN"})
-    tech_token = create_access_token({"sub": "tech_test", "role": "TECHNICIAN"})
-    reviewer_token = create_access_token({"sub": "reviewer_test", "role": "SENIOR"})
+    doc_token = create_access_token({"sub": "u-doc", "uid": "u-doc", "role": "DOCTOR"})
+    admin_token = create_access_token({"sub": "u-admin", "uid": "u-admin", "role": "ADMIN"})
+    tech_token = create_access_token({"sub": "u-tech", "uid": "u-tech", "role": "TECHNICIAN"})
+    reviewer_token = create_access_token({"sub": "u-reviewer", "uid": "u-reviewer", "role": "SENIOR"})
 
     yield {
         "client": client,
@@ -157,109 +140,6 @@ def test_setup(tmp_path, monkeypatch):
     }
 
     app.dependency_overrides.clear()
-
-
-# ==========================================
-# UC-73: Research Export ZIP Policy Tests
-# ==========================================
-
-
-def test_uc73_export_rejected_without_patient_consent(test_setup):
-    client = test_setup["client"]
-    headers = test_setup["doc_headers"]
-
-    payload = {
-        "review_ids": ["rev-01"],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": False,
-    }
-    resp = client.post("/api/cases/std-01/research-export", json=payload, headers=headers)
-    assert resp.status_code == 403
-    assert "recorded participant consent" in resp.json()["detail"]
-
-
-def test_uc73_export_rejected_with_empty_ethics_code(test_setup):
-    client = test_setup["client"]
-    headers = test_setup["doc_headers"]
-
-    payload = {
-        "review_ids": ["rev-01"],
-        "expected_revision": 1,
-        "ethics_approval_code": "   ",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post("/api/cases/std-01/research-export", json=payload, headers=headers)
-    assert resp.status_code == 422
-    assert "research approval code" in resp.json()["detail"]
-
-
-def test_uc73_export_fails_closed_with_unverified_self_attestations(test_setup):
-    client = test_setup["client"]
-    headers = test_setup["doc_headers"]
-
-    payload = {
-        "review_ids": ["rev-01"],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post("/api/cases/std-01/research-export", json=payload, headers=headers)
-    assert resp.status_code == 501
-    assert "disabled" in resp.json()["detail"]
-
-
-def test_uc73_export_rejected_when_ethics_code_missing(test_setup):
-    client = test_setup["client"]
-    headers = test_setup["doc_headers"]
-
-    payload = {
-        "review_ids": ["rev-01"],
-        "expected_revision": 1,
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post("/api/cases/std-01/research-export", json=payload, headers=headers)
-    assert resp.status_code == 422
-
-
-def test_uc73_export_rejected_when_consent_omitted(test_setup):
-    client = test_setup["client"]
-    headers = test_setup["doc_headers"]
-
-    # Omitting patient_consent_confirmed should default to False and be rejected
-    payload = {
-        "review_ids": ["rev-01"],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-    }
-    resp = client.post("/api/cases/std-01/research-export", json=payload, headers=headers)
-    assert resp.status_code == 403
-    assert "recorded participant consent" in resp.json()["detail"]
-
-
-# ==========================================
-# UC-74: Admin Ground Truth Export Policy Tests
-# ==========================================
-
-
-def test_uc74_export_rejected_for_non_admin_roles(test_setup):
-    client = test_setup["client"]
-    doc_headers = test_setup["doc_headers"]
-    tech_headers = test_setup["tech_headers"]
-
-    # DOCTOR must be forbidden
-    resp_doc = client.get(
-        "/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true",
-        headers=doc_headers,
-    )
-    assert resp_doc.status_code == 403
-
-    # TECHNICIAN must be forbidden
-    resp_tech = client.get(
-        "/api/admin/export-ground-truth?ethics_approval_code=UNVERIFIED-USER-INPUT&consent_confirmed=true",
-        headers=tech_headers,
-    )
-    assert resp_tech.status_code == 403
 
 
 def test_admin_cannot_create_clinical_cases(test_setup):
@@ -274,47 +154,9 @@ def test_admin_cannot_create_clinical_cases(test_setup):
     assert resp.status_code == 403
 
 
-def test_uc74_export_fails_closed_even_when_request_self_attests_approval_and_consent(test_setup):
-    client = test_setup["client"]
-    admin_headers = test_setup["admin_headers"]
-
-    resp = client.get(
-        "/api/admin/export-ground-truth?split=test&ethics_approval_code=UNVERIFIED&consent_confirmed=true",
-        headers=admin_headers,
-    )
-    assert resp.status_code == 501
-    assert "disabled" in resp.json()["detail"]
-    assert "patient-level split provenance" in resp.json()["detail"]
-
-
-# ==========================================
-# UC-75: Evaluation Images Download Policy Tests
-# ==========================================
-
-
-def test_uc75_anonymous_blocked_from_evaluation_samples(test_setup):
-    client = test_setup["client"]
-    # Anonymous request without Authorization header
-    resp = client.get("/api/evaluation/samples/43/workstation-bundle")
-    assert resp.status_code == 401
-
-    resp_download = client.get("/api/evaluation/samples/43/download/image")
-    assert resp_download.status_code == 401
-
-
-def test_uc75_admin_can_read_metrics_but_unverified_archive_remains_locked(test_setup):
+def test_admin_can_read_current_evaluation_metrics(test_setup):
     client = test_setup["client"]
     admin_headers = test_setup["admin_headers"]
 
     metrics = client.get("/api/evaluation/metrics", headers=admin_headers)
     assert metrics.status_code == 200
-
-    # Admins may read metrics, but unverified archived samples stay blocked.
-    resp_bundle = client.get("/api/evaluation/samples/43/workstation-bundle", headers=admin_headers)
-    assert resp_bundle.status_code == 503
-    assert "provenance" in resp_bundle.json()["detail"].lower()
-
-    for art in ["image", "ground_truth", "prediction", "overlay"]:
-        resp_art = client.get(f"/api/evaluation/samples/43/download/{art}", headers=admin_headers)
-        assert resp_art.status_code == 503
-        assert "provenance" in resp_art.json()["detail"].lower()

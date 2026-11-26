@@ -29,19 +29,15 @@ def _xac_dinh_email_quan_tri_vien(duong_dan_co_so_du_lieu: str) -> str:
     try:
         connection = sqlite3.connect(database_uri, uri=True)
         try:
-            columns = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
-            if not {"email", "role"}.issubset(columns):
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if not {"users", "user_role_grants"}.issubset(tables):
                 raise RuntimeError("The database has no administrator account schema.")
-
-            filters = ["role = ?"]
-            parameters = ["ADMIN"]
-            if "is_active" in columns:
-                filters.append("COALESCE(is_active, 1) = 1")
-            if "is_global_admin" in columns:
-                filters.append("is_global_admin = 1")
+            # Authority lives in user_role_grants; the single ADMIN grant is the global administrator.
+            user_cols = {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            user_pk = "user_id" if "user_id" in user_cols else "id"
             rows = connection.execute(
-                f"SELECT email FROM users WHERE {' AND '.join(filters)}",
-                parameters,
+                f"SELECT u.email FROM users AS u JOIN user_role_grants AS g ON g.user_id = u.{user_pk} "
+                "WHERE g.role = 'ADMIN' AND COALESCE(u.is_active, 1) = 1"
             ).fetchall()
         finally:
             connection.close()
@@ -60,7 +56,7 @@ def _xac_dinh_email_quan_tri_vien(duong_dan_co_so_du_lieu: str) -> str:
     return email
 
 
-def la_may_chu_san_sang(url: str = "http://127.0.0.1:8000/api/system/capabilities") -> bool:
+def la_may_chu_san_sang(url: str = "http://127.0.0.1:8000/api/health/live") -> bool:
     try:
         with urlopen(url, timeout=2.0) as response:
             return response.status == 200
@@ -163,10 +159,51 @@ def mo_trinh_duyet_khi_san_sang(target_url: str = "http://localhost:8000"):
         print("[AI Workstation] Server chưa sẵn sàng; kiểm tra lỗi trong cửa sổ khởi động.", file=sys.stderr)
 
 
+def dam_bao_dich_vu_ollama_hoat_dong():
+    """Ensure local Ollama service is running for LLM clinical drafts."""
+    if la_may_chu_san_sang("http://127.0.0.1:11434/api/tags"):
+        return True
+
+    candidate_paths = [
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"),
+        os.path.expandvars(r"%ProgramFiles%\Ollama\ollama.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Ollama\ollama.exe"),
+    ]
+    ollama_exe = next((p for p in candidate_paths if os.path.isfile(p)), None)
+    if not ollama_exe:
+        import shutil
+
+        ollama_exe = shutil.which("ollama")
+
+    if not ollama_exe or not os.path.isfile(ollama_exe):
+        return False
+
+    print(f"[AI Workstation] Tu dong khoi chay Ollama AI tu {ollama_exe}...")
+    import subprocess
+
+    try:
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        subprocess.Popen(
+            [ollama_exe, "serve"],
+            creationflags=flags,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(8):
+            time.sleep(0.5)
+            if la_may_chu_san_sang("http://127.0.0.1:11434/api/tags"):
+                print("[AI Workstation] Ollama AI da san sang!")
+                return True
+    except Exception as exc:
+        print(f"[AI Workstation] Khong the khoi chay Ollama: {exc}")
+    return False
+
+
 open_browser_when_ready = mo_trinh_duyet_khi_san_sang
 
 
 if __name__ == "__main__":
+    dam_bao_dich_vu_ollama_hoat_dong()
     if cong_dang_duoc_su_dung(8000):
         if not cho_may_chu_san_sang(max_wait=8.0):
             raise SystemExit("Port 8000 is occupied, but the workstation API is not ready.")

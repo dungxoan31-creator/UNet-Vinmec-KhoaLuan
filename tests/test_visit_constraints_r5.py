@@ -46,21 +46,17 @@ def r5_setup():
     # Doctor A in Facility A
     doc_a = UserModel(
         id=str(uuid.uuid4()),
-        username=doc_a_user,
         full_name="Doctor Alpha",
         role="DOCTOR",
         facility_id=fac1.id,
-        password_hash=None,
         is_active=True,
     )
     # Doctor B in Facility B
     doc_b = UserModel(
         id=str(uuid.uuid4()),
-        username=doc_b_user,
         full_name="Doctor Beta",
         role="DOCTOR",
         facility_id=fac2.id,
-        password_hash=None,
         is_active=True,
     )
     test_db.add_all([doc_a, doc_b])
@@ -77,8 +73,8 @@ def r5_setup():
     test_db.add(study_b)
     test_db.commit()
 
-    token_a = create_access_token({"sub": doc_a_user, "uid": doc_a.id})
-    token_b = create_access_token({"sub": doc_b_user, "uid": doc_b.id})
+    token_a = create_access_token({"sub": doc_a.id, "uid": doc_a.id})
+    token_b = create_access_token({"sub": doc_b.id, "uid": doc_b.id})
 
     client = TestClient(app, raise_server_exceptions=False)
     try:

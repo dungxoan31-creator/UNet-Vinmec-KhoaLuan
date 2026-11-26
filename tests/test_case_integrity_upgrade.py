@@ -26,18 +26,18 @@ from backend.db.database import (
 from backend.schemas.schemas import CreateCaseRequest
 
 
-def test_delete_case_requires_admin_even_with_doctor_token(tmp_path, monkeypatch):
+def test_retired_case_delete_preserves_existing_data(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-case-delete-signing-key-1234567890")
     engine = create_engine(f"sqlite:///{tmp_path / 'roles.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add_all(
             [
-                UserModel(id="doctor", username="doctor", full_name="Doctor", role="DOCTOR"),
-                UserModel(id="admin", username="admin", full_name="Admin", role="ADMIN"),
+                UserModel(id="doctor", full_name="Doctor", role="DOCTOR"),
+                UserModel(id="admin", full_name="Admin", role="ADMIN"),
                 UserRoleGrantModel(user_id="doctor", role="DOCTOR"),
                 UserRoleGrantModel(user_id="admin", role="ADMIN"),
-                PatientModel(id="patient", anonymized_pid="PID-DELETE"),
+                PatientModel(id="patient", display_name="PID-DELETE", patient_code="PID-DELETE"),
                 StudyModel(id="study", patient_id="patient", study_date="2026-10-11"),
             ]
         )
@@ -50,32 +50,37 @@ def test_delete_case_requires_admin_even_with_doctor_token(tmp_path, monkeypatch
     app.dependency_overrides[lay_db] = temporary_db
     try:
         with TestClient(app) as client:
-            assert client.delete("/api/cases/study").status_code == 401
+            assert client.delete("/api/cases/study").status_code == 405
             doctor_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'doctor', 'uid': 'doctor'})}"}
-            assert client.delete("/api/cases/study", headers=doctor_headers).status_code == 403
+            assert client.delete("/api/cases/study", headers=doctor_headers).status_code == 405
             with Session(engine) as db:
                 assert db.get(StudyModel, "study") is not None
             admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin', 'uid': 'admin'})}"}
-            assert client.delete("/api/cases/study", headers=admin_headers).status_code == 200
+            assert client.delete("/api/cases/study", headers=admin_headers).status_code == 405
             with Session(engine) as db:
-                deletion = (
-                    db.query(AuditLogModel)
-                    .filter(
-                        AuditLogModel.entity_name == "study",
-                        AuditLogModel.entity_id == "study",
-                        AuditLogModel.action_type == "CLINICAL_CASE_DELETE",
-                    )
-                    .one()
-                )
-                assert deletion.actor_id == "admin"
+                assert db.get(StudyModel, "study") is not None
+                assert db.query(AuditLogModel).filter_by(action_type="CLINICAL_CASE_DELETE").count() == 0
     finally:
         app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
 
 
 def test_failed_study_insert_rolls_back_new_patient(tmp_path):
+    from fastapi import HTTPException
+
+    from backend.app.routers import patient_directory
+    from backend.schemas.schemas import PatientDirectoryCreateRequest
+
     engine = create_engine(f"sqlite:///{tmp_path / 'atomic.db'}")
     Base.metadata.create_all(engine)
+
+    with Session(engine) as db:
+        db.add(FacilityModel(id="FAC-ATOMIC", facility_code="FAC-ATOMIC", name="Atomic Facility", is_active=True))
+        doctor = UserModel(
+            id="test-doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-ATOMIC", is_active=True
+        )
+        db.add(doctor)
+        db.commit()
 
     def fail_study_insert(_mapper, _connection, _target):
         raise RuntimeError("simulated study insert failure")
@@ -83,16 +88,28 @@ def test_failed_study_insert_rolls_back_new_patient(tmp_path):
     event.listen(StudyModel, "before_insert", fail_study_insert)
     try:
         with Session(engine) as db:
-            with pytest.raises(RuntimeError, match="study insert failure"):
-                cases.create_new_case(
-                    CreateCaseRequest(patient_id="900000114", study_date="2026-10-21"),
+            doctor = db.get(UserModel, "test-doctor")
+            with pytest.raises(HTTPException) as exc_info:
+                patient_directory.create_patient_directory_entry(
+                    PatientDirectoryCreateRequest(
+                        display_name="Rollback Test Patient",
+                        birth_date="1990-01-01",
+                        phone="0900000114",
+                        gender="female",
+                        national_id="000900000114",
+                        patient_code="900000114",
+                    ),
+                    start_exam=True,
+                    resolve_duplicates=False,
+                    confirm_distinct=False,
                     idempotency_key=uuid4(),
-                    current_user=UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"),
+                    current_user=doctor,
                     db=db,
                 )
+            assert exc_info.value.status_code == 500
             assert db.is_active, "The failed transaction must be rolled back explicitly"
             assert (
-                db.query(PatientModel).filter_by(source_pid_hmac=cases.ma_bam_ma_benh_nhan("900000114")).first() is None
+                db.query(PatientModel).filter_by(patient_code="900000114").first() is None
             )
             assert db.query(StudyModel).count() == 0
     finally:
@@ -109,7 +126,6 @@ def test_case_list_uses_bounded_queries_for_related_rows(tmp_path):
         db.add(
             UserModel(
                 id="case-list-doctor",
-                username="case-list-doctor",
                 full_name="Synthetic Case List Doctor",
                 role="DOCTOR",
                 facility_id=facility_id,
@@ -118,7 +134,7 @@ def test_case_list_uses_bounded_queries_for_related_rows(tmp_path):
         db.flush()
         for number in range(5):
             ma_benh_nhan, study_id, ma_anh = f"patient-{number}", f"study-{number}", f"image-{number}"
-            db.add(PatientModel(id=ma_benh_nhan, anonymized_pid=f"PID-{number}", facility_id=facility_id))
+            db.add(PatientModel(id=ma_benh_nhan, display_name=f"PID-{number}", patient_code=f"PID-{number}", facility_id=facility_id))
             db.add(
                 StudyModel(
                     id=study_id,
@@ -145,7 +161,6 @@ def test_case_list_uses_bounded_queries_for_related_rows(tmp_path):
                 db=db,
                 current_user=UserModel(
                     id="case-list-doctor",
-                    username="case-list-doctor",
                     full_name="Synthetic Case List Doctor",
                     role="DOCTOR",
                     facility_id=facility_id,

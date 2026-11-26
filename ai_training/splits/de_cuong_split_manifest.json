@@ -2,7 +2,7 @@
   "title": "Historical KLTN 307-row split metadata",
   "audit_date": "2026-10-21",
   "status": "HISTORICAL_UNVERIFIED_METADATA",
-  "source_metadata_file": "metadata/kltn_ground_truth_307.csv",
+  "source_metadata_file": "dataset/metadata/kltn_ground_truth_307.csv",
   "source_patient_identity_verified": false,
   "patient_ids_verified": false,
   "identity_level": "unverified",

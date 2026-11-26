@@ -13,6 +13,7 @@ Covers:
 import math
 
 import numpy as np
+import pytest
 
 from backend.core.calibration import (
     suy_ra_khoang_cach_diem_anh_tu_caliper,
@@ -72,11 +73,12 @@ def test_calibration_metadata_sources():
     assert meta_manual["calibration_source"] == "manual_caliper"
     assert meta_manual["pixel_spacing_mm"] == 0.12
 
-    # auto_scalebar source
+    # auto_scalebar source: recognised, but an automatic ruler scale is never a physical scale (S2)
     meta_auto = du_lieu_mo_ta_hieu_chuan(0.15, source="auto_scalebar")
-    assert meta_auto["calibrated"] is True
+    assert meta_auto["calibrated"] is False
     assert meta_auto["calibration_source"] == "auto_scalebar"
-    assert meta_auto["pixel_spacing_mm"] == 0.15
+    assert meta_auto["pixel_spacing_mm"] is None
+    assert meta_auto["detected_pixel_spacing_mm"] == 0.15
 
     # uncalibrated / none
     meta_none = du_lieu_mo_ta_hieu_chuan(None)
@@ -133,3 +135,30 @@ def test_inference_engine_uncalibrated_contract_preservation():
     assert meas_cal["max_diameter_mm"] is not None
     assert meas_cal["ortho_diameter_mm"] is not None
     assert meas_cal["total_area_cm2"] is not None
+
+
+@pytest.mark.parametrize(
+    ("stored_source", "dicom", "expected_source", "trusted"),
+    [
+        ("DICOM", 0.15, "DICOM", True),  # verified against the file's own DICOM value
+        ("MANUAL", None, "MANUAL", True),
+        ("manual_caliper", None, "manual_caliper", True),
+        ("MANUAL_CALIPER", None, "MANUAL_CALIPER", True),
+        ("RULER_DETECTION", None, "auto_scalebar", False),  # what intake persists today
+        ("ruler_detection", None, "auto_scalebar", False),  # legacy lower case
+        ("auto_scalebar", None, "auto_scalebar", False),
+        ("Auto_Scalebar", None, "auto_scalebar", False),
+        ("DICOM", 0.30, "UNKNOWN", False),  # stored value no longer matches the file
+        ("dicom", 0.15, "UNKNOWN", False),  # unrecognised spelling is not silently trusted
+        ("SOMETHING_ELSE", None, "UNKNOWN", False),
+        (None, None, "UNKNOWN", False),  # legacy row with a scale but no provenance
+    ],
+)
+def test_calibration_source_recognition_never_grants_trust(stored_source, dicom, expected_source, trusted):
+    from backend.services.measurement_safety import TRUSTED_CALIBRATION_SOURCES
+
+    meta = du_lieu_mo_ta_hieu_chuan(0.15, dicom_spacing=dicom, source=stored_source)
+    assert meta["calibration_source"] == expected_source
+    assert meta["calibrated"] is trusted
+    assert (meta["pixel_spacing_mm"] is not None) is trusted
+    assert (meta["calibration_source"] in TRUSTED_CALIBRATION_SOURCES) is trusted

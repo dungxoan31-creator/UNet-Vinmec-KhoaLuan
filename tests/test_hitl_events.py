@@ -16,9 +16,9 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 def auth_tokens(test_case_setup):
     from backend.app.routers.auth import create_access_token
 
-    doc_token = create_access_token({"sub": "doctor"})
-    other_token = create_access_token({"sub": "bacsi"})
-    admin_token = create_access_token({"sub": "admin"})
+    doc_token = create_access_token({"sub": "test-doctor", "uid": "test-doctor", "token_version": 1})
+    other_token = create_access_token({"sub": "test-bacsi", "uid": "test-bacsi", "token_version": 1})
+    admin_token = create_access_token({"sub": "test-admin", "uid": "test-admin", "token_version": 1})
     return {
         "doctor": {
             "Authorization": f"Bearer {doc_token}",
@@ -47,17 +47,18 @@ def test_case_setup():
             db.add(co_so)
             db.commit()
 
-        bac_si = db.query(database.UserModel).filter_by(username="doctor").one()
+        bac_si = db.get(database.UserModel, "test-doctor")
+        assert bac_si is not None
         if bac_si.facility_id != "FAC-DEFAULT-TEST":
             bac_si.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        other_doctor = db.query(database.UserModel).filter_by(username="bacsi").first()
+        other_doctor = db.get(database.UserModel, "test-bacsi")
         if other_doctor and other_doctor.facility_id != "FAC-DEFAULT-TEST":
             other_doctor.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        quan_tri_vien = db.query(database.UserModel).filter_by(username="admin").first()
+        quan_tri_vien = db.get(database.UserModel, "test-admin")
         if quan_tri_vien:
             quan_tri_vien.is_global_admin = True
             quan_tri_vien.facility_id = "FAC-DEFAULT-TEST"
@@ -65,7 +66,8 @@ def test_case_setup():
 
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
-            anonymized_pid=f"TEST_HITL_{uuid.uuid4().hex[:8]}",
+            display_name=f"TEST_HITL_{uuid.uuid4().hex[:8]}",
+            patient_code=f"TEST_HITL_{uuid.uuid4().hex[:8]}",
         )
         db.add(benh_nhan)
         study = database.StudyModel(
@@ -593,7 +595,6 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
         db.add_all(
             HITLEventModel(
                 id=str(uuid.uuid4()),
-                event_id=str(uuid.uuid4()),
                 session_id=session_id,
                 task_id=str(uuid.uuid4()),
                 image_id=ca_benh["img_l_id"],
@@ -604,7 +605,7 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
                 session_elapsed_ms=1.0,
                 payload_hash="0" * 64,
                 payload={},
-                actor_id="doctor",
+                actor_id="test-doctor",
             )
             for _ in range(9999)
         )
@@ -622,7 +623,6 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
                 concurrent_db.add(
                     HITLEventModel(
                         id=str(uuid.uuid4()),
-                        event_id=str(uuid.uuid4()),
                         session_id=session_id,
                         task_id=str(uuid.uuid4()),
                         image_id=ca_benh["img_l_id"],
@@ -633,7 +633,7 @@ def test_session_event_limit_is_rechecked_after_append_lock(auth_tokens, test_ca
                         session_elapsed_ms=1.0,
                         payload_hash="1" * 64,
                         payload={},
-                        actor_id="doctor",
+                        actor_id="test-doctor",
                     )
                 )
                 concurrent_db.commit()
@@ -726,8 +726,7 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
                 with SessionLocal() as winner_db:
                     winner_db.add(
                         HITLEventModel(
-                            id=str(uuid.uuid4()),
-                            event_id=event["event_id"],
+                            id=event["event_id"],
                             session_id=session_id,
                             task_id=event["task_id"],
                             image_id=event["image_id"],
@@ -738,7 +737,7 @@ def test_hitl_integrity_recovery_never_writes_outside_lock(
                             session_elapsed_ms=event["session_elapsed_ms"],
                             payload_hash=identity_hash,
                             payload={},
-                            actor_id="doctor",
+                            actor_id="test-doctor",
                         )
                     )
                     winner_db.commit()
@@ -1125,3 +1124,127 @@ def test_hitl_event_accepts_utc_iso8601_timestamp():
     }
 
     assert HITLEventItem(**event).client_utc == event["client_utc"]
+
+
+def _ack_events(c, tasks, req_id, seq=2):
+    return {
+        "events": [
+            {
+                "event_id": str(uuid.uuid4()),
+                "task_id": task,
+                "image_id": image_id,
+                "seq": seq,
+                "event_type": "CONFIRM_ACK",
+                "client_utc": "2026-10-16T12:00:05Z",
+                "elapsed_ms": 5000.0,
+                "session_elapsed_ms": 5000.0,
+                "payload": {"batch_request_id": req_id},
+            }
+            for task, image_id in tasks
+        ]
+    }
+
+
+def test_review_acks_land_after_atomic_exam_completion(auth_tokens, test_case_setup):
+    """Save+complete in one batch must not orphan the HITL acknowledgement of that same review."""
+    from backend.app.main import app
+    from backend.db import database
+
+    client = TestClient(app)
+    c = test_case_setup
+    with database.SessionLocal() as db:
+        db.get(database.StudyModel, c["study_id"]).exam_status = "IN_PROGRESS"
+        db.commit()
+    session_id = client.post(
+        "/api/hitl/sessions",
+        json={"study_id": c["study_id"], "participant_code": "TECH_ACK", "participant_role": "technical_tester",
+              "data_origin": "live"},
+        headers=auth_tokens["doctor"],
+    ).json()["id"]
+    tasks = [(str(uuid.uuid4()), c["img_l_id"]), (str(uuid.uuid4()), c["img_r_id"])]
+    viewed = {"events": [
+        {"event_id": str(uuid.uuid4()), "task_id": task, "image_id": image_id, "seq": 1,
+         "event_type": "PREDICTION_VIEWED", "client_utc": "2026-10-16T12:00:00Z",
+         "elapsed_ms": 10.0, "session_elapsed_ms": 10.0 + index}
+        for index, (task, image_id) in enumerate(tasks)
+    ]}
+    lease = {"X-Case-Lease-Token": c["lease_token"], "X-Case-Page-Instance-Id": c["page_instance_id"]}
+    assert client.post(f"/api/hitl/sessions/{session_id}/events", json=viewed,
+                       headers={**auth_tokens["doctor"], **lease}).status_code == 200
+    req_id = str(uuid.uuid4())
+    saved = client.post("/api/reviews/batch", headers=auth_tokens["doctor"], json={
+        "study_id": c["study_id"], "expected_revision": 0, "request_id": req_id, "complete_exam": True,
+        "lease_token": c["lease_token"], "page_instance_id": c["page_instance_id"], "hitl_session_id": session_id,
+        "reviews": [
+            {"image_id": c["img_l_id"], "prediction_id": c["pred_l_id"], "doctor_action": "ACCEPTED_RAW",
+             "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
+            {"image_id": c["img_r_id"], "prediction_id": c["pred_r_id"], "doctor_action": "ACCEPTED_RAW",
+             "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
+        ],
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["exam_status"] == "COMPLETED"
+
+    # Anything other than the acknowledgement of the committed batch is still refused once completed.
+    late_edit = {"events": [{**viewed["events"][0], "event_id": str(uuid.uuid4()), "seq": 3}]}
+    assert client.post(f"/api/hitl/sessions/{session_id}/events", json=late_edit,
+                       headers=auth_tokens["doctor"]).status_code == 409
+    foreign_ack = _ack_events(c, tasks, str(uuid.uuid4()))
+    assert client.post(f"/api/hitl/sessions/{session_id}/events", json=foreign_ack,
+                       headers=auth_tokens["doctor"]).status_code == 409
+
+    acked = client.post(f"/api/hitl/sessions/{session_id}/events", json=_ack_events(c, tasks, req_id),
+                        headers=auth_tokens["doctor"])
+    assert acked.status_code == 200, acked.text
+    assert client.get(f"/api/hitl/sessions/{session_id}", headers=auth_tokens["doctor"]).json()["status"] == "COMPLETED"
+    # Other clinicians still cannot touch the session.
+    assert client.post(f"/api/hitl/sessions/{session_id}/events", json=_ack_events(c, tasks, req_id, seq=4),
+                       headers=auth_tokens["other_doctor"]).status_code in {403, 404}
+
+
+def test_review_acks_land_after_separate_exam_completion(auth_tokens, test_case_setup):
+    """The viewer saves, then completes in a second call; the ack can arrive after completion."""
+    from backend.app.main import app
+    from backend.db import database
+
+    client = TestClient(app)
+    c = test_case_setup
+    with database.SessionLocal() as db:
+        db.get(database.StudyModel, c["study_id"]).exam_status = "IN_PROGRESS"
+        db.commit()
+    session_id = client.post(
+        "/api/hitl/sessions",
+        json={"study_id": c["study_id"], "participant_code": "TECH_ACK2", "participant_role": "technical_tester",
+              "data_origin": "live"},
+        headers=auth_tokens["doctor"],
+    ).json()["id"]
+    tasks = [(str(uuid.uuid4()), c["img_l_id"]), (str(uuid.uuid4()), c["img_r_id"])]
+    lease = {"X-Case-Lease-Token": c["lease_token"], "X-Case-Page-Instance-Id": c["page_instance_id"]}
+    viewed = {"events": [
+        {"event_id": str(uuid.uuid4()), "task_id": task, "image_id": image_id, "seq": 1,
+         "event_type": "PREDICTION_VIEWED", "client_utc": "2026-10-16T12:00:00Z",
+         "elapsed_ms": 10.0, "session_elapsed_ms": 10.0 + index}
+        for index, (task, image_id) in enumerate(tasks)
+    ]}
+    assert client.post(f"/api/hitl/sessions/{session_id}/events", json=viewed,
+                       headers={**auth_tokens["doctor"], **lease}).status_code == 200
+    req_id = str(uuid.uuid4())
+    saved = client.post("/api/reviews/batch", headers=auth_tokens["doctor"], json={
+        "study_id": c["study_id"], "expected_revision": 0, "request_id": req_id,
+        "lease_token": c["lease_token"], "page_instance_id": c["page_instance_id"], "hitl_session_id": session_id,
+        "reviews": [
+            {"image_id": c["img_l_id"], "prediction_id": c["pred_l_id"], "doctor_action": "ACCEPTED_RAW",
+             "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
+            {"image_id": c["img_r_id"], "prediction_id": c["pred_r_id"], "doctor_action": "ACCEPTED_RAW",
+             "verified_mask_rle": {"shape": [512, 512], "first_val": 0, "counts": [262144]}},
+        ],
+    })
+    assert saved.status_code == 200, saved.text
+    completed = client.post(f"/api/cases/{c['study_id']}/exam-status",
+                            json={"action": "complete", "expected_revision": saved.json()["review_revision"]},
+                            headers={**auth_tokens["doctor"], **lease})
+    assert completed.status_code == 200, completed.text
+    acked = client.post(f"/api/hitl/sessions/{session_id}/events", json=_ack_events(c, tasks, req_id),
+                        headers={**auth_tokens["doctor"], **lease})
+    assert acked.status_code == 200, acked.text
+    assert client.get(f"/api/hitl/sessions/{session_id}", headers=auth_tokens["doctor"]).json()["status"] == "COMPLETED"

@@ -56,7 +56,8 @@ async function main() {
 
     // 2. Patient: create a directory record with synthetic demographics.
     await page.evaluate(() => { location.hash = '#intake'; });
-    await page.locator('[data-action="add-patient"]').click();
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action=add-patient]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     const form = page.locator('#modal form');
     await form.locator('[name=display_name]').fill('Nguyễn Thị Quy Trình');
@@ -79,21 +80,21 @@ async function main() {
     // 3. Case + images: upload both sides; inference is gated and must fail closed.
     await page.waitForFunction(() => location.hash.startsWith('#viewer/'));
     assert.equal(await page.locator('[data-action=start-reserved-exam]').isVisible().catch(() => false), false);
-    const started = await page.evaluate(async () => (await (await fetch('/api/cases/' + location.hash.split('/')[1],
+    const serverExamStatus = () => page.evaluate(async () => (await (await fetch('/api/cases/' + location.hash.split('/')[1],
       { credentials: 'include' })).json()).exam_status);
-    assert.equal(started, 'IN_PROGRESS');
+    // S1: opening the workspace preserves status; only persisted images start the examination.
+    assert.equal(await serverExamStatus(), 'WAITING', 'Opening a case without images must keep it WAITING.');
     await page.reload();
+    assert.equal(await serverExamStatus(), 'WAITING', 'Resuming the workspace must not change exam status.');
     await page.locator('[data-file=L]').waitFor();
     await page.locator('[name=study-date]').fill('2026-11-13T09:00');
-    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
-    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
-    await page.waitForFunction(() => document.querySelector('#startSegmentationBtn')?.disabled === false, null,
-      { timeout: 30000 });
+    // Intake starts AI by itself once both sides are confirmed, so the waiters must exist before the files.
     const createResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/intake/cases');
     const predictResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname.startsWith('/api/predict/'));
-    await page.locator('#startSegmentationBtn').click();
+    await page.locator('[data-file=L]').setInputFiles(fixtures.left);
+    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     const created = await createResponse;
     assert.equal(created.status(), 200, await created.text());
     const encounter = await created.json();
@@ -102,6 +103,8 @@ async function main() {
     assert.equal(encounter.patient_directory_id, patient.id,
       'The case must be linked to the directory patient chosen at intake.');
     assert.equal(encounter.images.length, 2, 'Both intake images must be committed with the case.');
+    assert.equal(encounter.exam_status, 'IN_PROGRESS', 'Persisting the first images starts the examination.');
+    assert.equal(await serverExamStatus(), 'IN_PROGRESS');
     const predict = await predictResponse;
     assert.equal(predict.status(), 503, 'AI must stay gated while the model lacks validation evidence.');
     assert.ok(predict.headers()['x-model-unavailability-reason']);
@@ -164,7 +167,7 @@ async function main() {
     await page.locator('[data-action="save-review"]').click();
     await page.locator('#modal button[type=submit]').click();
     await waitForAppState(page, s => !s.busy && s.dirty, { message: 'offline review remains unsaved' });
-    assert.equal(queryDb(server, 'SELECT review_revision FROM studies WHERE id = ?', [studyId])[0].review_revision,
+    assert.equal(queryDb(server, 'SELECT phien_ban_danh_gia FROM ca_kham WHERE ca_kham_id = ?', [studyId])[0].phien_ban_danh_gia,
       revisionBeforeSave);
     const saveResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
@@ -177,26 +180,19 @@ async function main() {
     assert.notEqual(await page.locator('#assessmentSaveStatus').innerText(), 'Lưu không thành công');
     evidence.steps.push('offline-save-resent-status-cleared', 'saved');
 
-    // Test failure of complete step: toast shown, recovery button visible, save status intact
-    await page.route('**/exam-status', r => r.fulfill({ status: 422, body: '{"detail":"Cần lưu rà soát…"}' }));
-    await page.locator('[data-action="save-review"]').click();
-    await page.locator('#modal button[type=submit]').click();
-    await page.waitForTimeout(500);
-    assert.equal(await page.locator('#assessmentSaveStatus').innerText(), 'Đã hoàn tất rà soát');
-    assert.equal(await page.locator('[data-action="exam-complete"]').isVisible(), true, 'Recovery exam-complete button must be visible');
-    await page.unroute('**/exam-status');
-
-    // Complete the exam using "Hoàn tất ca" button
+    // Finish: one /api/reviews/batch transaction saves and completes; exam-status is only a fallback.
+    let examStatusCalls = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname.endsWith('/exam-status')) examStatusCalls += 1; });
     const completeResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === `/api/cases/${studyId}/exam-status`);
+      new URL(r.url()).pathname === '/api/reviews/batch');
     await page.locator('[data-action="save-review"]').click();
     await page.locator('#modal button[type=submit]').click();
     const completed = await completeResponse;
     assert.equal(completed.status(), 200, await completed.text());
     const completion = await completed.json();
     assert.equal(completion.exam_status, 'COMPLETED');
-    assert.equal(completion.report_status, 'REVIEWED');
     assert.ok(completion.review_revision > savedAck.review_revision);
+    assert.equal(examStatusCalls, 0, 'Completion must not need the fallback exam-status call');
     await waitForAppState(page, s => s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
       { timeout: 15000, message: 'completed case is read-only' });
     evidence.steps.push('exam-completed');
@@ -208,15 +204,21 @@ async function main() {
     assert.ok(timelineActions.includes('REVIEW_SAVED') && timelineActions.includes('EXAM_COMPLETED'),
       'Timeline must include REVIEW_SAVED and EXAM_COMPLETED: ' + JSON.stringify(timelineActions));
 
-    const rows = queryDb(server, `SELECT i.laterality, r.prediction_id, r.doctor_id, r.doctor_action,
-      r.clinical_notes, r.verified_mask_rle, r.hitl_feedback FROM reviews r JOIN images i ON i.id = r.image_id
-      WHERE i.study_id = ? AND r.id IN (SELECT MAX(id) FROM reviews WHERE study_id = ? GROUP BY image_id) ORDER BY i.laterality`, [studyId, studyId]);
+    const rows = queryDb(server, `SELECT i.ben_ton_thuong AS laterality, r.ket_qua_ai_id AS prediction_id,
+      r.bac_si_id AS doctor_user_id, r.hanh_dong_bac_si AS doctor_action,
+      r.ghi_chu_lam_sang AS clinical_notes, r.mat_na_rle_xac_nhan AS verified_mask_rle,
+      r.phan_hoi_hitl_json AS hitl_feedback
+      FROM danh_gia r JOIN hinh_anh i ON i.hinh_anh_id = r.hinh_anh_id
+      WHERE i.ca_kham_id = ? AND r.danh_gia_id IN (
+        SELECT MAX(r2.danh_gia_id) FROM danh_gia r2 JOIN hinh_anh i2 ON i2.hinh_anh_id = r2.hinh_anh_id
+        WHERE i2.ca_kham_id = ? GROUP BY r2.hinh_anh_id
+      ) ORDER BY i.ben_ton_thuong`, [studyId, studyId]);
     assert.equal(rows.length, 2, JSON.stringify(rows));
     for (const row of rows) {
       const feedback = JSON.parse(row.hitl_feedback);
       assert.equal(row.prediction_id, null);
       assert.equal(row.doctor_action, 'MODIFIED');
-      assert.equal(row.doctor_id, 'doctor');
+      assert.equal(row.doctor_user_id, caseDetails.assignee_id);
       assert.equal(feedback.result_source, 'MANUAL');
       assert.equal(feedback.review_status, 'COMPLETED');
     }
@@ -225,9 +227,10 @@ async function main() {
     assert.equal(JSON.parse(rowR.hitl_feedback).orads, 'O-RADS 2');
     assert.ok(JSON.parse(rowR.verified_mask_rle).counts.length > 1, 'Right mask must be stored.');
     assert.equal(JSON.parse(rowL.verified_mask_rle).counts.length, 1, 'Untouched left side is an explicit empty mask.');
-    const [studyRow] = queryDb(server, 'SELECT status, report_status, review_revision, patient_directory_id FROM studies WHERE id = ?', [studyId]);
+    const [studyRow] = queryDb(server, `SELECT trang_thai_kham AS status, trang_thai_bao_cao AS report_status,
+      phien_ban_danh_gia AS review_revision, benh_nhan_id AS patient_id FROM ca_kham WHERE ca_kham_id = ?`, [studyId]);
     assert.deepEqual(studyRow, { status: 'COMPLETED', report_status: 'REVIEWED', review_revision: completion.review_revision,
-      patient_directory_id: patient.id });
+      patient_id: patient.id });
     evidence.db = { reviews: rows.length, study: studyRow };
 
     // 8. Full browser reload: the viewer must rehydrate from the server, not a stale draft.
@@ -261,8 +264,8 @@ async function main() {
     assert.match(reportText, /03\/02\/1990/);
     assert.match(await page.locator('#vm_patientGender').innerText(), /Nữ/);
     assert.match(reportText, /O-RADS 2/);
-    assert.match(reportText, /Mask bác sĩ đã rà soát/);
-    assert.doesNotMatch(reportText, /Mask AI/);
+    assert.equal(await page.locator('#vinmecPage [data-card-kind=raw]').count(), 2);
+    assert.doesNotMatch(reportText, /Lớp phủ đã rà soát|Mask AI/);
     evidence.steps.push('report-from-server');
 
     // 10. Print uses the verified snapshot exactly once.
@@ -272,7 +275,8 @@ async function main() {
     await page.waitForFunction(() => window.__printCalls === 1, null, { timeout: 15000 });
     const printed = await page.locator('#printRoot').innerText();
     assert.match(printed, /Nguyễn Thị Quy Trình/);
-    assert.doesNotMatch(printed, /STALE-IN-MEMORY-NOTE/);
+    assert.equal(await page.locator('#printRoot [data-card-kind=raw]').count(), 2);
+    assert.doesNotMatch(printed, /STALE-IN-MEMORY-NOTE|Lớp phủ đã rà soát|Mask AI/);
     evidence.steps.push('printed');
 
     // 11. Reopening a completed review keeps the saved state read-only.
@@ -286,32 +290,35 @@ async function main() {
     evidence.steps.push('reviewed-case-read-only');
 
     const signoffPath = `${server.base}/api/cases/${studyId}`;
-    const unsignedPdf = await page.request.get(signoffPath + '/report-pdf');
-    assert.equal(unsignedPdf.status(), 400);
+    const unsignedPdf = await page.request.get(signoffPath + '/report-preview');
+    assert.equal(unsignedPdf.status(), 200);
+    assert.match(unsignedPdf.headers()['content-disposition'], /draft_report_/);
     const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'ova_csrf_token');
     assert.ok(csrf);
     const signoff = await page.request.post(signoffPath + '/sign-off', {
       headers: { 'X-CSRF-Token': csrf.value, Origin: server.base },
       data: {
         conclusion: 'Kết luận rà soát tổng hợp.',
-        final_status: 'SIGNED_PRELIM',
+        final_status: 'APPROVED',
         expected_revision: completion.review_revision,
       },
     });
     assert.equal(signoff.status(), 200, await signoff.text());
     const signature = await signoff.json();
-    const signedPdf = await page.request.get(signoffPath + '/report-pdf');
+    const signedPdf = await page.request.get(signoffPath + '/report-preview');
     assert.equal(signedPdf.status(), 200, await signedPdf.text());
     assert.match(signedPdf.headers()['content-type'], /^application\/pdf/);
     const signedCase = await (await page.request.get(signoffPath)).json();
     assert.equal(signedCase.exam_status, 'COMPLETED');
-    assert.equal(signedCase.report_status, 'SIGNED_PRELIM');
+    assert.equal(signedCase.report_status, 'APPROVED');
     assert.equal(signedCase.review_revision, signature.review_revision);
     evidence.steps.push('signed-pdf-at-persisted-revision');
 
     await page.evaluate(() => { location.hash = '#intake'; });
-    const returnPatient = page.getByRole('row').filter({ hasText: 'Nguyễn Thị Quy Trình' });
-    await returnPatient.locator('[data-create-visit]').click();
+    await page.locator('[data-action=start-exam]').click();
+    await page.locator('#modal [data-action=existing-patient]').click();
+    await page.locator('#modal [name=intake_search]').fill('Nguyễn Thị Quy Trình');
+    await page.locator('#modal [data-select-patient]').click();
     const nextCaseResponse = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/cases');
     const nextStarted = page.waitForResponse(r => r.request().method() === 'POST' &&
@@ -322,33 +329,46 @@ async function main() {
     const nextCase = await nextCaseCreated.json();
     assert.equal(nextCase.patient_directory_id, patient.id);
     assert.notEqual(nextCase.study_id, studyId);
-    assert.equal((await (await nextStarted).json()).exam_status, 'IN_PROGRESS');
+    assert.equal((await (await nextStarted).json()).exam_status, 'WAITING', 'Opening a new case keeps it WAITING (S1).');
     await page.waitForFunction(() => location.hash.startsWith('#viewer/'));
     await page.reload();
     await page.locator('[data-file=L]').waitFor();
+    assert.equal(await serverExamStatus(), 'WAITING');
     await page.locator('[data-file=L]').setInputFiles(fixtures.left);
     await page.locator('[data-unavailable=R]').check();
     await page.locator('[data-unavailable-status=R]').selectOption('NOT_VISUALIZED');
+    const nextIntake = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === '/api/intake/cases');
+    const nextPredict = page.waitForResponse(r => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname.startsWith('/api/predict/'));
     await page.locator('#startSegmentationBtn').click({ timeout: 30000 });
+    const nextIntakeSaved = await nextIntake;
+    assert.equal(nextIntakeSaved.status(), 200, await nextIntakeSaved.text());
+    const nextEncounter = await nextIntakeSaved.json();
+    assert.equal(nextEncounter.study_id, nextCase.study_id, 'Images must be stored in the case that was opened.');
+    assert.equal(nextEncounter.exam_status, 'IN_PROGRESS', 'First persisted image starts the exam.');
+    assert.equal((await nextPredict).status(), 503, 'AI must stay gated for the returning patient too.');
+    // As for the first case: the fallback is only actionable once the inference failure has settled.
+    await waitForAppState(page, s => !s.busy, { message: 'returning inference failure settled' });
     await page.locator('[data-action=manual-fallback]').click();
     await waitForAppState(page, s => s.route === 'viewer' && s.case?.study_id === nextCase.study_id &&
       s.case?.images?.length === 1 && s.editing?.allowed, { message: 'returning patient manual exam' });
     await page.locator('#notes').fill('Đã đối chiếu ảnh tổng hợp.');
     const nextReview = page.waitForResponse(r => r.request().method() === 'POST' &&
       new URL(r.url()).pathname === '/api/reviews/batch');
-    const nextCompleted = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === `/api/cases/${nextCase.study_id}/exam-status`);
     await page.locator('[data-action=save-review]').click();
     await page.locator('#modal button[type=submit]').click();
     const nextSaved = await nextReview;
     assert.equal(nextSaved.status(), 200, await nextSaved.text());
-    assert.equal((await (await nextCompleted).json()).exam_status, 'COMPLETED');
+    // Same contract as the first case: the review batch saves and completes in one transaction.
+    assert.equal((await nextSaved.json()).exam_status, 'COMPLETED');
     await waitForAppState(page, s => !s.busy && s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
       { message: 'returning exam review completed' });
     await page.evaluate(id => { location.hash = '#intake/' + encodeURIComponent(id); }, patient.id);
-    await page.locator(`a[href="#viewer/${nextCase.study_id}"]`).waitFor();
-    assert.equal(await page.locator(`a[href="#viewer/${studyId}"]`).count(), 1);
-    evidence.steps.push('returning-patient-one-image-exam-and-history');
+    await page.waitForFunction(() => location.hash === '#intake');
+    await page.locator('.intake-patient-list').waitFor();
+    assert.equal(await page.locator('#patientData, [data-comparison]').count(), 0);
+    evidence.steps.push('returning-patient-one-image-exam-and-retired-history-redirect');
 
     assert.deepEqual(pageErrors, [], 'The manual journey must not raise browser exceptions.');
     console.log(JSON.stringify({ status: 'PASS', flow: 'manual clinical workflow with AI gated', ...evidence }));

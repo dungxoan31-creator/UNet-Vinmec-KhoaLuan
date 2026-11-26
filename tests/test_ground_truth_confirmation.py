@@ -6,10 +6,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from backend.app.main import app
 from backend.app.security import create_access_token
-from backend.db.database import AuditLogModel, ReviewModel, SessionLocal
+from backend.db.database import AuditLogModel, ImageModel, ReviewModel, SessionLocal
 from backend.services.inference_engine import InferenceEngine
 from tests.helpers.fixture_factory import create_test_facility, create_test_image, create_test_study, create_test_user
 
@@ -18,7 +19,7 @@ MASK = {"shape": [512, 512], "first_val": 0, "counts": [1000, 500, 262144 - 1500
 
 def _token(user, role="DOCTOR"):
     return {
-        "Authorization": f"Bearer {create_access_token({'sub': user.username, 'role': role, 'facility_id': user.facility_id})}"
+        "Authorization": f"Bearer {create_access_token({'sub': user.id, 'uid': user.id, 'role': role, 'facility_id': user.facility_id})}"
     }
 
 
@@ -26,17 +27,22 @@ def _review(db, image_id, *, minutes=0, status="COMPLETED", official=False, conf
     review = ReviewModel(
         id=f"rev-{uuid.uuid4().hex[:10]}",
         image_id=image_id,
+        doctor_user_id=db.get(ImageModel, image_id).visit.assignee_id,
         doctor_action="MODIFIED",
         verified_mask_rle=MASK,
         hitl_feedback={"review_status": status, "disposition": "INCLUDED"},
-        is_official_ground_truth=official,
-        ground_truth_confirmed_by=confirmed_by,
-        ground_truth_confirmed_at=datetime.now(UTC) if confirmed_by else None,
-        ground_truth_mask_sha256="0" * 64 if confirmed_by else None,
+        ground_truth_confirmed_by=db.get(ImageModel, image_id).visit.assignee_id if (official and confirmed_by is None) else None,
         created_at=datetime.now(UTC) + timedelta(minutes=minutes),
     )
     db.add(review)
     db.commit()
+    if official and confirmed_by:
+        review.ground_truth_confirmed_by = confirmed_by
+        review.ground_truth_confirmed_at = datetime.now(UTC)
+        review.ground_truth_mask_sha256 = hashlib.sha256(
+            InferenceEngine.rle_to_mask(MASK).astype("uint8").tobytes()
+        ).hexdigest()
+        db.commit()
     return review
 
 
@@ -45,9 +51,9 @@ def gt_env():
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-gt-{suffix}", f"GT {suffix}", f"GT-{suffix}")
-        doc = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc_gt_{suffix}")
-        other = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc2_gt_{suffix}")
-        admin = create_test_user(db, ma_co_so=fac.id, role="ADMIN", username=f"adm_gt_{suffix}")
+        doc = create_test_user(db, ma_co_so=fac.id, role="DOCTOR")
+        other = create_test_user(db, ma_co_so=fac.id, role="DOCTOR")
+        admin = create_test_user(db, ma_co_so=fac.id, role="ADMIN")
         study = create_test_study(db, ma_co_so=fac.id, ma_nguoi_duoc_giao=doc.id, status="REVIEWED")
         image = create_test_image(db, ma_ca_chup=study.id)
         yield {"db": db, "fac": fac, "doc": doc, "other": other, "admin": admin, "study": study, "image": image}
@@ -119,9 +125,15 @@ def test_only_assigned_doctor_may_confirm(gt_env):
 def test_dashboard_counts_only_confirmed_latest_real_ground_truth(gt_env):
     db = gt_env["db"]
     doc = gt_env["doc"]
-    # Seeded "True" without a confirmer is not official.
     seeded_study = create_test_study(db, ma_co_so=gt_env["fac"].id, ma_nguoi_duoc_giao=doc.id, status="REVIEWED")
-    _review(db, create_test_image(db, ma_ca_chup=seeded_study.id).id, official=True)
+    seeded_image = create_test_image(db, ma_ca_chup=seeded_study.id)
+    with pytest.raises(IntegrityError):
+        _review(db, seeded_image.id, official=True)
+    db.rollback()
+    seeded = _review(db, seeded_image.id, official=True, confirmed_by=doc.id)
+    db.add(AuditLogModel(entity_name="doctor_reviews", entity_id=seeded.id,
+                         actor_id=doc.id, action_type="DEMO_CLINICAL_REVIEW"))
+    db.commit()
     # Demo/seed study confirmed through the flag still stays out of official statistics.
     demo_study = create_test_study(
         db, ma_co_so=gt_env["fac"].id, ma_nguoi_duoc_giao=doc.id, status="REVIEWED", is_demo=True

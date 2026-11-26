@@ -18,7 +18,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parents[1]
-NGUON_MAC_DINH = ROOT / "metadata/kltn_ground_truth_307.csv"
+NGUON_MAC_DINH = ROOT / "dataset/metadata/kltn_ground_truth_307.csv"
 DANH_SACH_TEN_TAP_CHIA = ("TRAIN", "VAL", "TEST")
 
 

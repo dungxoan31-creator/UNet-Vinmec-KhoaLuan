@@ -30,7 +30,8 @@ _LUAT: dict[str, tuple[str, str, str, str, str | None, tuple[tuple[float, str], 
     ),
     "chocolate_cyst": (
         "Nang lạc nội mạc tử cung",
-        "Nang đơn thùy dịch trong",
+        # IOTA unilocular; content is not anechoic (endometrioma: ground glass) or not observed by the label.
+        "Nang đơn thùy",
         "Nang thành nhẵn, âm vang đồng nhất dạng kính mờ",
         "Tổn thương dạng nang thành nhẵn, âm vang bên trong đồng nhất dạng kính mờ (ground glass), kích thước {kich_thuoc}. "
         "Hướng tới Nang lạc nội mạc tử cung (Endometrioma).",
@@ -39,7 +40,8 @@ _LUAT: dict[str, tuple[str, str, str, str, str | None, tuple[tuple[float, str], 
     ),
     "serous_cystadenoma": (
         "U nang tuyến thanh dịch",
-        "Nang đơn thùy dịch trong",
+        # IOTA unilocular; content is not anechoic (endometrioma: ground glass) or not observed by the label.
+        "Nang đơn thùy",
         "Nang dịch trong vách mỏng, bờ đều",
         "Tổn thương dạng nang dịch trong vách mỏng, bờ đều, kích thước {kich_thuoc}. Định hướng U nang tuyến thanh dịch lành tính.",
         None,
@@ -117,7 +119,7 @@ def generate_auto_assessment(
 
     xac_suat = (ai_diagnosis.get("probabilities") or {}).get(nhan)
     critical = nhan == "high_grade_serous_cystadenocarcinoma"
-    tom_tat = f"Gợi ý AI (RUO, chưa xác nhận): {nhan_vi}, kích thước {kich_thuoc}."
+    tom_tat = f"{nhan_vi}, kích thước {kich_thuoc}."
     # Without a calibrated D1 a size-dependent category is left for the doctor, not guessed.
     if orads:
         tom_tat += f" {orads}."

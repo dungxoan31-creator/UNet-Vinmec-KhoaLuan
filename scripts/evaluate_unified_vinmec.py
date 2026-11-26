@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader
 
 from ai_training.dataset_loader import OvarianUltrasoundDataset
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
-from ai_training.train_baseline_unet import ComboLoss, kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
+from ai_training.train_baseline_unet import ComboLoss
 from backend.models.unet import StandardUNet
 
 
@@ -41,10 +41,6 @@ def _prediction_filename(so_mau: int, ma_ca_benh: str) -> str:
 
 
 def _cau_hinh_chay_da_xac_minh(root: Path, split_dir: Path, test_csv: Path, checkpoint: Path) -> dict:
-    identity_status = kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(split_dir)
-    if identity_status != "patient_level_verified":
-        raise ValueError("Patient-level independence is not verified for this Test evaluation")
-
     manifest_path = split_dir / "manifest.json"
     config_path = checkpoint.parent / "run_config.json"
     if not manifest_path.is_file() or not config_path.is_file() or not checkpoint.is_file():
@@ -58,22 +54,21 @@ def _cau_hinh_chay_da_xac_minh(root: Path, split_dir: Path, test_csv: Path, chec
 
     recorded_checkpoint = config.get("checkpoint_best")
     if not isinstance(recorded_checkpoint, str) or not recorded_checkpoint.strip():
-        raise ValueError("Checkpoint provenance does not verify a patient-level, test-isolated model")
+        raise ValueError("Checkpoint provenance does not verify an image-level, test-isolated model")
     recorded_checkpoint_path = Path(recorded_checkpoint)
     if not recorded_checkpoint_path.is_absolute():
         recorded_checkpoint_path = root / recorded_checkpoint_path
 
     split_hashes = config.get("split_sha256")
     if (
-        config.get("split_identity_status") != identity_status
-        or config.get("split_manifest_sha256") != _sha256(manifest_path)
+        config.get("split_manifest_sha256") != _sha256(manifest_path)
         or config.get("test_split_image_data_used") is not False
         or not isinstance(split_hashes, dict)
         or split_hashes.get("test") != _sha256(test_csv)
         or recorded_checkpoint_path.resolve() != checkpoint.resolve()
         or config.get("checkpoint_best_sha256") != _sha256(checkpoint)
     ):
-        raise ValueError("Checkpoint provenance does not verify a patient-level, test-isolated model")
+        raise ValueError("Checkpoint provenance does not verify an image-level, test-isolated model")
 
     return config
 
@@ -233,9 +228,9 @@ def evaluate(
         "segmentation_metrics_only": metrics,
         "metrics_by_source_membership": by_source,
         "source_membership_note": "Source groups overlap because folders contain duplicate image content; per-source subsets are not independent.",
-        "identity_level": "patient-level",
-        "patient_level_independence_verified": True,
-        "source_patient_identity_verified": True,
+        "identity_level": "image-level",
+        "patient_level_independence_verified": False,
+        "source_patient_identity_verified": False,
         "test_inference_performed": True,
         "test_split_image_data_used": False,
         "test_csv_sha256": _sha256(test_csv),

@@ -6,7 +6,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.main import app
-from backend.db.database import AuditLogModel, Base, ImageModel, PatientModel, SessionLocal, StudyModel, UserModel
+from backend.db.database import (
+    AuditLogModel,
+    Base,
+    ImageModel,
+    PatientModel,
+    SessionLocal,
+    StudyModel,
+    UserModel,
+)
 from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 from tests.helpers.fixture_factory import create_test_image
 
@@ -20,8 +28,8 @@ def revision_lease_database(tmp_path):
     Base.metadata.create_all(engine)
     test_session = sessionmaker(bind=engine, autoflush=False)
     with test_session() as db:
-        db.add(UserModel(id="revision-doctor", username="revision-doctor", full_name="Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="revision-patient", anonymized_pid="SYN-REVISION", age_bucket="40-49"))
+        db.add(UserModel(id="revision-doctor", full_name="Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="revision-patient", display_name="SYN-REVISION", patient_code="SYN-REVISION"))
         db.add(
             StudyModel(
                 id="revision-study",

@@ -48,18 +48,19 @@ def test_empty_mask_has_no_zero_mm_measurements_without_calibration():
     assert result["total_area_cm2"] is None
 
 
-def test_mixed_size_regions_expose_filtered_region_warning():
+def test_mixed_size_regions_retains_all_lesions_without_area_filter():
     import cv2
     mat_na = np.zeros((128, 128), dtype=np.uint8)
     cv2.rectangle(mat_na, (10, 10), (40, 40), 1, -1)
     cv2.rectangle(mat_na, (80, 80), (84, 84), 1, -1)
     result = InferenceEngine.__new__(InferenceEngine).trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mat_na, 0.2)
-    assert len(result["lesions"]) == 1
-    assert len(result["filtered_components"]) == 1
-    assert result["warning"] and "dưới ngưỡng" in result["warning"]
+    assert len(result["lesions"]) == 2
+    assert len(result["filtered_components"]) == 0
+    assert result["warning"] is None
+    assert result["exclusion_reason"] is None
 
 
-def test_mixed_size_source_measurement_retains_warning():
+def test_mixed_size_source_measurement_retains_all_lesions():
     import cv2
 
     from backend.services.preprocessor import UltrasoundPreprocessor
@@ -70,20 +71,23 @@ def test_mixed_size_source_measurement_retains_warning():
     engine = InferenceEngine.__new__(InferenceEngine)
     result = measure_source_mask(mat_na, engine.mask_to_rle(mat_na), UltrasoundPreprocessor(), engine,
         {"pixel_spacing_mm": 0.2, "calibrated": True, "calibration_source": "MANUAL"})
-    assert result["exclusion_reason"] == "some_components_below_min_area"
-    assert "dưới ngưỡng" in result["warning"]
+    assert len(result["lesions"]) == 2
+    assert result.get("exclusion_reason") is None
+    assert result.get("warning") is None
 
 
 
 @pytest.mark.parametrize(
     "source_hw, model_rect, expected_mm",
+    # Max Feret of an a x b rectangle is its diagonal hypot(a, b); the longest chord perpendicular
+    # to it is b * hypot(a, b) / a.
     [
         # Wide 512x1024 source: scale 0.5, pad_y 128. Model rect 100x50 px -> source 200x100 px.
-        ((512, 1024), (150, 128 + 75, 250, 128 + 125), (20.0, 10.0)),
+        ((512, 1024), (150, 128 + 75, 250, 128 + 125), (22.36, 11.18)),
         # Tall 1024x512 source: scale 0.5, pad_x 128. Model rect 50x100 px -> source 100x200 px.
-        ((1024, 512), (128 + 75, 150, 128 + 125, 250), (20.0, 10.0)),
+        ((1024, 512), (128 + 75, 150, 128 + 125, 250), (22.36, 11.18)),
         # Square 256x256 source: scale 2, no pad. Model rect 200x100 px -> source 100x50 px.
-        ((256, 256), (100, 200, 300, 300), (10.0, 5.0)),
+        ((256, 256), (100, 200, 300, 300), (11.18, 5.59)),
     ],
 )
 def test_source_measurement_maps_known_rectangle_to_physical_size(source_hw, model_rect, expected_mm):
@@ -120,3 +124,32 @@ def test_source_measurement_without_calibration_reports_no_millimetres():
         UltrasoundPreprocessor(), engine, {"pixel_spacing_mm": None, "calibrated": False, "calibration_source": "NONE"})
     assert result["max_diameter_mm"] is None and result["total_area_cm2"] is None
     assert result["max_diameter_px"] > 0
+
+
+def _contour(mask):
+    import cv2
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    return max(contours, key=cv2.contourArea)
+
+
+def test_feret_calipers_match_rotated_ellipse_axes():
+    import cv2
+
+    from backend.core.image_utils import feret_calipers
+    mask = np.zeros((400, 400), dtype=np.uint8)
+    cv2.ellipse(mask, (200, 200), (80, 30), 30, 0, 360, 1, -1)
+    d1, d2, p1, p2 = feret_calipers(_contour(mask))
+    assert d1 == pytest.approx(160, abs=2) and d2 == pytest.approx(60, abs=2)
+    import math
+    assert math.dist(*p1) == pytest.approx(d1) and math.dist(*p2) == pytest.approx(d2)
+
+
+def test_feret_caliper_endpoints_stay_on_concave_lesion():
+    import cv2
+    mask = np.zeros((400, 400), dtype=np.uint8)
+    cv2.circle(mask, (200, 200), 100, 1, -1)
+    cv2.circle(mask, (260, 200), 90, 0, -1)  # crescent: minAreaRect midpoints fall outside
+    result = InferenceEngine.__new__(InferenceEngine).trich_xuat_danh_sach_caliper_va_danh_sach_phep_do(mask, 0.2)
+    lesion = result["lesions"][0]
+    assert lesion["endpoints_outside_mask"] is False
+    assert lesion["max_diameter_px"] == pytest.approx(200, abs=2)

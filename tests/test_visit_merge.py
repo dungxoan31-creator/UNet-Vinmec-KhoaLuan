@@ -36,11 +36,10 @@ def test_merge_preserves_old_identifiers_images_and_lock(legacy_database):
     _merge_sqlite_visits(db)
     _merge_sqlite_visits(db)
 
-    assert db.execute("SELECT id, visit_no, legacy_visit_id, legacy_visit_code, status FROM studies").fetchall() == [
-        ("study", "000186", "old-id", "VIS-LEGACY", "LOCKED"),
+    assert db.execute("SELECT id, visit_no, status FROM studies").fetchall() == [
+        ("study", "000186", "LOCKED"),
     ]
-    assert db.execute("SELECT legacy_visit_created_at, visit_updated_at FROM studies").fetchone() == (
-        "2026-11-18 08:00:00",
+    assert db.execute("SELECT visit_updated_at FROM studies").fetchone() == (
         "2026-11-18 09:00:00",
     )
     assert db.execute("SELECT name FROM sqlite_schema WHERE name='visits'").fetchone() is None

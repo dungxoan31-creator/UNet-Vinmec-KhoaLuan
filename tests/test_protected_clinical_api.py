@@ -20,7 +20,7 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
             id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True
         )
         doc = UserModel(
-            id="doctor-id", username="doctor", full_name="Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST"
+            id="doctor-id", full_name="Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST"
         )
         db.add_all([fac, doc, UserRoleGrantModel(user_id="doctor-id", role="DOCTOR")])
         db.commit()
@@ -42,8 +42,6 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
                 ("GET", "/api/images/missing/viewer-source"),
                 ("GET", "/api/notifications"),
                 ("POST", "/api/notifications/read"),
-                ("GET", "/api/v1/clinical-templates"),
-                ("POST", "/api/v1/clinical-templates/apply"),
             ]:
                 assert client.request(method, duong_dan).status_code == 401, duong_dan
             assert client.post("/api/v1/inference/interactive-prompt", json=prompt_payload).status_code == 401
@@ -109,7 +107,7 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
                 db.add_all(
                     [
                         UserModel(
-                            id="admin-id", username="admin", full_name="Admin", role="ADMIN", is_global_admin=True
+                            id="admin-id", full_name="Admin", role="ADMIN", is_global_admin=True
                         ),
                         UserRoleGrantModel(user_id="admin-id", role="ADMIN"),
                     ]
@@ -158,25 +156,12 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
                 ("GET", "/api/workspace/cases"),
                 ("POST", "/api/workspace/cases/search"),
                 ("GET", "/api/workspace/dashboard/summary?date=2026-10-26"),
-                ("GET", "/api/v1/clinical-templates"),
-                ("POST", "/api/v1/clinical-templates/apply"),
             ]:
                 assert client.request(method, duong_dan, headers=admin_headers, json={}).status_code == 403, duong_dan
-            # The archive is withheld until its provenance is verified, even for an authorized administrator.
-            from backend.app.routers import evaluation as evaluation_router
-
-            monkeypatch.setattr(evaluation_router, "SYNTHETIC_DEMO_MODE", False)
-            for duong_dan in (
-                "/api/evaluation/samples/43/workstation-bundle",
-                "/api/evaluation/samples/43/download/image",
-            ):
-                phan_hoi = client.get(duong_dan, headers=admin_headers)
-                assert phan_hoi.status_code == 503, f"{duong_dan}: {phan_hoi.status_code} {phan_hoi.text}"
-
             assert client.get("/api/cases/any-study-id", headers=admin_headers).status_code == 403
             assert client.get("/api/images/any-image-id/source.png", headers=admin_headers).status_code == 403
             assert client.get("/api/images/any-image-id/viewer-source", headers=admin_headers).status_code == 403
-            assert client.get("/api/images/any-image-id/mask.png", headers=admin_headers).status_code == 403
+            assert client.get("/api/images/any-image-id/follicles.zip", headers=admin_headers).status_code == 403
             valid_mask_rle = {"shape": [512, 512], "counts": [512 * 512], "first_val": 0}
             assert (
                 client.post(
@@ -252,7 +237,6 @@ def test_clinical_api_requires_token_and_doctor_can_read_cases(tmp_path, monkeyp
             ]:
                 phan_hoi = client.request(method, duong_dan, headers=admin_headers, json=body)
                 assert phan_hoi.status_code == 403, (duong_dan, phan_hoi.status_code, phan_hoi.text)
-            assert client.get("/api/evaluation/samples", headers=admin_headers).status_code == 503
     finally:
         app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
@@ -293,7 +277,6 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
         db.commit()
         doctor_a = UserModel(
             id="synthetic-doctor-a",
-            username="synthetic_doctor_a",
             full_name="Synthetic Doctor A",
             role="DOCTOR",
             facility_id=facility_a,
@@ -302,7 +285,6 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
         )
         doctor_b = UserModel(
             id="synthetic-doctor-b",
-            username="synthetic_doctor_b",
             full_name="Synthetic Doctor B",
             role="DOCTOR",
             facility_id=facility_b,
@@ -311,7 +293,6 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
         )
         admin_only = UserModel(
             id="synthetic-admin-only",
-            username="synthetic_admin_only",
             full_name="Synthetic Admin Only",
             role="ADMIN",
             is_global_admin=True,
@@ -319,14 +300,6 @@ def test_clinical_case_and_image_access_audit_omits_patient_identifier(tmp_path,
             token_version=1,
         )
         db.add_all([doctor_a, doctor_b, admin_only])
-        db.commit()
-        db.add_all(
-            [
-                UserRoleGrantModel(user_id=doctor_a.id, role="DOCTOR"),
-                UserRoleGrantModel(user_id=doctor_b.id, role="DOCTOR"),
-                UserRoleGrantModel(user_id=admin_only.id, role="ADMIN"),
-            ]
-        )
         db.commit()
         db.add(
             StudyModel(

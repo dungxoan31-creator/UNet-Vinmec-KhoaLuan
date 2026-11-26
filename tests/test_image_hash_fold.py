@@ -55,14 +55,14 @@ def test_classification_rules(tmp_path):
 
 
 def _legacy_db(tmp_path, file_hash, sha, data=b"legacy-image-bytes"):
-    """A DB whose images table still has file_hash + UNIQUE(study_id, file_hash), with FK children."""
+    """A canonical DB whose hinh_anh table still has legacy file_hash + a compound UNIQUE."""
     metadata = MetaData()
     for table in database.Base.metadata.sorted_tables:
-        if table.name != "images":
+        if table.name != "hinh_anh":
             table.to_metadata(metadata)
-    images = database.Base.metadata.tables["images"].to_metadata(metadata)
+    images = database.Base.metadata.tables["hinh_anh"].to_metadata(metadata)
     images.append_column(Column("file_hash", String(64), nullable=True))
-    images.append_constraint(UniqueConstraint("study_id", "file_hash", name="uq_study_file_hash"))
+    images.append_constraint(UniqueConstraint("ca_kham_id", "file_hash", name="uq_hinh_anh_ca_kham_file_hash"))
     db_path = tmp_path / "legacy.db"
     engine = create_engine(f"sqlite:///{db_path}")
     metadata.create_all(engine)
@@ -70,22 +70,22 @@ def _legacy_db(tmp_path, file_hash, sha, data=b"legacy-image-bytes"):
     raw = tmp_path / "img.png"
     _write(raw, data)
     with sqlite3.connect(db_path) as c:
-        c.execute("INSERT INTO facilities (id, facility_code, name, is_active) VALUES ('f1', 'F1', 'F', 1)")
+        c.execute("INSERT INTO co_so_y_te (co_so_y_te_id, ma_co_so_viet_tat, ten, kich_hoat) VALUES ('f1', 'F1', 'F', 1)")
         c.execute(
-            "INSERT INTO studies (id, study_date, status, ovary_side, contralateral_status, review_revision, facility_id) "
-            "VALUES ('s1', '2026-11-01', 'WAITING', 'LEFT', 'NORMAL', 0, 'f1')"
+            "INSERT INTO ca_kham (ca_kham_id, ngay_kham, trang_thai_kham, ben_buong_trung, trang_thai_doi_ben, "
+            "phien_ban_danh_gia, co_so_y_te_id) VALUES ('s1', '2026-11-01', 'WAITING', 'LEFT', 'NORMAL', 0, 'f1')"
         )
         c.execute(
-            "INSERT INTO images (id, study_id, filename, raw_path, file_hash, source_content_sha256, quality_status) "
-            "VALUES ('i1', 's1', 'img.png', ?, ?, ?, 'ACCEPTED')",
+            "INSERT INTO hinh_anh (hinh_anh_id, ca_kham_id, ten_tep, duong_dan_goc, file_hash, "
+            "ma_bam_noi_dung_sha256, trang_thai_chat_luong) VALUES ('i1', 's1', 'img.png', ?, ?, ?, 'ACCEPTED')",
             (str(raw), file_hash, sha),
         )
         c.execute(
-            "INSERT INTO images (id, study_id, filename, raw_path, source_content_sha256, quality_status, replaces_image_id) "
-            "VALUES ('i2', 's1', 'img2.png', ?, ?, 'ACCEPTED', 'i1')",
+            "INSERT INTO hinh_anh (hinh_anh_id, ca_kham_id, ten_tep, duong_dan_goc, ma_bam_noi_dung_sha256, "
+            "trang_thai_chat_luong, anh_thay_the_id) VALUES ('i2', 's1', 'img2.png', ?, ?, 'ACCEPTED', 'i1')",
             (str(raw) + ".2", "z" * 64),
         )
-        c.execute("INSERT INTO predictions (id, image_id, raw_mask_rle, measurements) VALUES ('p1', 'i1', '{}', '{}')")
+        c.execute("INSERT INTO ket_qua_ai (ket_qua_ai_id, hinh_anh_id, mat_na_rle_goc, thong_so_do_dac_json) VALUES ('p1', 'i1', '{}', '{}')")
     return db_path
 
 
@@ -102,14 +102,14 @@ def test_legacy_db_folds_and_drops_file_hash_keeping_children(tmp_path):
     db_path = _legacy_db(tmp_path, file_hash=digest, sha=None)
     _run_init_twice(tmp_path, db_path)
     with sqlite3.connect(db_path) as c:
-        columns = {row[1] for row in c.execute("PRAGMA table_info(images)")}
+        columns = {row[1] for row in c.execute("PRAGMA table_info(hinh_anh)")}
         assert "file_hash" not in columns
-        assert c.execute("SELECT source_content_sha256 FROM images WHERE id='i1'").fetchone() == (digest,)
-        assert c.execute("SELECT replaces_image_id FROM images WHERE id='i2'").fetchone() == ("i1",)
-        assert c.execute("SELECT image_id FROM predictions WHERE id='p1'").fetchone() == ("i1",)
+        assert c.execute("SELECT ma_bam_noi_dung_sha256 FROM hinh_anh WHERE hinh_anh_id='i1'").fetchone() == (digest,)
+        assert c.execute("SELECT anh_thay_the_id FROM hinh_anh WHERE hinh_anh_id='i2'").fetchone() == ("i1",)
+        assert c.execute("SELECT hinh_anh_id FROM ket_qua_ai WHERE ket_qua_ai_id='p1'").fetchone() == ("i1",)
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
         assert c.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        table_sql = c.execute("SELECT sql FROM sqlite_master WHERE name='images'").fetchone()[0]
+        table_sql = c.execute("SELECT sql FROM sqlite_master WHERE name='hinh_anh'").fetchone()[0]
         assert "file_hash" not in table_sql
 
 
@@ -117,7 +117,7 @@ def test_legacy_db_with_conflicting_hashes_keeps_file_hash_untouched(tmp_path):
     db_path = _legacy_db(tmp_path, file_hash="a" * 64, sha="b" * 64)
     _run_init_twice(tmp_path, db_path)
     with sqlite3.connect(db_path) as c:
-        assert c.execute("SELECT file_hash, source_content_sha256 FROM images WHERE id='i1'").fetchone() == (
+        assert c.execute("SELECT file_hash, ma_bam_noi_dung_sha256 FROM hinh_anh WHERE hinh_anh_id='i1'").fetchone() == (
             "a" * 64,
             "b" * 64,
         )

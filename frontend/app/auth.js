@@ -1,7 +1,6 @@
 import { state, userRoles, setBusy } from "./state.js";
 import { BRAND_CLASS, BRAND_LOGO_SRC, BRAND_ALT } from "./branding.js";
 import { csrfTokenTuCookie, request } from "./api.js";
-import { xoaSachDanhSachSuKienGiaoDien } from "./hitl-tracker.js";
 import { updateEnvironmentNotices } from "./environment-notices.js";
 
 import { $, esc, toast, modal } from "./ui.js";
@@ -12,7 +11,6 @@ try {
   sessionStorage.removeItem("ova.token");
 } catch {}
 function xoaSachDangHoatDong() {
-  xoaSachDanhSachSuKienGiaoDien();
   state.controller?.abort();
   state.cleanup?.();
   state.case = null;
@@ -45,7 +43,6 @@ export function applySessionResponse(result) {
   state.user = result.user;
 
   expiresAt = Date.now() + (result.expires_in || 86400) * 1000;
-  state.mustChangePassword = result.must_change_password === true;
   sessionStorage.setItem("ova.expiry", expiresAt);
 }
 export async function logout() {
@@ -60,7 +57,6 @@ export async function logout() {
   } finally {
     state.sessionVersion += 1;
     state.user = null;
-    state.mustChangePassword = false;
     sessionStorage.removeItem("ova.token");
     sessionStorage.removeItem("ova.expiry");
     location.hash = "#login";
@@ -69,7 +65,6 @@ export async function logout() {
 export async function restoreSession() {
   if (!csrfTokenTuCookie()) {
     state.user = null;
-    state.mustChangePassword = false;
     expiresAt = 0;
     return;
   }
@@ -81,7 +76,6 @@ export async function restoreSession() {
     if (!userRoles(nguoiDung).length) throw Error("Vai trò chưa hỗ trợ.");
     state.sessionVersion += 1;
     state.user = nguoiDung;
-    state.mustChangePassword = state.user.must_change_password === true;
     expiresAt = Number(sessionStorage.getItem("ova.expiry"));
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       expiresAt = Date.now() + 86400 * 1000;
@@ -96,7 +90,6 @@ export async function restoreSession() {
   } catch {
     state.sessionVersion += 1;
     state.user = null;
-    state.mustChangePassword = false;
     expiresAt = 0;
     updateEnvironmentNotices();
     try {
@@ -333,7 +326,6 @@ export async function renewSession() {
       xoaSachDangHoatDong();
       state.sessionVersion += 1;
       state.user = null;
-      state.mustChangePassword = false;
       expiresAt = 0;
       try {
         sessionStorage.removeItem("ova.expiry");

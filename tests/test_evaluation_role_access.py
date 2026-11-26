@@ -13,9 +13,8 @@ def evaluation_role():
     def set_role(role):
         app.dependency_overrides[get_current_user] = lambda: UserModel(
             id=f"evaluation-{role.lower()}",
-            username=f"evaluation_{role.lower()}",
             full_name="Synthetic evaluation user",
-            role=role,
+            role=role if role in {"ADMIN", "DOCTOR"} else None,
             role_grants=[UserRoleGrantModel(role=role)] if role in {"ADMIN", "DOCTOR"} else [],
             facility_id="FAC-DEFAULT-TEST",
         )
@@ -45,25 +44,20 @@ def test_evaluation_metrics_require_authentication(evaluation_role):
     assert phan_hoi.status_code == 401
 
 
-def test_admin_can_read_metrics_but_legacy_samples_remain_blocked(evaluation_role):
+def test_admin_can_read_metrics(evaluation_role):
     evaluation_role("ADMIN")
 
     metrics = client.get("/api/evaluation/metrics")
-    samples = client.get("/api/evaluation/samples?limit=10")
 
     assert metrics.status_code == 200
-    assert samples.status_code == 503
-    assert "provenance" in samples.json()["detail"].lower()
 
 
 @pytest.mark.parametrize(
     "role", ["DOCTOR", "SENIOR", "TK", "BS", "QT", "SECRETARY", "TECHNICIAN"]
 )
-def test_non_admin_roles_cannot_read_evaluation_or_samples(evaluation_role, role):
+def test_non_admin_roles_cannot_read_evaluation_metrics(evaluation_role, role):
     evaluation_role(role)
 
     metrics = client.get("/api/evaluation/metrics")
-    samples = client.get("/api/evaluation/samples?limit=10")
 
     assert metrics.status_code == 403
-    assert samples.status_code == 403

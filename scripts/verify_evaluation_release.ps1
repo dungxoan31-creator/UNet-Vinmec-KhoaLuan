@@ -87,9 +87,12 @@ function Run-LoggedProcess {
     return $exitCode
 }
 
-# If MockCommandExit is set, execute a mock step with that exit code
+# Exercise result propagation without launching regression suites from a regression test.
 if ($MockCommandExit -ge 0) {
     Run-LoggedProcess -Name "MockCommand" -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-Command", "exit $MockCommandExit") -OutputFile (Join-Path $OutputDir "mock.txt")
+    $Results.end_time = Get-Date -Format "yyyy-MM-ddTHH:mm:sszzz"
+    Write-Utf8File -Path (Join-Path $OutputDir "baseline_results.json") -Content ($Results | ConvertTo-Json -Depth 5)
+    exit $Results.overall_exit_code
 }
 
 # 1. Git Status & Diff

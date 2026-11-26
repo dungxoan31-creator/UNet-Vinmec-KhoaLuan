@@ -42,35 +42,32 @@ def db():
 
 @pytest.fixture
 def doctor_headers(db):
-    nguoi_dung = db.query(UserModel).filter(UserModel.username == "doctor").first()
+    nguoi_dung = db.query(UserModel).filter(UserModel.id == "test-doctor").first()
     if not nguoi_dung:
         nguoi_dung = UserModel(
-            id=str(uuid.uuid4()),
-            username="doctor",
+            id="test-doctor",
             role="DOCTOR",
             full_name="BS.CKI Nguyễn Văn A",
             is_active=True,
         )
         db.add(nguoi_dung)
         db.commit()
-    token = create_access_token(data={"sub": nguoi_dung.username})
+    token = create_access_token(data={"sub": nguoi_dung.id, "uid": nguoi_dung.id})
     return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture
 def nurse_headers(db):
-    nguoi_dung = db.query(UserModel).filter(UserModel.username == "nurse_neg_test").first()
+    nguoi_dung = db.query(UserModel).filter(UserModel.id == "nurse-neg-test").first()
     if not nguoi_dung:
         nguoi_dung = UserModel(
-            id=str(uuid.uuid4()),
-            username="nurse_neg_test",
-            role="NURSE",
+            id="nurse-neg-test",
             full_name="Nurse Negative Test",
             is_active=True,
         )
         db.add(nguoi_dung)
         db.commit()
-    token = create_access_token(data={"sub": nguoi_dung.username})
+    token = create_access_token(data={"sub": nguoi_dung.id, "uid": nguoi_dung.id})
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -154,7 +151,7 @@ def test_upload_accepts_supported_png_and_jpeg(
     )
     Base.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        session.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
         session.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path / "uploads"))
     thu_muc_anh = tmp_path / "uploads"
@@ -233,7 +230,7 @@ def test_upload_stores_uuid_filename_inside_upload_root(tmp_path, monkeypatch, d
     )
     Base.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        session.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
         session.commit()
     upload_root = tmp_path / "uploads"
     upload_root.mkdir()
@@ -314,17 +311,6 @@ def test_batch_review_rejects_nurse_403(client, nurse_headers):
     }
     resp = client.post("/api/reviews/batch", json=payload, headers=nurse_headers)
     assert resp.status_code == 403
-
-
-def test_research_export_stays_disabled_without_disclosing_study_state(client, doctor_headers):
-    payload = {
-        "review_ids": [str(uuid.uuid4())],
-        "expected_revision": 0,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{uuid.uuid4()}/research-export", json=payload, headers=doctor_headers)
-    assert resp.status_code == 501
 
 
 def test_prediction_failure_preserves_db_rowcount(client, doctor_headers, db):

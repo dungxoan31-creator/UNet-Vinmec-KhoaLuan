@@ -19,7 +19,8 @@ async function main() {
     await page.evaluate(() => { location.hash = '#intake'; });
     // Simulate a committed case with images whose response is lost in transit.
     const intakeAttempts = await dropFirstCommittedIntakeResponse(page);
-    await page.locator('[data-action="add-patient"]').click();
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action="add-patient"]').click();
     await page.locator('#modal [name="display_name"]').fill('Bệnh nhân tài nguyên');
     await page.locator('#modal [name="birth_date"]').fill('1994-04-04');
     await page.locator('#modal [name="gender"]').selectOption('female');
@@ -57,9 +58,6 @@ async function main() {
     await page.screenshot({ path: path.join(out, 'reserved-visit.png'), fullPage: true });
     if (inferenceResponse.status() === 503 &&
       inferenceResponse.headers()['x-model-unavailability-reason']) {
-      await page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i).waitFor();
-      await page.waitForURL('**/#viewer/' + reservedVisit.study_id);
-      await page.locator('#notes').waitFor();
       await page.evaluate(async () => { window.__ovaState = (await import('/static/app/state.js')).state; }); // waitForFunction does not await async predicates
       await page.waitForFunction(() => {
         const state = window.__ovaState;
@@ -82,21 +80,29 @@ async function main() {
           route: state.route,
           busy: state.busy,
           predictionIds: state.case?.images?.map(anh => anh.prediction_id ?? null) ?? [],
-          imageCount: state.case?.images?.length,
+          error: document.querySelector('#intakeError [role="alert"]')?.innerText || '',
+          sideStages: Object.fromEntries(['L', 'R'].map(side => [
+            side,
+            document.querySelector(`#stage-${side}`)?.textContent || '',
+          ])),
         };
       });
-      assert.equal(blockedUi.route, 'viewer');
+      assert.equal(blockedUi.route, 'intake');
       assert.equal(blockedUi.busy, false);
+      assert.match(blockedUi.error, ['CANDIDATE_ONLY', 'VALIDATION_EVIDENCE_REQUIRED'].includes(inferenceResponse.headers()['x-model-unavailability-reason'])
+        ? /AI chưa được phép phân tích vì mô hình chưa hoàn tất kiểm định/i
+        : /Phân tích AI tạm thời không khả dụng/i);
+      assert.doesNotMatch(blockedUi.error, /checkpoint|sha-256/i);
       assert.equal(blockedUi.predictionIds.some(Boolean), false);
-      assert.equal(blockedUi.imageCount, 2);
+      assert.doesNotMatch(Object.values(blockedUi.sideStages).join(' '), /Đang tải ảnh|AI đang phân đoạn/i);
       assert.deepEqual(errors, [], errors.join('\n'));
       const evidence = {
         status: 'BLOCKED',
         apiStatus: inferenceResponse.status(),
-        blocker: 'The selected checkpoint failed the readiness gate; the saved case opened for manual review.',
+        blocker: 'The selected checkpoint failed the readiness gate; viewer-only assertions remain untested.',
         reservationReplayed: true,
         linkedDirectoryStudy: true,
-        viewerAssertions: 'Manual viewer opened with both committed images',
+        viewerAssertions: 'NOT TESTED',
         ui: blockedUi,
         pageErrors: errors,
         scope: 'Synthetic isolated workflow; no clinical prediction was generated.',
@@ -159,11 +165,17 @@ async function main() {
     await filterStarted;
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải') && !document.querySelector('#notes').disabled);
-    const rightPixels = await page.locator('#viewport').evaluate(canvas => canvas.toDataURL());
+    const renderedPixels = () => page.locator('#viewport').evaluate(async canvas => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const bytes = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest)).join(',');
+    });
+    const rightPixels = await renderedPixels();
+    const filterResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('denoise_method') === 'lee');
     releaseFilter();
-    await page.waitForResponse(phanHoi => new URL(phanHoi.url()).pathname.endsWith('/viewer-source'));
-    await page.waitForTimeout(150);
-    assert.equal(await page.locator('#viewport').evaluate(canvas => canvas.toDataURL()), rightPixels,
+    await filterResponse;
+    assert.equal(await renderedPixels(), rightPixels,
       'Late filtered pixels from the previous image must not replace the selected image');
     assert.equal(await page.locator('#caliperDenoiseToggle').isChecked(), false);
     await page.unroute('**/api/images/*/viewer-source?*');
@@ -173,8 +185,8 @@ async function main() {
     // Real synthetic classifier may abstain. This labelled fixture tests only
     // reviewer interaction; it is not an accuracy result or stored prediction.
     await page.locator('#notes').fill('Ghi chú của bác sĩ trên ảnh tổng hợp.');
-    // Morphology lives in the collapsed advanced section (assessment-layout.js #doctorConclusion).
-    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
+    if (await page.locator('#additionalTools').evaluate(el => !el.open)) await page.locator('#additionalTools > summary').click();
+    await page.locator('#additionalTabFeatures').click();
     await page.locator('#morphology').fill('Mô tả hình thái đã nhập.');
     await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -185,18 +197,32 @@ async function main() {
         probabilities:{simple_cyst:.85, normal_ovary:.1, teratoma:.05},
         research_use_only:true, requires_clinician_confirmation:true,
       };
+      anh.prediction.auto_assessment = {
+        label:'simple_cyst',
+        suggested_notes:'Nang đơn giản.',
+        suggested_morphology_desc:'Mô tả gợi ý AI.',
+        suggested_orads:'O-RADS 2',
+      };
       await currentViewer().select('L', anh.image_id);
     });
-    // The AI result is shown in the summary only; an unconfirmed diagnosis is never copied into the doctor's notes.
-    assert.match(await page.locator('#imageClassification').textContent(), /\S/);
-    const notes = await page.locator('#notes').inputValue();
-    assert.equal(notes, 'Ghi chú của bác sĩ trên ảnh tổng hợp.');
+    const apply = page.locator('#btnApplyAutoAssessment');
+    await apply.click();
+    assert.match(await page.locator('#notes').inputValue(), /^Ghi chú của bác sĩ/);
     assert.equal(await page.locator('#morphology').inputValue(), 'Mô tả hình thái đã nhập.');
+    const orads = await page.locator('#oradsScore').inputValue();
+    await page.locator('#notes').fill('');
+    await apply.click();
+    const notes = await page.locator('#notes').inputValue();
+    assert.match(notes, /Nang đơn giản/);
+    assert.equal(await page.locator('#morphology').inputValue(), 'Mô tả hình thái đã nhập.');
+    assert.equal(await page.locator('#oradsScore').inputValue(), orads);
+    await apply.click();
+    assert.equal(await page.locator('#notes').inputValue(), notes, 'Repeated insertion is idempotent');
     assert.equal(await page.locator('#btnRerunAI').isDisabled(), true, 'Rerun protects edited drafts');
-    assert.equal(await page.locator('#localReviewDraftNotice').isVisible(), true);
+    assert.equal(await page.locator('#assessmentSaveStatus').textContent(), 'Chưa lưu');
     assert.equal(await page.evaluate(async () => (await import('/static/app/state.js')).state.dirty), true);
     const drafts = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ova.draft.')).map(key => localStorage.getItem(key)));
-    assert.ok(drafts.some(value => value.includes('Ghi chú của bác sĩ')));
+    assert.ok(drafts.some(value => value.includes('Nang đơn giản')));
 
     await page.screenshot({ path: path.join(out, 'viewer-desktop.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });

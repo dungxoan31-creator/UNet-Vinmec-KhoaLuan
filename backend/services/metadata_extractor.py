@@ -2,7 +2,7 @@
 Metadata Extractor Service for Ovarian Ultrasound Intake (Phase 1.2).
 Extracts administrative, clinical, and temporal metadata with provenance tracking:
 { "value": ..., "source": "dicom|exif|filename|rule|default", "confidence": float, "confirmed_by": None }
-Enforces HIPAA/GDPR pseudonymization and project zero-leakage rules.
+DICOM header identifiers are intentionally omitted from this metadata.
 """
 
 import os
@@ -53,17 +53,6 @@ def extract_file_metadata(file_path: str, raw_filename: str | None = None) -> di
         try:
             import pydicom
             dcm = pydicom.dcmread(file_path, stop_before_pixels=True)
-
-            # 1. Patient ID (Pseudonymized)
-            raw_pid = getattr(dcm, "PatientID", None)
-            if raw_pid and str(raw_pid).strip():
-                clean_pid = str(raw_pid).strip()
-                result["pid"] = {
-                    "value": clean_pid,
-                    "source": "dicom",
-                    "confidence": 0.99,
-                    "confirmed_by": None,
-                }
 
             # 2. Study Date & Time
             s_date = getattr(dcm, "StudyDate", None)
@@ -131,7 +120,7 @@ def extract_file_metadata(file_path: str, raw_filename: str | None = None) -> di
             }
 
     # Fallback to filename extraction for PID if matches standard pattern (e.g., VNMC_12345 or PT_12345)
-    if not result["pid"]["value"]:
+    if not is_dicom:
         pid_match = re.search(r"(?:^|[^a-zA-Z0-9])(VNMC[_\-]?\d{3,8}|PT[_\-]?\d{3,8}|PID[_\-]?\d{3,8})(?:[^a-zA-Z0-9]|$)", fn, re.IGNORECASE)
         if pid_match:
             result["pid"] = {

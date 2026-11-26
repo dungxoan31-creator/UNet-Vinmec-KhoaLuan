@@ -5,7 +5,6 @@ Doctor Review, Ground Truth Sign-Off, and Medical PDF Report Generation endpoint
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from backend.app.config import model_registry, preprocessor
@@ -18,7 +17,6 @@ from backend.schemas.schemas import (
     DoctorReviewResponse,
     GroundTruthConfirmationRequest,
     RegionCaliperWriteRequest,
-    ResearchExportRequest,
 )
 from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
 from backend.services.ground_truth_service import xac_nhan_ground_truth
@@ -34,7 +32,6 @@ from backend.services.region_clinical_service import (
     lay_danh_sach_caliper_vung,
     luu_caliper_vung,
 )
-from backend.services.research_export import build_research_bundle
 from backend.services.review_service import persist_review_batch, persist_single_review
 
 router = APIRouter(
@@ -229,50 +226,7 @@ def submit_doctor_review(
     )
 
 
-@router.post("/api/cases/{study_id}/research-export")
-def export_case_research_bundle(
-    study_id: str,
-    export_req: ResearchExportRequest,
-    db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_clinical),
-):
-    """
-    Research export is unavailable until authorization and de-identification can be verified.
-    """
-    bundle_bytes = build_research_bundle(
-        db=db,
-        ma_ca_chup=study_id,
-        danh_sach_ma_ban_xem_xet=export_req.review_ids,
-        ban_sua_doi_ky_vong=export_req.expected_revision,
-        actor=current_user,
-        ethics_approval_code=export_req.ethics_approval_code,
-        patient_consent_confirmed=export_req.patient_consent_confirmed,
-    )
-    _yeu_cau_truy_cap_ca_chup(db, study_id, current_user)
-    return Response(
-        content=bundle_bytes,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f"attachment; filename=study_{study_id}_research_export.zip",
-        },
-    )
-
-
 @router.post("/api/generate-report")
 def generate_report_pdf():
     """Clinical PDF requires a verified reviewer workflow."""
     raise HTTPException(status_code=501, detail="Chưa hỗ trợ xuất báo cáo lâm sàng khi chưa có xác thực chuyên môn.")
-
-
-# Backward compatibility aliases
-xac_nhan_vung_ban_xem_xet = confirm_review_regions
-cac_vung_ban_xem_xet_moi_nhat = latest_review_regions
-doc_caliper_vung = read_region_calipers
-ghi_caliper_vung = write_region_caliper
-xac_nhan_chuan_thuc_ban_xem_xet = confirm_review_ground_truth
-lay_ung_vien_vung_ban_xem_xet = get_review_region_candidates
-lay_de_xuat_vung_ban_xem_xet = get_review_region_proposals
-gui_lo_ban_xem_xet = submit_batch_reviews
-gui_ban_xem_xet_bac_si = submit_doctor_review
-xuat_goi_nghien_cuu_ca_benh = export_case_research_bundle
-sinh_bao_cao_pdf_api = generate_report_pdf

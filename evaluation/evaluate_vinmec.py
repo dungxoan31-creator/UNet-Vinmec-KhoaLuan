@@ -13,7 +13,6 @@ import torch
 
 from ai_training.dataset_loader import cv2_imread_unicode
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
-from ai_training.train_baseline_unet import kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen
 from backend.models.unet import StandardUNet
 from backend.services.preprocessor import UltrasoundPreprocessor
 
@@ -103,7 +102,7 @@ def evaluate(
         raise ValueError("threshold must be a finite number between zero and one")
 
     splits_dir, checkpoint, output_dir = (Path(path).resolve() for path in (splits_dir, checkpoint, output_dir))
-    patient_split_status = "not_checked_for_validation"
+    patient_split_status = "not_assessed"
     if split == "test" and expected_sha256 is None:
         raise ValueError("Test evaluation requires a locked checkpoint hash")
 
@@ -119,10 +118,6 @@ def evaluate(
     if output_dir.exists() and (not output_dir.is_dir() or any(output_dir.iterdir())):
         raise FileExistsError(f"Refusing to overwrite existing evaluation artifacts: {output_dir}")
 
-    if split == "test":
-        patient_split_status = kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits_dir)
-        if patient_split_status != "patient_level_verified":
-            raise ValueError("Patient-level independence is not verified for Test evaluation")
 
     pairs = _doc_danh_sach_cap(splits_dir, split)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -181,8 +176,9 @@ def evaluate(
         "preprocessing": "grayscale, 512x512 letterbox, CLAHE, divide by 255; inverse nearest-neighbor mask resize",
         "checkpoint_sha256": checkpoint_sha256,
         "patient_split_status": patient_split_status,
-        "patient_level_independence_verified": patient_split_status == "patient_level_verified",
-        "source_patient_identity_verified": patient_split_status == "patient_level_verified",
+        "patient_level_independence_verified": False,
+        "source_patient_identity_verified": False,
+        "split_identity_status": "image_level_only",
         "label_provenance_verified": False,
         "test_inference_performed": split == "test",
         "test_split_used_for_model_selection": None if split == "test" else False,

@@ -60,7 +60,6 @@ def _them_bac_si(engine, *, ma_nguoi_dung, email, doi_tuong_google=None, active=
     with Session(engine) as db:
         user = UserModel(
             id=ma_nguoi_dung,
-            username=ma_nguoi_dung,
             email=email,
             email_verified=False,
             google_subject=doi_tuong_google,

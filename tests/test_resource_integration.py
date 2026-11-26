@@ -1,5 +1,7 @@
 """Regression evidence for resource consolidation; synthetic inputs only."""
 
+import math
+
 import cv2
 import numpy as np
 import pytest
@@ -39,7 +41,7 @@ def test_mask_equivalent_diameter_is_not_maximum_diameter():
     mat_na = np.zeros(anh.shape, np.uint8)
     mat_na[30:51, 40:141] = 1
     danh_sach_phep_do = DiseaseClassifierService().predict_disease(anh, mat_na, 0.1)["mask_measurements"]
-    assert danh_sach_phep_do["max_diameter_mm"] == 10.0
+    assert danh_sach_phep_do["max_diameter_mm"] == 10.2  # max Feret = diagonal hypot(100, 20) * 0.1
     assert danh_sach_phep_do["equivalent_diameter_mm"] == pytest.approx(5.2, abs=0.01)
     assert danh_sach_phep_do["area_cm2"] == pytest.approx(0.212, abs=0.001)
     assert DiseaseClassifierService().predict_disease(anh, mat_na)["mask_measurements"]["max_diameter_mm"] is None
@@ -113,6 +115,14 @@ def test_prediction_classifies_source_exactly_once(doctor_access, active_case_le
         assert result.status_code == 200, result.text
         assert result.json()["mask_measurements"]["lesion_detected"] is True
         assert result.json()["mask_measurements"]["coordinate_space"] == "decoded-source-image"
+        # A caller-supplied scale yields mm for research use but is never labelled verified calibration.
+        assert result.json()["mask_measurements"]["max_diameter_mm"] is not None
+        assert result.json()["mask_measurements"]["calibration_source"] == "CLIENT_SUPPLIED"
+        assert result.json()["mask_measurements"]["calibrated"] is False
+        unscaled = client.post(f"/api/images/{ma_anh}/classify", json={"mask_rle": InferenceEngine.mask_to_rle(mat_na)})
+        assert unscaled.status_code == 200, unscaled.text
+        assert unscaled.json()["mask_measurements"]["max_diameter_mm"] is None
+        assert unscaled.json()["mask_measurements"]["calibration_source"] == "NONE"
         for spacing in (-1, 0, "NaN", True, 1e200):
             assert client.post(f"/api/images/{ma_anh}/classify", json={"pixel_spacing_mm": spacing}).status_code == 422
         assert (
@@ -201,4 +211,4 @@ def test_cli_reuses_bounded_dicom_decoder_and_source_mask_geometry(tmp_path):
     assert not prepared[:128].any() and not prepared[384:].any()
     assert danh_sach_phep_do["calibrated"] is False
     assert danh_sach_phep_do["max_diameter_mm"] is None
-    assert danh_sach_phep_do["max_diameter_px"] == pytest.approx(99, abs=0.1)
+    assert danh_sach_phep_do["max_diameter_px"] == pytest.approx(math.hypot(99, 39), abs=0.1)  # max Feret = diagonal

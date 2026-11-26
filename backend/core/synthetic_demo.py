@@ -95,12 +95,6 @@ def load_synthetic_demo_configuration(goc_du_an: str | Path, data_dir: str | Pat
     return True, frozenset(allowed_hashes)
 
 
-def is_allowlisted_synthetic_upload(contents: bytes, allowed_hashes: frozenset[str]) -> bool:
-    if not isinstance(contents, bytes):
-        return False
-    return hashlib.sha256(contents).hexdigest() in allowed_hashes
-
-
 def is_loopback_client(remote_host: str | None) -> bool:
     if not remote_host:
         return False

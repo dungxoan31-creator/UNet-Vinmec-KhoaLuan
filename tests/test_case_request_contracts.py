@@ -15,26 +15,33 @@ from backend.schemas.schemas import (
     HITLSessionRequest,
     MaskMeasurementsRequest,
     NotificationReadRequest,
-    ResearchExportRequest,
 )
 
 
-@pytest.mark.parametrize(
-    ("field", "limit"),
-    [("patient_age", 20), ("probe_type", 50)],
-)
-def test_optional_case_metadata_matches_persisted_column_lengths(field, limit):
-    value = "x" * limit
-    ca_benh = CreateCaseRequest(patient_id="900000109", study_date="2026-10-21", **{field: value})
-    assert getattr(ca_benh, field) == value
+def test_probe_type_matches_persisted_column_length():
+    value = "x" * 50
+    ca_benh = CreateCaseRequest(patient_directory_id="900000109", study_date="2026-10-21", probe_type=value)
+    assert ca_benh.probe_type == value
 
     with pytest.raises(ValidationError):
-        CreateCaseRequest(patient_id="900000109", study_date="2026-10-21", **{field: value + "x"})
+        CreateCaseRequest(patient_directory_id="900000109", study_date="2026-10-21", probe_type=value + "x")
+
+
+@pytest.mark.parametrize(("provided", "expected"), [("0", "0"), ("150", "150"), ("34 tuổi", "34")])
+def test_age_is_normalized_to_whole_years(provided, expected):
+    case = CreateCaseRequest(study_date="2026-10-21", patient_age=provided)
+    assert case.patient_age == expected
+
+
+@pytest.mark.parametrize("provided", ["-1", "151", "34.5", "unknown"])
+def test_age_rejects_out_of_domain_values(provided):
+    with pytest.raises(ValidationError):
+        CreateCaseRequest(study_date="2026-10-21", patient_age=provided)
 
 
 def test_whitespace_only_optional_case_metadata_is_normalized_to_none():
     ca_benh = CreateCaseRequest(
-        patient_id="900000109",
+        patient_directory_id="900000109",
         study_date="2026-10-21",
         patient_age="  ",
         probe_type="  ",
@@ -51,18 +58,12 @@ def test_review_lesion_type_matches_persisted_column_length(request_model):
         request_model.model_validate(_payload_ban_xem_xet(lesion_type="x" * 101))
 
 
-@pytest.mark.parametrize(
-    "request_model",
-    [
-        AdminUpdateUserRequest,
-    ],
-)
-def test_username_request_lengths_match_persisted_user_column(request_model):
-    accepted = request_model.model_validate({"username": "u" * 50})
-    assert accepted.username == "u" * 50
+def test_admin_update_user_full_name_length_matches_persisted_user_column():
+    accepted = AdminUpdateUserRequest.model_validate({"full_name": "u" * 100})
+    assert accepted.full_name == "u" * 100
 
     with pytest.raises(ValidationError):
-        request_model.model_validate({"username": "u" * 51})
+        AdminUpdateUserRequest.model_validate({"full_name": "u" * 101})
 
 
 def test_admin_create_user_requires_a_bounded_email():
@@ -83,14 +84,14 @@ def test_admin_create_user_requires_a_bounded_email():
 
 def test_case_request_rejects_non_string_study_date():
     with pytest.raises(ValidationError):
-        CreateCaseRequest(patient_id="PID-CONTRACT", study_date=20261021)
+        CreateCaseRequest(patient_directory_id="PID-CONTRACT", study_date=20261021)
 
 
 def test_case_request_accepts_datetime_local_format():
-    case_dt = CreateCaseRequest(patient_id="900000110", study_date="2026-10-25T18:24")
+    case_dt = CreateCaseRequest(patient_directory_id="900000110", study_date="2026-10-25T18:24")
     assert case_dt.study_date == "2026-10-25 18:24"
 
-    case_d = CreateCaseRequest(patient_id="900000111", study_date="2026-10-25")
+    case_d = CreateCaseRequest(patient_directory_id="900000111", study_date="2026-10-25")
     assert case_d.study_date == "2026-10-25"
 
 
@@ -149,10 +150,6 @@ def test_create_case_endpoint_returns_422_for_unknown_request_fields(doctor_acce
                     }
                 ],
             },
-        ),
-        (
-            ResearchExportRequest,
-            {"review_ids": ["review-1"], "expected_revision": 0, "ethics_approval_code": "IRB-1"},
         ),
         (HITLSessionRequest, {"study_id": "study-1", "participant_code": "participant-1"}),
         (

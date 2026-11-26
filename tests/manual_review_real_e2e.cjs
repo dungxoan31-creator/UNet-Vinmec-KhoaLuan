@@ -9,6 +9,9 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 
+// The notes field stays disabled while the viewer's one-time auto prediction runs.
+const notesReady = page => page.waitForFunction(() => { const n = document.querySelector('#notes'); return n && !n.disabled; }, null, { timeout: 60000 });
+
 (async () => {
   const fixtures = ensureSyntheticFixtures();
   // No synthetic inference adapter. Persistence and measurements are production code.
@@ -27,6 +30,9 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     const study = await api('/api/cases', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
       body: JSON.stringify({ study_date: '2026-11-13', active_ovary_side: 'BOTH', patient_id: null }) });
     const id = study.study_id;
+    // The assigned doctor starts the exam explicitly; WAITING cases open read-only.
+    const started = await post(`/api/cases/${id}/exam-status`, { action: 'start', expected_revision: study.review_revision || 0 });
+    study.review_revision = started.review_revision;
     const pageId = randomUUID();
     const lease = await post(`/api/workspace/cases/${id}/lease`, { tab_id: randomUUID(), page_instance_id: pageId });
     const leaseHeaders = { 'X-Case-Lease-Token': lease.lease_token, 'X-Case-Page-Instance-Id': pageId };
@@ -59,9 +65,10 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
       s.dom.selected_image_id === images[0].image_id && !s.dom.selector_disabled,
       { message: 'left image selected and editable', maskIndices: [-1] });
     // Explicitly choose the independent manual route even if inference was available.
-    // Manual review lives in the collapsed "Tùy chọn" group.
-    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
+    if (await page.locator('#additionalTools').evaluate(el => !el.open)) await page.locator('#additionalTools > summary').click();
+    await page.locator('#additionalTabImage').click();
     if (await page.locator('#manualReviewMode').isEnabled()) await page.locator('#manualReviewMode').check();
+    await notesReady(page);
     await page.locator('#notes').fill('Ghi chú thủ công E2E thật');
     const canvas = await page.locator('#viewport').boundingBox();
     await page.mouse.move(canvas.x + canvas.width * .5, canvas.y + canvas.height * .5);
@@ -82,6 +89,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     await page.reload(); await page.locator('#viewport').waitFor();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Ghi chú thủ công E2E thật');
     // Real server 409, without intercepting or mocking the write API.
+    await notesReady(page);
     await page.locator('#notes').fill('Giữ hiệu chỉnh sau xung đột');
     const originalRevision = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -109,9 +117,11 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     await page.locator('[data-action=back-to-viewer]').click();
     await page.locator('#viewport').waitFor();
     await page.locator('[data-action=side-R]').click();
+    await notesReady(page);
     await page.locator('#notes').fill('Ảnh phải đã rà soát thủ công');
     // Exercise explicit exclusion with a reason.
-    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
+    if (await page.locator('#additionalTools').evaluate(el => !el.open)) await page.locator('#additionalTools > summary').click();
+    await page.locator('#additionalTabImage').click();
     await page.locator('#excludeReviewImage').check();
     await page.locator('#reviewExclusionReason').fill('Mặt cắt không dùng cho kết luận');
     await page.context().setOffline(true);
@@ -138,30 +148,33 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
     assert.ok(await page.locator('#printRoot').count());
     assert.equal(errors.length, 0, JSON.stringify(errors));
     results.push({ scenario: 'complete, read back and invoke browser print with exclusion', status: 'PASS', revision: final.review_revision });
-    // Only the explicit "Khám xong" action locks the case, after both sides were viewed and the doctor confirms.
+    // A saved review keeps the exam editable; only completing the exam (save dialog) ends editing.
     await page.goto(`${server.base}/#viewer/${id}`); await page.locator('#viewport').waitFor();
-    await waitForAppState(page, s => s.editing?.allowed === false && !s.busy &&
-      s.case?.study_id === id && s.case.status === 'REVIEWED', { message: 'reviewed case opens for viewing' });
-    assert.equal(await page.locator('#notes').isDisabled(), true);
+    await waitForAppState(page, s => s.editing?.allowed === true && !s.busy &&
+      s.case?.study_id === id && s.case.status === 'REVIEWED' && s.case.exam_status === 'IN_PROGRESS', { message: 'reviewed in-progress case stays editable' });
+    await notesReady(page);
+    assert.equal(await page.locator('#notes').isDisabled(), false);
     for (const side of ['R', 'L']) {
       await page.locator(`[data-action=side-${side}]`).click();
       await waitForAppState(page, s => !s.busy && !s.dom.selector_disabled && s.case?.images?.find(i => i.laterality === side)?.seen,
         { message: `side ${side} viewed` });
     }
-    await page.locator('[data-action=lock-case]').click();
-    assert.match(await page.locator('#modal').innerText(), /Khám xong/);
-    assert.equal((await api('/api/cases/' + id)).status, 'REVIEWED');
-    const lockResponse = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/lock') && r.request().method() === 'POST');
+    assert.equal((await api('/api/cases/' + id)).exam_status, 'IN_PROGRESS');
+    const finishResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reviews/batch' && r.request().method() === 'POST');
+    await page.locator('[data-action=save-review]').click();
+    assert.match(await page.locator('#modal').innerText(), /Hoàn tất ca khám/);
     await page.locator('#modal button[type=submit]').click();
-    assert.equal((await lockResponse).status(), 200);
-    assert.equal((await api('/api/cases/' + id)).status, 'LOCKED');
-    results.push({ scenario: "'Khám xong' locks the case only after confirmation", status: 'PASS' });
+    assert.equal((await finishResponse).status(), 200);
+    assert.equal((await api('/api/cases/' + id)).exam_status, 'COMPLETED');
+    results.push({ scenario: 'completing the exam ends editing only after confirmation', status: 'PASS' });
     // Known, explicitly test-only stored AI inputs. No inference readiness bypass,
     // no mocked HTTP response, no fake predictions in application code or user DB.
     for (const mode of ['AI', 'MIXED']) {
       const next = await api('/api/cases', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
         body: JSON.stringify({ study_date: '2026-11-13', active_ovary_side: 'BOTH', patient_id: null }) });
       const nextId = next.study_id, nextPage = randomUUID();
+      next.review_revision = (await post(`/api/cases/${nextId}/exam-status`,
+        { action: 'start', expected_revision: next.review_revision || 0 })).review_revision;
       const nextLease = await post(`/api/workspace/cases/${nextId}/lease`, { tab_id: randomUUID(), page_instance_id: nextPage });
       const nextHeaders = { 'X-Case-Lease-Token': nextLease.lease_token, 'X-Case-Page-Instance-Id': nextPage };
       let nextRevision = next.review_revision || 0;
@@ -184,7 +197,7 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
         'db.execute("PRAGMA foreign_keys=ON")',
         'mask=json.dumps({"shape":[512,512],"first_val":0,"counts":[1000,200,260944]})',
         'for image_id in data["images"]:',
-        '    db.execute("INSERT INTO predictions (id,image_id,model_version,raw_mask_rle,measurements,created_at) VALUES (?,?,?,?,?,?)", (str(uuid.uuid4()),image_id,"TEST-ONLY-STORED-AI-INPUT",mask,"{}",datetime.now(UTC).isoformat()))',
+        '    db.execute("INSERT INTO predictions (prediction_id,image_id,model_version,raw_mask_rle,measurements,created_at) VALUES (?,?,?,?,?,?)", (str(uuid.uuid4()),image_id,"TEST-ONLY-STORED-AI-INPUT",mask,"{}",datetime.now(UTC).isoformat()))',
         'db.commit(); db.close()',
       ].join('\n')], { input: JSON.stringify({ runtime: server.runtime, images: mode === 'AI' ? nextImages : nextImages.slice(0, 1) }) });
       await api(`/api/workspace/cases/${nextId}/lease`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
@@ -192,7 +205,8 @@ const { waitForAppState } = require('./helpers/app_state_wait.cjs');
       await page.goto(`${server.base}/#viewer/${nextId}`); await page.locator('#viewport').waitFor();
       await waitForAppState(page, s => s.editing?.allowed, { message: 'editing allowed' });
       await page.locator('[data-action=side-R]').click();
-      await page.locator('#notes').fill(`Rà soát ${mode} với dữ liệu AI fixture đã lưu`);
+      await notesReady(page);
+    await page.locator('#notes').fill(`Rà soát ${mode} với dữ liệu AI fixture đã lưu`);
       const bounds = await page.locator('#viewport').boundingBox();
       await page.mouse.move(bounds.x + bounds.width * .5, bounds.y + bounds.height * .5);
       await page.mouse.down(); await page.mouse.move(bounds.x + bounds.width * .55, bounds.y + bounds.height * .52, { steps: 8 }); await page.mouse.up();

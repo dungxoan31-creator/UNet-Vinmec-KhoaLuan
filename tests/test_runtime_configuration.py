@@ -60,7 +60,7 @@ print("ENV_TEST_SUCCESS")
         assert root_db.stat().st_mtime == root_db_mtime_before, "Root DB was touched by isolated runtime process!"
 
 
-def test_default_paths_point_to_single_web_database():
+def test_default_paths_point_to_single_web_database(tmp_path):
     """Without env overrides, backend paths resolve to the one operational web DB (no other fallback)."""
     web_dir = GOC_DU_AN / "data" / "demo_workspace"
     script = f"""
@@ -71,7 +71,7 @@ from backend.services.backup_service import BackupService
 assert Path(database.DB_PATH).resolve() == Path(r"{web_dir / "ovarian_ai.db"}").resolve(), database.DB_PATH
 assert database.DATABASE_URL.startswith("sqlite:///"), database.DATABASE_URL
 assert Path(config.DATA_DIR).resolve() == Path(r"{web_dir}").resolve(), config.DATA_DIR
-svc = BackupService(backup_dir=r"{GOC_DU_AN / "backups"}")
+svc = BackupService(backup_dir=r"{tmp_path / "backups"}")
 assert Path(svc.db_path).resolve() == Path(database.DB_PATH).resolve(), svc.db_path
 assert Path(svc.data_dir).resolve() == Path(r"{web_dir}").resolve(), svc.data_dir
 print("DEFAULT_PATHS_OK")
@@ -453,12 +453,12 @@ def test_demo_seed_omits_retired_corrections_and_uses_supported_roles(tmp_path):
     import sqlite3
 
     with sqlite3.connect(data_dir / "ovarian_ai.db") as connection:
-        roles = {row[0] for row in connection.execute("SELECT DISTINCT role FROM users")}
+        roles = {row[0] for row in connection.execute("SELECT DISTINCT vai_tro FROM phan_quyen_nguoi_dung")}
         correction_tables = connection.execute(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'correction_requests'"
         ).fetchone()[0]
         correction_notifications = connection.execute(
-            "SELECT COUNT(*) FROM notifications WHERE event_type = 'CORRECTION_REQUESTED'"
+            "SELECT COUNT(*) FROM thong_bao WHERE loai_su_kien = 'CORRECTION_REQUESTED'"
         ).fetchone()[0]
 
     assert roles <= {"DOCTOR", "ADMIN"}

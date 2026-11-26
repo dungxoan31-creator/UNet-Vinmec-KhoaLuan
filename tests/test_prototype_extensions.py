@@ -17,6 +17,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.main import app
+from backend.core.image_utils import feret_calipers
 from backend.db.database import (
     AuditLogModel,
     Base,
@@ -36,7 +37,6 @@ from backend.services.preprocessor import UltrasoundPreprocessor
 def _test_doctor():
     return UserModel(
         id="test-doctor",
-        username="doctor",
         full_name="Test Doctor",
         role="DOCTOR",
         facility_id="FAC-DEFAULT-TEST",
@@ -68,13 +68,12 @@ def source_case(tmp_path, doctor_access):
         db.add(
             UserModel(
                 id="test-doctor",
-                username="doctor",
                 full_name="Test Doctor",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
             )
         )
-        db.add(PatientModel(id="patient", anonymized_pid="TEST-EXTENSIONS", facility_id="FAC-DEFAULT-TEST"))
+        db.add(PatientModel(id="patient", display_name="TEST-EXTENSIONS", patient_code="TEST-EXTENSIONS", facility_id="FAC-DEFAULT-TEST"))
         db.add(
             StudyModel(
                 id="study",
@@ -127,7 +126,7 @@ def test_source_png_and_uncalibrated_calipers_use_decoded_dimensions(source_case
     _, transform = pp.letterbox_resize(nguon)
     original_mask = pp.inverse_letterbox_mask(InferenceEngine.rle_to_mask(rle), transform)
     contours, _ = cv2.findContours(original_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    dimensions = sorted(cv2.minAreaRect(contours[0])[1], reverse=True)
+    dimensions = feret_calipers(contours[0])[:2]
     assert data["max_diameter_px"] == pytest.approx(dimensions[0], abs=0.01)
     assert data["ortho_diameter_px"] == pytest.approx(dimensions[1], abs=0.01)
     assert data["total_area_px"] == cv2.contourArea(contours[0])
@@ -215,7 +214,7 @@ def test_manual_calibration_matching_dicom_scale_stays_manual(source_case, activ
     }
     phan_hoi = client.post("/api/images/image/calibrate?pixel_spacing_mm=0.2", headers=headers)
     assert phan_hoi.status_code == 200, phan_hoi.text
-    assert phan_hoi.json()["measurements"]["max_diameter_mm"] == pytest.approx(43.44)
+    assert phan_hoi.json()["measurements"]["max_diameter_mm"] == pytest.approx(47.19)  # max Feret of the fixture mask
     result = client.post("/api/images/image/measurements", json={"rle_mask": rle})
     assert result.status_code == 200
     assert result.json()["calibration_source"] == "manual_caliper"
@@ -377,7 +376,7 @@ def test_survey_persistence_actor_timestamp_and_reopen(source_case, active_case_
     }
     result = client.post("/api/review", json=review_payload)
     assert result.status_code == 200, result.text
-    assert result.json()["reviewer_id"] == "doctor"
+    assert result.json()["reviewer_id"] == "test-doctor"
     assert result.json()["reviewed_at"]
     with Session(engine) as db:
         saved = db.get(ReviewModel, result.json()["review_id"])
@@ -389,7 +388,7 @@ def test_survey_persistence_actor_timestamp_and_reopen(source_case, active_case_
     anh = client.get("/api/cases/study").json()["images"][0]
     assert all(anh["review"]["hitl_feedback"][key] == value for key, value in feedback.items())
     assert anh["review"]["hitl_feedback"]["measurement_context"]["status"] == "AVAILABLE"
-    assert anh["review"]["reviewer_id"] == "doctor"
+    assert anh["review"]["reviewer_id"] == "test-doctor"
     assert anh["review"]["reviewed_at"] == result.json()["reviewed_at"]
     assert anh["prediction"]["provenance"]["model_version"] == "test-checkpoint"
     assert anh["pixel_spacing_mm"] is None
@@ -456,49 +455,6 @@ def test_registry_exposes_only_loaded_engine_checksum_and_threshold(monkeypatch)
             assert adapter.get_info()["threshold"] is None
 
 
-def test_admin_latency_uses_only_positive_database_observations(source_case, monkeypatch):
-    from backend.app.routers.auth import get_current_user
-
-    client, engine, rle, _ = source_case
-    assert client.get("/api/admin/models").status_code == 403
-    monkeypatch.setitem(
-        app.dependency_overrides,
-        get_current_user,
-        lambda: UserModel(
-            id="test-admin",
-            username="admin",
-            full_name="Test Admin",
-            role="ADMIN",
-        ),
-    )
-    with Session(engine) as db:
-        db.get(PredictionModel, "prediction").inference_time_ms = 120
-        for ma_du_doan, duration in (("another", 240), ("not-measured", 0), ("invalid", -30)):
-            db.add(
-                PredictionModel(
-                    id=ma_du_doan, image_id="image", raw_mask_rle=rle, measurements={}, inference_time_ms=duration
-                )
-            )
-        db.commit()
-    result = client.get("/api/admin/models")
-    assert result.status_code == 200, result.text
-    data = result.json()
-    assert data["mean_inference_latency_ms"] == 180.0 and data["latency_sample_count"] == 2
-    assert data["latency_scope"] == "all_recorded_predictions"
-    assert data["latency_filter"] == "inference_time_ms > 0"
-    assert data["latency_model_version"] is None
-    from backend.app.config import model_registry
-
-    primary_info = model_registry.lay_bo_chuyen_doi_chinh().get_info()
-    assert data["registered_models"][0]["is_loaded"] == primary_info["is_loaded"]
-    assert data["registered_models"][0]["checksum"] == primary_info["checksum"]
-    with Session(engine) as db:
-        db.query(PredictionModel).update({PredictionModel.inference_time_ms: 0})
-        db.commit()
-    data = client.get("/api/admin/models").json()
-    assert data["mean_inference_latency_ms"] is None and data["latency_sample_count"] == 0
-
-
 def test_feedback_migration_is_idempotent_and_preserves_old_rows(tmp_path, monkeypatch):
     from backend.db import database
 
@@ -506,18 +462,20 @@ def test_feedback_migration_is_idempotent_and_preserves_old_rows(tmp_path, monke
     engine = create_engine(f"sqlite:///{duong_dan}")
     Base.metadata.create_all(engine)
     with sqlite3.connect(duong_dan) as db:
-        db.execute("ALTER TABLE reviews DROP COLUMN hitl_feedback")
-        db.execute("INSERT INTO patients(id, anonymized_pid) VALUES ('patient', 'PID-legacy')")
+        db.execute("ALTER TABLE danh_gia DROP COLUMN phan_hoi_hitl_json")
+        db.execute("INSERT INTO co_so_y_te(co_so_y_te_id, ma_co_so_viet_tat, ten, kich_hoat) VALUES ('fac-legacy', 'FAC-LEG', 'Legacy', 1)")
+        db.execute("INSERT INTO benh_nhan(benh_nhan_id, co_so_y_te_id, ma_benh_nhan) VALUES ('patient', 'fac-legacy', 'PID-legacy')")
         db.execute(
-            "INSERT INTO studies "
-            "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-            "VALUES ('study', 'patient', '2026-10-21', 'WAITING', 'RIGHT', 'NOT_VISUALIZED', 0)"
+            "INSERT INTO ca_kham "
+            "(ca_kham_id, co_so_y_te_id, benh_nhan_id, ngay_kham, trang_thai_kham, trang_thai_bao_cao, "
+            "ben_buong_trung, trang_thai_doi_ben, phien_ban_danh_gia) "
+            "VALUES ('study', 'fac-legacy', 'patient', '2026-10-21', 'WAITING', 'PENDING', 'RIGHT', 'NOT_VISUALIZED', 0)"
         )
         db.execute(
-            "INSERT INTO images(id, study_id, filename, raw_path) VALUES ('image', 'study', 'legacy.png', 'legacy.png')"
+            "INSERT INTO hinh_anh(hinh_anh_id, ca_kham_id, ten_tep, duong_dan_goc) VALUES ('image', 'study', 'legacy.png', 'legacy.png')"
         )
         db.execute(
-            "INSERT INTO reviews(id, image_id, doctor_action, verified_mask_rle) VALUES ('legacy', 'image', 'ACCEPTED_RAW', '{}')"
+            "INSERT INTO danh_gia(danh_gia_id, hinh_anh_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) VALUES ('legacy', 'image', 'ACCEPTED_RAW', '{}')"
         )
     monkeypatch.setattr(database, "DB_PATH", str(duong_dan))
     monkeypatch.setattr(database, "engine", engine)
@@ -525,9 +483,9 @@ def test_feedback_migration_is_idempotent_and_preserves_old_rows(tmp_path, monke
     database.init_db()
     database.init_db()
     with sqlite3.connect(duong_dan) as db:
-        assert db.execute("SELECT hitl_feedback FROM reviews WHERE id='legacy'").fetchone() == (None,)
-        columns = [row[1] for row in db.execute("PRAGMA table_info(reviews)")]
-        assert columns.count("hitl_feedback") == 1
+        assert db.execute("SELECT phan_hoi_hitl_json FROM danh_gia WHERE danh_gia_id='legacy'").fetchone() == (None,)
+        columns = [row[1] for row in db.execute("PRAGMA table_info(danh_gia)")]
+        assert columns.count("phan_hoi_hitl_json") == 1
     engine.dispose()
 
 

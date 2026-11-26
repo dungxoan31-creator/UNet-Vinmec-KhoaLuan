@@ -59,7 +59,7 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     (checkpoint_dir / "run_config.json").write_text(json.dumps({
         "best_epoch": 7,
-        "split_identity_status": "patient_level_verified",
+        "split_identity_status": "image_level_verified",
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "split_sha256": {
             "test": hashlib.sha256((split_dir / "test.csv").read_bytes()).hexdigest(),
@@ -105,15 +105,14 @@ def test_evaluation_writes_only_to_requested_output_and_preserves_split_index(tm
     monkeypatch.setattr(evaluator, "OvarianUltrasoundDataset", FakeDataset)
     monkeypatch.setattr(evaluator, "DataLoader", FakeLoader)
     monkeypatch.setattr(evaluator, "StandardUNet", lambda **_kwargs: FakeModel())
-    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
     monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: {})
     output_dir = root / "evaluation" / "milestone_3"
 
     summary = evaluator.evaluate(root, split_dir, checkpoint, output_dir)
 
     assert summary["checkpoint"] == "checkpoints/candidate/best.pth"
-    assert summary["patient_level_independence_verified"] is True
-    assert summary["identity_level"] == "patient-level"
+    assert summary["patient_level_independence_verified"] is False
+    assert summary["identity_level"] == "image-level"
     assert summary["test_inference_performed"] is True
     assert summary["test_split_image_data_used"] is False
     assert summary["test_csv_sha256"] == hashlib.sha256((split_dir / "test.csv").read_bytes()).hexdigest()
@@ -147,34 +146,7 @@ def test_error_renderer_rejects_historical_image_level_test_summary_before_loadi
         lambda *_args, **_kwargs: pytest.fail("Test dataset loaded before its identity gate"),
     )
 
-    with pytest.raises(ValueError, match="(?i)patient-level"):
-        error_renderer.render(tmp_path, output)
-
-    assert not output.exists()
-
-
-def test_error_renderer_rechecks_split_identity_even_if_summary_claims_patient_level(
-    tmp_path, monkeypatch
-):
-    evaluation_dir = tmp_path / "evaluation" / "unified_vinmec_2026-10-06"
-    evaluation_dir.mkdir(parents=True)
-    (evaluation_dir / "test_summary.json").write_text(json.dumps({
-        "identity_level": "patient-level",
-        "patient_level_independence_verified": True,
-        "test_inference_performed": True,
-        "test_split_image_data_used": False,
-        "top_5_best_cases": [],
-        "top_5_error_cases_fp_fn": [],
-    }), encoding="utf-8")
-    output = tmp_path / "error-sheet.png"
-    monkeypatch.setattr(error_renderer, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
-    monkeypatch.setattr(
-        error_renderer,
-        "OvarianUltrasoundDataset",
-        lambda *_args, **_kwargs: pytest.fail("Test dataset loaded despite an unverified split"),
-    )
-
-    with pytest.raises(ValueError, match="(?i)patient-level"):
+    with pytest.raises(ValueError, match="(?i)image-level"):
         error_renderer.render(tmp_path, output)
 
     assert not output.exists()
@@ -191,13 +163,12 @@ def test_error_renderer_rejects_summary_bound_to_stale_test_csv(tmp_path, monkey
     checkpoint.write_bytes(b"checkpoint")
     run_config = tmp_path / "run_config.json"
     run_config.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(error_renderer, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified")
 
     with pytest.raises(ValueError, match="(?i)current split artifacts"):
         error_renderer._validate_test_artifacts(tmp_path, split_dir, {
-            "identity_level": "patient-level",
-            "patient_level_independence_verified": True,
-            "source_patient_identity_verified": True,
+            "identity_level": "image-level",
+            "patient_level_independence_verified": False,
+            "source_patient_identity_verified": False,
             "test_inference_performed": True,
             "test_split_image_data_used": False,
             "test_csv_sha256": "0" * 64,
@@ -241,29 +212,6 @@ def test_evaluation_rejects_empty_test_split_before_model_load(tmp_path, monkeyp
     assert not output_dir.exists()
 
 
-def test_evaluation_blocks_unverified_patient_identity_before_loading_data(tmp_path, monkeypatch):
-    root = tmp_path
-    split_dir = root / "splits"
-    split_dir.mkdir()
-    (split_dir / "test.csv").write_text("case_id,image_path,mask_path\n", encoding="utf-8")
-    (split_dir / "all_samples.csv").write_text("case_id,image_path,mask_path,source_datasets,image_sha256\n", encoding="utf-8")
-    checkpoint = root / "candidate.pth"
-    checkpoint.write_bytes(b"checkpoint")
-    output_dir = root / "evaluation" / "blocked"
-
-    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
-    monkeypatch.setattr(
-        evaluator,
-        "OvarianUltrasoundDataset",
-        lambda *_args, **_kwargs: pytest.fail("dataset loaded before patient identity gate"),
-    )
-
-    with pytest.raises(ValueError, match="(?i)patient-level independence"):
-        evaluator.evaluate(root, split_dir, checkpoint, output_dir)
-
-    assert not output_dir.exists()
-
-
 def test_evaluation_rejects_checkpoint_hash_mismatch_before_loading_data(tmp_path, monkeypatch):
     root = tmp_path
     split_dir = root / "splits"
@@ -279,7 +227,7 @@ def test_evaluation_rejects_checkpoint_hash_mismatch_before_loading_data(tmp_pat
     checkpoint.write_bytes(b"checkpoint")
     (checkpoint_dir / "run_config.json").write_text(json.dumps({
         "best_epoch": 7,
-        "split_identity_status": "patient_level_verified",
+        "split_identity_status": "image_level_verified",
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "split_sha256": {"test": hashlib.sha256(test_csv.read_bytes()).hexdigest()},
         "test_split_image_data_used": False,
@@ -288,7 +236,6 @@ def test_evaluation_rejects_checkpoint_hash_mismatch_before_loading_data(tmp_pat
     }), encoding="utf-8")
     output_dir = root / "evaluation" / "blocked"
 
-    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
     monkeypatch.setattr(
         evaluator,
         "OvarianUltrasoundDataset",

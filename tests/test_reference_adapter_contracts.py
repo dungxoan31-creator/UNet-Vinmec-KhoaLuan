@@ -5,20 +5,20 @@ import pytest
 from backend.services import model_service
 
 REFERENCES = [
-    ("S4MAdapter", "S4M"),
-    ("UltraSAMAdapter", "UltraSAM"),
-    ("DS2NetAdapter", "DS2Net"),
-    ("SovaSegAdapter", "SovaSeg"),
-    ("TinyUSFMAdapter", "TinyUSFM"),
-    ("CSASegNetAdapter", "CSA-SegNet"),
-    ("MedSAMAdapter", "MedSAM"),
-    ("MedNeXtAdapter", "MedNeXt"),
+    ("s4m", "S4M"),
+    ("ultrasam", "UltraSAM"),
+    ("ds2net", "DS2Net"),
+    ("sovaseg", "SovaSeg"),
+    ("tinyusfm", "TinyUSFM"),
+    ("csasegnet", "CSA-SegNet"),
+    ("medsam", "MedSAM"),
+    ("mednext", "MedNeXt"),
 ]
 
 
-@pytest.mark.parametrize("class_name,native_name", REFERENCES)
-def test_reference_metadata_and_unavailable_error(class_name, native_name):
-    adapter = getattr(model_service, class_name)()
+@pytest.mark.parametrize("key,native_name", REFERENCES)
+def test_reference_metadata_and_unavailable_error(key, native_name):
+    adapter = model_service._ReferenceModelAdapter(key)
     assert adapter.tai_trong_so("not-a-model.pth") is False
     info = adapter.get_info()
     assert info["is_loaded"] is False
@@ -34,8 +34,8 @@ def test_reference_metadata_and_unavailable_error(class_name, native_name):
     )
 
 
-@pytest.mark.parametrize("class_name,native_name", REFERENCES)
-def test_direct_fallback_preserves_arguments_and_primary_provenance(class_name, native_name):
+@pytest.mark.parametrize("key,native_name", REFERENCES)
+def test_direct_fallback_preserves_arguments_and_primary_provenance(key, native_name):
     class Primary:
         ten_kien_truc = "selected-primary"
 
@@ -44,7 +44,7 @@ def test_direct_fallback_preserves_arguments_and_primary_provenance(class_name, 
             assert kwargs == {"pixel_spacing_mm": 0.05, "scale": 2, "generate_overlay": True, "custom": True}
             return {"provenance": {"model_name": "selected-primary"}, "measurements": {"calibrated": True}}
 
-    adapter = getattr(model_service, class_name)(Primary())
+    adapter = model_service._ReferenceModelAdapter(key, fallback_engine=Primary())
     result = adapter.predict("tensor", "pixels", pixel_spacing_mm=0.05, scale=2, generate_overlay=True, custom=True)
     assert result["provenance"] == {
         "model_name": "selected-primary",

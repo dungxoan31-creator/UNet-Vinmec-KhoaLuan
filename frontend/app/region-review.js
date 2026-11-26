@@ -60,10 +60,12 @@ export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCa
 
   const isCurrent = (version) => version === generation && !controller?.signal.aborted;
   const render = () => {
+    // Regions are defined by the server from a saved review mask; before that there is nothing to compare.
     if (!context?.reviewId || !context.maskMatchesReview) {
-      mount.innerHTML = `<p class="muted small">${context?.reviewId ? "Mask nháp khác với review đã lưu. Lưu review hoặc tải lại ảnh trước khi tiếp tục đối chiếu vùng." : "Lưu kết quả đánh giá của ảnh trước khi kiểm tra các vùng đã xác nhận."}</p>`;
+      mount.replaceChildren();
       return;
     }
+    if (!snapshot && !loading && !error) queueMicrotask(autoLoad);
     const hasEditLease = Boolean(context.canEdit && context.leaseToken && context.pageInstanceId);
     const currentAssignment = latest?.assignment;
     const currentIds = new Map((currentAssignment?.assignments || []).map((row) => [row.component_index, row.region_id]));
@@ -77,16 +79,15 @@ export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCa
     const alreadyConfirmed = Boolean(context.maskMatchesReview && currentAssignment && !latest?.stale && currentAssignment.review_id === context.reviewId);
     mount.innerHTML = `<section class="region-review" aria-labelledby="regionReviewHeading">
       <h3 id="regionReviewHeading">Đối chiếu vùng tổn thương</h3>
-      <p class="muted small">Định danh hình học trong một ảnh; không xác định loại tổn thương, không phải CDSS. Gợi ý không được áp dụng tự động. Rê chuột hoặc chuyển tiêu điểm đến vùng để tô sáng mask trên ảnh.</p>
+      <p class="muted small">Rê chuột hoặc chuyển tiêu điểm đến vùng để tô sáng trên ảnh.</p>
       ${snapshot && currentAssignment && !latest?.stale ? `<p class="small">Snapshot đã lưu · revision ${esc(currentAssignment.review_revision)}</p>` : ""}
       ${latest?.stale ? `<p class="banner warning small" role="status">Có review mới hơn snapshot đã xác nhận. Kiểm tra từng ID trước khi tiếp tục.</p>` : ""}
       ${error ? `<p class="banner danger small" role="alert">${esc(error)}</p>${reloadRequired ? `<button class="btn small" type="button" data-region-reload>Tải lại trạng thái từ máy chủ</button>` : ""}` : ""}
       ${!snapshot ? `<button class="btn small" type="button" data-region-load ${loading ? "disabled" : ""}>${loading ? "Đang đọc review đã lưu…" : "Tải các vùng đã lưu"}</button>` : `
-        <p class="muted small">${components.length} vùng · mask ${esc(snapshot.mask_sha256.slice(0, 12))}… · ${esc(snapshot.algorithm)}</p>
+        <p class="muted small" title="mask ${esc(snapshot.mask_sha256.slice(0, 12))}… · ${esc(snapshot.algorithm)}">${components.length} vùng</p>
         ${components.length ? `<div class="region-component-list">${components.map((component) => `
           <div class="region-component" data-region-component="${component.component_index}">
             <strong>Vùng ${component.component_index} · ${component.pixel_count} px</strong>
-            <span class="muted small">Hộp x=${component.bounding_box_xywh[0]}, y=${component.bounding_box_xywh[1]}, ${component.bounding_box_xywh[2]}×${component.bounding_box_xywh[3]} px · seed ${component.seed_xy.join(", ")}</span>
             <span class="muted small">${esc(componentHint(component.component_index, proposals))}</span>
             ${currentIds.has(component.component_index) && !latest?.stale ? `<span class="small">ID đã lưu: ${esc(currentIds.get(component.component_index))}</span>` : ""}
             ${alreadyConfirmed && latest?.assignment?.assignment_request_id ? `<button class="btn small" type="button" data-region-select="${esc(currentIds.get(component.component_index) || "")}" data-component-index="${component.component_index}" aria-pressed="${selectedRegionId === currentIds.get(component.component_index)}">${selectedRegionId === currentIds.get(component.component_index) ? "Đang chọn vùng này" : "Chọn vùng cho caliper và CDSS"}</button>` : ""}
@@ -218,6 +219,17 @@ export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCa
     }
   };
 
+  // Load saved regions as soon as the panel is visible; a hidden panel costs no requests.
+  const autoLoad = () => {
+    if (snapshot || loading || error || !context?.reviewId || !context.maskMatchesReview ||
+        !mount.isConnected || !mount.offsetParent) return;
+    load();
+  };
+  const visibility = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) autoLoad(); })
+    : null;
+  visibility?.observe(mount);
+
   const submit = async () => {
     if (!accepted || submitting || !snapshot || !context?.canEdit) return;
     const choices = new Map([...mount.querySelectorAll("[data-region-choice]")]
@@ -335,7 +347,7 @@ export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCa
   };
   window.addEventListener("ova:lease-lost", onLeaseLost);
   window.addEventListener("ova:review-saved", onReviewSaved);
-  signal?.addEventListener("abort", () => controller?.abort(), { once: true });
+  signal?.addEventListener("abort", () => { controller?.abort(); visibility?.disconnect(); }, { once: true });
   render();
   return {
     setContext,
@@ -343,6 +355,7 @@ export function rangBuocBanXemXetVung(root, { request, getContext, onSaved, onCa
     destroy() {
       generation += 1;
       controller?.abort();
+      visibility?.disconnect();
       window.removeEventListener("ova:lease-lost", onLeaseLost);
       window.removeEventListener("ova:review-saved", onReviewSaved);
       mount.replaceChildren();

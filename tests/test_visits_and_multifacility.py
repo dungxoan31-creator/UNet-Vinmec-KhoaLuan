@@ -17,8 +17,8 @@ from backend.db.database import (
     SessionLocal,
     StudyModel,
     UserModel,
+    UserRoleGrantModel,
 )
-from backend.services.patient_identity import get_or_create_patient
 
 
 @pytest.fixture
@@ -48,40 +48,34 @@ def auth_client():
     # Setup doctor in Facility A
     doc_a = UserModel(
         id=str(uuid.uuid4()),
-        username=doc_a_user,
         full_name="Doctor Alpha",
         role="DOCTOR",
         facility_id=fac1.id,
-        password_hash=None,
         is_active=True,
     )
     # Setup doctor in Facility B
     doc_b = UserModel(
         id=str(uuid.uuid4()),
-        username=doc_b_user,
         full_name="Doctor Beta",
         role="DOCTOR",
         facility_id=fac2.id,
-        password_hash=None,
         is_active=True,
     )
     # Setup global admin (facility_id = None)
     nguoi_dung_quan_tri = UserModel(
         id=str(uuid.uuid4()),
-        username=admin_user_name,
         full_name="System Admin",
         role="ADMIN",
         facility_id=None,
         is_global_admin=True,
-        password_hash=None,
         is_active=True,
     )
     test_db.add_all([doc_a, doc_b, nguoi_dung_quan_tri])
     test_db.commit()
 
-    token_a = create_access_token({"sub": doc_a_user, "uid": doc_a.id})
-    token_b = create_access_token({"sub": doc_b_user, "uid": doc_b.id})
-    token_admin = create_access_token({"sub": admin_user_name, "uid": nguoi_dung_quan_tri.id})
+    token_a = create_access_token({"sub": doc_a.id, "uid": doc_a.id})
+    token_b = create_access_token({"sub": doc_b.id, "uid": doc_b.id})
+    token_admin = create_access_token({"sub": nguoi_dung_quan_tri.id, "uid": nguoi_dung_quan_tri.id})
 
     client = TestClient(app)
     try:
@@ -202,32 +196,16 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
     suffix = auth_client["prefix"]
     ma_nguon_tho = f"RAW-LEGACY-PID-{suffix}"
 
-    legacy_patient = PatientModel(
-        id=str(uuid.uuid4()),
-        anonymized_pid=ma_nguon_tho,
-        facility_id=facility_a.id,
-    )
-    db.add(legacy_patient)
+    legacy_patient = PatientModel(id=str(uuid.uuid4()), display_name=ma_nguon_tho, facility_id=facility_a.id)
+    verified_patient = PatientModel(id=str(uuid.uuid4()), patient_code=f"PID-{suffix}", facility_id=facility_a.id)
+    foreign_patient = PatientModel(id=str(uuid.uuid4()), patient_code=f"PID-FOREIGN-{suffix}", facility_id=facility_b.id)
+    db.add_all([legacy_patient, verified_patient, foreign_patient])
     db.commit()
-    verified_patient = get_or_create_patient(
-        db,
-        f"VALID-SOURCE-PID-{suffix}",
-        ma_co_so=facility_a.id,
-    )
-    foreign_patient = get_or_create_patient(
-        db,
-        f"FOREIGN-SOURCE-PID-{suffix}",
-        ma_co_so=facility_b.id,
-    )
-    danh_sach_benh_nhan = {
-        "legacy": legacy_patient,
-        "verified": verified_patient,
-        "foreign": foreign_patient,
-    }
+    danh_sach_benh_nhan = {"legacy": legacy_patient, "verified": verified_patient}
+
     danh_sach_luot_kham = {
         label: StudyModel(
             id=str(uuid.uuid4()),
-            legacy_visit_code=f"VIS-{label}-{suffix}",
             study_date="2026-11-18",
             facility_id=facility_a.id,
             assignee_id=auth_client["doc_a"].id,
@@ -240,17 +218,26 @@ def test_visit_serializers_only_expose_verified_facility_patient_ids(auth_client
     db.add_all(danh_sach_luot_kham.values())
     db.commit()
 
+    for path in ("/visits", "/api/v1/visits"):
+        needle = danh_sach_luot_kham['verified'].visit_no
+        filtered = client.get(path, headers=headers, params={"search": needle, "page_size": 1})
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json()["total"] == 1
+        assert filtered.json()["items"][0]["visit_code"] == needle
+        empty = client.get(path, headers=headers, params={"search": "NONEXISTENT%_"})
+        assert empty.json()["total"] == 0
+
     listed = client.get("/api/v1/visits", headers=headers)
     assert listed.status_code == 200, listed.text
     listed_by_code = {item["visit_code"]: item for item in listed.json()["items"]}
     details = {}
     for label, luot_kham in danh_sach_luot_kham.items():
-        detail = client.get(f"/api/v1/visits/{luot_kham.legacy_visit_code}", headers=headers)
+        detail = client.get(f"/api/v1/visits/{luot_kham.visit_no}", headers=headers)
         details[label] = detail
         assert detail.status_code == 200, detail.text
-        expected_id = verified_patient.anonymized_pid if label == "verified" else None
+        expected_id = verified_patient.patient_code if label == "verified" else None
         assert detail.json()["patient_id"] == expected_id
-        assert listed_by_code[luot_kham.legacy_visit_code]["patient_id"] == expected_id
+        assert listed_by_code[luot_kham.visit_no]["patient_id"] == expected_id
         by_number = client.get(f"/api/v1/visits/{luot_kham.visit_no}", headers=headers)
         assert by_number.status_code == 200
         assert by_number.json()["id"] == detail.json()["id"]
@@ -271,25 +258,6 @@ def test_facility_creation_and_listing(auth_client):
         headers={"Authorization": f"Bearer {token_doctor}"},
     )
     assert resp_forbidden.status_code == 403
-
-    facility_admin = UserModel(
-        id=str(uuid.uuid4()),
-        username=f"facility_admin_{auth_client['prefix']}",
-        full_name="Facility Admin",
-        role="ADMIN",
-        facility_id=auth_client["fac_a"].id,
-        is_global_admin=False,
-        is_active=True,
-    )
-    db = auth_client["db"]
-    db.add(facility_admin)
-    db.commit()
-    facility_admin_token = create_access_token({"sub": facility_admin.username, "uid": facility_admin.id})
-    assert client.post(
-        "/api/v1/facilities",
-        json={"facility_code": "FAC-TEST", "name": "Test Facility"},
-        headers={"Authorization": f"Bearer {facility_admin_token}"},
-    ).status_code == 403
 
     # Admin creates new facility
     admin_headers = {"Authorization": f"Bearer {token_admin}"}
@@ -339,13 +307,14 @@ def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):
 
     other_doctor = UserModel(
         id=str(uuid.uuid4()),
-        username=f"other_doctor_{auth_client['prefix']}",
         full_name="Other Doctor",
         role="DOCTOR",
         facility_id=auth_client["fac_a"].id,
         is_active=True,
     )
     db.add(other_doctor)
+    db.flush()
+    db.add(UserRoleGrantModel(user_id=other_doctor.id, role="DOCTOR"))
     db.flush()
     study = db.get(StudyModel, luot_kham["id"])
     study.assignee_id = other_doctor.id

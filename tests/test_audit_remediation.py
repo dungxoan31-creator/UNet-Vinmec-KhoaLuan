@@ -88,8 +88,8 @@ def test_identical_dicom_upload_rejected(tmp_path, monkeypatch, active_case_leas
     engine = create_engine(f"sqlite:///{tmp_path / 'audit.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="p", anonymized_pid="SYNTHETIC-DUPLICATE"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="p", display_name="SYNTHETIC-DUPLICATE", patient_code="SYNTHETIC-DUPLICATE"))
         db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
@@ -140,7 +140,7 @@ def test_source_hash_uniqueness_is_enforced_by_database(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'source-hash.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(PatientModel(id="p", anonymized_pid="SYNTHETIC-HASH"))
+        db.add(PatientModel(id="p", display_name="SYNTHETIC-HASH", patient_code="SYNTHETIC-HASH"))
         db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28"))
         db.commit()
         db.add(ImageModel(id="a", study_id="s", filename="a.dcm", raw_path="a.dcm", source_content_sha256="c" * 64))
@@ -171,8 +171,8 @@ def test_simultaneous_duplicate_dicom_uploads_leave_one_image(tmp_path, monkeypa
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="p", anonymized_pid="SYNTHETIC-RACE"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="p", display_name="SYNTHETIC-RACE", patient_code="SYNTHETIC-RACE"))
         db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))

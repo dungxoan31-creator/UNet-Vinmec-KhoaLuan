@@ -198,7 +198,7 @@ def yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
         revision_result = db.execute(
             update(StudyModel)
             .where(StudyModel.id == study_id, StudyModel.review_revision == expected_revision)
-            .values(review_revision=expected_revision + 1, visit_updated_at=now)
+            .values(review_revision=expected_revision + 1, updated_at=now)
         )
         if revision_result.rowcount != 1:
             _abort_transaction(db, "revision")
@@ -356,12 +356,12 @@ def chiem_giu_quyen_giu_ca_benh(
             statement = statement.on_conflict_do_update(
                 index_elements=[CaseLeaseModel.study_id],
                 set_={
-                    "owner_user_id": ma_nguoi_dung,
-                    "tab_id": tab_id,
-                    "page_instance_id": page_instance_id,
-                    "token_hash": bam_token_quyen_giu(new_token),
-                    "acquired_at": now,
-                    "expires_at": expires_at,
+                    CaseLeaseModel.nguoi_so_huu_id: ma_nguoi_dung,
+                    CaseLeaseModel.the_id: tab_id,
+                    CaseLeaseModel.phien_trang_id: page_instance_id,
+                    CaseLeaseModel.ma_bam_token: bam_token_quyen_giu(new_token),
+                    CaseLeaseModel.khoa_luc: now,
+                    CaseLeaseModel.het_han_luc: expires_at,
                 },
                 where=CaseLeaseModel.expires_at <= now,
             )

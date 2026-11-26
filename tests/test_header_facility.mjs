@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { state } from '../frontend/app/state.js';
 import { clinicalFacilityHeader, bindClinicalFacilityHeader } from '../frontend/app/clinical-facility.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const thuMucGoc = path.resolve(__dirname, '..');
 
 test('header facility selector appears for clinical context (both global admin and doctors) and hides in admin context', () => {
   state.user = { id: 'admin', roles: ['ADMIN', 'DOCTOR'], is_global_admin: true };
@@ -141,4 +148,12 @@ test('header supports repeated facility changes, rejects dirty/busy switches and
     if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
     else delete globalThis.navigator;
   }
+});
+
+test('header facility selector styling accommodates long hospital and department names without artificial truncation', () => {
+  const css = fs.readFileSync(path.join(thuMucGoc, 'frontend/css/workstation-premium.css'), 'utf8');
+  assert.match(css, /\.header-clinical-facility\s*\{[^}]*width:\s*fit-content/);
+  assert.match(css, /\.header-clinical-facility select:disabled\s*\{[^}]*appearance:\s*none/);
+  assert.match(css, /\.header-clinical-facility select\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.doesNotMatch(css, /width:\s*clamp\(360px,\s*38vw,\s*560px\)/, 'must not clamp facility width to 560px');
 });

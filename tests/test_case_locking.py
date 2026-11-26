@@ -14,7 +14,6 @@ from backend.db.database import (
     CaseLeaseModel,
     FacilityModel,
     ImageModel,
-    PatientDirectoryModel,
     PatientModel,
     ReviewModel,
     StudyModel,
@@ -38,7 +37,6 @@ def case_locking_env(tmp_path, monkeypatch):
         fac_other = FacilityModel(id="FAC-LOCK-2", facility_code="FAC-LOCK-2", name="Hospital 2", is_active=True)
         doctor = UserModel(
             id="doc-1",
-            username="doctor_lock",
             full_name="Dr. Lock",
             role="DOCTOR",
             facility_id="FAC-LOCK-1",
@@ -46,7 +44,6 @@ def case_locking_env(tmp_path, monkeypatch):
         )
         doctor_other_facility = UserModel(
             id="doc-2",
-            username="doctor_other",
             full_name="Dr. Other",
             role="DOCTOR",
             facility_id="FAC-LOCK-2",
@@ -54,7 +51,6 @@ def case_locking_env(tmp_path, monkeypatch):
         )
         admin = UserModel(
             id="admin-1",
-            username="admin_user",
             full_name="Admin User",
             role="ADMIN",
             facility_id="FAC-LOCK-1",
@@ -70,11 +66,11 @@ def case_locking_env(tmp_path, monkeypatch):
     app.dependency_overrides[lay_db] = temporary_db
     client = TestClient(app)
 
-    token_doctor = create_access_token(data={"sub": "doctor_lock", "role": "DOCTOR", "facility_id": "FAC-LOCK-1"})
+    token_doctor = create_access_token(data={"sub": "doc-1", "uid": "doc-1", "role": "DOCTOR", "facility_id": "FAC-LOCK-1"})
     token_doctor_other = create_access_token(
-        data={"sub": "doctor_other", "role": "DOCTOR", "facility_id": "FAC-LOCK-2"}
+        data={"sub": "doc-2", "uid": "doc-2", "role": "DOCTOR", "facility_id": "FAC-LOCK-2"}
     )
-    token_admin = create_access_token(data={"sub": "admin_user", "role": "ADMIN", "facility_id": "FAC-LOCK-1"})
+    token_admin = create_access_token(data={"sub": "admin-1", "uid": "admin-1", "role": "ADMIN", "facility_id": "FAC-LOCK-1"})
 
     yield {
         "engine": engine,
@@ -90,11 +86,11 @@ def case_locking_env(tmp_path, monkeypatch):
 def _seed_study(engine, *, study_id="study-lock-test", status="REVIEWED", with_images=True, facility_id="FAC-LOCK-1"):
     with Session(engine) as db:
         uid = uuid4().hex[:8]
-        pat_dir = PatientDirectoryModel(
+        pat_dir = PatientModel(
             id=f"pat-dir-{uid}",
             facility_id=facility_id,
             display_name="Nguyen Thi Test",
-            birth_year=1995,
+            birth_date="1995-01-01",
             phone="0901234567",
             gender="female",
             is_active=True,
@@ -105,18 +101,18 @@ def _seed_study(engine, *, study_id="study-lock-test", status="REVIEWED", with_i
         pat = PatientModel(
             id=f"pat-{uid}",
             facility_id=facility_id,
-            anonymized_pid=f"anon-pid-{uid}",
+            display_name=f"anon-pid-{uid}", patient_code=f"anon-pid-{uid}",
         )
         db.add(pat)
 
         study = StudyModel(
             id=study_id,
-            patient_id=pat.id,
-            patient_directory_id=pat_dir.id,
+            patient_id=pat_dir.id,
             assignee_id="doc-1",
             facility_id=facility_id,
             study_date="2026-11-14",
             status=status,
+            exam_status="COMPLETED",
             ovary_side="LEFT",
             review_revision=1,
         )
@@ -155,7 +151,7 @@ def test_doctor_can_lock_reviewed_case(case_locking_env):
     data = response.json()
     assert data["study_id"] == "study-lock-ok"
     assert data["status"] == "LOCKED"
-    assert data["locked_by"] == "doctor_lock"
+    assert data["locked_by"] == "Dr. Lock"
     assert "khóa hồ sơ" in data["message"].lower()
 
     # Verify database state
@@ -243,24 +239,6 @@ def test_locked_case_is_immutable(case_locking_env):
     resp_batch = env["client"].post("/api/reviews/batch", headers=headers, json=batch_payload)
     assert resp_batch.status_code == 409, resp_batch.text
 
-    # 2. Attempt save manual mask draft -> 409 Conflict
-    draft_payload = {
-        "request_id": str(uuid4()),
-        "expected_revision": 0,
-        "provenance": "MANUAL_NO_AI",
-        "mask_rle": {
-            "shape": [512, 512],
-            "counts": [512 * 512],
-            "first_val": 0,
-        },
-    }
-    resp_draft = env["client"].post(
-        f"/api/cases/study-locked-immutable/images/{img_id}/manual-mask-drafts",
-        headers=headers,
-        json=draft_payload,
-    )
-    assert resp_draft.status_code == 409, resp_draft.text
-
 
 def test_case_locking_revokes_leases(case_locking_env):
     env = case_locking_env
@@ -289,3 +267,20 @@ def test_case_locking_revokes_leases(case_locking_env):
     with Session(env["engine"]) as db:
         remaining_leases = db.query(CaseLeaseModel).filter(CaseLeaseModel.study_id == "study-lease-test").all()
         assert len(remaining_leases) == 0
+
+
+def test_lock_requires_completed_exam_so_case_cannot_be_stuck(case_locking_env):
+    # LOCKED blocks every /exam-status transition, so locking an open exam would leave it IN_PROGRESS forever.
+    env = case_locking_env
+    _seed_study(env["engine"], study_id="study-lock-open-exam", status="REVIEWED")
+    with Session(env["engine"]) as db:
+        db.get(StudyModel, "study-lock-open-exam").exam_status = "IN_PROGRESS"
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {env['token_doctor']}"}
+    response = env["client"].post("/api/cases/study-lock-open-exam/lock", headers=headers)
+    assert response.status_code == 409, response.text
+    with Session(env["engine"]) as db:
+        study = db.get(StudyModel, "study-lock-open-exam")
+        assert (study.exam_status, study.report_status) == ("IN_PROGRESS", "REVIEWED")
+        assert not db.query(AuditLogModel).filter_by(entity_id=study.id, action_type="CASE_LOCKED").count()

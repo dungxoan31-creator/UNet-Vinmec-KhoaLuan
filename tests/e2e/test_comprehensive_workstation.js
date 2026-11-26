@@ -25,7 +25,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ensureSyntheticFixtures } = require("../helpers/synthetic_fixtures.cjs");
 const { waitForAppState } = require("../helpers/app_state_wait.cjs");
-const { startIsolatedBrowser } = require("../helpers/isolated_browser.cjs");
+const { linkSyntheticPatient, startIsolatedBrowser } = require("../helpers/isolated_browser.cjs");
 const { signInWithGoogle } = require("../helpers/google_auth_e2e.cjs");
 
 let base = null;
@@ -173,6 +173,7 @@ async function runComprehensiveTests() {
       await selectFirst.click();
     } else {
       await page.locator('[data-action="add-patient"]').click();
+      await page.locator('#modal [data-action=new-patient]').click();
       await page.locator('#modal [name="display_name"]').waitFor();
       await page.locator('#modal form').waitFor();
       await page.locator('#modal [name="display_name"]').fill('Bệnh nhân toàn diện');
@@ -183,6 +184,12 @@ async function runComprehensiveTests() {
       await page.locator('#modal button[type="submit"]').click();
     }
     await page.locator("#intakeHint").waitFor({ timeout: 8000 });
+    // The assigned doctor starts the exam explicitly; image guidance and AI follow.
+    const startExam = page.locator('[data-action=start-reserved-exam]');
+    if (await startExam.isVisible()) {
+      await startExam.click();
+      await startExam.waitFor({ state: "hidden" });
+    }
 
     // 3.1 Verify date autofill today
     const studyDateVal = await page.locator('[name=study-date]').inputValue();
@@ -190,7 +197,7 @@ async function runComprehensiveTests() {
 
     // 3.2 Negative Upload: Corrupted text file pretending to be .png
     await page.locator('[data-file=L]').setInputFiles(fakeCorrupted);
-    await page.locator('#toasts .toast').filter({ hasText: 'Không giải mã được ảnh.' }).waitFor({ timeout: 5000 });
+    await page.locator('#toasts .toast').filter({ hasText: /Không giải mã được ảnh “.+”\. Chọn tệp PNG\/JPG\/DICOM khác/ }).waitFor({ timeout: 5000 });
     assert.equal(await page.locator('#files-L').textContent(), 'Chưa chọn ảnh', "Corrupt image must not enter the selected-side state");
     await page.locator('[data-file=L]').setInputFiles(zeroByte);
     await page.locator('#toasts .toast').filter({ hasText: 'Ảnh cần đúng định dạng' }).last().waitFor({ timeout: 5000 });
@@ -353,16 +360,28 @@ async function runComprehensiveTests() {
       }
     }
 
-    // 4.9 Save Bilateral Review
+    // 4.9 Save Bilateral Review with a physician note on each image.
+    linkSyntheticPatient(isolated, createdStudyId);
+    for (const side of ["L", "R"]) {
+      await page.locator(`[data-action="side-${side}"]`).click();
+      await page.locator("#notes").fill("Synthetic clinical observation for the selected image.");
+    }
     const saveBtn = page.locator('[data-action="save-review"]');
     await saveBtn.waitFor({ state: "visible" });
     assert.equal(await saveBtn.isEnabled(), true, "Save review button must be enabled after reviewing both sides");
     await saveBtn.click();
+    // "Hoàn tất ca" is a deliberate confirmation: it saves both sides and completes the exam.
+    const reviewResponse = page.waitForResponse(response =>
+      response.request().method() === "POST" && new URL(response.url()).pathname === "/api/reviews/batch");
+    await page.locator('#modal button[type="submit"]', { hasText: 'Hoàn tất ca' }).click();
+    const savedReview = await reviewResponse;
+    assert.equal(savedReview.status(), 200, await savedReview.text());
     await page.getByRole('status').filter({ hasText: /Đã lưu rà soát cho \d+ ảnh ở cả hai bên\./ }).waitFor({ timeout: 10000 });
     const telemetryErrors = page.locator('#toasts .toast.danger').filter({ hasText: 'Nhật ký HITL chưa đồng bộ' });
     assert.equal(await telemetryErrors.count(), 0, 'Review telemetry must not report an error');
-    await waitForAppState(page, snapshot => !snapshot.busy,
-      { message: 'comprehensive workstation bilateral review save settled' });
+    await waitForAppState(page, snapshot => !snapshot.busy && snapshot.case?.exam_status === "COMPLETED"
+      && !snapshot.editing?.allowed && snapshot.dom.selected_image_id && snapshot.dom.selector_disabled === false,
+    { stableMs: 500, message: 'completed visit reloaded in the read-only viewer' });
     console.log("  [PASS] Bilateral ground truth review saved");
 
     // =========================================================================
@@ -371,7 +390,6 @@ async function runComprehensiveTests() {
     console.log("==> Testing Section 5: Clinical Report & Print Shortcut...");
     await canvas.focus();
     await page.keyboard.press("Control+p");
-    await page.waitForFunction(() => location.hash.startsWith("#report/"), null, { timeout: 10000 });
     await page.waitForFunction(() => location.hash.startsWith("#report/"), null, { timeout: 10000 });
 
     const reportHeader = page.locator(".report-header, #reportData, .page-head");
@@ -438,7 +456,10 @@ async function runComprehensiveTests() {
     // 6.1 Logout doctor
     await page.locator("#accountMenu").click();
     await page.locator('[data-action="logout"]').click();
-    // 6.2 Login as Admin
+    // 6.2 Login as Admin. The Google sign-in stub is per identity, so load the login page fresh
+    // instead of a hash-only navigation that keeps the doctor's stub.
+    await page.locator("#accountMenu").waitFor({ state: "detached" });
+    await page.goto("about:blank");
     await signInWithGoogle(page, base, "admin");
 
     // 6.3 Navigate to #admin
@@ -458,24 +479,6 @@ async function runComprehensiveTests() {
       await page.screenshot({ path: path.join(screenshotDir, `admin-${vp.name}.png`), fullPage: true });
     }
     console.log("  [PASS] Admin at all three required viewports");
-
-    // =========================================================================
-    // SECTION 9: CLEANUP TEST DATA
-    // =========================================================================
-    if (createdStudyId) {
-      console.log(`==> Cleaning up test study ${createdStudyId}...`);
-      try {
-        const csrfToken = await page.evaluate(() => decodeURIComponent(
-          document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith('ova_csrf_token='))?.split('=').slice(1).join('=') || '',
-        ));
-        const cleanupRes = await page.request.delete(`${base}/api/cases/${createdStudyId}`, {
-          headers: { "X-Auth-Mode": "cookie", "X-CSRF-Token": csrfToken },
-        });
-        console.log(`  Cleanup status: ${cleanupRes.status()}`);
-      } catch (cleanErr) {
-        console.log(`  Cleanup warning: ${cleanErr.message}`);
-      }
-    }
 
   } finally {
     await Promise.all(pendingAbortChecks);

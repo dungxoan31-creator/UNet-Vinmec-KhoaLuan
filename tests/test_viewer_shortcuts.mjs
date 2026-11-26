@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { shortcuts } from "../frontend/app/personal.js";
 
 import {
   getReportShortcutHash,
@@ -10,6 +11,12 @@ import {
   isAutoZoomShortcut,
   isUndoShortcut,
 } from "../frontend/app/viewer-shortcuts.js";
+
+test("shortcut help names the caliper and both queue directions", () => {
+  const help = new Map(shortcuts);
+  assert.equal(help.get("C"), "Thước đo caliper");
+  assert.equal(help.get("N / Shift + P"), "Ca kế tiếp / trước trong hàng chờ");
+});
 
 test("Ctrl+P and Meta+P open a revision-bound report hash for the active study", () => {
   assert.equal(

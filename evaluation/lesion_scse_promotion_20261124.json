@@ -1,0 +1,37 @@
+{
+ "comparison": "served U-Net++ r34 (ce7580329fd8) vs U-Net++ r34 scSE (67624bbb0e50); same runtime preprocessing, threshold 0.4, flip TTA; per-image Dice on 512 letterbox; D1 = Feret on largest component vs ground-truth mask",
+ "validation_541": {
+  "served": {
+   "dice_mean": 0.8289,
+   "d1_err_gt_20pct": 0.2255,
+   "missed_lesions": 3
+  },
+  "scse": {
+   "dice_mean": 0.8502,
+   "d1_err_gt_20pct": 0.1848,
+   "missed_lesions": 0
+  }
+ },
+ "test_402": {
+  "served": {
+   "dice_mean": 0.8508,
+   "d1_err_gt_20pct": 0.199,
+   "missed_lesions": 1,
+   "gated_coverage": 0.684,
+   "gated_bad": 0.08,
+   "gated_mean_err": 0.0632
+  },
+  "scse": {
+   "dice_mean": 0.8619,
+   "d1_err_gt_20pct": 0.1841,
+   "missed_lesions": 0,
+   "gated_coverage": 0.682,
+   "gated_bad": 0.088,
+   "gated_mean_err": 0.0758
+  },
+  "paired_dice_delta": "+0.0111, bootstrap CI95 [-0.0021, +0.0248]; scSE better on 190, worse on 210 of 401"
+ },
+ "caliper_gate_threshold": "0.94 for scSE, chosen on validation_541 (unflagged D1 err>20% <= 10%, max coverage)",
+ "decision": "Promoted 2026-11-24 on explicit owner approval to accept the FocalTversky+Dice+BCE loss; Dice gain not statistically significant; gated D1 accuracy slightly lower.",
+ "limitations": "Image-level split, no patient identifiers; test split previously used for technical benchmarks; not a clinical validation."
+}

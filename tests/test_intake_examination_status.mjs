@@ -29,7 +29,7 @@ test("intake filter offers two business statuses and matches the actions to the 
     const examined = page.locator("tr").filter({ hasText: "Synthetic Examined" });
     assert.equal(await waiting.locator('[data-label="Trạng thái"]').textContent(), "Chờ khám");
     assert.equal(await waiting.locator("[data-select]").isEnabled(), true);
-    assert.equal(await waiting.locator("[data-select]").textContent(), "Bắt đầu khám");
+    assert.equal(await waiting.locator("[data-select]").textContent(), "Mở ca khám");
     assert.equal(await active.locator('[data-label="Trạng thái"]').textContent(), "Đang khám");
     assert.equal(await active.locator("[data-select]").textContent(), "Tiếp tục khám");
     assert.equal(await examined.locator('[data-label="Trạng thái"]').textContent(), "Đã khám");

@@ -1,5 +1,8 @@
 """Exported AI and reviewed masks use the decoded source image coordinates."""
 
+import io
+import zipfile
+
 import cv2
 import numpy as np
 import pytest
@@ -45,8 +48,8 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
     reviewed_512, _ = preprocessor.letterbox_resize(reviewed_mask, la_mat_na=True)
 
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="test-doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="TEST-MASK-EXPORT"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="TEST-MASK-EXPORT", patient_code="TEST-MASK-EXPORT"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-08"))
         db.add(ImageModel(id="image", study_id="study", filename="source.png", raw_path=str(duong_dan_anh), width=500, height=300))
         db.add(PredictionModel(id="prediction", image_id="image", raw_mask_rle=InferenceEngine.mask_to_rle(raw_512), measurements={}))
@@ -65,8 +68,8 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
                 "X-Case-Lease-Token": lease["lease_token"],
                 "X-Case-Page-Instance-Id": lease["page_instance_id"],
             }
-            reviewed = client.get("/api/images/image/mask.png?kind=reviewed")
-            raw = client.get("/api/images/image/mask.png?kind=ai")
+            reviewed = client.get("/api/images/image/follicles.zip?kind=reviewed")
+            raw = client.get("/api/images/image/follicles.zip?kind=ai")
             rejected_without_lease = client.post("/api/v1/segment?image_id=image")
             uncalibrated = client.post("/api/v1/segment?image_id=image", headers=headers_quyen_giu)
         assert reviewed.status_code == 200
@@ -75,8 +78,10 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
         assert uncalibrated.status_code == 200, uncalibrated.text
         assert uncalibrated.json()["provenance"]["pixel_spacing_mm"] is None
         assert uncalibrated.json()["measurements"]["max_diameter_mm"] is None
-        reviewed_png = cv2.imdecode(np.frombuffer(reviewed.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-        raw_png = cv2.imdecode(np.frombuffer(raw.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+        with zipfile.ZipFile(io.BytesIO(reviewed.content)) as bundle:
+            reviewed_png = cv2.imdecode(np.frombuffer(bundle.read("reviewed_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+        with zipfile.ZipFile(io.BytesIO(raw.content)) as bundle:
+            raw_png = cv2.imdecode(np.frombuffer(bundle.read("ai_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
         assert reviewed_png.shape == raw_png.shape == nguon.shape
         assert reviewed_png[125, 325] == 255 and reviewed_png[125, 125] == 0
         assert raw_png[125, 125] == 255 and raw_png[125, 325] == 0

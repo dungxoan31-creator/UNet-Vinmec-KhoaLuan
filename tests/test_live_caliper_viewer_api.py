@@ -54,14 +54,13 @@ def test_viewer_source_with_caliper_removal_and_denoise(tmp_path, monkeypatch):
         if not doc:
             doc = UserModel(
                 id="test-doctor",
-                username="doctor",
                 full_name="Test Doctor",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
             )
             db.add(doc)
             db.flush()
-        benh_nhan = PatientModel(id="PAT-001", anonymized_pid="ANON-PID-001")
+        benh_nhan = PatientModel(id="PAT-001", display_name="ANON-PID-001", patient_code="ANON-PID-001")
         study = StudyModel(
             id="ST-001",
             patient_id=benh_nhan.id,
@@ -147,13 +146,12 @@ def test_predict_with_caliper_removal_and_denoise(tmp_path, monkeypatch, active_
         if not doc:
             doc = UserModel(
                 id="test-doctor",
-                username="doctor",
                 full_name="Test Doctor",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
             )
             db.add(doc)
-        benh_nhan = PatientModel(id="PAT-002", anonymized_pid="ANON-PID-002")
+        benh_nhan = PatientModel(id="PAT-002", display_name="ANON-PID-002", patient_code="ANON-PID-002")
         db.add(benh_nhan)
         db.commit()
 

@@ -166,7 +166,7 @@ def sinh_json_tap_du_lieu_nnunet(
         "file_ending": file_ending,
         "name": ten_tap_du_lieu,
         "description": "VINMEC 2D Ultrasound Ovarian Lesion Binary Segmentation (Ceiling Benchmark)",
-        "reference": "VINMEC Dataset (OTU_2d) / Graduation Thesis Benchmark",
+        "reference": "VINMEC Ovarian Ultrasound Dataset / Graduation Thesis Benchmark",
         "licence": "Research purpose only (VINMEC dataset terms apply)",
         "release": "2.0",
         "converted_by": "nnU-Net Benchmark Architect",

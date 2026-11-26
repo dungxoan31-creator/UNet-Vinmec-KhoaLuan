@@ -68,21 +68,18 @@ test('new or changed clinician diagnosis fields are sent as active-learning over
   assert.deepEqual(clinicianDiagnosisOverrides(anh), { orads: null });
 });
 
-test('sign-off draft uses only saved physician findings and drops unconfirmed AI text', async () => {
-  const { draftSignoffConclusion } = await import('../frontend/app/review-content.js');
-  const saved = (laterality, review) => ({ laterality, review: { review_id: 'r-' + laterality, ...review } });
-  const draft = draftSignoffConclusion([
-    saved('L', { orads: 'O-RADS 2', morphology_description: 'Nang đơn thuần 25 mm. Gợi ý hình thái AI (RUO, chưa xác nhận): u bì.' }),
-    saved('R', { morphology_description: 'Buồng trứng bình thường.' }),
-  ]);
-  assert.equal(draft, 'Buồng trứng trái: Nang đơn thuần 25 mm. Phân loại O-RADS 2 (bác sĩ chọn).\nBuồng trứng phải: Buồng trứng bình thường.');
-  assert.doesNotMatch(draft, /u bì|AI/);
-  // Unsaved, draft-only, excluded or empty reviews contribute nothing; nothing is invented.
-  assert.equal(draftSignoffConclusion([
-    { laterality: 'L', orads: 'O-RADS 4', morphologyDesc: 'chưa lưu' },
-    saved('R', { orads: 'O-RADS 3', review_status: 'DRAFT' }),
-    saved('L', { orads: 'O-RADS 5', disposition: 'EXCLUDED' }),
-    saved('R', { morphology_description: 'Gợi ý hình thái AI (RUO, chưa xác nhận): nang.' }),
-  ]), '');
-  assert.equal(draftSignoffConclusion(undefined), '');
+test('auto-filled AI O-RADS is never the physician value until changed or acknowledged', async () => {
+  const { physicianOrads, AI_ORADS_UNCONFIRMED_WARNING } = await import('../frontend/app/review-content.js');
+  const anh = { image_id: 'i', orads: 'O-RADS 4', _autoFilledOrads: true, notes: '', morphologyDesc: '' };
+  assert.equal(physicianOrads(anh), '');
+  assert.ok(reviewWarnings(anh).includes(AI_ORADS_UNCONFIRMED_WARNING));
+  assert.equal(hasUnresolvedReviewWarning(anh), true, 'completion is blocked');
+  assert.deepEqual(clinicianDiagnosisOverrides(anh), {}, 'an AI value is not a clinician override');
+  anh.consistencyAcknowledgement = consistencyKey(anh);
+  assert.equal(physicianOrads(anh), 'O-RADS 4');
+  assert.equal(hasUnresolvedReviewWarning(anh), false);
+  const edited = { orads: 'O-RADS 3', _autoFilledOrads: true, oradsEdited: true };
+  assert.equal(physicianOrads(edited), 'O-RADS 3');
+  assert.equal(reviewWarnings(edited).includes(AI_ORADS_UNCONFIRMED_WARNING), false);
+  assert.equal(physicianOrads({ orads: 'O-RADS 2' }), 'O-RADS 2', 'saved/physician values pass through');
 });

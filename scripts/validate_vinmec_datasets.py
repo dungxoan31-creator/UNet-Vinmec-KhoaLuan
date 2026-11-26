@@ -286,8 +286,6 @@ def _toan_ven_tap_chia_dang_hoat_dong(root: Path, observed_image_hashes: dict[Pa
     missing_images = 0
     missing_masks = 0
     missing_pairs = 0
-    patient_ids_present = 0
-    patient_ids_by_split: dict[str, set[str]] = {split: set() for split in rows_by_split}
 
     for split, rows in rows_by_split.items():
         for row in rows or []:
@@ -297,11 +295,6 @@ def _toan_ven_tap_chia_dang_hoat_dong(root: Path, observed_image_hashes: dict[Pa
                 declared_hashes[split].add(recorded_hash)
             else:
                 invalid_hash_rows += 1
-            ma_benh_nhan = str(row.get("patient_id") or "").strip()
-            patient_ids_present += bool(ma_benh_nhan)
-            if ma_benh_nhan:
-                patient_ids_by_split[split].add(ma_benh_nhan)
-
             duong_dan_anh = resolve_dataset_path(root, str(row.get("image_path") or ""))
             duong_dan_mat_na = resolve_dataset_path(root, str(row.get("mask_path") or ""))
             image_exists, mask_exists = duong_dan_anh.is_file(), duong_dan_mat_na.is_file()
@@ -331,18 +324,6 @@ def _toan_ven_tap_chia_dang_hoat_dong(root: Path, observed_image_hashes: dict[Pa
         if isinstance(expected_counts, dict)
         else None
     )
-    total_rows = sum(len(rows) if rows is not None else 0 for rows in rows_by_split.values())
-    patient_id_overlap_count = sum(
-        len(patient_ids_by_split[left] & patient_ids_by_split[right])
-        for index, left in enumerate(rows_by_split)
-        for right in tuple(rows_by_split)[index + 1:]
-    )
-    patient_ids_complete = total_rows > 0 and patient_ids_present == total_rows
-    patient_level_verified = manifest.get("source_patient_identity_verified") is True and (
-        manifest.get("patient_ids_verified") is True or manifest.get("identity_level") == "patient_verified"
-    ) and patient_ids_complete and patient_id_overlap_count == 0 and counts_match is True and all(
-        count is not None and count > 0 for count in counts.values()
-    )
     image_hash_validation_complete = (
         invalid_hash_rows == 0 and hash_mismatches == 0 and missing_images == 0
     )
@@ -354,23 +335,13 @@ def _toan_ven_tap_chia_dang_hoat_dong(root: Path, observed_image_hashes: dict[Pa
         and declared_overlap == 0
         and actual_overlap == 0
     )
-    patient_independent_evaluation_allowed = (
-        patient_level_verified
-        and image_level_training_ready
-    )
-
     return {
         "manifest_exists": manifest_path.is_file(),
         "manifest_status": manifest.get("status"),
         "identity_limit": manifest.get("identity_limit"),
-        "patient_level_verified": patient_level_verified,
-        "patient_ids_present": patient_ids_present,
-        "patient_id_rows_missing_count": total_rows - patient_ids_present,
-        "patient_id_overlap_count": patient_id_overlap_count,
         "record_counts": counts,
         "manifest_counts_match_csv": counts_match,
         "image_level_training_ready": image_level_training_ready,
-        "patient_independent_evaluation_allowed": patient_independent_evaluation_allowed,
         "declared_hash_overlap_count": declared_overlap,
         "actual_hash_overlap_count": actual_overlap,
         "invalid_hash_row_count": invalid_hash_rows,
@@ -690,7 +661,6 @@ def audit(root: Path, output_dir: Path) -> dict:
             "canonical_index_written": False,
         },
         "split_and_leakage": {
-            "source_patient_ids_verified": active_split_integrity["patient_level_verified"],
             "image_level_training_ready": active_split_integrity["image_level_training_ready"],
             "m1_patient_codes_are_synthetic": True,
             "full_dataset_2026_10_03_manifest_includes_source_test_in_pool_for_vinmec_2d": legacy_split_evidence["source_test_included_in_pool"],

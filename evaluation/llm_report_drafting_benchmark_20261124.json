@@ -1,0 +1,38 @@
+{
+ "module": "backend/services/llm_assessment_service.py (findings + diagnostic_impression, concept allowlist)",
+ "payloads": "60 synthetic payloads (seed 29): IOTA x laterality x size x echo chips, random ovary volume / follicles / O-RADS / class label. No patient data.",
+ "options": {
+  "temperature": 0.1,
+  "top_p": 0.9,
+  "top_k": 20,
+  "repeat_penalty": 1.1,
+  "num_predict": 384
+ },
+ "limitations": "Automatic validator metrics only; no clinician reading of accepted drafts. A rejected draft falls back to the deterministic template, so it never reaches the form.",
+ "models": {
+  "qwen2.5:1.5b": {
+   "cases": 60,
+   "json_ok_rate": 1.0,
+   "first_valid_rate": 0.167,
+   "final_llm_rate": 0.217,
+   "template_fallback_rate": 0.783,
+   "first_draft_rejections": {
+    "unsupported_concept": 21,
+    "dropped_finding": 11,
+    "Unit mismatch": 9,
+    "Laterality mismatch": 6,
+    "Ungrounded number '1' not present in verified findings.": 1,
+    "Ungrounded number '10,48' not present in verified findings.": 1,
+    "Ungrounded number '39,6' not present in verified findings.": 1
+   },
+   "unsupported_concept_rate_first_draft": 0.35,
+   "dropped_finding_rate_first_draft": 0.183,
+   "latency_s": {
+    "p50": 0.59,
+    "p95": 0.87
+   },
+   "loaded_size_mb": 1115,
+   "loaded_vram_mb": 1115
+  }
+ }
+}

@@ -62,8 +62,9 @@ test("viewer.js does not bind lock-case handler or 'Khám xong' modal", () => {
 
 test("saving a review never navigates to another patient's case", () => {
   const code = fs.readFileSync(viewerPath, "utf8");
-  const start = code.indexOf("const continueAfterReview");
-  const body = code.slice(start, code.indexOf("};", start));
+  assert.doesNotMatch(code, /continueAfterReview/);
+  const start = code.indexOf("const saveCurrentReview");
+  const body = code.slice(start, code.indexOf("async function finishCase", start));
   assert.ok(start > 0);
   assert.doesNotMatch(body, /ova:next-case/);
   const help = fs.readFileSync(path.join(rootDir, "frontend/app/personal.js"), "utf8");

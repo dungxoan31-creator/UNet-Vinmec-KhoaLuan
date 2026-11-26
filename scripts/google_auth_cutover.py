@@ -15,14 +15,11 @@ GOC_DU_AN = Path(__file__).resolve().parents[1]
 EMAIL_QUAN_TRI_VIEN_MAC_DINH = "dungxoan31@gmail.com"
 DANH_SACH_VAI_TRO_CHUAN_TAC = {"ADMIN", "DOCTOR"}
 DANH_SACH_COT_NGUOI_DUNG_BAT_BUOC = {
-    "id",
     "email",
-    "email_verified",
-    "google_subject",
-    "role",
-    "is_global_admin",
-    "facility_id",
-    "is_active",
+    "email_da_xac_thuc",
+    "dinh_danh_google_subject",
+    "co_so_y_te_id",
+    "kich_hoat",
     "password_hash",
 }
 
@@ -116,44 +113,44 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     inspector = inspect(connection)
     tables = set(inspector.get_table_names())
-    missing_tables = {"users", "user_role_grants"} - tables
+    missing_tables = {"nguoi_dung", "phan_quyen_nguoi_dung"} - tables
     if missing_tables:
         them_van_de(issues, "schema_incomplete", "Required authentication tables are missing.")
         return _report(email_quan_tri_vien, 0, 0, issues)
 
-    user_columns = {column["name"] for column in inspector.get_columns("users")}
+    user_columns = {column["name"] for column in inspector.get_columns("nguoi_dung")}
+    user_pk = "nguoi_dung_id" if "nguoi_dung_id" in user_columns else None
     missing_columns = DANH_SACH_COT_NGUOI_DUNG_BAT_BUOC - user_columns
-    grant_columns = {column["name"] for column in inspector.get_columns("user_role_grants")}
-    if "user_id" not in grant_columns or "role" not in grant_columns:
+    grant_columns = {column["name"] for column in inspector.get_columns("phan_quyen_nguoi_dung")}
+    if "nguoi_dung_id" not in grant_columns or "vai_tro" not in grant_columns:
         them_van_de(issues, "schema_incomplete", "Required role grant columns are missing.")
-    if missing_columns:
+    if missing_columns or user_pk is None:
         them_van_de(issues, "schema_incomplete", "Required authentication account columns are missing.")
-    if missing_columns or "user_id" not in grant_columns or "role" not in grant_columns:
+    if missing_columns or user_pk is None or "nguoi_dung_id" not in grant_columns or "vai_tro" not in grant_columns:
         return _report(email_quan_tri_vien, 0, 0, issues)
 
     users = (
         connection.execute(
             text(
-                "SELECT id, email, email_verified, google_subject, role, is_global_admin, "
-                "facility_id, is_active, password_hash FROM users ORDER BY id"
+                f"SELECT {user_pk}, email, email_da_xac_thuc, dinh_danh_google_subject, "
+                f"co_so_y_te_id, kich_hoat, password_hash FROM nguoi_dung ORDER BY {user_pk}"
             )
         )
         .mappings()
         .all()
     )
     grants: dict[str, set[str]] = {}
-    for row in connection.execute(text("SELECT user_id, role FROM user_role_grants")):
-        grants.setdefault(str(row.user_id), set()).add(str(row.role))
+    for row in connection.execute(text("SELECT nguoi_dung_id, vai_tro FROM phan_quyen_nguoi_dung")):
+        grants.setdefault(str(row.nguoi_dung_id), set()).add(str(row.vai_tro))
 
     by_email: dict[str, list[Any]] = {}
     by_subject: dict[str, list[Any]] = {}
     active_users = []
     admin_grant_users: set[str] = set()
-    legacy_admin_users: set[str] = set()
     for user in users:
-        user_id = str(user["id"])
+        user_id = str(user["nguoi_dung_id"])
         email = (user["email"] or "").strip()
-        is_active = _is_true(user["is_active"])
+        is_active = _is_true(user["kich_hoat"])
         account_severity = "error" if is_active else "warning"
         if email:
             by_email.setdefault(email.casefold(), []).append(user)
@@ -166,22 +163,11 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
                 severity=account_severity,
             )
 
-        if user["google_subject"]:
-            by_subject.setdefault(str(user["google_subject"]), []).append(user)
+        if user["dinh_danh_google_subject"]:
+            by_subject.setdefault(str(user["dinh_danh_google_subject"]), []).append(user)
         if is_active:
             active_users.append(user)
 
-        if user["role"] not in DANH_SACH_VAI_TRO_CHUAN_TAC:
-            them_van_de(
-                issues,
-                "noncanonical_role",
-                "Account has a legacy or unsupported role that requires manual reconciliation.",
-                ma_nguoi_dung=user_id,
-                email=email or None,
-                severity=account_severity,
-            )
-        elif user["role"] == "ADMIN":
-            legacy_admin_users.add(user_id)
         for role in grants.get(user_id, set()):
             if role not in DANH_SACH_VAI_TRO_CHUAN_TAC:
                 them_van_de(
@@ -204,16 +190,10 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
                 ma_nguoi_dung=user_id,
                 email=email or None,
             )
-        if user["role"] in DANH_SACH_VAI_TRO_CHUAN_TAC and user["role"] not in user_grants:
-            them_van_de(
-                issues,
-                "role_grant_mismatch",
-                "The legacy role column has no matching role grant; reconcile permissions before cutover.",
-                ma_nguoi_dung=user_id,
-                email=email or None,
-            )
 
-        if is_active and (not email or not _is_true(user["email_verified"]) or not user["google_subject"]):
+        if is_active and (
+            not email or not _is_true(user["email_da_xac_thuc"]) or not user["dinh_danh_google_subject"]
+        ):
             them_van_de(
                 issues,
                 "identity_link_required",
@@ -251,7 +231,7 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
             )
 
     configured_admins = by_email.get(email_quan_tri_vien, [])
-    configured_admin_ids = {str(user["id"]) for user in configured_admins}
+    configured_admin_ids = {str(user["nguoi_dung_id"]) for user in configured_admins}
     if len(configured_admins) != 1:
         them_van_de(
             issues,
@@ -261,16 +241,14 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
         )
     else:
         admin = configured_admins[0]
-        admin_id = str(admin["id"])
+        admin_id = str(admin["nguoi_dung_id"])
         admin_roles = grants.get(admin_id, set())
         if (
-            not _is_true(admin["is_active"])
-            or not _is_true(admin["email_verified"])
-            or not admin["google_subject"]
-            or admin["role"] != "ADMIN"
+            not _is_true(admin["kich_hoat"])
+            or not _is_true(admin["email_da_xac_thuc"])
+            or not admin["dinh_danh_google_subject"]
             or not {"ADMIN", "DOCTOR"}.issubset(admin_roles)
-            or not _is_true(admin["is_global_admin"])
-            or admin["facility_id"] is not None
+            or admin["co_so_y_te_id"] is not None
         ):
             them_van_de(
                 issues,
@@ -280,8 +258,7 @@ def bao_cao_preflight(connection, email_quan_tri_vien: str) -> dict[str, Any]:
                 email=email_quan_tri_vien,
             )
 
-    admin_identity_users = admin_grant_users | legacy_admin_users
-    if len(admin_identity_users) != 1 or admin_identity_users != configured_admin_ids:
+    if len(admin_grant_users) != 1 or admin_grant_users != configured_admin_ids:
         them_van_de(
             issues,
             "conflicting_admin",
@@ -309,19 +286,23 @@ def _report(
 
 
 def retire_hashes(connection) -> int:
+    user_columns = {column["name"] for column in inspect(connection).get_columns("nguoi_dung")}
+    if "nguoi_dung_id" not in user_columns:
+        raise ValueError("canonical_user_primary_key_required")
+    user_pk = "nguoi_dung_id"
     user_ids = [
-        str(row.id)
+        str(row[0])
         for row in connection.execute(
             text(
-                "SELECT id FROM users WHERE is_active = :active "
-                "AND password_hash IS NOT NULL AND email_verified = :verified "
-                "AND google_subject IS NOT NULL AND email IS NOT NULL"
+                f"SELECT {user_pk} FROM nguoi_dung WHERE kich_hoat = :active "
+                "AND password_hash IS NOT NULL AND email_da_xac_thuc = :verified "
+                "AND dinh_danh_google_subject IS NOT NULL AND email IS NOT NULL"
             ),
             {"active": True, "verified": True},
         )
     ]
     if user_ids:
-        statement = text("UPDATE users SET password_hash = NULL WHERE id IN :user_ids").bindparams(
+        statement = text(f"UPDATE nguoi_dung SET password_hash = NULL WHERE {user_pk} IN :user_ids").bindparams(
             bindparam("user_ids", expanding=True)
         )
         connection.execute(statement, {"user_ids": user_ids})

@@ -6,7 +6,6 @@ from backend.schemas.schemas import (
     FollicleItemResponse,
     GroundTruthConfirmationRequest,
     OverallMeasurements,
-    UnifiedCaseFindingsResponse,
 )
 
 
@@ -49,10 +48,43 @@ def test_both_response_contracts_accept_empty_partial_and_failed_records():
             total_area_cm2=None,
             follicles=payload,
         )
-        findings = UnifiedCaseFindingsResponse(study_id="study", side="left", follicles=payload)
         assert isinstance(overall.follicles, FollicleAnalysisResponse)
-        assert isinstance(findings.follicles, FollicleAnalysisResponse)
-    assert UnifiedCaseFindingsResponse(study_id="study", side="left").follicles.count is None
+
+
+def test_prediction_measurements_retain_pixel_geometry_and_calibration():
+    payload = OverallMeasurements(
+        has_lesion=True,
+        total_lesions=1,
+        lesions=[{
+            "lesion_id": 1,
+            "center": [25, 30],
+            "max_diameter_mm": 8,
+            "ortho_diameter_mm": 4,
+            "area_cm2": 0.25,
+            "perimeter_mm": 20,
+            "perimeter_px": 100,
+            "principal_axis_d1_px": 39,
+            "principal_axis_d2_px": 19,
+        }],
+        max_diameter_mm=8,
+        ortho_diameter_mm=4,
+        max_diameter_px=40,
+        ortho_diameter_px=20,
+        total_area_cm2=0.25,
+        calibrated=True,
+        calibration_source="DICOM",
+        pixel_spacing_mm=0.2,
+        coordinate_space="decoded-source-image",
+    ).model_dump()
+
+    assert payload["max_diameter_px"] == 40
+    assert payload["ortho_diameter_px"] == 20
+    assert payload["calibration_source"] == "DICOM"
+    assert payload["pixel_spacing_mm"] == 0.2
+    assert payload["coordinate_space"] == "decoded-source-image"
+    assert payload["lesions"][0]["perimeter_px"] == 100
+    assert payload["lesions"][0]["principal_axis_d1_px"] == 39
+    assert payload["lesions"][0]["principal_axis_d2_px"] == 19
 
 
 def test_ground_truth_qc_requires_explicit_boolean_and_fixed_overlay_context():

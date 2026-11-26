@@ -1,15 +1,15 @@
-import { kiemTraDicom } from "./dicom-inspect.js";
 import { getLateralityHint, suggestLaterality } from "./laterality-hint.js";
 import { createIntakeSession, planBilateralDrop } from "./intake-session.js?v=20261104-directory";
 import { autofillState, state, hasRole } from "./state.js";
-import { esc, badge, button, field, modal, pageHead, icon, toast } from "./ui.js";
-import { batDauHaiBen } from "./upload.js?v=20261121-intake";
+import { esc, badge, button, modal, pageHead, icon, toast } from "./ui.js";
+import { batDauHaiBen, MAX_INTAKE_IMAGE_BYTES } from "./upload.js?v=20261121-intake";
 import { request } from "./api.js";
-import { changeExamStatus, getCasesPage } from "./cases.js";
+import { changeExamStatus, hasCaseWriteAccess, isReportFinal } from "./cases.js";
 import { examStatusFilters, examStatusLabels } from "./i18n.js";
 import { openCaseAssignment } from "./case-assignment.js";
 import { DEMO_PATIENTS, khoaTimKiemBenhNhan } from "./demo-patients.js";
-import { validateFullName, validateBirthYear, validatePhone, validateBirthDate, validateNationalId, attachInlineValidation, ageOn } from "./form-validator.js";
+import { ageOn } from "./form-validator.js";
+import { attachPatientValidation, openIntakeWindow, patientFormFields, patientFormPayload } from "./intake-window.js";
 
 const PAGE_SIZE = 20;
 const WAIT_WARNING_MS = 24 * 60 * 60 * 1000;
@@ -65,13 +65,6 @@ function lockIntakeDialog(dialog) {
   };
 }
 
-const attachPatientValidation = form => attachInlineValidation(form, {
-  display_name: value => validateFullName(value),
-  phone: value => validatePhone(value),
-  birth_date: value => validateBirthDate(value),
-  national_id: (value, input) => validateNationalId(value, { required: input?.required }),
-});
-
 export function renderIntake(root) {
   const identity = state.user?.id;
   const sessionVersion = state.sessionVersion;
@@ -82,7 +75,7 @@ export function renderIntake(root) {
   let search = saved?.search ?? "", page = saved?.page ?? 0;
   let filters = saved?.filters ?? {}, filtersExpanded = saved?.filtersExpanded ?? false;
   let doctorScope = saved?.doctorScope ?? "mine", sort = saved?.sort ?? "", direction = saved?.direction ?? "asc";
-  let disposed = false, intakeDialog;
+  let disposed = false, intakeDialog, closeIntake;
   const active = () => !disposed && root.isConnected && identity === state.user?.id && sessionVersion === state.sessionVersion;
   const isSynthetic = () => state.capabilities?.synthetic_demo_mode === true;
 
@@ -93,9 +86,9 @@ export function renderIntake(root) {
     const requestId = ++sequence;
     const title = "Tiếp nhận bệnh nhân";
     const description = "Danh sách bệnh nhân và ca khám buồng trứng tại cơ sở y tế.";
-    const actions = isSynthetic() ? "" : button("Bệnh nhân mới", "add-patient", "primary", "plus");
+    const actions = isSynthetic() ? "" : button("+ Bắt đầu khám", "start-exam", "primary");
     const bindChoice = () => {
-      root.querySelector("[data-action=add-patient]")?.addEventListener("click", () => openPatientModal(null));
+      root.querySelector("[data-action=start-exam]")?.addEventListener("click", () => openIntake());
     };
     let danhSachBenhNhan, total;
     if (isSynthetic()) {
@@ -114,7 +107,7 @@ export function renderIntake(root) {
       total = filtered.length;
       danhSachBenhNhan = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     } else {
-      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE), prefer_active: "true" });
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE), queue_order: "recent" });
       if (doctorScope === "mine") params.set("doctor_scope", doctorScope);
       if (sort) {
         params.set("sort", sort);
@@ -208,11 +201,7 @@ export function renderIntake(root) {
           ? `<span class="intake-dob"><span class="intake-dob-date">${esc(dobDateText)}</span><span class="intake-dob-age">${esc(dobAgeText)}</span></span>`
           : `<span class="intake-dob${dobDateText === "Chưa ghi nhận" ? " muted" : ""}"><span class="intake-dob-date">${esc(dobDateText)}</span></span>`;
         const canSelect = isSynthetic() || benhNhan.responsible_doctor_id === identity;
-        const canCreate = canCreateExam(benhNhan);
-        const choosePatient = `<button class="btn small primary intake-btn-action" type="button" data-select="${index}">${!benhNhan.study_id ? "Chọn hồ sơ" : examined ? "Xem kết quả" : benhNhan.exam_status === "WAITING" ? "Bắt đầu khám" : "Tiếp tục khám"}</button>`;
-        const createAction = ((examined || !benhNhan.study_id) && canCreate)
-          ? `<button class="btn small primary intake-btn-action" type="button" data-create-visit="${index}" data-new-exam="${index}">Tạo lượt khám</button>`
-          : "";
+        const choosePatient = `<button class="btn small intake-btn-action" type="button" data-select="${index}">${!benhNhan.study_id ? "Chọn hồ sơ" : examined ? "Xem kết quả" : benhNhan.exam_status === "WAITING" ? "Mở ca khám" : "Tiếp tục khám"}</button>`;
         const actionButton = examined && canStartVisit(benhNhan.responsible_doctor_id)
           ? `<button class="btn small intake-btn-action intake-btn-view" type="button" data-view-case="${esc(benhNhan.study_id || "")}" title="Xem lại kết quả ca khám">${icon("eye", 14)} <span>Xem kết quả</span></button>`
           : canSelect ? choosePatient
@@ -224,7 +213,7 @@ export function renderIntake(root) {
         const waitWarning = benhNhan.exam_status === "WAITING" &&
           Date.now() - Date.parse(benhNhan.received_at) > WAIT_WARNING_MS
           ? '<span class="badge warning">Chờ trên 24 giờ</span>' : "";
-        return `<tr role="row"><td role="cell" data-label="Mã BN"><span class="badge secondary mono intake-pid-badge">${esc(patientPid)}</span></td><td role="cell" data-label="Mã Visit"><span class="intake-visit-code" tabindex="0" title="${esc(benhNhan.visit_no || "—")}"><span>${esc(benhNhan.visit_no || "—")}</span></span></td><td role="cell" data-label="Bệnh nhân">${isSynthetic() ? `<strong class="intake-patient-name">${esc(benhNhan.name)}</strong>` : `<a class="intake-patient-name" href="#intake/${encodeURIComponent(benhNhan.id)}" aria-label="Xem lịch sử của ${esc(benhNhan.name)}">${esc(benhNhan.name)}</a>`}</td><td role="cell" data-label="Ngày sinh (Tuổi)">${dobDisplay}</td><td role="cell" data-label="SĐT"><span class="intake-phone">${esc(benhNhan.phone || "—")}</span></td><td role="cell" data-label="Ngày tiếp nhận">${receivedDisplay}</td><td role="cell" data-label="Bác sĩ phụ trách"><span class="intake-doctor">${esc(benhNhan.received_by || "—")}</span></td><td role="cell" data-label="Trạng thái">${badge(benhNhan.exam_status, "intake-status-pill")}${waitWarning}</td><td role="cell" data-label="Thao tác"><div class="table-actions-compact intake-actions">${actionButton}${createAction}${isSynthetic() || examined || !canEditDirectory(benhNhan) ? "" : `<button class="btn small icon-only intake-btn-edit" type="button" data-edit-patient="${esc(benhNhan.id)}" title="Sửa hồ sơ" aria-label="Sửa thông tin ${esc(benhNhan.name)}">${icon("edit", 15)}</button>`}</div></td></tr>`;
+        return `<tr role="row"><td role="cell" data-label="Mã BN"><span class="badge secondary mono intake-pid-badge">${esc(patientPid)}</span></td><td role="cell" data-label="Mã Visit"><span class="intake-visit-code" tabindex="0" title="${esc(benhNhan.visit_no || "—")}"><span>${esc(benhNhan.visit_no || "—")}</span></span></td><td role="cell" data-label="Bệnh nhân"><strong class="intake-patient-name">${esc(benhNhan.name)}</strong></td><td role="cell" data-label="Ngày sinh (Tuổi)">${dobDisplay}</td><td role="cell" data-label="SĐT"><span class="intake-phone">${esc(benhNhan.phone || "—")}</span></td><td role="cell" data-label="Ngày tiếp nhận">${receivedDisplay}</td><td role="cell" data-label="Bác sĩ phụ trách"><span class="intake-doctor">${esc(benhNhan.received_by || "—")}</span></td><td role="cell" data-label="Trạng thái">${badge(benhNhan.exam_status, "intake-status-pill")}${waitWarning}</td><td role="cell" data-label="Thao tác"><div class="table-actions-compact intake-actions">${actionButton}${isSynthetic() || examined || !canEditDirectory(benhNhan) ? "" : `<button class="btn small icon-only intake-btn-edit" type="button" data-edit-patient="${esc(benhNhan.id)}" title="Sửa hồ sơ" aria-label="Sửa thông tin ${esc(benhNhan.name)}">${icon("edit", 15)}</button>`}</div></td></tr>`;
       }).join("")}</tbody></table>${danhSachBenhNhan.length ? "" : `<p class="muted">${search.trim() || Object.values(filters).some(Boolean) ? "Không tìm thấy hồ sơ phù hợp." : "Chưa có hồ sơ trong danh sách."}</p>`}</div></section>` +
       `<div class="actions"><button type="button" class="btn small" id="patientPrev" ${page === 0 ? "disabled" : ""}>Trang trước</button><span role="status">Trang ${page + 1} / ${pageCount}</span><button type="button" class="btn small" id="patientNext" ${page + 1 >= pageCount ? "disabled" : ""}>Trang sau</button></div>`;
 
@@ -294,15 +283,12 @@ export function renderIntake(root) {
     root.querySelector("#patientPrev").onclick = () => { page--; renderList(); };
     root.querySelector("#patientNext").onclick = () => { page++; renderList(); };
     root.querySelectorAll("[data-select]").forEach(element => {
-      element.onclick = async () => {
+      element.onclick = () => {
         const benhNhan = danhSachBenhNhan[Number(element.dataset.select)];
-        if (!benhNhan.study_id) return openUpload(benhNhan);
-        try { await continueExam(benhNhan); }
-        catch (error) { if (active()) toast(error.message, true); }
+        if (benhNhan.study_id) location.hash = `#viewer/${encodeURIComponent(benhNhan.study_id)}`;
+        else if (isSynthetic()) openUpload(benhNhan);
+        else openIntake(benhNhan.id);
       };
-    });
-    root.querySelectorAll("[data-create-visit], [data-new-exam]").forEach(element => {
-      element.onclick = () => chooseExam(danhSachBenhNhan[Number(element.dataset.createVisit ?? element.dataset.newExam)], { createOnly: true });
     });
     root.querySelectorAll("[data-view-case]").forEach(button => {
       button.onclick = () => { location.hash = `#viewer/${encodeURIComponent(button.dataset.viewCase)}`; };
@@ -324,82 +310,27 @@ export function renderIntake(root) {
   };
 
   const canStartVisit = doctorId => doctorId === identity || (hasRole("DOCTOR") && hasRole("ADMIN"));
-  const canCreateExam = patient => canStartVisit(patient.intake_doctor_id ?? patient.directory_doctor_id ?? patient.responsible_doctor_id);
   const canEditDirectory = patient => canStartVisit(patient.directory_doctor_id || patient.responsible_doctor_id);
+  function openIntake(initialPatientId) {
+    if (!active() || document.querySelector("dialog[open]")) return;
+    closeIntake = openIntakeWindow({ active, formatPatientCode, nowLocal, initialPatientId });
+  }
   function openUpload(benhNhan, study = null) {
     clearTimeout(searchTimer);
     sequence++;
     cleanupUpload?.();
     cleanupUpload = hienThiTaiLen(root, benhNhan, () => renderList(), study);
   }
-  async function startAndOpen(study, benhNhan = null) {
-    if (study.assignee_id === state.user?.id && study.exam_status === "WAITING") {
-      await changeExamStatus(study, "start");
-      location.hash = "#viewer/" + encodeURIComponent(study.study_id);
-    } else {
-      openUpload(benhNhan || study, study);
-    }
-  }
-  async function continueExam(benhNhan) {
-    const study = await request(`/api/cases/${encodeURIComponent(benhNhan.study_id)}`);
-    if (!active()) return;
-    if (study.exam_status === "IN_PROGRESS" && study.images?.length) {
-      location.hash = `#viewer/${encodeURIComponent(benhNhan.study_id)}`;
-    } else {
-      openUpload(benhNhan, study);
-    }
-  }
-  function chooseExam(benhNhan, { createOnly = false } = {}) {
-    const continueAllowed = !createOnly && benhNhan.study_id && benhNhan.exam_status !== "COMPLETED" &&
-      benhNhan.responsible_doctor_id === identity;
-    const createAllowed = canCreateExam(benhNhan);
-    const key = crypto.randomUUID();
-    const studyDate = nowLocal();
-    const dialog = intakeDialog = modal(createOnly ? "Tạo ca khám mới" : "Chọn ca khám",
-      `<p><strong>${esc(benhNhan.name)}</strong> · ${esc(formatPatientCode(benhNhan.patient_code))}</p>` +
-      '<p data-exam-error class="form-error" role="alert" hidden></p><div class="actions">' +
-      '<button class="btn" value="cancel">Quay lại</button>' +
-      (continueAllowed ? button(benhNhan.exam_status === "WAITING" ? "Bắt đầu khám" : "Tiếp tục khám", "continue-exam", "primary") : "") +
-      (createAllowed ? button(createOnly ? "Xác nhận tạo ca khám" : "Tạo ca khám mới", "create-exam", continueAllowed ? "" : "primary") : "") + "</div>");
-    const perform = (action, handler) => {
-      const trigger = dialog.querySelector(`[data-action="${action}"]`);
-      if (!trigger) return;
-      trigger.onclick = async () => {
-        const error = dialog.querySelector("[data-exam-error]");
-        error.hidden = true;
-        const unlock = lockIntakeDialog(dialog);
-        try {
-          await handler();
-          if (dialog.open) dialog.close();
-        } catch (err) {
-          if (!active()) return;
-          error.textContent = err.message;
-          error.hidden = false;
-        } finally { unlock(); }
-      };
-    };
-    perform("continue-exam", () => continueExam(benhNhan));
-    perform("create-exam", async () => {
-      const study = await request("/api/cases", {
-        method: "POST",
-        headers: { "Idempotency-Key": key },
-        body: { patient_directory_id: benhNhan.id, study_date: studyDate },
-      });
-      if (active()) await startAndOpen(study, { ...benhNhan, received_by: null });
-    });
-  }
   const openAssignmentModal = existingPatient => openCaseAssignment(existingPatient.study_id, {
     active, onSaved: () => renderList(), onConflict: () => renderList(),
     onEditDemographics: canEditDirectory(existingPatient) ? () => openPatientModal(existingPatient, true) : null,
   });
   const openPatientModal = async (existingPatient, demographicsOnly = false) => {
-    if (existingPatient?.study_id && !demographicsOnly && canStartVisit(existingPatient.responsible_doctor_id)) {
+    if (existingPatient.study_id && !demographicsOnly && canStartVisit(existingPatient.responsible_doctor_id)) {
       return openAssignmentModal(existingPatient);
     }
-    if (existingPatient?.exam_status === "COMPLETED") return;
-    const editing = Boolean(existingPatient);
-    if (editing && !canEditDirectory(existingPatient)) return;
-    const doctorLocked = demographicsOnly || (editing && !hasRole("ADMIN"));
+    if (existingPatient.exam_status === "COMPLETED" || !canEditDirectory(existingPatient)) return;
+    const doctorLocked = demographicsOnly || !hasRole("ADMIN");
     let doctors;
     try {
       doctors = await request("/api/patient-directory/doctors");
@@ -407,74 +338,42 @@ export function renderIntake(root) {
       if (active()) toast(`Không tải được danh sách bác sĩ: ${error.message}`, true);
       return;
     }
-    if (!active()) return;
-    const selectedDoctorId = editing
-      ? existingPatient.directory_doctor_id || existingPatient.responsible_doctor_id
-      : state.user.id;
-    const selectedGender = existingPatient?.gender || "female";
-    const currentYear = new Date().getFullYear();
-    const title = editing ? `Sửa hồ sơ · ${existingPatient.name}` : "Tạo hồ sơ bệnh nhân";
-    const key = editing ? null : crypto.randomUUID();
-    const formDialog = intakeDialog = modal(title,
-      '<p class="small muted">Lưu thông tin định danh và năm sinh phục vụ quản lý hồ sơ tại cơ sở y tế.</p>' +
-      (editing ? `<p class="small">Mã hồ sơ: ${esc(formatPatientCode(existingPatient.patient_code) || "—")}</p>` : "") +
-      field("Họ và tên", "display_name", "text", existingPatient?.name || "", 'required maxlength="120" autocomplete="name"') +
-      `<label class="field">Bác sĩ phụ trách<select name="responsible_doctor_id" ${doctorLocked ? "disabled" : "required"}><option value="">${doctors.length ? "Chọn bác sĩ phụ trách" : "Chưa có bác sĩ đang hoạt động tại cơ sở"}</option>${doctors.filter(doctor => hasRole("ADMIN") || doctor.id === state.user.id || doctor.id === selectedDoctorId).map(doctor => `<option value="${esc(doctor.id)}"${doctor.id === selectedDoctorId ? " selected" : ""}>${esc(doctor.full_name)}</option>`).join("")}</select></label>` +
-      field("Ngày sinh", "birth_date", "date", existingPatient?.birth_date || "", `required min="1900-01-01" max="${new Date().toLocaleDateString("en-CA")}"`) +
-      field("CCCD", "national_id", "text", "", `${existingPatient?.has_national_id ? "" : "required"} inputmode="numeric" pattern="[0-9]{12}" maxlength="12" autocomplete="off" placeholder="${existingPatient?.has_national_id ? "Đã ghi nhận; để trống để giữ nguyên" : "12 chữ số"}"`) +
-      '<p class="small muted">CCCD chỉ lưu mã bảo vệ; không thể xem lại số gốc.</p>' +
-      field("Số điện thoại", "phone", "tel", existingPatient?.phone || "", 'required maxlength="13" pattern="[+]?[0-9]{9,12}" autocomplete="tel"') +
-      `<label class="field"><span>Giới tính</span><select name="gender" required><option value="">Chọn giới tính</option>${[["female", "Nữ"], ["male", "Nam"], ["other", "Khác"]].map(([value, label]) => `<option value="${value}" ${selectedGender === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>` +
+    if (!active() || document.querySelector("dialog[open]")) return;
+    const values = {
+      ...existingPatient,
+      display_name: existingPatient.name,
+      responsible_doctor_id: existingPatient.directory_doctor_id || existingPatient.responsible_doctor_id,
+      gender: existingPatient.gender || "female",
+    };
+    const formDialog = intakeDialog = modal(`Sửa hồ sơ · ${existingPatient.name}`,
+      `<p class="small">Mã hồ sơ: ${esc(formatPatientCode(existingPatient.patient_code))}</p>` +
+      patientFormFields(values, doctors, { doctorLocked, hasNationalId: existingPatient.has_national_id }) +
       '<p class="form-error" data-patient-error role="alert" hidden></p><div class="actions">' +
-      '<button class="btn" value="cancel">' + (editing ? "Hủy" : "Quay lại") + '</button>' +
-      '<button class="btn primary" type="submit">' + (editing ? "Lưu thay đổi" : "Lưu và bắt đầu khám") + "</button></div>",
+      '<button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">Lưu thay đổi</button></div>',
       async (event, dialog) => {
         if (!active()) return dialog.close();
-        const data = Object.fromEntries(new FormData(event.target));
-        const nameResult = validateFullName(data.display_name);
-        const birthYear = String(data.birth_date || "").slice(0, 4);
-        const phoneResult = validatePhone(data.phone);
-        const yearResult = validateBirthYear(birthYear, currentYear);
+        if (!validation.validateAll()) return event.target.querySelector("[aria-invalid=true]")?.focus();
+        const payload = patientFormPayload(event.target);
         const error = dialog.querySelector("[data-patient-error]");
-        if (!nameResult.valid || !yearResult.valid || !phoneResult.valid) {
-          error.textContent = nameResult.error || yearResult.error || phoneResult.error;
-          error.hidden = false;
-          return;
-        }
         const unlock = lockIntakeDialog(dialog);
         error.hidden = true;
         try {
-          const result = await request(editing ? `/api/patient-directory/${encodeURIComponent(existingPatient.id)}` : "/api/patient-directory?start_exam=true", {
-            method: editing ? "PUT" : "POST",
-            ...(!editing ? { headers: { "Idempotency-Key": key } } : {}),
-            body: {
-              display_name: String(data.display_name).trim(),
-              birth_date: data.birth_date || null,
-              phone: data.phone || null,
-              gender: data.gender,
-              ...(!doctorLocked ? { responsible_doctor_id: data.responsible_doctor_id } : {}),
-              ...(data.national_id ? { national_id: data.national_id } : {}),
-              birth_year: Number(birthYear),
-              ...(editing ? { expected_version: existingPatient.version } : {}),
-            },
+          await request(`/api/patient-directory/${encodeURIComponent(existingPatient.id)}`, {
+            method: "PUT",
+            body: { ...payload, expected_version: existingPatient.version },
           });
-          if (!active()) return dialog.close();
-          const benhNhan = { ...result, name: result.display_name };
+          if (!active()) return;
           dialog.close();
-          if (editing) {
-            toast("Đã lưu hồ sơ trong danh sách của cơ sở.");
-            await renderList();
-          } else {
-            toast("Đã tạo hồ sơ trong danh sách của cơ sở.");
-            const study = { ...result, assignee_id: result.responsible_doctor_id, review_revision: result.assignment_revision };
-            await startAndOpen(study, benhNhan);
-          }
+          toast("Đã lưu hồ sơ trong danh sách của cơ sở.");
+          await renderList();
         } catch (requestError) {
           error.textContent = requestError.message;
           error.hidden = false;
         } finally { unlock(); }
       });
-    attachPatientValidation(formDialog.querySelector("form"));
+    const form = formDialog.querySelector("form");
+    const validation = attachPatientValidation(form);
+    form.noValidate = true;
   };
 
   renderList();
@@ -483,6 +382,7 @@ export function renderIntake(root) {
     disposed = true;
     clearTimeout(searchTimer);
     sequence++;
+    closeIntake?.();
     if (intakeDialog?.open) intakeDialog.close();
     cleanupUpload?.();
   };
@@ -538,7 +438,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
       ${benhNhan.id && !benhNhan.synthetic ? "" : '<span class="badge secondary">Không gắn hồ sơ</span>'}
       ${defaultAge ? `<span class="badge info">${esc(defaultAge)} tuổi</span>` : ""}
       ${benhNhan.birth_year ? `<span class="badge secondary">Năm sinh: ${benhNhan.birth_year}</span>` : ""}
-      <span class="badge secondary">Bác sĩ phụ trách: ${esc(benhNhan.received_by || state.user.full_name || state.user.username)}</span>
+      <span class="badge secondary">Bác sĩ phụ trách: ${esc(benhNhan.received_by || state.user.full_name || state.user.email || state.user.id)}</span>
       <span class="intake-visit-tag">Visit No <strong class="mono" data-visit-no aria-live="polite">${esc(visitNo || "Chưa cấp")}</strong></span>
     </div>
     <div class="intake-identity-actions">
@@ -552,13 +452,12 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
       ${ageField}
       ${menopausalField}
       <div id="metadataProposals" class="intake-metadata-proposals" role="status" aria-live="polite"></div></div></section>
-    <div class="intake-action-bar"><p class="small" id="intakeHint" role="status">Chọn ít nhất một ảnh siêu âm.</p>${!study || (study.exam_status === "WAITING" && study.assignee_id === state.user?.id) ? button("Bắt đầu khám", "start-reserved-exam", "primary") : ""}<button type="button" class="btn primary" id="startSegmentationBtn" data-action="start-segmentation" aria-describedby="intakeHint" disabled>${icon("arrow")} Phân tích ảnh AI</button></div>
-    <p class="small muted">Ảnh mới bắt đầu ở trạng thái chờ bác sĩ đánh giá. IQA hỗ trợ kiểm tra đầu vào nhưng không tự đặt trạng thái cần chụp lại.</p>
+    <div class="intake-action-bar"><p class="small" id="intakeHint" role="status">Chọn ít nhất một ảnh siêu âm.</p>${!study || (study.exam_status === "WAITING" && study.assignee_id === state.user?.id) ? button("Tạo ca khám", "start-reserved-exam", "primary") : ""}<button type="button" class="btn primary" id="startSegmentationBtn" data-action="start-segmentation" aria-describedby="intakeHint" disabled>${icon("arrow")} Phân tích ảnh AI</button></div>
     <div class="grid-2 intake-images">${["L", "R"].map(side => `<section class="upload-card side-${side}"><h2><span class="badge side-${side}">${side === "L" ? "T" : "P"}</span>Buồng trứng ${side === "L" ? "trái (L)" : "phải (R)"}</h2>
-      <div class="dropzone" data-side="${side}">${icon("upload", 24)}<p>Kéo thả ảnh vào bên ${side === "L" ? "trái" : "phải"}</p><small class="muted">Tối đa 2 ảnh mỗi ca · PNG, JPG, JPEG, DICOM · tối đa 20 MB/ảnh</small><label class="btn small">Chọn ảnh ${side === "L" ? "trái" : "phải"}<input type="file" data-file="${side}" accept=".png,.jpg,.jpeg,.dcm" multiple class="visually-hidden"></label></div>
+      <div class="dropzone" data-side="${side}">${icon("upload", 24)}<p>Kéo thả ảnh vào bên ${side === "L" ? "trái" : "phải"}</p><small class="muted">PNG, JPG, JPEG, DICOM · tối đa 20 MiB/ảnh · tổng tối đa ${MAX_INTAKE_IMAGE_BYTES / 1024 ** 2} MiB</small><label class="btn small">Chọn ảnh ${side === "L" ? "trái" : "phải"}<input type="file" data-file="${side}" accept=".png,.jpg,.jpeg,.dcm" multiple class="visually-hidden"></label></div>
       <div id="files-${side}" class="intake-file-list" aria-live="polite"><p class="small muted">Chưa chọn ảnh</p></div>
       <label class="intake-side-unavailable"><input type="checkbox" data-unavailable="${side}"> Đã phẫu thuật cắt bỏ / Không khám được</label>
-      <label class="field small" data-unavailable-wrap="${side}" hidden><span>Tình trạng bên không có ảnh</span><select data-unavailable-status="${side}" disabled><option value="">Chọn tình trạng</option><option value="SURGICALLY_ABSENT">Đã phẫu thuật cắt bỏ</option><option value="NOT_VISUALIZED">Không quan sát được</option></select></label>
+      <label class="field small" data-unavailable-wrap="${side}" hidden><span>Tình trạng bên không có ảnh <span class="required-mark" aria-hidden="true">*</span></span><select data-unavailable-status="${side}" disabled><option value="">Chọn tình trạng</option><option value="SURGICALLY_ABSENT">Đã phẫu thuật cắt bỏ</option><option value="NOT_VISUALIZED">Không quan sát được</option></select></label>
       <progress id="progress-${side}" max="100" value="0" aria-label="Tiến trình tải ảnh ${side}"></progress><p id="stage-${side}" class="small" role="status">Chờ ảnh</p></section>`).join("")}</div>
     <div class="stepper"><span class="current"><b>1</b>Tải ảnh</span><span><b>2</b>Kiểm tra chất lượng</span><span><b>3</b>Phân đoạn</span><span><b>4</b>Đo kích thước</span></div>
     <div id="intakeError"></div><div id="intakeRecovery" class="actions intake-recovery" hidden>${button("Thử lại quá trình", "retry-upload")}${button("Dừng chờ phản hồi", "cancel-upload")}</div>`;
@@ -566,7 +465,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
   const sideIsConfirmed = side => danhSachTep[side].length > 0
     ? danhSachTep[side].every(entry => entry.confirmed)
     : ["SURGICALLY_ABSENT", "NOT_VISUALIZED"].includes(unavailableStatus[side]);
-  const ready = () => active() && study?.exam_status === "IN_PROGRESS" && !state.busy && !running && !assigning && !selecting && hasImages() && ["L", "R"].every(sideIsConfirmed) && q("[name=study-date]").validity.valid && q("[name=study-date]").value && (!q("[name=patient-age]") || q("[name=patient-age]").validity.valid);
+  const ready = () => active() && (syntheticDemoMode || Boolean(benhNhan?.synthetic) || ["WAITING", "IN_PROGRESS"].includes(study?.exam_status)) && !state.busy && !running && !assigning && !selecting && hasImages() && ["L", "R"].every(sideIsConfirmed) && q("[name=study-date]").validity.valid && q("[name=study-date]").value && (!q("[name=patient-age]") || q("[name=patient-age]").validity.valid);
   const updateStatus = () => {
     if (!active()) return;
     const recoveryDiv = q("#intakeRecovery");
@@ -588,7 +487,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
     const readyMessage = imageSides.length === 1
       ? `${imageCount} ảnh đã xác nhận bên. Khám một bên; bên ${missingSide === "L" ? "trái" : "phải"} được ghi nhận ${unavailableLabel}. Sẵn sàng phân đoạn từng ảnh.`
       : `${imageCount} ảnh đã xác nhận bên. Sẵn sàng phân tích AI.`;
-    const hasStarted = study?.exam_status === "IN_PROGRESS";
+    const hasStarted = syntheticDemoMode || Boolean(benhNhan?.synthetic) || ["WAITING", "IN_PROGRESS"].includes(study?.exam_status);
     const startButton = q("[data-action=start-reserved-exam]");
     if (startButton) startButton.hidden = hasStarted;
     q("#startSegmentationBtn").hidden = !hasStarted;
@@ -683,7 +582,10 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
       if (anh.url) { const preview = document.createElement("img"); preview.src = anh.url; preview.alt = `Ảnh ${index + 1}, buồng trứng ${side === "L" ? "trái" : "phải"}`; row.append(preview); }
       const details = document.createElement("div"); details.className = "intake-file-details";
       const name = document.createElement("strong"); name.textContent = anh.file.name;
-      const size = document.createElement("small"); size.className = "muted"; size.textContent = `${Math.max(1, Math.round(anh.file.size / 1024))} KB · ${anh.dicom?.label || "Ảnh tĩnh"}`;
+      const imageType = anh.isDicom
+        ? "DICOM: máy chủ hiện chỉ nhận ảnh siêu âm một khung. Chưa có kiểm tra ẩn danh."
+        : "Ảnh tĩnh";
+      const size = document.createElement("small"); size.className = "muted"; size.textContent = `${Math.max(1, Math.round(anh.file.size / 1024))} KB · ${imageType}`;
       const confirmLabel = document.createElement("label"); confirmLabel.className = "intake-side-confirm";
       const confirm = document.createElement("input"); confirm.type = "checkbox"; confirm.checked = anh.confirmed; confirm.disabled = running || assigning || Boolean(state.busy); confirm.dataset.confirmFile = anh.id;
       const confirmText = document.createElement("span"); confirmText.textContent = `Xác nhận ảnh này thuộc bên ${side === "L" ? "trái" : "phải"}`;
@@ -726,9 +628,9 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
   const processChoice = async (side, tep, needsConfirmation = false) => {
     if (!active() || state.busy || running || !tep) return;
     const ext = tep.name.split(".").pop().toLowerCase();
-    if (!["png", "jpg", "jpeg", "dcm"].includes(ext) || tep.size > 20 * 1024 * 1024 || !tep.size) return toast("Ảnh cần đúng định dạng và không vượt quá 20 MB.", true);
+    if (!["png", "jpg", "jpeg", "dcm"].includes(ext) || tep.size > 20 * 1024 * 1024 || !tep.size) return toast("Ảnh cần đúng định dạng và không vượt quá 20 MiB.", true);
     if (danhSachTep.L.length + danhSachTep.R.length >= 2) return toast("Mỗi ca khám chỉ được tải tối đa 2 ảnh.", true);
-    const anh = { id: crypto.randomUUID(), file: tep, selectionOrder: selectionOrder++, confirmed: false, hint: "Đang kiểm tra ảnh…", dicom: null, proposal: null, url: null, contentSha256: null, controller: new AbortController() };
+    const anh = { id: crypto.randomUUID(), file: tep, selectionOrder: selectionOrder++, confirmed: false, hint: "Đang kiểm tra ảnh…", isDicom: ext === "dcm", proposal: null, url: null, contentSha256: null, controller: new AbortController() };
     anh.side = side;
     anh.selection = { signal: anh.controller.signal, current: () => active() && danhSachTep[anh.side].includes(anh) && !anh.controller.signal.aborted };
     danhSachTep[side].push(anh); selecting++; renderFiles(side); updateStatus();
@@ -749,9 +651,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
         }
       }
       if (!anh.selection.current() || !active()) return;
-      if (ext === "dcm") {
-        const info = await kiemTraDicom(tep, side); if (!anh.selection.current() || !active()) return; anh.dicom = info;
-      } else {
+      if (!anh.isDicom) {
         const bitmap = await createImageBitmap(tep); bitmap.close(); if (!anh.selection.current() || !active()) return;
         anh.url = URL.createObjectURL(tep); urls.add(anh.url);
       }
@@ -769,7 +669,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
         remove(side, anh);
         toast(ext === "dcm" ? error.message : `Không giải mã được ảnh “${tep.name}”. Chọn tệp PNG/JPG/DICOM khác.`, true);
       }
-    } finally { selecting--; updateStatus(); }
+    } finally { selecting--; }
   };
   const pumpChoiceQueue = () => {
     while (activeChoices < 2 && choiceQueue.length) {
@@ -784,6 +684,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
           activeChoices--;
           job.resolve();
           pumpChoiceQueue();
+          updateStatus();
         });
     }
   };
@@ -820,7 +721,7 @@ function hienThiTaiLen(root, benhNhan, onBack, study = null) {
         },
         active_ovary_side: activeSide,
         contralateral_status: danhSachTep.L.length && danhSachTep.R.length ? "UNKNOWN" : unavailableStatus[missingSide],
-        study_date: q("[name=study-date]").value, participant_code: state.user.username,
+        study_date: q("[name=study-date]").value, participant_code: state.user.id,
         participant_role: syntheticDemoMode ? "technical_tester" : "clinician",
         data_origin: syntheticDemoMode ? "demo" : "live",
         onRetry: run, isCurrent: active });

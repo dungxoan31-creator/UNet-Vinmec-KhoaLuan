@@ -34,12 +34,6 @@ def test_evaluation_restores_original_size_and_writes_review_artifacts(tmp_path,
 
     expected_sha256 = None
     if split == "test":
-        monkeypatch.setattr(
-            evaluator,
-            "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen",
-            lambda _path: "patient_level_verified",
-            raising=False,
-        )
         expected_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     summary = evaluator.evaluate(splits, checkpoint, output, split=split, expected_sha256=expected_sha256)
 
@@ -54,7 +48,7 @@ def test_evaluation_restores_original_size_and_writes_review_artifacts(tmp_path,
     assert len(rows) == 1
     assert all(key in rows[0] for key in ("dice", "iou", "recall"))
     assert summary["split"] == split
-    assert summary["patient_level_independence_verified"] is (split == "test")
+    assert summary["patient_level_independence_verified"] is False
     assert summary["test_inference_performed"] is (split == "test")
     assert summary["independent_test_performance_claim_supported"] is False
     if split == "test":
@@ -96,31 +90,11 @@ def test_test_evaluation_rejects_checkpoint_outside_locked_selection(tmp_path, m
         lambda *_args: pytest.fail("Test data read before checkpoint hash verification"),
     )
     with pytest.raises(ValueError, match="checksum"):
-        monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
         evaluator.evaluate(splits, checkpoint, tmp_path / "out", split="test", expected_sha256="0" * 64)
     assert not (tmp_path / "out").exists()
 
 
-def test_test_evaluation_blocks_unverified_patient_split_before_reading_data(tmp_path, monkeypatch):
-    checkpoint = tmp_path / "model.pth"
-    checkpoint.write_bytes(b"locked checkpoint")
-    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "image_level_only", raising=False)
-    monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Test data read before identity gate"))
-
-    with pytest.raises(ValueError, match="(?i)patient-level"):
-        evaluator.evaluate(
-            tmp_path / "splits",
-            checkpoint,
-            tmp_path / "out",
-            split="test",
-            expected_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
-        )
-
-    assert not (tmp_path / "out").exists()
-
-
 def test_test_evaluation_requires_locked_checkpoint_hash_before_reading_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(evaluator, "kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen", lambda _path: "patient_level_verified", raising=False)
     monkeypatch.setattr(evaluator, "_doc_danh_sach_cap", lambda *_args: pytest.fail("Test data read without a locked checkpoint hash"))
 
     with pytest.raises(ValueError, match="(?i)locked checkpoint hash"):

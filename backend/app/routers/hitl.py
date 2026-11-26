@@ -19,7 +19,6 @@ from backend.db.database import (
     PredictionModel,
     ReviewBatchModel,
     StudyModel,
-    UIEventModel,
     UserModel,
     lay_db,
 )
@@ -28,7 +27,6 @@ from backend.schemas.schemas import (
     HITLEventItem,
     HITLSessionRequest,
     HITLSessionResponse,
-    UIEventBatchRequest,
 )
 from backend.services.case_lease_service import yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.correction_access import yeu_cau_truy_cap_doc_ca_benh
@@ -59,7 +57,7 @@ def _claim_hitl_session_for_append(db: Session, sess: HITLSessionModel) -> None:
         db.rollback()
         raise HTTPException(status_code=409, detail="HITL session is terminal; new events are rejected.")
 
-    db.refresh(sess, attribute_names=["status", "review_batch_id"])
+    db.refresh(sess, attribute_names=["trang_thai", "dot_danh_gia_id"])
 
 
 @router.post("/sessions", response_model=HITLSessionResponse)
@@ -88,8 +86,7 @@ def create_hitl_session(
     sess = HITLSessionModel(
         id=session_id,
         study_id=req.study_id,
-        actor_id=current_user.username,
-        participant_code=req.participant_code,
+        actor_id=current_user.id,
         participant_role="technical_tester" if SYNTHETIC_DEMO_MODE else req.participant_role,
         data_origin="demo" if SYNTHETIC_DEMO_MODE else req.data_origin,
         status="IN_PROGRESS",
@@ -161,19 +158,35 @@ def append_hitl_events(
         raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
 
     # Only the clinician who created this session can append events.
-    if sess.actor_id != current_user.username:
+    if sess.actor_id != current_user.id:
         raise HTTPException(status_code=403, detail="Chỉ người tạo phiên mới có thể ghi nhận sự kiện.")
 
     if not sess.study:
         raise HTTPException(status_code=404, detail="Ca khám của phiên HITL này đã bị xóa hoặc không tồn tại.")
-    yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
-        db,
-        sess.study_id,
-        current_user,
-        lease_token,
-        page_instance_id,
-        allow_reviewed=True,
+    # Acknowledging the review batch that already claimed this session is research telemetry about
+    # a committed review. Completing the exam (same or next request) revokes the case lease, so the
+    # ack may arrive after it; owner + read access suffice. Every other event keeps the lease check.
+    claimed_batch = db.get(ReviewBatchModel, sess.review_batch_id) if sess.review_batch_id else None
+    acknowledges_committed_review = (
+        claimed_batch is not None
+        and claimed_batch.study_id == sess.study_id
+        and all(
+            event.event_type == "CONFIRM_ACK"
+            and (event.payload or {}).get("batch_request_id") == claimed_batch.request_id
+            for event in batch.events
+        )
     )
+    if acknowledges_committed_review:
+        yeu_cau_truy_cap_doc_ca_benh(db, current_user, sess.study)
+    else:
+        yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
+            db,
+            sess.study_id,
+            current_user,
+            lease_token,
+            page_instance_id,
+            allow_reviewed=True,
+        )
 
     if any(event.event_type == "SESSION_ABORTED" for event in batch.events[:-1]):
         raise HTTPException(status_code=409, detail="SESSION_ABORTED must be the final event in a batch.")
@@ -284,8 +297,7 @@ def append_hitl_events(
             raise HTTPException(status_code=422, detail="Vượt quá giới hạn 10.000 sự kiện cho một phiên HITL.")
 
         ev = HITLEventModel(
-            id=str(uuid.uuid4()),
-            event_id=event.event_id,
+            id=event.event_id,
             session_id=session_id,
             task_id=event.task_id,
             image_id=event.image_id,
@@ -297,7 +309,7 @@ def append_hitl_events(
             session_elapsed_ms=event.session_elapsed_ms,
             payload_hash=identity_hash,
             payload=event.payload,
-            actor_id=current_user.username,
+            actor_id=current_user.id,
             received_at=now_utc,
         )
         db.add(ev)
@@ -416,7 +428,7 @@ def get_hitl_session(
 
     yeu_cau_truy_cap_doc_ca_benh(db, current_user, sess.study)
 
-    if sess.actor_id != current_user.username:
+    if sess.actor_id != current_user.id:
         raise HTTPException(status_code=403, detail="Chỉ người tạo phiên mới có thể xem thông tin phiên.")
 
     status = sess.status
@@ -434,51 +446,4 @@ def get_hitl_session(
         "created_at": sess.created_at.isoformat(),
         "completed_at": sess.completed_at.isoformat() if sess.completed_at else None,
         "review_batch_id": sess.review_batch_id,
-    }
-
-
-@router.post("/events")
-def ingest_ui_events(
-    batch: UIEventBatchRequest,
-    db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(get_current_user),
-):
-    """
-    Ingests high-frequency UI interaction events (case_open, stroke, side_switch, field_edit, print_click).
-    """
-    now_utc = datetime.now(UTC)
-    danh_sach_ban_ghi = []
-    danh_sach_ma_ca_benh = {item.case_id for item in batch.events if item.case_id}
-    existing_case_ids = set()
-    if danh_sach_ma_ca_benh:
-        studies = db.query(StudyModel).filter(StudyModel.id.in_(danh_sach_ma_ca_benh)).all()
-        for study in studies:
-            yeu_cau_truy_cap_doc_ca_benh(db, current_user, study)
-        existing_case_ids = {study.id for study in studies}
-    discarded_unknown_case = 0
-    for item in batch.events:
-        if item.case_id and item.case_id not in existing_case_ids:
-            # A buffered browser batch can arrive after an admin has deleted its
-            # case. Drop stale events instead of returning a database FK 500.
-            discarded_unknown_case += 1
-            continue
-        ban_ghi = UIEventModel(
-            id=str(uuid.uuid4()),
-            case_id=item.case_id,
-            user_id=current_user.username,
-            event_type=item.event,
-            payload_json=item.payload,
-            t_ms=item.t_ms,
-            created_at=now_utc,
-        )
-        danh_sach_ban_ghi.append(ban_ghi)
-
-    if danh_sach_ban_ghi:
-        db.add_all(danh_sach_ban_ghi)
-        db.commit()
-
-    return {
-        "status": "SUCCESS",
-        "received": len(danh_sach_ban_ghi),
-        "discarded_unknown_case": discarded_unknown_case,
     }

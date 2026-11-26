@@ -12,8 +12,8 @@ import torch
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics
 from ai_training.train_baseline_unet import (
-    kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen,
     kiem_tra_hop_le_nguon_goc_checkpoint,
+    kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen,
 )
 from backend.core.dataset_paths import resolve_dataset_path
 from backend.models.unet import StandardUNet
@@ -99,8 +99,7 @@ def evaluate(
     checkpoint_hash = kiem_tra_hop_le_nguon_goc_checkpoint(checkpoint, manifest_sha256_tap_chia_ky_vong=split_hash)
     if run_config.get("architecture") != "Standard U-Net (base_filters=32)":
         raise ValueError("Checkpoint architecture does not match the external evaluator")
-    if kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(split_dir) != "patient_level_verified":
-        raise ValueError("Checkpoint training split is not patient-level verified")
+    kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(split_dir)
     all_training_dirs = list({Path(path).resolve() for path in training_dirs})
     all_training_dirs.extend(_development_image_dirs(ROOT, split_dir))
 

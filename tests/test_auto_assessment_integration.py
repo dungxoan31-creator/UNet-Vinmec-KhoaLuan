@@ -1,5 +1,7 @@
 """Test suite for Auto Assessment and Patient Context Integration (Phase 2)."""
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -12,9 +14,9 @@ from backend.db.database import (
     Base,
     FacilityModel,
     ImageModel,
-    PatientDirectoryModel,
     PatientModel,
     PredictionModel,
+    ReviewModel,
     StudyModel,
     UserModel,
     UserRoleGrantModel,
@@ -42,7 +44,6 @@ def assessment_env(tmp_path, monkeypatch):
         )
         doctor = UserModel(
             id="doc-assess-1",
-            username="doctor_assess",
             full_name="Dr. Assessment",
             role="DOCTOR",
             facility_id="FAC-ASSESS-1",
@@ -52,11 +53,11 @@ def assessment_env(tmp_path, monkeypatch):
             user_id="doc-assess-1",
             role="DOCTOR",
         )
-        pat_dir = PatientDirectoryModel(
+        pat_dir = PatientModel(
             id="pat-dir-assess-1",
             facility_id="FAC-ASSESS-1",
             display_name="Pham Thi Huong",
-            birth_year=1990,
+            birth_date="1990-01-01",
             gender="female",
             is_active=True,
             version=1,
@@ -64,12 +65,11 @@ def assessment_env(tmp_path, monkeypatch):
         pat = PatientModel(
             id="pat-assess-1",
             facility_id="FAC-ASSESS-1",
-            anonymized_pid="anon-pid-assess-1",
+            display_name="anon-pid-assess-1", patient_code="anon-pid-assess-1",
         )
         study = StudyModel(
             id="STU-ASSESS-1",
-            patient_id="pat-assess-1",
-            patient_directory_id="pat-dir-assess-1",
+            patient_id="pat-dir-assess-1",
             facility_id="FAC-ASSESS-1",
             assignee_id="doc-assess-1",
             study_date="2026-11-15",
@@ -88,7 +88,7 @@ def assessment_env(tmp_path, monkeypatch):
             width=800,
             height=600,
             pixel_spacing_mm=0.1,
-            calibration_source="DICOM",
+            calibration_source="MANUAL",
         )
         prediction = PredictionModel(
             id="PRED-ASSESS-1",
@@ -99,7 +99,10 @@ def assessment_env(tmp_path, monkeypatch):
                 "max_diameter_mm": 25.0,
                 "ortho_diameter_mm": 20.0,
                 "calibrated": True,
+                "calibration_source": "MANUAL",
+                "pixel_spacing_mm": 0.1,
             },
+            provenance_json={"calibration_source": "MANUAL", "pixel_spacing_mm": 0.1},
             response_extras_json={
                 "ai_diagnosis": {
                     "status": "PREDICTED",
@@ -121,7 +124,8 @@ def assessment_env(tmp_path, monkeypatch):
     client = TestClient(app)
     token = create_access_token(
         {
-            "sub": "doctor_assess",
+            "sub": "doc-assess-1",
+            "uid": "doc-assess-1",
             "role": "DOCTOR",
             "roles": ["DOCTOR"],
             "facility_id": "FAC-ASSESS-1",
@@ -288,3 +292,48 @@ def test_post_assessment_suggestion_endpoint_override(assessment_env):
     assert data["patient_context"]["menopausal_status"] == "POST"
     sug = data["suggestion"]
     assert sug["suggested_orads"] == "O-RADS 3"
+
+
+@pytest.mark.parametrize("version", ["", "/v1"])
+def test_assessment_uses_review_creation_time_not_uuid(assessment_env, version):
+    env = assessment_env
+    with Session(env["engine"]) as db:
+        for review_id, created, diameter in (
+            ("zz-older-review", datetime(2026, 11, 13), 25.0),
+            ("aa-newer-review", datetime(2026, 11, 14), 120.0),
+        ):
+            db.add(ReviewModel(
+                id=review_id, created_at=created, image_id=env["image_id"],
+                doctor_id="doc-assess-1", verified_mask_rle={}, max_diameter_mm=diameter,
+                hitl_feedback={"measurement_context": {"version": 1, "status": "AVAILABLE", "calibration_source": "MANUAL"}},
+            ))
+        db.commit()
+    url = f'/api{version}/cases/{env["study_id"]}/assessment-suggestions'
+    # v1 computes O-RADS from descriptors, so the physician's smooth-wall descriptor is supplied.
+    response = (
+        env["client"].post(url, json={"clinical_findings": {"echo_features": ["Thành mỏng, nhẵn"]}}, headers=env["headers"])
+        if version else env["client"].get(url, headers=env["headers"])
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert (data["orads"]["value"] if version else data["suggestions"][0]["suggested_orads"]) == "O-RADS 3"
+
+
+@pytest.mark.parametrize("provenance", [None, {"calibration_source": "MANUAL", "pixel_spacing_mm": 0.2}])
+def test_assessment_does_not_take_mm_from_unverified_saved_results(assessment_env, provenance):
+    env = assessment_env
+    with Session(env["engine"]) as db:
+        db.get(PredictionModel, "PRED-ASSESS-1").provenance_json = provenance
+        db.add(ReviewModel(
+            id="unverified-review", image_id=env["image_id"], doctor_id="doc-assess-1",
+            verified_mask_rle={}, max_diameter_mm=120.0,
+        ))
+        db.commit()
+    for version in ("", "/v1"):
+        response = env["client"].get(
+            f'/api{version}/cases/{env["study_id"]}/assessment-suggestions', headers=env["headers"],
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        orads = result["orads"] if version else result["suggestions"][0]["orads"]
+        assert orads["value"] is None

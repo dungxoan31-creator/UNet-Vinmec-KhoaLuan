@@ -4,9 +4,9 @@ The primary checkpoint and architecture are selected by the hash-verified model 
 """
 
 import json
+import logging
 import math
 import os
-import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -19,6 +19,8 @@ import torch
 
 from backend.services.inference_engine import InferenceEngine
 from backend.services.nnunet_runtime import DEFAULT_MANIFEST, load_research_nnunet, prepare_nnunet_input
+
+logger = logging.getLogger(__name__)
 
 
 class InferenceBusyError(RuntimeError):
@@ -158,9 +160,6 @@ class BaseModelAdapter(ABC):
         return "NOT_LOADED — no manifest-selected primary model is available"
 
 
-BoChuyenDoiMoHinhCoSo = BaseModelAdapter
-
-
 class AttentionUNetAdapter(BaseModelAdapter):
     """
     Compatibility adapter for the manifest-selected segmentation checkpoint.
@@ -254,8 +253,84 @@ class AttentionUNetAdapter(BaseModelAdapter):
         return result
 
 
+_REFERENCE_MODELS: dict[str, dict[str, str]] = {
+    "s4m": {
+        "name": "S4M Ultrasound Foundation Model",
+        "version": "1.0.0",
+        "architecture": "S4M: 4-points to Segment Anything (CAMMA)",
+        "reference": "S4M",
+    },
+    "ultrasam": {
+        "name": "UltraSAM Foundation Model",
+        "version": "3.0.0",
+        "architecture": "UltraSAM Segment Anything for Ultrasound",
+        "reference": "UltraSAM",
+    },
+    "ds2net": {
+        "name": "DS²Net Dual-Stream Lesion Network",
+        "version": "1.1.0",
+        "architecture": "DS²Net (Dual Spatial & Spectral Stream Architecture)",
+        "reference": "DS2Net",
+    },
+    "sovaseg": {
+        "name": "SovaSeg-Net Specialized Ovarian Engine",
+        "version": "1.0.5",
+        "architecture": "SovaSeg Boundary-Aware ResU-Net",
+        "reference": "SovaSeg",
+    },
+    "tinyusfm": {
+        "name": "TinyUSFM Compact Foundation Model",
+        "version": "1.0.0",
+        "architecture": "TinyUSFM ViT-Tiny (5.5M Params + FPN Head)",
+        "reference": "TinyUSFM",
+    },
+    "csasegnet": {
+        "name": "CSA-SegNet Attention Network",
+        "version": "1.0.0",
+        "architecture": "CSA-SegNet Dual Attention + SPPF Bottleneck",
+        "reference": "CSA-SegNet",
+    },
+    "medsam": {
+        "name": "MedSAM Medical Image Segmentation",
+        "version": "1.0.0",
+        "architecture": "MedSAM (Segment Anything in Medical Images)",
+        "reference": "MedSAM",
+    },
+    "mednext": {
+        "name": "MedNeXt 3D/2D Medical ConvNeXt",
+        "version": "1.0.0",
+        "architecture": "MedNeXt Kernel-Optimized ConvNeXt for Ultrasound",
+        "reference": "MedNeXt",
+    },
+}
+
+
 class _ReferenceModelAdapter(BaseModelAdapter):
     """Shared behavior of the eight metadata-only reference architectures."""
+
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+    _native_reference = "Reference"
+
+    def __init__(
+        self,
+        key: str | None = None,
+        fallback_engine: InferenceEngine | None = None,
+        name: str | None = None,
+        version: str | None = None,
+        architecture: str | None = None,
+        engine_du_phong: InferenceEngine | None = None,
+    ):
+        fb_engine = fallback_engine if fallback_engine is not None else engine_du_phong
+        spec = _REFERENCE_MODELS.get(key or "", {})
+        model_name = name or spec.get("name", key or "Reference Model")
+        model_version = version or spec.get("version", "1.0.0")
+        model_arch = architecture or spec.get("architecture", key or "Reference Architecture")
+        super().__init__(name=model_name, version=model_version, architecture=model_arch)
+        self.key = key
+        self.fallback_engine = fb_engine
+        if "reference" in spec:
+            self._native_reference = spec["reference"]
+        self.is_loaded = False
 
     def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
         self.is_loaded = False
@@ -290,176 +365,6 @@ class _ReferenceModelAdapter(BaseModelAdapter):
             f"{self.name}: The manifest-selected primary engine is unavailable; "
             f"native {self._native_reference} inference is not implemented."
         )
-
-
-class S4MAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for S4M / VINMEC multi-organ ultrasound segmentation framework.
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native S4M loading and inference are not implemented.
-    Uses the manifest-selected primary engine when called directly.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "S4M"
-
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
-        super().__init__(
-            name="S4M Ultrasound Foundation Model",
-            version="1.0.0",
-            architecture="S4M: 4-points to Segment Anything (CAMMA)",
-        )
-        self.fallback_engine = fallback_engine
-        # is_loaded reflects whether a NATIVE checkpoint is present, not fallback availability
-        self.is_loaded = False
-
-
-class UltraSAMAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for UltraSAM / UltraSAM3 zero-shot promptable segmentation.
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native UltraSAM loading and inference are not implemented.
-    Uses the manifest-selected primary engine when called directly.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "UltraSAM"
-
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
-        super().__init__(
-            name="UltraSAM Foundation Model", version="3.0.0", architecture="UltraSAM Segment Anything for Ultrasound"
-        )
-        self.fallback_engine = fallback_engine
-        self.is_loaded = False
-
-
-class DS2NetAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for DS²Net dual-stream ultrasound network.
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native DS²Net loading and inference are not implemented.
-    Reference: cv516Buaa/VINMEC_DS2Net (Apache-2.0). Dual-stream for OTU-2D + OTU-CEUS.
-    Uses the manifest-selected primary engine when called directly.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "DS2Net"
-
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
-        super().__init__(
-            name="DS²Net Dual-Stream Lesion Network",
-            version="1.1.0",
-            architecture="DS²Net (Dual Spatial & Spectral Stream Architecture)",
-        )
-        self.fallback_engine = fallback_engine
-        self.is_loaded = False
-
-
-class SovaSegAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for SovaSeg specialized ovarian follicle and cyst segmentation.
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native SovaSeg loading and inference are not implemented.
-    Uses the manifest-selected primary engine when called directly.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "SovaSeg"
-
-    def __init__(self, fallback_engine: InferenceEngine | None = None):
-        super().__init__(
-            name="SovaSeg-Net Specialized Ovarian Engine",
-            version="1.0.5",
-            architecture="SovaSeg Boundary-Aware ResU-Net",
-        )
-        self.fallback_engine = fallback_engine
-        self.is_loaded = False
-
-
-class TinyUSFMAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for TinyUSFM compact ultrasound foundation model (5.5M params).
-    Reference: MacDunno/TinyUSFM (Apache-2.0).
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native TinyUSFM loading uses the manifest-selected primary engine
-    when called directly, with native prototype available in scripts/prototype_tinyusfm_adapter.py.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "TinyUSFM"
-
-    def __init__(self, engine_du_phong: InferenceEngine | None = None):
-        super().__init__(
-            name="TinyUSFM Compact Foundation Model",
-            version="1.0.0",
-            architecture="TinyUSFM ViT-Tiny (5.5M Params + FPN Head)",
-        )
-        self.fallback_engine = engine_du_phong
-        self.is_loaded = False
-
-
-class CSASegNetAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for CSA-SegNet Channel and Spatial Attention Network.
-    Reference: phamthiloanhd/CSA-SegNet (Academic RUO).
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_csa_attention.py.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "CSA-SegNet"
-
-    def __init__(self, engine_du_phong: InferenceEngine | None = None):
-        super().__init__(
-            name="CSA-SegNet Attention Network",
-            version="1.0.0",
-            architecture="CSA-SegNet Dual Attention + SPPF Bottleneck",
-        )
-        self.fallback_engine = engine_du_phong
-        self.is_loaded = False
-
-
-class MedSAMAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for MedSAM Medical Interactive Foundation Model.
-    Reference: bowang-lab/MedSAM (Apache-2.0).
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_medsam_adapter.py.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "MedSAM"
-
-    def __init__(self, engine_du_phong: InferenceEngine | None = None):
-        super().__init__(
-            name="MedSAM Interactive Foundation Model",
-            version="1.0.0",
-            architecture="MedSAM ViT-B Promptable Segmentation",
-        )
-        self.fallback_engine = engine_du_phong
-        self.is_loaded = False
-
-
-class MedNeXtAdapter(_ReferenceModelAdapter):
-    """
-    Adapter for MedNeXt Medical ConvNeXt architecture.
-    Reference: MIC-DKFZ/MedNeXt (Apache-2.0).
-    Features 7x7 Depthwise Conv, Inverted Bottleneck, and Global Response Normalization (GRN).
-    STATUS: FALLBACK_TO_PRIMARY_MODEL — native prototype available in scripts/prototype_mednext_block.py.
-    """
-
-    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
-
-    _native_reference = "MedNeXt"
-
-    def __init__(self, engine_du_phong: InferenceEngine | None = None):
-        super().__init__(
-            name="MedNeXt Medical ConvNeXt",
-            version="1.0.0",
-            architecture="MedNeXt 7x7 Depthwise Inverted Bottleneck",
-        )
-        self.fallback_engine = engine_du_phong
-        self.is_loaded = False
 
 
 class NNUNetAdapter(BaseModelAdapter):
@@ -638,6 +543,93 @@ class NNUNetAdapter(BaseModelAdapter):
         }
 
 
+class FollicleUNetAdapter(BaseModelAdapter):
+    """
+    Dedicated U-Net++ ResNet34 scSE model adapter for Ovarian Follicle Segmentation & Counting (PCOS).
+    Uses the hash-verified follicle candidate checkpoint.
+    """
+
+    native_loader_available = True
+    research_only = False
+    CHE_DO_BO_CHUYEN_DOI = "FALLBACK_TO_PRIMARY_MODEL"
+
+    def __init__(
+        self,
+        weights_path: str | None = None,
+        device: str | None = None,
+        threshold: float = 0.4,
+        # Flip TTA: cross-ovary CV F1 0.645->0.670 (10/12 recipe-ovary pairs better), runtime val F1 0.926->0.935;
+        # evaluation/follicle_optimization/experiments/cv_ovary_summary.json.
+        horizontal_flip_tta: bool = True,
+    ):
+        super().__init__(
+            name="Follicle Specialist U-Net++ (PCOS)",
+            version="1.0.0",
+            architecture="U-Net++ ResNet34 scSE (Follicle Specialist)",
+        )
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2]
+        default_weights = (
+            root
+            / "checkpoints/follicle_segmentation_corrected_20261118/follicle_semantic_segmentation_unetplusplus_resnet34_best.pth"
+        )
+        self.weights_path = str(weights_path) if weights_path else str(default_weights)
+        self.expected_checkpoint_sha256 = "2bd3cf168085b0dcadf660f07ee79c5c825e3e78a9b8493a6474db8f66a5e7ae"
+        self.device = device if device else ("cuda" if torch.cuda.is_available() else "cpu")
+        self.threshold = threshold
+        self.horizontal_flip_tta = horizontal_flip_tta
+        self.input_normalization = {"mean": 0.449, "std": 0.226}
+
+        self.engine: InferenceEngine | None = None
+        self.is_loaded = False
+        self.checkpoint = self.weights_path
+        self.checksum = self.expected_checkpoint_sha256
+
+    def tai_trong_so(self, weights_path: str | None = None, device: str = "cpu") -> bool:
+        if weights_path:
+            self.weights_path = weights_path
+        self.device = device
+        self.engine = InferenceEngine(
+            duong_dan_trong_so_mo_hinh=self.weights_path,
+            device=self.device,
+            architecture="unetplusplus_resnet34_scse",
+            threshold=self.threshold,
+            input_normalization=self.input_normalization,
+            horizontal_flip_tta=self.horizontal_flip_tta,
+            expected_checkpoint_sha256=self.expected_checkpoint_sha256,
+            model_version="follicle_unet_v1_candidate",
+        )
+        self.is_loaded = self.engine.la_mo_hinh_san_sang
+        if self.is_loaded:
+            self.CHE_DO_BO_CHUYEN_DOI = "NATIVE"
+        return self.is_loaded
+
+    def predict(
+        self,
+        tensor_512: torch.Tensor,
+        padded_gray: np.ndarray,
+        pixel_spacing_mm: float = 0.1,
+        scale: float = 1.0,
+        generate_overlay: bool = False,
+        use_gradient_watershed: bool = True,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        if not self.is_loaded or self.engine is None:
+            raise ValueError(
+                f"{self.name} has no native loaded implementation; load weights with tai_trong_so() first."
+            )
+        return self.engine.run_inference(
+            tensor_512,
+            padded_gray,
+            pixel_spacing_mm=pixel_spacing_mm,
+            scale=scale,
+            generate_overlay=generate_overlay,
+            use_gradient_watershed=use_gradient_watershed,
+            **kwargs,
+        )
+
+
 class BoChuyenDoiMoHinhUngVien(BaseModelAdapter):
     """
     Metadata-only entry for candidate or external checkpoints; no inference loader is implemented.
@@ -685,7 +677,6 @@ class SoDangKyMoHinh:
         self._admission = _inference_admission_from_environment()
         self.adapters: dict[str, BaseModelAdapter] = {}
         self.khoa_mo_hinh_chinh = "attention_unet"
-        self.ensemble_enabled = False
 
         # Register all supported model architectures
         self.lua_chon_mo_hinh = lua_chon_mo_hinh or {}
@@ -702,15 +693,16 @@ class SoDangKyMoHinh:
         primary_engine = primary_adapter.engine
 
         self.register_adapter("attention_unet", primary_adapter)
-        self.register_adapter("s4m", S4MAdapter(fallback_engine=primary_engine))
-        self.register_adapter("ultrasam", UltraSAMAdapter(fallback_engine=primary_engine))
-        self.register_adapter("ds2net", DS2NetAdapter(fallback_engine=primary_engine))
-        self.register_adapter("sovaseg", SovaSegAdapter(fallback_engine=primary_engine))
-        self.register_adapter("tinyusfm", TinyUSFMAdapter(engine_du_phong=primary_engine))
-        self.register_adapter("csasegnet", CSASegNetAdapter(engine_du_phong=primary_engine))
-        self.register_adapter("medsam", MedSAMAdapter(engine_du_phong=primary_engine))
-        self.register_adapter("mednext", MedNeXtAdapter(engine_du_phong=primary_engine))
+        for key in _REFERENCE_MODELS:
+            self.register_adapter(key, _ReferenceModelAdapter(key, fallback_engine=primary_engine))
         self.register_adapter("nnunet", NNUNetAdapter(fallback_engine=primary_engine))
+        try:
+            self.register_adapter(
+                "follicle_unet",
+                FollicleUNetAdapter(device=primary_adapter.device),
+            )
+        except Exception as exc:
+            logger.warning("Không thể đăng ký adapter follicle_unet: %s", exc)
 
         # File presence and a claimed hash do not mean native weights were loaded.
         # Only each adapter's loader may establish its readiness and provenance.
@@ -735,40 +727,6 @@ class SoDangKyMoHinh:
                                 )
             except Exception:
                 pass
-
-    def luu_danh_sach_ung_vien_da_luu_ben_vung(self) -> None:
-        filepath = _get_candidate_models_file()
-        candidates = []
-        for k, v in self.adapters.items():
-            if isinstance(v, BoChuyenDoiMoHinhUngVien):
-                candidates.append(
-                    {
-                        "key": k,
-                        "name": v.name,
-                        "version": v.version,
-                        "architecture": v.architecture,
-                        "checkpoint": getattr(v, "checkpoint", None),
-                    }
-                )
-        directory = os.path.dirname(filepath)
-        os.makedirs(directory, exist_ok=True)
-        temporary_path = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=directory, prefix=".candidate-models-", suffix=".tmp", delete=False
-            ) as stream:
-                temporary_path = stream.name
-                json.dump(candidates, stream, ensure_ascii=False, indent=2)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary_path, filepath)
-        except Exception:
-            if temporary_path:
-                try:
-                    os.remove(temporary_path)
-                except OSError:
-                    pass
-            raise
 
     def register_adapter(self, key: str, adapter: BaseModelAdapter, allow_overwrite: bool = False):
         if not allow_overwrite and key in self.adapters:
@@ -845,7 +803,7 @@ class SoDangKyMoHinh:
         return {
             "active_primary_model": architecture,
             "fallback_model": architecture,
-            "ensemble_enabled": self.ensemble_enabled,
+            "ensemble_enabled": False,
             "execution_device": device_name,
             "registered_models": models_info,
             "test_set_dsc": None,

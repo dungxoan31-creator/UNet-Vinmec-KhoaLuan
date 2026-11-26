@@ -6,17 +6,27 @@ into research JSON/CSV bundles without PHI or user credentials.
 
 import argparse
 import csv
+import hashlib
+import hmac
 import json
 import os
 import sqlite3
 import sys
+from pathlib import Path
 from typing import Any
 
 GOC_DU_AN = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if GOC_DU_AN not in sys.path:
     sys.path.insert(0, GOC_DU_AN)
 
+from backend.core.patient_identity import bi_mat_pid_benh_nhan
 from backend.services.inference_engine import InferenceEngine
+
+
+def _pseudonym(key: bytes, namespace: str, value: str | None) -> str | None:
+    if value is None:
+        return None
+    return hmac.new(key, f"hitl-export:{namespace}:v1:{value}".encode(), hashlib.sha256).hexdigest()
 
 
 def export_hitl_sessions(
@@ -33,6 +43,7 @@ def export_hitl_sessions(
     abs_db = os.path.abspath(duong_dan_db)
     if not os.path.isfile(abs_db):
         raise FileNotFoundError(f"Database not found at {abs_db}")
+    key = bi_mat_pid_benh_nhan(create_if_missing=False)
 
     # Build registry lookup if provided or fallback to repo default
     reg_lookup = {}
@@ -49,18 +60,60 @@ def export_hitl_sessions(
                 reg_lookup[str(code).strip()] = r
 
     # Read-only SQLite URI connection (mode=ro)
-    uri = f"file:{abs_db}?mode=ro"
+    uri = Path(abs_db).as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
     try:
-        # 1. Fetch sessions
-        query = "SELECT id, study_id, participant_code, participant_role, data_origin, status, review_batch_id, created_at, completed_at FROM hitl_sessions"
+        # 1. Fetch sessions from the current physical schema, with a compatibility
+        # mapping for pre-normalization databases.
+        canonical = cursor.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='phien_tuong_tac'"
+        ).fetchone() is not None
+        if canonical:
+            s_table, s_pk, s_case_fk = "phien_tuong_tac", "phien_tuong_tac_id", "ca_kham_id"
+            v_table, v_pk, v_patient_fk = "ca_kham", "ca_kham_id", "benh_nhan_id"
+            b_table, b_pk, b_case_fk, b_response = "dot_danh_gia", "dot_danh_gia_id", "ca_kham_id", "du_lieu_phan_hoi_json"
+            s_actor, s_role, s_origin = "nguoi_thao_tac_id", "vai_tro_nguoi_tham_gia", "nguon_goc_du_lieu"
+            s_status, s_batch, s_created, s_completed = "trang_thai", "dot_danh_gia_id", "tao_luc", "hoan_thanh_luc"
+            e_table, e_pk, e_session = "su_kien_tuong_tac", "su_kien_tuong_tac_id", "phien_tuong_tac_id"
+            e_task, e_image, e_prediction = "nhiem_vu_id", "hinh_anh_id", "ket_qua_ai_id"
+            e_seq, e_type, e_client_utc = "so_thu_tu", "loai_su_kien", "thoi_gian_client_utc"
+            e_elapsed, e_session_elapsed = "thoi_gian_troi_qua_ms", "thoi_gian_phien_ms"
+            p_table, p_pk, p_image, p_mask = "ket_qua_ai", "ket_qua_ai_id", "hinh_anh_id", "mat_na_rle_goc"
+            r_table, r_pk, r_image, r_action, r_mask, r_prediction = "danh_gia", "danh_gia_id", "hinh_anh_id", "hanh_dong_bac_si", "mat_na_rle_xac_nhan", "ket_qua_ai_id"
+            i_table, i_pk, i_case = "hinh_anh", "hinh_anh_id", "ca_kham_id"
+        else:
+            session_columns = {row[1] for row in cursor.execute("PRAGMA table_info(hitl_sessions)")}
+            named_keys = "hitl_session_id" in session_columns
+            s_table, s_pk, s_case_fk = "hitl_sessions", ("hitl_session_id" if named_keys else "id"), "visit_id"
+            v_table, v_pk, v_patient_fk = "visits", ("visit_id" if named_keys else "id"), "patient_id"
+            b_table, b_pk, b_case_fk, b_response = "review_batches", ("review_batch_id" if named_keys else "id"), "visit_id", "response_json"
+            s_actor, s_role, s_origin = "actor_id", "participant_role", "data_origin"
+            s_status, s_batch, s_created, s_completed = "status", "review_batch_id", "created_at", "completed_at"
+            e_table, e_pk, e_session = "hitl_events", ("hitl_event_id" if named_keys else "id"), ("hitl_session_id" if named_keys else "session_id")
+            e_task, e_image, e_prediction = "task_id", "image_id", "prediction_id"
+            e_seq, e_type, e_client_utc = "seq", "event_type", "client_utc"
+            e_elapsed, e_session_elapsed = "elapsed_ms", "session_elapsed_ms"
+            p_table, p_pk, p_image, p_mask = "predictions", ("prediction_id" if named_keys else "id"), "image_id", "raw_mask_rle"
+            r_table, r_pk, r_image, r_action, r_mask, r_prediction = "reviews", ("review_id" if named_keys else "id"), "image_id", "doctor_action", "verified_mask_rle", "prediction_id"
+            i_table, i_pk, i_case = "images", ("image_id" if named_keys else "id"), "visit_id"
+
+        query = f"""
+            SELECT s.{s_pk} AS id, s.{s_case_fk} AS visit_id, v.{v_patient_fk} AS patient_id,
+                   s.{s_actor} AS actor_id, s.{s_role} AS participant_role, s.{s_origin} AS data_origin,
+                   s.{s_status} AS status, s.{s_batch} AS review_batch_id,
+                   s.{s_created} AS created_at, s.{s_completed} AS completed_at,
+                   b.{b_response} AS response_json
+            FROM {s_table} s
+            JOIN {v_table} v ON v.{v_pk} = s.{s_case_fk}
+            LEFT JOIN {b_table} b ON b.{b_pk} = s.{s_batch} AND b.{b_case_fk} = v.{v_pk}
+        """
         params = []
         if session_ids:
             placeholders = ",".join("?" for _ in session_ids)
-            query += f" WHERE id IN ({placeholders})"
+            query += f" WHERE s.{s_pk} IN ({placeholders})"
             params = session_ids
 
         cursor.execute(query, params)
@@ -70,12 +123,12 @@ def export_hitl_sessions(
         all_events_for_jsonl = []
         sessions_csv_rows = []
 
-        engine = InferenceEngine(architecture="standard_unet")
-
         for s in session_rows:
             sess_id = s["id"]
-            study_id = s["study_id"]
-            p_code = s["participant_code"]
+            visit_id = s["visit_id"]
+            p_code = s["actor_id"]
+            participant = _pseudonym(key, "participant", p_code)
+            patient_group = _pseudonym(key, "patient", s["patient_id"])
             p_role = s["participant_role"]
             origin = s["data_origin"]
             status = s["status"]
@@ -98,10 +151,21 @@ def export_hitl_sessions(
                 sess_class = "verified_technical"
                 disposition = "included_technical"
 
+            try:
+                response = json.loads(s["response_json"]) if s["response_json"] else {}
+            except (TypeError, ValueError):
+                response = {}
+            reviews = response.get("reviews") if isinstance(response, dict) else None
+            review_ids = {
+                item["image_id"]: item["review_id"] for item in reviews
+                if isinstance(item, dict) and isinstance(item.get("image_id"), str)
+                and isinstance(item.get("review_id"), str)
+            } if isinstance(reviews, list) else {}
             sessions_csv_rows.append({
                 "session_id": sess_id,
-                "study_id": study_id,
-                "participant_code": p_code,
+                "study_id": visit_id,
+                "patient_group_id": patient_group,
+                "participant_code": participant,
                 "participant_role": p_role,
                 "session_classification": sess_class,
                 "provenance_disposition": disposition,
@@ -114,29 +178,20 @@ def export_hitl_sessions(
 
             # Fetch events for this session
             cursor.execute(
-                "SELECT event_id, task_id, image_id, prediction_id, seq, event_type, client_utc, elapsed_ms, session_elapsed_ms, payload "
-                "FROM hitl_events WHERE session_id = ? ORDER BY task_id, seq ASC",
+                f"SELECT {e_pk} AS event_id, {e_task} AS task_id, {e_image} AS image_id, "
+                f"{e_prediction} AS prediction_id, {e_seq} AS seq, {e_type} AS event_type, "
+                f"{e_client_utc} AS client_utc, {e_elapsed} AS elapsed_ms, "
+                f"{e_session_elapsed} AS session_elapsed_ms FROM {e_table} "
+                f"WHERE {e_session} = ? ORDER BY {e_task}, {e_seq} ASC",
                 (sess_id,),
             )
             event_rows = cursor.fetchall()
 
-            # Group events by task_id
+            # An existing task can contain events from multiple images.
             tasks_map = {}
             for ev in event_rows:
                 task_id = ev["task_id"]
-                if task_id not in tasks_map:
-                    tasks_map[task_id] = {
-                        "task_id": task_id,
-                        "image_id": ev["image_id"],
-                        "prediction_id": ev["prediction_id"],
-                        "events": [],
-                    }
-                payload_val = None
-                if ev["payload"]:
-                    try:
-                        payload_val = json.loads(ev["payload"]) if isinstance(ev["payload"], str) else ev["payload"]
-                    except Exception:
-                        payload_val = ev["payload"]
+                task_events = tasks_map.setdefault((task_id, ev["image_id"]), [])
 
                 event_dict = {
                     "event_id": ev["event_id"],
@@ -149,16 +204,17 @@ def export_hitl_sessions(
                     "client_utc": ev["client_utc"],
                     "elapsed_ms": ev["elapsed_ms"],
                     "session_elapsed_ms": ev["session_elapsed_ms"],
-                    "payload": payload_val,
+                    # Free-form client payloads are not part of the research export.
+                    "payload": None,
                 }
-                tasks_map[task_id]["events"].append(event_dict)
+                task_events.append(event_dict)
                 all_events_for_jsonl.append(event_dict)
 
             # Reconstruct tasks with pre/post masks
             tasks_list = []
-            for t_id, t_data in tasks_map.items():
-                img_id = t_data["image_id"]
-                pred_id = t_data["prediction_id"]
+            for (t_id, img_id), task_events in tasks_map.items():
+                prediction_ids = {event["prediction_id"] for event in task_events if event["prediction_id"]}
+                pred_id = next(iter(prediction_ids)) if len(prediction_ids) == 1 else None
 
                 pre_mask_np = None
                 post_mask_np = None
@@ -166,27 +222,33 @@ def export_hitl_sessions(
 
                 # Fetch AI prediction
                 if pred_id:
-                    cursor.execute("SELECT raw_mask_rle FROM predictions WHERE id = ?", (pred_id,))
+                    cursor.execute(
+                        f"SELECT {p_mask} AS raw_mask_rle FROM {p_table} WHERE {p_pk} = ? AND {p_image} = ?",
+                        (pred_id, img_id),
+                    )
                     p_row = cursor.fetchone()
                     if p_row and p_row["raw_mask_rle"]:
                         try:
                             rle_dict = json.loads(p_row["raw_mask_rle"]) if isinstance(p_row["raw_mask_rle"], str) else p_row["raw_mask_rle"]
-                            pre_mask_np = engine.rle_to_mask(rle_dict)
+                            pre_mask_np = InferenceEngine.rle_to_mask(rle_dict)
                         except Exception:
                             pass
 
                 # Fetch Doctor Review
                 cursor.execute(
-                    "SELECT doctor_action, verified_mask_rle FROM reviews WHERE image_id = ? ORDER BY created_at DESC LIMIT 1",
-                    (img_id,),
+                    f"SELECT r.{r_action} AS doctor_action, r.{r_mask} AS verified_mask_rle, "
+                    f"r.{r_prediction} AS prediction_id FROM {r_table} r "
+                    f"JOIN {i_table} i ON i.{i_pk} = r.{r_image} "
+                    f"WHERE r.{r_pk} = ? AND r.{r_image} = ? AND i.{i_case} = ?",
+                    (review_ids.get(img_id), img_id, visit_id),
                 )
                 r_row = cursor.fetchone()
-                if r_row:
+                if r_row and r_row["prediction_id"] == pred_id and len(prediction_ids) <= 1:
                     doctor_action = r_row["doctor_action"]
                     if r_row["verified_mask_rle"]:
                         try:
                             rle_dict = json.loads(r_row["verified_mask_rle"]) if isinstance(r_row["verified_mask_rle"], str) else r_row["verified_mask_rle"]
-                            post_mask_np = engine.rle_to_mask(rle_dict)
+                            post_mask_np = InferenceEngine.rle_to_mask(rle_dict)
                         except Exception:
                             pass
 
@@ -197,13 +259,14 @@ def export_hitl_sessions(
                     "doctor_action": doctor_action,
                     "pre_mask": pre_mask_np.tolist() if pre_mask_np is not None else None,
                     "post_mask": post_mask_np.tolist() if post_mask_np is not None else None,
-                    "events": t_data["events"],
+                    "events": task_events,
                 })
 
             sessions_data.append({
                 "id": sess_id,
-                "study_id": study_id,
-                "participant_code": p_code,
+                "study_id": visit_id,
+                "patient_group_id": patient_group,
+                "participant_code": participant,
                 "participant_role": p_role,
                 "session_classification": sess_class,
                 "provenance_disposition": disposition,

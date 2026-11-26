@@ -186,7 +186,6 @@ def test_router_predict_with_generate_overlay_false(tmp_path, monkeypatch, activ
     fac = FacilityModel(id="fac-r9", facility_code="FAC-R9", name="Hospital R9", is_active=True)
     doc = UserModel(
         id="test-doctor-r9",
-        username="doctor_r9",
         full_name="Test Doctor R9",
         role="DOCTOR",
         facility_id="fac-r9",

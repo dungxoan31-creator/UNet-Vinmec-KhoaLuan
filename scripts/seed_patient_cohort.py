@@ -509,11 +509,11 @@ def seed_database(db_path: Path) -> None:
         now_iso = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
         # 1. Ensure facility exists
-        cur.execute("SELECT id FROM facilities WHERE id = ?", (FACILITY_ID,))
+        cur.execute("SELECT facility_id FROM facilities WHERE facility_id = ?", (FACILITY_ID,))
         if not cur.fetchone():
             cur.execute(
                 """
-                INSERT INTO facilities (id, facility_code, name, is_active, config, created_at)
+                INSERT INTO facilities (facility_id, facility_code, name, is_active, config, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -529,19 +529,17 @@ def seed_database(db_path: Path) -> None:
 
         # 2. Ensure DOCTORS exist in users and user_role_grants
         for doc in DOCTORS:
-            cur.execute("SELECT id FROM users WHERE id = ?", (doc["id"],))
+            cur.execute("SELECT user_id FROM users WHERE user_id = ?", (doc["id"],))
             if not cur.fetchone():
                 cur.execute(
                     """
-                    INSERT INTO users (id, username, email, full_name, role, department, facility_id, is_active, email_verified, must_change_password)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)
+                    INSERT INTO users (user_id, email, full_name, department, facility_id, is_active, email_verified)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
                     """,
                     (
                         doc["id"],
-                        doc["username"],
                         doc["email"],
                         doc["full_name"],
-                        doc["role"],
                         doc["department"],
                         doc["facility_id"],
                         1 if doc["is_active"] else 0,
@@ -552,21 +550,21 @@ def seed_database(db_path: Path) -> None:
                 cur.execute(
                     """
                     UPDATE users
-                    SET full_name = ?, role = ?, department = ?, facility_id = ?, is_active = 1, email_verified = 1
-                    WHERE id = ?
+                    SET full_name = ?, department = ?, facility_id = ?, is_active = 1, email_verified = 1
+                    WHERE user_id = ?
                     """,
-                    (doc["full_name"], doc["role"], doc["department"], doc["facility_id"], doc["id"]),
+                    (doc["full_name"], doc["department"], doc["facility_id"], doc["id"]),
                 )
 
             # Ensure role grant
             cur.execute(
-                "SELECT id FROM user_role_grants WHERE user_id = ? AND role = ?",
+                "SELECT user_role_grant_id FROM user_role_grants WHERE user_id = ? AND role = ?",
                 (doc["id"], "DOCTOR"),
             )
             if not cur.fetchone():
                 cur.execute(
                     """
-                    INSERT INTO user_role_grants (id, user_id, role, created_at)
+                    INSERT INTO user_role_grants (user_role_grant_id, user_id, role, created_at)
                     VALUES (?, ?, ?, ?)
                     """,
                     (str(uuid.uuid4()), doc["id"], "DOCTOR", now_iso),
@@ -581,11 +579,11 @@ def seed_database(db_path: Path) -> None:
             # If fixed_id provided, check if it exists to update
             patient_id = p.get("fixed_id")
             if patient_id:
-                cur.execute("SELECT id FROM patient_directory WHERE id = ?", (patient_id,))
+                cur.execute("SELECT patient_id FROM patients WHERE patient_id = ?", (patient_id,))
                 existing = cur.fetchone()
             else:
                 cur.execute(
-                    "SELECT id FROM patient_directory WHERE patient_code = ? AND facility_id = ?",
+                    "SELECT patient_id FROM patients WHERE patient_code = ? AND facility_id = ?",
                     (p["patient_code"], FACILITY_ID),
                 )
                 existing = cur.fetchone()
@@ -594,17 +592,16 @@ def seed_database(db_path: Path) -> None:
             if existing:
                 cur.execute(
                     """
-                    UPDATE patient_directory
-                    SET facility_id = ?, patient_code = ?, display_name = ?, birth_year = ?, birth_date = ?,
-                        nationality = 'Việt Nam', phone = ?, gender = 'female',
-                        national_id_hmac = ?, received_by_id = ?, is_active = 1, updated_at = ?
-                    WHERE id = ?
+                    UPDATE patients
+                    SET facility_id = ?, patient_code = ?, display_name = ?, birth_date = ?,
+                        phone = ?, gender = 'female',
+                        national_id_hmac = ?, received_by_user_id = ?, is_active = 1, updated_at = ?
+                    WHERE patient_id = ?
                     """,
                     (
                         FACILITY_ID,
                         p["patient_code"],
                         p["display_name"],
-                        p["birth_year"],
                         p["birth_date"],
                         p["phone"],
                         cccd_hmac,
@@ -617,18 +614,17 @@ def seed_database(db_path: Path) -> None:
             else:
                 cur.execute(
                     """
-                    INSERT INTO patient_directory (
-                        id, facility_id, patient_code, display_name, birth_year, birth_date,
-                        nationality, phone, gender, national_id_hmac, received_by_id,
+                    INSERT INTO patients (
+                        patient_id, facility_id, patient_code, display_name, birth_date,
+                        phone, gender, national_id_hmac, received_by_user_id,
                         version, is_active, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'Việt Nam', ?, 'female', ?, ?, 1, 1, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'female', ?, ?, 1, 1, ?, ?)
                     """,
                     (
                         patient_id,
                         FACILITY_ID,
                         p["patient_code"],
                         p["display_name"],
-                        p["birth_year"],
                         p["birth_date"],
                         p["phone"],
                         cccd_hmac,
@@ -644,8 +640,8 @@ def seed_database(db_path: Path) -> None:
             study_status = p.get("study_status")
 
             if visit_no and study_status:
-                # Check if study already exists for this visit_no
-                cur.execute("SELECT id FROM studies WHERE visit_no = ?", (visit_no,))
+                # Check if visit already exists for this visit_no
+                cur.execute("SELECT visit_id FROM visits WHERE visit_no = ?", (visit_no,))
                 study_row = cur.fetchone()
 
                 if not study_row:
@@ -654,12 +650,12 @@ def seed_database(db_path: Path) -> None:
                     rev_rev = 1 if study_status == "REVIEWED" else 0
                     cur.execute(
                         """
-                        INSERT INTO studies (
-                            id, patient_directory_id, visit_no, is_demo, study_date,
+                        INSERT INTO visits (
+                            visit_id, patient_id, visit_no, is_demo, visit_date,
                             report_status, ovary_side, contralateral_status, clinical_indication,
-                            review_revision, facility_id, assignee_id,
-                            device_vendor, probe_type, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, 'BOTH', 'NORMAL', ?, ?, ?, ?, 'GE Voluson E10', 'RIC5-9-D', ?)
+                            review_revision, facility_id, assignee_user_id,
+                            probe_type, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, 'BOTH', 'NORMAL', ?, ?, ?, ?, 'RIC5-9-D', ?)
                         """,
                         (
                             study_id,
@@ -680,10 +676,10 @@ def seed_database(db_path: Path) -> None:
                     # Update study linkage and details
                     cur.execute(
                         """
-                        UPDATE studies
-                        SET patient_directory_id = ?, assignee_id = ?, facility_id = ?,
-                            clinical_indication = ?, report_status = ?, study_date = ?, created_at = ?
-                        WHERE id = ?
+                        UPDATE visits
+                        SET patient_id = ?, assignee_user_id = ?, facility_id = ?,
+                            clinical_indication = ?, report_status = ?, visit_date = ?, created_at = ?
+                        WHERE visit_id = ?
                         """,
                         (
                             patient_id,

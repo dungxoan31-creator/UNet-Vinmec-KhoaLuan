@@ -11,7 +11,7 @@ from backend.db.database import (
     Base,
     FacilityModel,
     ImageModel,
-    PatientDirectoryModel,
+    PatientModel,
     PredictionModel,
     ReviewModel,
     StudyModel,
@@ -25,12 +25,14 @@ def test_manual_queries_preserve_scope_latest_record_and_unknown_measurements():
         with Session(engine) as db:
             db.add_all([FacilityModel(id=f, facility_code=f, name=f) for f in ("SQL-A", "SQL-B")])
             db.flush()
-            db.add(PatientDirectoryModel(id="directory", facility_id="SQL-A", display_name="Synthetic"))
+            db.add(PatientModel(
+                    id="directory", facility_id="SQL-A", display_name="Synthetic", patient_code="PC-SQL-0001"
+                ))
             db.flush()
             db.add_all(
                 [
                     StudyModel(
-                        id="study", facility_id="SQL-A", patient_directory_id="directory", study_date="2026-11-17"
+                        id="study", facility_id="SQL-A", patient_id="directory", study_date="2026-11-17"
                     ),
                     StudyModel(id="empty", facility_id="SQL-A", study_date="2026-11-17"),
                     StudyModel(id="foreign", facility_id="SQL-B", study_date="2026-11-17"),
@@ -65,27 +67,38 @@ def test_manual_queries_preserve_scope_latest_record_and_unknown_measurements():
             )
             db.commit()
 
-        sql = (Path(__file__).resolve().parents[1] / "database_queries.sql").read_text(encoding="utf-8")
+        sql = (Path(__file__).resolve().parents[1] / "backend" / "db" / "database_queries.sql").read_text(encoding="utf-8")
         results, statement = [], ""
         with engine.connect() as connection:
+            patient_code = connection.exec_driver_sql(
+                "SELECT ma_benh_nhan FROM benh_nhan WHERE benh_nhan_id = 'directory'"
+            ).scalar_one()
+            binds = {"facility_id": "SQL-A", "patient_code": patient_code, "directory_id": "directory",
+                     "visit_no": "000001"}
             for line in sql.splitlines(keepends=True):
                 statement += line
                 if sqlite3.complete_statement(statement):
-                    results.append(connection.exec_driver_sql(statement, {"facility_id": "SQL-A"}).mappings().all())
+                    results.append(connection.exec_driver_sql(statement, binds).mappings().all())
                     statement = ""
-        assert len(results) == 13
-        assert {row["visit_no"] for row in results[1]} == {"000001", "000002"}
-        assert {row["laterality"] for row in results[2]} == {"L", "R"}
-        left = next(row for row in results[3] if row["image_id"] == "left")
-        assert left["latest_prediction_id"] == "latest-prediction"
-        assert left["reviewed_prediction_id"] == "reviewed-prediction"
-        measurement = next(row for row in results[4] if row["image_id"] == "left")
-        assert measurement["max_diameter_mm"] is None
+        assert len(results) == 18
+        assert {row["ma_ca_kham"] for row in results[1]} == {"000001", "000002"}
+        assert {row["ben_ton_thuong"] for row in results[2]} == {"L", "R"}
+        left = next(row for row in results[3] if row["hinh_anh_id"] == "left")
+        assert left["ket_qua_ai_moi_nhat_id"] == "latest-prediction"
+        assert left["ket_qua_ai_id"] == "reviewed-prediction"
+        measurement = next(row for row in results[4] if row["hinh_anh_id"] == "left")
+        assert measurement["duong_kinh_lon_nhat_mm"] is None
         assert measurement["orads"] == "O-RADS 0"
-        assert measurement["review_calibration_source"] == "NONE"
-        assert [row["id"] for row in results[5]] == ["empty"]
-        assert [row["image_id"] for row in results[6]] == ["right"]
+        assert measurement["nguon_calibration_danh_gia"] == "NONE"
+        assert [row["ca_kham_id"] for row in results[5]] == ["empty"]
+        assert [row["hinh_anh_id"] for row in results[6]] == ["right"]
         assert results[11] == []  # foreign_key_check
         assert results[12] == []  # duplicate business identifiers
+        assert [row["benh_nhan_id"] for row in results[13]] == ["directory"]  # patient list, once each
+        assert [row["benh_nhan_id"] for row in results[14]] == ["directory"]  # lookup by patient code
+        assert {row["ma_ca_kham"] for row in results[15]} == {"000001"}  # exam history of the directory patient
+        assert results[16] == []  # no sign-off recorded yet
+        left_agg = next(row for row in results[17] if row["hinh_anh_id"] == "left")
+        assert (left_agg["so_ket_qua_ai"], left_agg["so_danh_gia"]) == (2, 1)
     finally:
         engine.dispose()

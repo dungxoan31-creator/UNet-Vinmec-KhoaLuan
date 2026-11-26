@@ -1,0 +1,118 @@
+{
+  "collection_key": "vinmec",
+  "collection_name": "VINMEC",
+  "full_name": "VINMEC-KLTN Ovarian Ultrasound Collection",
+  "provided_by": "Vinmec",
+  "description": "All image data used by the UNet-Vinmec thesis project, provided through Vinmec clinical cohort.",
+  "sources": [
+    {
+      "key": "vinmec_2d",
+      "path": "dataset/2d",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "segmentation masks + 8-class image-level labels",
+      "image_count": 1470,
+      "mask_count": 2940,
+      "sample_manifest": "dataset/external_manifest_vinmec.json",
+      "labels": [
+        "dataset/metadata/vinmec_2d_classifier_labels.json",
+        "dataset/metadata/vinmec_2d_train_cls.txt",
+        "dataset/metadata/vinmec_2d_val_cls.txt"
+      ],
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_3d",
+      "path": "dataset/3d",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "segmentation masks",
+      "image_count": 170,
+      "mask_count": 170,
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_metadata",
+      "path": "dataset/metadata",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "labels, expert ground truth, active-learning queue",
+      "files": [
+        "active_learning_queue.jsonl",
+        "kltn_ground_truth_307.csv",
+        "vinmec_2d_classifier_labels.json",
+        "vinmec_2d_train_cls.txt",
+        "vinmec_2d_val_cls.txt"
+      ],
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_detection",
+      "path": "dataset/PCOS DETECTION.v1i.multiclass",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "PCOS multiclass image labels",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "split_counts": {
+        "train": 780,
+        "valid": 220,
+        "test": 126
+      },
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_classification",
+      "path": "dataset/PCOS image classification.v1i.folder",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "PCOS vs normal image classification",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "split_counts": {
+        "train": 958,
+        "valid": 138,
+        "test": 267
+      },
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_segmentation_coco",
+      "path": "dataset/pcos-over-segmentasyon.v4i.coco-segmentation",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "ovary/follicle instance segmentation (COCO)",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "split_counts": {
+        "train": 3243,
+        "valid": 328,
+        "test": 160
+      },
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_segmentation_multiclass",
+      "path": "dataset/pcos-over-segmentasyon.v4i.multiclass",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "multiclass labels (same images as COCO export)",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "split_counts": {
+        "train": 3243,
+        "valid": 328,
+        "test": 160
+      },
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_follicles_processed",
+      "path": "dataset/processed_pcos_follicles",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "follicle segmentation (processed masks + splits)",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "image_count": 464,
+      "split_manifest": "dataset/processed_pcos_follicles/splits/manifest.json",
+      "provided_by": "Vinmec"
+    },
+    {
+      "key": "vinmec_pcos_updated_train",
+      "path": "dataset/updated train dataset",
+      "data_origin": "Vinmec clinical cohort",
+      "task": "PCOS image classification (labels in class_label.xlsx)",
+      "source": "Vinmec Ovarian Ultrasound Dataset",
+      "image_count": 3200,
+      "provided_by": "Vinmec"
+    }
+  ]
+}

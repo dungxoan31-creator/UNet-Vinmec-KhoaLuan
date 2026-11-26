@@ -15,6 +15,7 @@ exclude = [
     "audit_fix_logs",
     "evaluation/milestone_3_*",
     "dataset",
+    "checkpoints",
 ]
 
 [tool.ruff.lint]
@@ -75,3 +76,32 @@ exclude = [
     "evaluation",
     "dataset",
 ]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+include = [
+    "backend",
+    "ai_training",
+    "evaluation"
+]
+exclude = [
+    "**/__pycache__",
+    ".venv",
+    "evaluation/archive"
+]
+reportMissingImports = "warning"
+reportGeneralTypeIssues = "none"
+reportArgumentType = "none"
+reportCallIssue = "none"
+reportOptionalSubscript = "none"
+reportOptionalMemberAccess = "none"
+reportPrivateImportUsage = "none"
+reportReturnType = "none"
+reportAttributeAccessIssue = "none"
+reportPossiblyUnboundVariable = "none"
+reportOptionalOperand = "none"
+reportIncompatibleVariableOverride = "none"
+reportOperatorIssue = "none"
+reportAssignmentType = "none"
+pythonVersion = "3.12"

@@ -5,9 +5,8 @@ export const adminSections = {
   users: "Người dùng",
   facilities: "Cơ sở y tế",
   departments: "Khoa và phòng ban",
-  models: "Mô hình AI",
-  audit: "Nhật ký hoạt động",
   cases: "Thông tin ca khám",
+  audit: "Nhật ký hoạt động",
 };
 
 // null means the user is viewing a page outside administration.
@@ -20,7 +19,6 @@ export function renderAdminNavigation(section) {
     link("users", "users") +
     link("facilities", "hospital") +
     link("departments", "list") +
-    link("models", "chip") +
     link("cases", "file") +
     link("audit", "history");
 }

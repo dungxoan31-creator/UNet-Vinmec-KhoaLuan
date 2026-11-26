@@ -271,3 +271,81 @@ test('legacy unscoped mask drafts are preserved but flagged and never restored',
   assert.equal(state.unattributedMaskDraft, true,
     'a separate local-draft conflict must not suppress the legacy ownership warning');
 });
+
+test('stale empty draft without clinical edits does not trigger false draftConflict', () => {
+  values.clear();
+  state.draftConflict = null;
+  state.user = { id: 'doctor-a' };
+  const study = {
+    study_id: 'empty-stale-draft',
+    version: 1,
+    images: [{
+      image_id: 'img-1',
+      laterality: 'L',
+      review: null,
+      notes: '',
+      morphology: '',
+      orads: '',
+    }],
+  };
+  state.case = study;
+  saveDraft();
+  assert.ok(values.has(draftKey(study.study_id)));
+
+  // Server version advances to 2, with no clinical edits in local draft
+  const updatedServer = {
+    study_id: 'empty-stale-draft',
+    version: 2,
+    images: [{
+      image_id: 'img-1',
+      laterality: 'L',
+      review: null,
+      notes: '',
+      morphology: '',
+      orads: '',
+    }],
+  };
+  state.draftConflict = null;
+  const restored = restoreDraft(updatedServer);
+  assert.equal(restored, false);
+  assert.equal(state.draftConflict, null, 'empty draft must be silently pruned without false conflict');
+  assert.equal(values.has(draftKey(study.study_id)), false, 'stale empty draft is removed from storage');
+});
+
+test('stale draft with doctor notes triggers draftConflict to protect clinical work', () => {
+  values.clear();
+  state.draftConflict = null;
+  state.user = { id: 'doctor-a' };
+  const study = {
+    study_id: 'edited-stale-draft',
+    version: 1,
+    images: [{
+      image_id: 'img-1',
+      laterality: 'L',
+      review: null,
+      notes: 'Bác sĩ đã ghi chú tổn thương nghi ngờ',
+      morphology: 'Nang nhiều thùy',
+      orads: 'O-RADS 3',
+    }],
+  };
+  state.case = study;
+  saveDraft();
+
+  // Server version advances to 2
+  const updatedServer = {
+    study_id: 'edited-stale-draft',
+    version: 2,
+    images: [{
+      image_id: 'img-1',
+      laterality: 'L',
+      review: null,
+      notes: '',
+      morphology: '',
+      orads: '',
+    }],
+  };
+  state.draftConflict = null;
+  const restored = restoreDraft(updatedServer);
+  assert.equal(restored, false);
+  assert.equal(state.draftConflict?.caseId, 'edited-stale-draft', 'draft with clinician edits must declare a conflict');
+});

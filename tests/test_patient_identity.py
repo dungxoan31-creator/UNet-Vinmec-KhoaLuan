@@ -11,239 +11,90 @@ from PIL import Image
 
 from backend.app.config import UPLOAD_DIR
 from backend.app.main import app
-from backend.core.patient_identity import ma_bam_ma_benh_nhan, ma_khoa_pid_benh_nhan
 from backend.db.database import PatientModel, SessionLocal, StudyModel
-from backend.services.patient_identity import get_or_create_patient
+from backend.services.patient_identity import BenhNhanChuaDangKy, ma_bam_cccd, tim_benh_nhan_theo_ma_nguon
 from tests.helpers.fixture_factory import create_test_facility
 
 
-def test_same_source_id_in_two_facilities_has_distinct_patient_records():
-    source_pid = f"LOCAL-{uuid4().hex}"
+def _registered(db, facility_id, citizen_id, code):
+    patient = PatientModel(id=str(uuid4()), display_name="Synthetic patient", patient_code=code,
+                           facility_id=facility_id, national_id_hmac=ma_bam_cccd(citizen_id, facility_id))
+    db.add(patient)
+    db.commit()
+    return patient
+
+
+def test_registered_citizen_id_resolves_only_within_its_facility():
+    citizen_id = "900000009151"
     with SessionLocal() as db:
         facility_a = create_test_facility(db, f"fac-a-{uuid4().hex[:8]}")
         facility_b = create_test_facility(db, f"fac-b-{uuid4().hex[:8]}")
-
-        patient_a = get_or_create_patient(db, source_pid, ma_co_so=facility_a.id)
-        patient_b = get_or_create_patient(db, source_pid, ma_co_so=facility_b.id)
-        same_facility_patient = get_or_create_patient(db, source_pid, ma_co_so=facility_a.id)
-
-        assert patient_a.id != patient_b.id
-        assert patient_a.id == same_facility_patient.id
-        assert patient_a.facility_id == facility_a.id
-        assert patient_b.facility_id == facility_b.id
-        assert patient_a.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so=facility_a.id)
-        assert patient_b.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so=facility_b.id)
+        patient_a = _registered(db, facility_a.id, citizen_id, f"PID-A-{uuid4().hex[:8]}")
+        with pytest.raises(BenhNhanChuaDangKy):
+            tim_benh_nhan_theo_ma_nguon(db, citizen_id, ma_co_so=facility_b.id)
+        patient_b = _registered(db, facility_b.id, citizen_id, f"PID-B-{uuid4().hex[:8]}")
+        for patient in (patient_a, patient_b):
+            assert tim_benh_nhan_theo_ma_nguon(db, citizen_id, ma_co_so=patient.facility_id).id == patient.id
+        assert patient_a.national_id_hmac != patient_b.national_id_hmac
 
 
-def test_hmac_key_rotation_fails_closed_before_creating_duplicate_patient(monkeypatch, tmp_path):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-
-    from backend.db.database import Base
-
-    old_secret = "old-identity-key-" + "a" * 48
-    new_secret = "new-identity-key-" + "b" * 48
-    ma_co_so = f"FAC-ROTATION-{uuid4().hex[:8]}"
-    source_pid = f"SOURCE-ROTATION-{uuid4().hex}"
-    engine = create_engine(f"sqlite:///{tmp_path / 'identity-key-rotation.db'}")
-    Base.metadata.create_all(engine)
-    monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", old_secret)
-
-    try:
-        with Session(engine) as db:
-            co_so = create_test_facility(db, ma_co_so)
-            original = get_or_create_patient(db, source_pid, ma_co_so=co_so.id)
-            original_id = original.id
-            db.commit()
-
-        monkeypatch.setenv("APP_PATIENT_PID_HMAC_SECRET", new_secret)
-        with Session(engine) as db:
-            with pytest.raises(RuntimeError, match="existing patient identity"):
-                get_or_create_patient(db, source_pid, ma_co_so=ma_co_so)
-            db.rollback()
-            danh_sach_benh_nhan = db.query(PatientModel).filter_by(facility_id=ma_co_so).all()
-            assert len(danh_sach_benh_nhan) == 1
-            assert danh_sach_benh_nhan[0].id == original_id
-    finally:
-        engine.dispose()
-
-
-def test_missing_source_patient_id_does_not_create_patient_row():
+def test_missing_or_unregistered_source_id_does_not_create_patient_row():
     with SessionLocal() as db:
-        co_so = create_test_facility(db, f"fac-no-pid-{uuid4().hex[:8]}")
-        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
-
-        benh_nhan = get_or_create_patient(db, None, ma_co_so=co_so.id)
-
-        assert benh_nhan is None
-        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
-
-
-def test_synthetic_source_id_only_resolves_an_existing_legacy_patient():
-    with SessionLocal() as db:
-        co_so = create_test_facility(db, f"fac-legacy-syn-{uuid4().hex[:8]}")
-        legacy = PatientModel(
-            id=str(uuid4()),
-            anonymized_pid="SYN-LEGACY-001",
-            facility_id=co_so.id,
-        )
-        db.add(legacy)
-        db.commit()
-        danh_sach_benh_nhan_truoc = db.query(PatientModel).count()
-
-        assert get_or_create_patient(db, legacy.anonymized_pid, ma_co_so=co_so.id).id == legacy.id
-        with pytest.raises(ValueError, match="synthetic patient ID"):
-            get_or_create_patient(db, "SYN-NOT-STORED", ma_co_so=co_so.id)
-        assert db.query(PatientModel).count() == danh_sach_benh_nhan_truoc
+        facility = create_test_facility(db, f"fac-no-pid-{uuid4().hex[:8]}")
+        baseline = db.query(PatientModel).count()
+        assert tim_benh_nhan_theo_ma_nguon(db, None, ma_co_so=facility.id) is None
+        with pytest.raises(BenhNhanChuaDangKy):
+            tim_benh_nhan_theo_ma_nguon(db, "UNREGISTERED", ma_co_so=facility.id)
+        assert db.query(PatientModel).count() == baseline
 
 
-def test_source_id_resolution_does_not_rekey_existing_legacy_patient():
-    source_pid = f"LEGACY-{uuid4().hex}"
-    with SessionLocal() as db:
-        co_so = create_test_facility(db, f"fac-legacy-map-{uuid4().hex[:8]}")
-        legacy = PatientModel(
-            id=str(uuid4()),
-            anonymized_pid="LEGACY-ANONYMIZED-VALUE",
-            legacy_source_pid_hmac=ma_bam_ma_benh_nhan(source_pid),
-            pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
-            pid_hmac_scope_version=0,
-            facility_id=co_so.id,
-            age_bucket="40-49",
-        )
-        db.add(legacy)
-        db.commit()
-        legacy_id = legacy.id
-
-        resolved = get_or_create_patient(
-            db,
-            source_pid,
-            age_bucket="50-59",
-            ma_co_so=co_so.id,
-        )
-
-        assert resolved is not None and resolved.id == legacy_id
-        assert legacy.anonymized_pid == "LEGACY-ANONYMIZED-VALUE"
-        assert legacy.source_pid_hmac is None
-        assert legacy.legacy_source_pid_hmac == ma_bam_ma_benh_nhan(source_pid)
-        assert legacy.pid_hmac_scope_version == 0
-        assert legacy.age_bucket == "40-49"
-
-
-def test_patient_display_id_requires_current_hmac_and_matching_facility():
+def test_display_uses_clinical_code_and_never_displays_pseudonym():
     from backend.services.patient_identity import ma_hien_thi_benh_nhan
 
-    digest = "a" * 64
-    valid = SimpleNamespace(
-        anonymized_pid=digest,
-        source_pid_hmac=digest,
-        pid_hmac_key_id=ma_khoa_pid_benh_nhan(),
-        pid_hmac_scope_version=1,
-        facility_id="FAC-001",
-    )
-    assert ma_hien_thi_benh_nhan(valid, ma_co_so="FAC-001") == digest
-    assert ma_hien_thi_benh_nhan(valid, ma_co_so="FAC-002") is None
-
-    invalid_records = [
-        SimpleNamespace(**{**vars(valid), "pid_hmac_scope_version": 0}),
-        SimpleNamespace(**{**vars(valid), "source_pid_hmac": None}),
-        SimpleNamespace(**{**vars(valid), "pid_hmac_key_id": None}),
-        SimpleNamespace(**{**vars(valid), "anonymized_pid": "SYN-LEGACY-001"}),
-        SimpleNamespace(**{**vars(valid), "source_pid_hmac": "not-a-digest"}),
-    ]
-    assert all(ma_hien_thi_benh_nhan(record, ma_co_so="FAC-001") is None for record in invalid_records)
+    patient = SimpleNamespace(patient_code="PID-TEST", anonymized_pid="SYN-PRIVATE", facility_id="FAC-001")
+    assert ma_hien_thi_benh_nhan(patient, ma_co_so="FAC-001") == "PID-TEST"
+    assert ma_hien_thi_benh_nhan(patient, ma_co_so="FAC-002") is None
+    patient.patient_code = None
+    assert ma_hien_thi_benh_nhan(patient, ma_co_so="FAC-001") is None
 
 
-def test_patient_display_id_does_not_create_hmac_secret_on_read(monkeypatch, tmp_path):
-    from backend.app import config
-    from backend.services.patient_identity import ma_hien_thi_benh_nhan
-
-    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("APP_ENVIRONMENT", "LOCAL")
-    monkeypatch.delenv("APP_PATIENT_PID_HMAC_SECRET", raising=False)
-    benh_nhan = SimpleNamespace(
-        anonymized_pid="a" * 64,
-        source_pid_hmac="a" * 64,
-        pid_hmac_key_id="b" * 64,
-        pid_hmac_scope_version=1,
-        facility_id="FAC-001",
-    )
-
-    assert ma_hien_thi_benh_nhan(benh_nhan, ma_co_so="FAC-001") is None
-    assert not (tmp_path / ".patient_pid_hmac_secret").exists()
-
-
-def test_case_intake_pseudonymizes_and_reuses_source_patient_id(doctor_access, caplog):
-    source_pid = "937142809"
-
-    with TestClient(app) as client:
-        first = client.post(
-            "/api/cases",
-            json={"patient_id": source_pid, "study_date": "2026-10-21"},
-            headers={"Idempotency-Key": str(uuid4())},
-        )
-    with caplog.at_level(logging.INFO), TestClient(app) as client:
-        second = client.post(
-            "/api/cases",
-            json={"patient_id": source_pid, "study_date": "2026-10-21"},
-            headers={"Idempotency-Key": str(uuid4())},
-        )
-        persisted = client.get(f"/api/cases/{first.json()['study_id']}")
-        source_search = client.post("/api/cases/search", json={"search": source_pid})
-        url_search = client.get("/api/cases", params={"search": first.json()["visit_no"]})
-
-    assert first.status_code == 200, first.text
-    assert second.status_code == 200, second.text
-    assert source_search.status_code == 200, source_search.text
-    assert url_search.status_code == 200, url_search.text
-    first_data = first.json()
-    second_data = second.json()
-    assert first_data["patient_id"] != source_pid
-    assert second_data["patient_id"] == first_data["patient_id"]
-    assert first_data["visit_no"].isascii() and first_data["visit_no"].isdigit()
-    assert len(first_data["visit_no"]) == 6
-    assert second_data["visit_no"] != first_data["visit_no"]
-    assert persisted.status_code == 200
-    assert persisted.json()["patient_id"] == first_data["patient_id"]
-    assert persisted.json()["visit_no"] == first_data["visit_no"]
-    assert len(source_search.json()) >= 2
-    assert source_pid not in str(first.request.url)
-    assert source_pid not in str(source_search.request.url)
-    assert source_pid not in caplog.text
-    assert source_pid not in {row["patient_id"] for row in url_search.json()}
-    assert first_data["visit_no"] in {row["visit_no"] for row in url_search.json()}
-
+def test_case_intake_reuses_registered_patient_without_exposing_citizen_id(doctor_access, caplog):
+    citizen_id = "900000937151"
+    code = "PID-CASE-REG"
     with SessionLocal() as db:
-        patient = db.query(PatientModel).filter_by(anonymized_pid=first_data["patient_id"]).one()
-        assert patient.anonymized_pid == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
-        assert patient.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
-        assert patient.pid_hmac_key_id
-        persisted_values = " ".join(str(value) for value in vars(patient).values())
-        assert source_pid not in persisted_values
+        patient = _registered(db, "FAC-DEFAULT-TEST", citizen_id, code)
+        record_id, digest = patient.id, patient.national_id_hmac
+
+    with TestClient(app) as client, caplog.at_level(logging.INFO):
+        results = [
+            client.post("/api/cases", json={"patient_directory_id": record_id, "study_date": "2026-10-21"},
+                        headers={"Idempotency-Key": str(uuid4())}) for _ in range(2)
+        ]
+        for result in results:
+            assert result.status_code == 200, result.text
+            detail = client.get(f"/api/cases/{result.json()['study_id']}")
+            assert detail.json()["patient_id"] == code
+            assert citizen_id not in detail.text and digest not in detail.text
+    assert citizen_id not in caplog.text
+    assert results[0].json()["visit_no"] != results[1].json()["visit_no"]
+    with SessionLocal() as db:
+        assert all(db.get(StudyModel, result.json()["study_id"]).patient_id == record_id for result in results)
 
 
-def test_legacy_upload_path_pseudonymizes_source_patient_id(doctor_access):
-    source_pid = "LEGACY-UPLOAD-PID-SENTINEL-5f92"
+def test_legacy_upload_resolves_the_registered_patient(doctor_access):
+    citizen_id = "900000589151"
+    with SessionLocal() as db:
+        patient = _registered(db, "FAC-DEFAULT-TEST", citizen_id, "PID-LEGACY-UPLOAD")
+        record_id, digest = patient.id, patient.national_id_hmac
     buffer = BytesIO()
     Image.fromarray(np.random.default_rng(42).integers(30, 200, (256, 256), dtype=np.uint8)).save(buffer, format="PNG")
-
     with TestClient(app) as client:
-        response = client.post(
-            "/api/upload",
-            data={"anonymized_pid": source_pid},
-            files={"file": ("patient-image.png", buffer.getvalue(), "image/png")},
-        )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert source_pid not in response.text
+        result = client.post("/api/upload", data={"anonymized_pid": citizen_id},
+                             files={"file": ("patient-image.png", buffer.getvalue(), "image/png")})
+    assert result.status_code == 200, result.text
+    assert citizen_id not in result.text and digest not in result.text
     with SessionLocal() as db:
-        study = db.get(StudyModel, payload["study_id"])
-        assert study is not None
-        patient = db.get(PatientModel, study.patient_id)
-        assert patient is not None
-        assert patient.anonymized_pid == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
-        assert patient.source_pid_hmac == ma_bam_ma_benh_nhan(source_pid, ma_co_so="FAC-DEFAULT-TEST")
-        assert source_pid not in " ".join(str(value) for value in vars(patient).values())
+        assert db.get(StudyModel, result.json()["study_id"]).patient_id == record_id
 
 
 def test_legacy_upload_without_source_patient_id_keeps_study_patientless(doctor_access):
@@ -325,7 +176,6 @@ def test_case_search_treats_sql_injection_payload_as_plain_text(doctor_access):
             "/api/cases",
             headers={"Idempotency-Key": str(uuid4())},
             json={
-                "patient_id": f"{uuid.uuid4().int % 1_000_000_000:09d}",
                 "clinical_notes": marker,
                 "study_date": "2026-10-29",
             },

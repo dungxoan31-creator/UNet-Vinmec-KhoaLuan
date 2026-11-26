@@ -17,7 +17,19 @@ export function updateEnvironmentNotices(checking = false) {
   const banner = document.getElementById("syntheticDemoBanner");
   const mode = state.capabilities?.synthetic_demo_mode;
   const verified = isVerifiedResearchEnvironment(state.capabilities);
-  if (banner) banner.hidden = !verified || mode !== true;
+  if (banner) {
+    const dismissed = Boolean(sessionStorage.getItem("ova.dismiss_demo_banner"));
+    banner.hidden = dismissed || !verified || mode !== true;
+    const close = banner.querySelector(".btn-close-banner");
+    if (close) close.onclick = () => {
+      banner.hidden = true;
+      try {
+        sessionStorage.setItem("ova.dismiss_demo_banner", "1");
+      } catch {
+        // Dismissal still applies to the current page when storage is unavailable.
+      }
+    };
+  }
   const unknown = document.getElementById("environmentUnknownBanner");
   if (unknown) {
     unknown.hidden = verified;

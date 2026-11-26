@@ -1,12 +1,10 @@
 import { state, draftKey, maskDraftKey } from "./state.js";
-import { layCaBenh } from "./cases.js";
 import { protectedImage, request } from "./api.js";
 
-import { letterbox } from "./coordinates.js";
-import { unavailableMeasurements } from "./measurement-fallback.js";
-import { fitPrintRootToOnePage } from "./print-fit.js";
-import { $, esc, button, loading, errorBox, toast } from "./ui.js";
-import { buildResearchDraft } from "./research-report-draft.js";
+import { decode, letterbox } from "./coordinates.js";
+import { hasTrustedCalibrationSource } from "./measurement-fallback.js";
+import { physicianOrads } from "./review-content.js";
+import { esc, loading, toast } from "./ui.js";
 import { isVerifiedResearchEnvironment, updateEnvironmentNotices } from "./environment-notices.js";
 
 // Thông tin nghiên cứu RUO phục vụ đối chiếu kỹ thuật; bác sĩ phụ trách hoàn thiện.
@@ -84,137 +82,11 @@ export async function mapWithConcurrency(items, concurrency, mapper) {
   return results;
 }
 
-function researchDraftPanel(study) {
-  const panel = document.createElement("details");
-  panel.className = "research-report-draft";
-
-  const heading = document.createElement("summary");
-  heading.id = "researchDraftHeading";
-  heading.textContent = "Tạo bản nháp (chưa lưu vào hồ sơ)";
-  const disclosure = document.createElement("p");
-  disclosure.id = "researchDraftDisclosure";
-  disclosure.className = "muted small";
-  disclosure.textContent = "Chọn một bên để tạo bản nháp từ dữ liệu đã rà soát.";
-
-  const sideLabel = document.createElement("label");
-  sideLabel.className = "field";
-  sideLabel.htmlFor = "researchDraftSide";
-  sideLabel.textContent = "Bên khám";
-  const sideSelect = document.createElement("select");
-  sideSelect.id = "researchDraftSide";
-  sideSelect.setAttribute("aria-label", "Chọn bên cho bản nháp");
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "Chọn bên…";
-  sideSelect.append(placeholder);
-  for (const anh of study.images) {
-    const option = document.createElement("option");
-    option.value = anh.image_id;
-    option.textContent =
-      anh.laterality === "L"
-        ? "Buồng trứng trái"
-        : anh.laterality === "R"
-          ? "Buồng trứng phải"
-          : "Bên chưa xác định";
-    sideSelect.append(option);
-  }
-  sideLabel.append(sideSelect);
-
-  const draftLabel = document.createElement("label");
-  draftLabel.className = "field";
-  draftLabel.htmlFor = "researchDraftText";
-  draftLabel.textContent = "Bản nháp có thể chỉnh sửa · chưa lưu vào hồ sơ";
-  const draftText = document.createElement("textarea");
-  draftText.id = "researchDraftText";
-  draftText.rows = 10;
-  draftText.disabled = true;
-  draftText.setAttribute(
-    "aria-describedby",
-    "researchDraftDisclosure researchDraftMissing",
-  );
-  draftLabel.append(draftText);
-
-  const missing = document.createElement("p");
-  missing.id = "researchDraftMissing";
-  missing.className = "small";
-  missing.setAttribute("role", "status");
-  missing.setAttribute("aria-live", "polite");
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  const copyButton = document.createElement("button");
-  copyButton.id = "researchDraftCopy";
-  copyButton.type = "button";
-  copyButton.className = "btn small";
-  copyButton.textContent = "Sao chép bản nháp";
-  copyButton.disabled = true;
-  const copyStatus = document.createElement("span");
-  copyStatus.className = "muted small";
-  copyStatus.setAttribute("role", "status");
-  copyStatus.setAttribute("aria-live", "polite");
-  actions.append(copyButton, copyStatus);
-  panel.append(heading, disclosure, sideLabel, draftLabel, missing, actions);
-
-  const drafts = new Map();
-  let selectedImage = null;
-  let selectedDisclosure = "";
-  sideSelect.addEventListener("change", () => {
-    if (selectedImage) drafts.set(selectedImage.image_id, draftText.value);
-    selectedImage =
-      study.images.find((anh) => anh.image_id === sideSelect.value) || null;
-    if (!selectedImage) {
-      draftText.value = "";
-      draftText.textContent = "";
-      draftText.disabled = true;
-      missing.textContent = "";
-      disclosure.textContent = "Chọn một bên để tạo bản nháp từ dữ liệu đã rà soát.";
-      selectedDisclosure = "";
-      copyButton.disabled = true;
-      copyStatus.textContent = "";
-      return;
-    }
-
-    const result = buildResearchDraft({
-      visitNumber: study.visit_no || null,
-      image: selectedImage,
-    });
-    selectedDisclosure = result.disclosure;
-    draftText.textContent = result.text;
-    draftText.value = drafts.get(selectedImage.image_id) ?? result.text;
-    draftText.disabled = false;
-    disclosure.textContent = result.disclosure;
-    missing.textContent = result.missingFields.length
-      ? `Cần bổ sung: ${result.missingFields.join("; ")}`
-      : "Không ghi nhận trường thiếu trong dữ liệu được đưa vào bản nháp.";
-    copyButton.disabled = false;
-    copyStatus.textContent = "";
-  });
-  draftText.addEventListener("input", () => {
-    if (selectedImage) drafts.set(selectedImage.image_id, draftText.value);
-  });
-  copyButton.addEventListener("click", async () => {
-    if (!selectedImage) return;
-    if (!navigator.clipboard?.writeText) {
-      copyStatus.textContent = "Trình duyệt không hỗ trợ sao chép tự động.";
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(
-        `${draftText.value.trimEnd()}\n\n${selectedDisclosure}`,
-      );
-      copyStatus.textContent = "Đã sao chép bản nháp.";
-    } catch {
-      copyStatus.textContent = "Không thể sao chép; hãy chọn và sao chép thủ công.";
-    }
-  });
-
-  return panel;
-}
-
 export function formatOradsAttribution(anh) {
   const value =
     anh?.review?.orads_score ||
     anh?.review?.orads ||
-    anh?.orads ||
+    physicianOrads(anh) ||
     "Chưa ghi nhận";
   return `<strong>${esc(value)}</strong>`;
 }
@@ -237,6 +109,11 @@ export function hasCurrentReviewedRevision(banGhiCaBenh, requiredRevision) {
     banGhiCaBenh.images.every((anh) => anh?.review?.review_id && anh.review.doctor_id);
 }
 
+function activeReportImages(images = []) {
+  const superseded = new Set(images.map(image => image.replaces_image_id).filter(Boolean));
+  return images.filter(image => !superseded.has(image.image_id));
+}
+
 export function reportReadiness(study, requiredRevision = null, unsaved = false) {
   const revision = study?.review_revision;
   if (unsaved) return { code: "unsaved", canPrint: false,
@@ -247,12 +124,17 @@ export function reportReadiness(study, requiredRevision = null, unsaved = false)
       message: `Phiên bản yêu cầu: ${requiredRevision ?? "chưa xác định"}; máy chủ: ${revision ?? "chưa xác định"}. Đang xem bản máy chủ. Tải lại phiếu theo phiên bản hiện tại trước khi in.` };
   const missing = (study?.images || []).flatMap((image, index) => {
     const review = image.review;
-    return !review?.review_id || !review.doctor_id ||
+    return !review?.review_id || !review.doctor_id || review.doctor_id === "UNVERIFIED_REVIEWER" ||
       (review.review_status || review.hitl_feedback?.review_status) === "DRAFT" ||
       (review.disposition === "EXCLUDED" && !review.exclusion_reason?.trim())
       ? [`ảnh ${index + 1} (${image.laterality || "chưa xác định bên"})`] : [];
   });
   const reportStatus = study?.report_status || study?.status;
+  const signingRequired = ["SIGNED_PRELIM", "APPROVED"].includes(reportStatus) ||
+    (reportStatus === "LOCKED" && study.timeline?.some(event => ["SIGNED_PRELIM", "APPROVED"].includes(event.action)));
+  if (signingRequired && (!study.report_signoff ||
+      (reportStatus !== "LOCKED" && study.report_signoff.status !== reportStatus)))
+    return { code: "signoff-missing", canPrint: false, message: "Không tìm thấy bản ký duyệt hợp lệ cho phiên bản này." };
   if (!study?.images?.length || missing.length || !["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(reportStatus))
     return { code: "confirmation-missing", canPrint: false,
       message: `Bản nháp · phiên bản ${revision}. Chưa xác nhận: ${missing.join(", ") || "trạng thái hoàn tất ca"}. Quay lại hệ thống, xem đủ ảnh và Lưu rà soát để xác nhận.` };
@@ -277,7 +159,7 @@ export function reportClinicalReviewStatus(anh) {
   const morphology = Boolean(
     banXemXet?.morphology_description || anh?.morphologyDesc || anh?.morphology,
   );
-  const orads = Boolean(banXemXet?.orads_score || banXemXet?.orads || anh?.orads);
+  const orads = Boolean(banXemXet?.orads_score || banXemXet?.orads || physicianOrads(anh));
   return `Mô tả: ${morphology ? "đã ghi nhận" : "chưa ghi nhận"} · O-RADS: ${orads ? "đã ghi nhận" : "chưa ghi nhận"}`;
 }
 
@@ -289,11 +171,6 @@ export function reportMaskSource(anh) {
 
 const dinhDangSoBaoCao = (value) =>
   Number.isFinite(value) ? value.toFixed(2) : "Chưa ghi nhận";
-
-// Must match the calibrated sources the server returns (source_measurements.du_lieu_mo_ta_hieu_chuan);
-// the viewer's calibrate call is stored as "manual_caliper".
-const TRUSTED_CALIBRATION_SOURCES = ["MANUAL", "manual_caliper", "DICOM"];
-const hasTrustedCalibrationSource = (nguon) => TRUSTED_CALIBRATION_SOURCES.includes(nguon);
 
 export function savedReviewMeasurements(anh) {
   const banXemXet = anh?.review || {};
@@ -402,7 +279,7 @@ export function formatReportMeasurements(anh) {
       : `Nguồn số đo: ${values.source}.`,
     values.calibrated ? null : "Đơn vị hiển thị: pixel · quy đổi sang đơn vị thực cần thông số hiệu chuẩn.",
     values.calibrated
-      ? `Nguồn hiệu chuẩn: ${values.calibrationSource === "DICOM" ? "DICOM" : ["MANUAL", "manual_caliper"].includes(values.calibrationSource) ? "nhập tay" : "chờ xác nhận"}.`
+      ? `Nguồn hiệu chuẩn: ${values.calibrationSource === "DICOM" ? "DICOM" : ["MANUAL", "manual_caliper", "MANUAL_CALIPER"].includes(values.calibrationSource) ? "nhập tay" : "chờ xác nhận"}.`
       : null,
     values.warning,
   ]
@@ -433,9 +310,9 @@ export function trangThaiBaoCaoDoiBen(study, side) {
   const oppositeSide = study?.ovary_side === "LEFT" ? "R" : study?.ovary_side === "RIGHT" ? "L" : null;
   if (side !== oppositeSide) return null;
   return {
-    NOT_VISUALIZED: "Không quan sát được",
+    NOT_VISUALIZED: "Không quan sát thấy buồng trứng",
     SURGICALLY_ABSENT: "Đã phẫu thuật cắt bỏ",
-    NORMAL: "Đã ghi nhận bình thường",
+    NORMAL: "Đã quan sát, không phát hiện bất thường",
     SUSPECTED: "Có ghi nhận nghi ngờ",
   }[study?.contralateral_status] || null;
 }
@@ -466,11 +343,15 @@ function benBangChungBaoCao(entries, side) {
   const evidence = entries
     .map(({ image: anh, assets, imageNumber }, index) => {
       const itemLabel = `<p class="report-entry-index">Ảnh ${imageNumber || index + 1}</p>`;
-      const [original, overlay, downscaled] = assets;
+    const [original, overlay, downscaled] = assets;
       const resolutionNote = downscaled
         ? " · BẢN HIỂN THỊ GIẢM ĐỘ PHÂN GIẢI; xem ảnh nguồn trong hệ thống"
         : "";
-      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(anh))}</p><div class="report-image-pair"><figure><img src="${original}" alt="Ảnh gốc ${esc(benBaoCao(anh))}"><figcaption>ẢNH GỐC${resolutionNote}</figcaption></figure><figure><img src="${overlay}" alt="Lớp phủ trên ảnh ${esc(benBaoCao(anh))}"><figcaption>LỚP PHỦ${resolutionNote}</figcaption></figure></div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(anh))}</p>${formatReportMeasurements(anh)}</article>`;
+      const figure = (src, label) => src
+        ? `<figure><img src="${esc(src)}" alt="${label} · ${esc(benBaoCao(anh))}"><figcaption>${label}${resolutionNote}</figcaption></figure>`
+        : "";
+      const label = assets[3] === "ai" ? "CHẨN ĐOÁN" : assets[3] === "manual" ? "CALIPER ĐÃ LƯU" : "LỚP PHỦ";
+      return `<article class="report-evidence-entry">${itemLabel}<p class="report-overlay-status">${esc(reportReviewStatus(anh))}</p><div class="report-image-pair">${figure(original, "ẢNH GỐC")}${figure(overlay, label)}</div><p class="report-clinical-review-status">${esc(reportClinicalReviewStatus(anh))}</p>${formatReportMeasurements(anh)}</article>`;
     })
     .join("");
 
@@ -573,16 +454,19 @@ export function renderReportDocument(study, assets) {
   </article>`;
 }
 
-async function reportImages(i) {
-  const url = await protectedImage("/api/images/" + i.image_id + "/source.png");
+async function reportImages(i, includeAnnotations = true) {
+  let url;
+  try {
+    url = await protectedImage("/api/images/" + i.image_id + "/source.png");
+  } catch (error) {
+    if ([404, 422].includes(error.status)) return [];
+    throw error;
+  }
   let anhNguon;
   try {
     anhNguon = new Image();
     anhNguon.src = url;
     await withReportDecodeTimeout(anhNguon.decode());
-    if (!i.mask || i.mask.length !== 512 * 512) {
-      throw new Error("Mask báo cáo không có kích thước 512 × 512 đã kiểm tra.");
-    }
     const chieuRongNguon = anhNguon.naturalWidth;
     const chieuCaoNguon = anhNguon.naturalHeight;
     if (!reportImageSourceMatchesMetadata(i, chieuRongNguon, chieuCaoNguon)) {
@@ -598,39 +482,15 @@ async function reportImages(i) {
     g.imageSmoothingQuality = "high";
     g.drawImage(anhNguon, 0, 0, dimensions.width, dimensions.height);
     const original = c.toDataURL();
-    const matNa = document.createElement("canvas");
-    matNa.width = matNa.height = 512;
-    const mg = matNa.getContext("2d");
-    if (!mg) throw new Error("Không thể khởi tạo lớp phủ báo cáo.");
-    const diemAnh = mg.createImageData(512, 512);
-    for (let n = 0; n < i.mask.length; n++) {
-      if (i.mask[n]) {
-        const offset = n * 4;
-        diemAnh.data[offset] = 98;
-        diemAnh.data[offset + 1] = 233;
-        diemAnh.data[offset + 2] = 224;
-        diemAnh.data[offset + 3] = 255;
-      }
-    }
-    mg.putImageData(diemAnh, 0, 0);
-    const box = letterbox(dimensions.width, dimensions.height);
-    g.globalAlpha = 0.35;
-    g.drawImage(
-      matNa,
-      box.left,
-      box.top,
-      box.width,
-      box.height,
-      0,
-      0,
-      c.width,
-      c.height,
-    );
-    g.globalAlpha = 1;
-    const m = i.measurements;
-    const primaryLesion = m?.lesions?.[0];
-    const dmaxPoints = m?.caliper_dmax_points || primaryLesion?.caliper_dmax_points;
-    const dorthPoints = m?.caliper_dorth_points || primaryLesion?.caliper_dorth_points;
+    if (!includeAnnotations) return [original];
+    const manualCalipers = (i.review?.disposition === "EXCLUDED" ? [] : i.review?.hitl_feedback?.manual_calipers || [])
+      .filter(caliper => caliper?.coordinate_space === "decoded-source-image" &&
+        ["D1", "D2"].includes(caliper.label) && Array.isArray(caliper.points) &&
+        caliper.points.length === 2 && caliper.points.every(point => Array.isArray(point) &&
+          point.length === 2 && point.every(Number.isFinite) &&
+          point[0] >= 0 && point[0] < chieuRongNguon && point[1] >= 0 && point[1] < chieuCaoNguon));
+    const hasMask = i.mask?.some(Boolean);
+    if (!hasMask && !manualCalipers.length) return [original, "", dimensions.downscaled];
     const drawCaliper = (points, color, lineWidth) => {
       if (!Array.isArray(points) || points.length !== 2 || points.some(
         (point) => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite),
@@ -646,31 +506,53 @@ async function reportImages(i) {
       g.lineTo(...scaledPoints[1]);
       g.stroke();
     };
-    for (const points of [dmaxPoints, dorthPoints]) {
-      if (Array.isArray(points) && points.length === 2) {
-        drawCaliper(points, "#fff", 2);
+    const drawManualCalipers = () => {
+      for (const caliper of manualCalipers) {
+        const points = caliper.points.map(([x, y]) => [
+          x * dimensions.width / chieuRongNguon, y * dimensions.height / chieuCaoNguon,
+        ]);
+        drawCaliper(caliper.points, "#101820", Math.max(3, dimensions.width / 400));
+        drawCaliper(caliper.points, "#ffbf47", Math.max(1.5, dimensions.width / 900));
+        g.font = `bold ${Math.max(14, dimensions.width / 45)}px system-ui, sans-serif`;
+        g.lineWidth = Math.max(3, dimensions.width / 500);
+        g.strokeStyle = "#101820";
+        g.strokeText(`BS · ${caliper.label}`, (points[0][0] + points[1][0]) / 2 + 5, (points[0][1] + points[1][1]) / 2 - 5);
+        g.fillStyle = "#ffbf47";
+        g.fillText(`BS · ${caliper.label}`, (points[0][0] + points[1][0]) / 2 + 5, (points[0][1] + points[1][1]) / 2 - 5);
+      }
+    };
+    drawManualCalipers();
+    const manualOverlay = manualCalipers.length ? c.toDataURL() : "";
+    if (!hasMask) return [original, manualOverlay, dimensions.downscaled, "manual"];
+    if (manualOverlay) {
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(anhNguon, 0, 0, c.width, c.height);
+    }
+    const matNa = document.createElement("canvas");
+    matNa.width = matNa.height = 512;
+    const mg = matNa.getContext("2d");
+    if (!mg) throw new Error("Không thể khởi tạo lớp phủ báo cáo.");
+    const diemAnh = mg.createImageData(512, 512);
+    for (let n = 0; n < i.mask.length; n++) {
+      if (i.mask[n]) {
+        const offset = n * 4;
+        diemAnh.data[offset] = 98;
+        diemAnh.data[offset + 1] = 233;
+        diemAnh.data[offset + 2] = 224;
+        diemAnh.data[offset + 3] = 255;
       }
     }
-    const manualCalipers = i.review?.hitl_feedback?.manual_calipers || [];
-    for (const caliper of manualCalipers) {
-      if (caliper?.coordinate_space !== "decoded-source-image" ||
-          !["D1", "D2"].includes(caliper.label) || !Array.isArray(caliper.points) ||
-          caliper.points.length !== 2 || caliper.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite))) continue;
-      const points = caliper.points.map(([x, y]) => [
-        x * dimensions.width / chieuRongNguon,
-        y * dimensions.height / chieuCaoNguon,
-      ]);
-      drawCaliper(points, "#101820", Math.max(3, dimensions.width / 400));
-      drawCaliper(points, "#ffbf47", Math.max(1.5, dimensions.width / 900));
-      g.font = `bold ${Math.max(14, dimensions.width / 45)}px system-ui, sans-serif`;
-      g.lineWidth = Math.max(3, dimensions.width / 500);
-      g.strokeStyle = "#101820";
-      g.strokeText(`BS · ${caliper.label}`, (points[0][0] + points[1][0]) / 2 + 5, (points[0][1] + points[1][1]) / 2 - 5);
-      g.fillStyle = "#ffbf47";
-      g.fillText(`BS · ${caliper.label}`, (points[0][0] + points[1][0]) / 2 + 5, (points[0][1] + points[1][1]) / 2 - 5);
-    }
-    const overlay = c.toDataURL();
-    return [original, overlay, dimensions.downscaled];
+    mg.putImageData(diemAnh, 0, 0);
+    const box = letterbox(chieuRongNguon, chieuCaoNguon);
+    g.globalAlpha = 0.35;
+    g.drawImage(matNa, box.left, box.top, box.width, box.height, 0, 0, c.width, c.height);
+    g.globalAlpha = 1;
+    const m = i.measurements;
+    const primaryLesion = m?.lesions?.[0];
+    drawCaliper(m?.caliper_dmax_points || primaryLesion?.caliper_dmax_points, "#fff", 2);
+    drawCaliper(m?.caliper_dorth_points || primaryLesion?.caliper_dorth_points, "#fff", 2);
+    drawManualCalipers();
+    return [original, c.toDataURL(), dimensions.downscaled, i.overlaySource, manualOverlay];
   } finally {
     if (anhNguon) anhNguon.src = "data:,";
     URL.revokeObjectURL(url);
@@ -696,47 +578,6 @@ export const VINMEC_SVG_LOGO = `<svg class="vinmec-logo" version="1.1" viewBox="
     </g>
   </g>
 </svg>`;
-
-export const VINMEC_TEXT_FIELDS = [
-  "hospitalName", "departmentName", "rpid", "reportTitle", "orderDate", "completedDate",
-  "patientName", "patientId", "patientDob", "patientAge", "patientGender", "orderName", "clinicalDiagnosis",
-  "technique", "r_size", "r_lesion", "r_measure", "r_doppler", "l_size", "l_note",
-  "douglas", "c1", "c2", "follow"
-];
-
-export const VINMEC_PRINT_ONLY_FIELDS = ["orderName", "clinicalDiagnosis", "technique", "r_doppler", "douglas"];
-
-export const VINMEC_LABELS = {
-  hospitalName: "Tên bệnh viện / Cơ sở",
-  departmentName: "Địa chỉ bệnh viện",
-  rpid: "Mã phiếu / Mã Visit",
-  reportTitle: "Tiêu đề phiếu",
-  orderDate: "Thời gian chỉ định",
-  completedDate: "Thời gian thực hiện",
-  patientName: "Họ và tên người bệnh",
-  patientId: "Mã người bệnh (PID)",
-  patientDob: "Ngày sinh / Năm sinh",
-  patientAge: "Tuổi lúc khám",
-  patientGender: "Giới tính",
-  orderName: "Chỉ định chuyên môn",
-  clinicalDiagnosis: "Chẩn đoán lâm sàng",
-  technique: "Kỹ thuật thực hiện",
-  r_size: "Buồng trứng phải: Kích thước",
-  r_lesion: "Buồng trứng phải: Tổn thương",
-  r_measure: "Buồng trứng phải: Số đo caliper/diện tích",
-  r_doppler: "Buồng trứng phải: Doppler màu",
-  l_size: "Buồng trứng trái: Kích thước",
-  l_note: "Buồng trứng trái: Nhận xét",
-  douglas: "Cùng đồ Douglas & tiểu khung",
-  c1: "Kết luận 1 (Tổn thương chính)",
-  c2: "Kết luận 2 (Đối bên / tiểu khung)",
-  follow: "Đề nghị / Kế hoạch theo dõi",
-};
-
-export const VINMEC_WIDE_FIELDS = [
-  "orderName", "clinicalDiagnosis", "technique", "r_lesion", "r_measure",
-  "r_doppler", "l_note", "douglas", "c1", "c2", "follow"
-];
 
 export function formatDoctorWithTitle(name, title) {
   if (!name || typeof name !== "string") return null;
@@ -766,305 +607,392 @@ export function formatDoctorWithTitle(name, title) {
   return `BS. ${trimmedName}`;
 }
 
-export function buildVinmecReportData(study, assets, orderedImages) {
-  orderedImages = orderedImages?.filter(entry => entry.image.review?.disposition !== "EXCLUDED");
-  const rightEntry = orderedImages?.find((e) => e.image.laterality === "R") || null;
-  const leftEntry = orderedImages?.find((e) => e.image.laterality === "L") || null;
-  const anyEntry = rightEntry || leftEntry || orderedImages?.[0] || null;
+function confirmedReportReview(review) {
+  const feedback = review?.hitl_feedback;
+  return Boolean(review?.review_id && review.doctor_id && review.doctor_id !== "UNVERIFIED_REVIEWER" &&
+    (review.disposition || feedback?.disposition) !== "EXCLUDED" &&
+    (review.review_status || feedback?.review_status) !== "DRAFT");
+}
 
-  const rightValues = rightEntry ? danhSachGiaTriPhepDoBaoCao(rightEntry.image) : null;
-  const leftValues = leftEntry ? danhSachGiaTriPhepDoBaoCao(leftEntry.image) : null;
+export function buildVinmecReportData(study, assets = [], orderedImages) {
+  const entries = orderedImages || (study.images || []).map((image, index) => ({ image, assets: assets[index] }));
+  const activeImages = new Set(activeReportImages(entries.map(({ image }) => image)));
+  const sides = { right: [], left: [], unknown: [] };
+  for (const entry of entries) {
+    const { image, assets: [raw] = [] } = entry;
+    if (!activeImages.has(image)) continue;
+    const review = image.review;
+    const feedback = review?.hitl_feedback || {};
+    if (!confirmedReportReview(review)) continue;
+    const side = { R: "right", L: "left" }[image.laterality] || "unknown";
+    const measures = review ? savedReviewMeasurements(image) : {};
+    const manual = feedback.manual_measurements;
+    const hasManual = Boolean(feedback.manual_calipers?.length || manual?.D1 || manual?.D2);
+    const diameter = (label, stored) => {
+      if (!hasManual) return stored;
+      const item = manual?.[label];
+      return item?.calibrated === true && hasTrustedCalibrationSource(item.calibration_source) ? item.diameter_mm : null;
+    };
+    const positive = value => Number.isFinite(value) && value > 0;
+    const physical = [
+      ["D1", diameter("D1", measures.max_diameter_mm)],
+      ["D2", diameter("D2", measures.ortho_diameter_mm)],
+    ].flatMap(([label, value]) => positive(value) ? [`${label} ${reportMm.format(value)} mm`] : []);
+    const orads = /^(?:O[- ]?RADS\s*)?([0-5])$/i.exec(reportText(review.orads_score ?? review.orads));
+    const doppler = reportText(review?.doppler_score ?? feedback.doppler_score);
+    const follicles = feedback.follicle_review;
+    sides[side].push({
+      imageId: image.image_id,
+      raw: raw || "",
+      morphology: reportText(review?.morphology_description) || reportLesionType(review?.lesion_type),
+      notes: reportText(review?.clinical_notes),
+      measurement: physical.join(" · "),
+      doppler,
+      orads: orads ? `O-RADS ${orads[1]} – ${oradsPlainMeaning[orads[1]]}` : "",
+      follicleCount: follicles?.confirmed === true && Array.isArray(follicles.marks) ? follicles.marks.length : null,
+    });
+  }
+  const signoff = study.report_signoff;
+  const finalized = ["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(study.report_status);
 
-  const formatSideSize = (entry, values) => {
-    if (!entry) return "Chưa có ảnh khám";
-    if (values && values.diameter && values.diameter !== "Chưa ghi nhận") {
-      return values.diameter;
+  let doctorTitle = "";
+  let doctorName = "";
+
+  if (finalized && signoff?.doctor_name) {
+    doctorTitle = signoff.doctor_title || "";
+    doctorName = formatDoctorWithTitle(signoff.doctor_name, doctorTitle) || signoff.doctor_name;
+  } else {
+    let assignedDoctor = "";
+    if (typeof study.assigned_physician_name === "string" && study.assigned_physician_name.trim()) {
+      const candidate = study.assigned_physician_name.trim();
+      if (candidate !== "Chưa ghi nhận" && candidate !== "Chưa phân công") {
+        assignedDoctor = candidate;
+      }
     }
-    return "Chưa ghi nhận";
-  };
-
-  const formatSideMeasure = (values) => {
-    if (!values || !values.diameter || values.diameter === "Chưa ghi nhận") {
-      return "Chưa ghi nhận";
+    if (!assignedDoctor && study.assignee_id) {
+      if (state.user?.id && study.assignee_id === state.user.id) {
+        const userFullName = state.user.full_name;
+        if (typeof userFullName === "string" && userFullName.trim()) {
+          assignedDoctor = userFullName.trim();
+        }
+      }
     }
-    const areaStr = values.area && values.area !== "Chưa ghi nhận" ? `; diện tích ${values.area}` : "";
-    return `${values.diameter}${areaStr} (đo bằng phần mềm hỗ trợ)`;
-  };
 
-  const banXemXet = anyEntry?.image?.review;
-  const primaryOrads = banXemXet?.orads_score || banXemXet?.orads || null;
-  const primaryMorph = banXemXet?.morphology_description || banXemXet?.lesion_type || null;
-  const savedConclusion = [
-    primaryMorph,
-    primaryOrads ? `phân loại ${primaryOrads}` : null,
-  ].filter(Boolean).join(", ");
-  const studyDateStr = ngayBaoCao(study?.study_date);
+    if (assignedDoctor) {
+      doctorName = assignedDoctor;
+      // The assignee's own title (server PDF uses the same); doctor_title is the reviewer's, kept as fallback.
+      const title = typeof study.assignee_title === "string" ? study.assignee_title : study.doctor_title;
+      doctorTitle = typeof title === "string" ? title.trim() : "";
+    }
+  }
 
-  const sourcedText = (...values) => values.find(
-    (value) => typeof value === "string" && value.trim(),
-  )?.trim() || "Chưa ghi nhận";
-
-  const defaultHospitalAddress = "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.";
-  const hospitalAddress = sourcedText(
-    study?.facility_address,
-    study?.hospital_address,
-    study?.hospitalAddress,
-    study?.address,
-    study?.facility?.address,
-    study?.department_name && study.department_name !== "Chưa ghi nhận" ? study.department_name : null,
-    defaultHospitalAddress,
-  );
+  const age = reportText(study.patient_age);
 
   return {
-    hospitalName: sourcedText(study?.report_header, study?.facility_name),
-    departmentName: hospitalAddress,
-    rpid: study?.visit_no || "Chưa cấp",
+    hospitalName: reportText(study.report_header || study.facility_name) || "Chưa ghi nhận",
+    departmentName: reportText(study.facility_address || study.department_name),
+    rpid: study.visit_no || "Chưa cấp",
     reportTitle: "PHIẾU KẾT QUẢ SIÊU ÂM BUỒNG TRỨNG",
-    orderDate: studyDateStr,
-    completedDate: sourcedText(study?.completed_at, study?.performed_at),
-    patientName: sourcedText(study?.patient_name),
-    patientId: sourcedText(study?.patient_id),
-    patientDob: sourcedText(/^\d{4}-\d{2}-\d{2}$/.test(study?.patient_birth_date || "")
-      ? study.patient_birth_date.split("-").reverse().join("/") : study?.patient_birth_date, study?.patient_dob),
-    patientAge: Number.isInteger(study?.patient_age) ? `${study.patient_age} tuổi` : "",
-    patientGender: sourcedText(study?.patient_gender === "unknown" ? null
-      : ({ female: "Nữ", male: "Nam", other: "Khác" }[study?.patient_gender] ?? study?.patient_gender)),
-    orderName: sourcedText(study?.order_name),
-    clinicalDiagnosis: sourcedText(study?.clinical_diagnosis, study?.clinical_indication),
-    technique: sourcedText(study?.technique),
-    r_size: formatSideSize(rightEntry, rightValues),
-    r_lesion: sourcedText(rightEntry?.image?.review?.morphology_description, rightEntry?.image?.review?.lesion_type),
-    r_measure: rightEntry ? formatSideMeasure(rightValues) : "Chưa có ảnh khám",
-    r_doppler: rightEntry?.image?.review?.doppler_score != null
-      ? `Điểm Doppler: ${rightEntry.image.review.doppler_score}`
-      : "Chưa ghi nhận",
-    l_size: formatSideSize(leftEntry, leftValues),
-    l_note: sourcedText(leftEntry?.image?.review?.morphology_description, leftEntry?.image?.review?.lesion_type),
-    douglas: sourcedText(study?.douglas_findings, study?.cul_de_sac_findings),
-    douglasStatus: sourcedText(study?.douglas_status),
-    c1: savedConclusion || "Chưa ghi nhận",
-    c2: sourcedText(study?.contralateral_findings),
-    follow: sourcedText(study?.follow_up_recommendation, study?.follow_up, banXemXet?.follow_up_recommendation),
-    doctorTitle: (typeof (study?.reviewer_title || study?.doctor_title || (typeof state !== "undefined" && state?.user?.title ? state.user.title : null)) === "string" && (study?.reviewer_title || study?.doctor_title || state?.user?.title).trim())
-      ? (study?.reviewer_title || study?.doctor_title || state?.user?.title).trim()
-      : "Bác sĩ chuyên khoa Chẩn đoán hình ảnh",
-    doctorName: formatDoctorWithTitle(
-      [
-        study?.reviewer_name,
-        study?.doctor_name,
-        study?.assignee_name,
-        banXemXet?.doctor_name,
-        banXemXet?.reviewer_name,
-        typeof state !== "undefined" && state?.user?.full_name ? state.user.full_name : null,
-        typeof state !== "undefined" && state?.user?.username && state?.user?.role === "DOCTOR" ? state.user.username : null,
-      ].find((v) => typeof v === "string" && v.trim() && v !== "Chưa ghi nhận" && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim())),
-      study?.reviewer_title || study?.doctor_title || (typeof state !== "undefined" && state?.user?.title ? state.user.title : null),
-    ) || "Chưa ghi nhận",
-    right_raw: rightEntry?.assets?.[0] || "",
-    right_mask: rightEntry?.assets?.[1] || "",
-    left_raw: leftEntry?.assets?.[0] || "",
-    left_mask: leftEntry?.assets?.[1] || "",
+    orderDate: ngayBaoCao(study.study_date),
+    completedDate: study.completed_at ? ngayBaoCao(study.completed_at) : "",
+    patientName: reportText(study.patient_name) || "Chưa ghi nhận",
+    patientId: reportText(study.patient_code || study.patient_id) || "Chưa ghi nhận",
+    patientDob: ngayBaoCao(study.patient_birth_date),
+    patientAge: /^\d+$/.test(age) ? `${age} tuổi` : age,
+    patientGender: ({ F: "Nữ", M: "Nam", female: "Nữ", male: "Nam", other: "Khác" }[study.patient_gender]) ||
+      (study.patient_gender === "unknown" ? "" : reportText(study.patient_gender)) || "Chưa ghi nhận",
+    menopause: ({ PRE: "Chưa mãn kinh", POST: "Đã mãn kinh" })[study.menopausal_status] || "",
+    orderName: reportText(study.order_name) || "Chưa ghi nhận",
+    clinicalDiagnosis: reportText(study.clinical_indication || study.clinical_diagnosis) || "Chưa ghi nhận",
+    technique: reportText(study.probe_type || study.technique) || "Chưa ghi nhận",
+    sides,
+    sideStatus: { right: trangThaiBaoCaoDoiBen(study, "R"), left: trangThaiBaoCaoDoiBen(study, "L") },
+    r_size: sides.right.length ? "Chưa ghi nhận" : "Chưa có ảnh khám",
+    l_size: sides.left.length ? "Chưa ghi nhận" : "Chưa có ảnh khám",
+    c1: reportText(signoff?.conclusion) || "Chưa ghi nhận",
+    follow: reportText(signoff?.recommendations) || "Chưa ghi nhận",
+    isApproved: signoff?.status === "APPROVED",
+    isPreliminary: signoff?.status === "SIGNED_PRELIM",
+    approvalDate: reportText(signoff?.signed_at),
+    doctorTitle: reportText(doctorTitle),
+    doctorName: doctorName || "Chưa ghi nhận",
   };
 }
 
-export function renderVinmecCard(cur, side, kind, title, sub) {
-  const src = cur[`${side}_${kind}`];
-  return `<div class="vinmec-card ${src ? "" : "noimg"}" data-card-side="${side}" data-card-kind="${kind}">
-    <div class="vinmec-cap"><span>${title}</span><em>${sub}</em></div>
-    <div class="vinmec-ph">${src ? `<img alt="${title} - ${side === "right" ? "buồng trứng phải" : "buồng trứng trái"}" src="${src}">` : '<div class="vinmec-empty">Chưa có ảnh</div>'}</div>
-  </div>`;
+// Report readers include patients: one decimal, Vietnamese comma, plain-language O-RADS meaning (ACR O-RADS US v2022).
+const reportMm = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const oradsPlainMeaning = {
+  0: "chưa đánh giá đầy đủ do hạn chế kỹ thuật",
+  1: "buồng trứng bình thường / sinh lý",
+  2: "gần như chắc chắn lành tính (nguy cơ ác tính < 1%)",
+  3: "nguy cơ ác tính thấp (1 – < 10%)",
+  4: "nguy cơ ác tính trung bình (10 – < 50%)",
+  5: "nguy cơ ác tính cao (≥ 50%)",
+};
+
+function reportText(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return typeof value === "string" && value.trim() !== "Chưa ghi nhận" ? value.trim() : "";
 }
 
-export function renderVinmecReportMarkup(data) {
+function reportLesionType(value) {
+  const text = reportText(value);
+  return ["unspecified", "chưa đánh giá"].includes(text.toLowerCase()) ? "" : text;
+}
+
+const vinmecSideLabels = { right: "Buồng trứng phải", left: "Buồng trứng trái", unknown: "Chưa xác định bên" };
+
+// Code 128 symbols 0–106, as alternating bar and space widths in modules.
+const code128Patterns = [
+  "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213", "221312", "231212",
+  "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132", "221231", "213212", "223112", "312131",
+  "311222", "321122", "321221", "312212", "322112", "322211", "212123", "212321", "232121", "111323", "131123", "131321",
+  "112313", "132113", "132311", "211313", "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121",
+  "313121", "211331", "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+  "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214", "112412", "122114",
+  "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111", "111242", "121142", "121241", "114212",
+  "124112", "124211", "411212", "421112", "421211", "212141", "214121", "412121", "111143", "111341", "131141", "114113",
+  "114311", "411113", "411311", "113141", "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
+];
+
+function renderVisitBarcode(visitNo) {
+  if (typeof visitNo !== "string" || !/^\d{6}$/.test(visitNo)) return "";
+  const startB = 104;
+  const digits = [...visitNo].map(character => character.charCodeAt(0) - 32);
+  const checksum = (startB + digits.reduce((sum, symbol, index) => sum + symbol * (index + 1), 0)) % 103;
+  const quietZone = 12;
+  let x = quietZone;
+  const bars = [];
+  for (const symbol of [startB, ...digits, checksum, 106]) {
+    [...code128Patterns[symbol]].forEach((module, index) => {
+      const width = Number(module);
+      if (index % 2 === 0) bars.push(`M${x} 0h${width}v50h-${width}z`);
+      x += width;
+    });
+  }
+  return `<svg class="vinmec-barcode" role="img" aria-label="Mã vạch Code 128 của phiếu ${visitNo}"
+    viewBox="0 0 ${x + quietZone} 50" shape-rendering="crispEdges"><path d="${bars.join(" ")}" fill="#101820"></path></svg>`;
+}
+
+function vinmecImageCandidates(data) {
+  return Object.entries(data.sides).flatMap(([side, entries]) =>
+    entries.filter(entry => entry.raw).map((entry, index) => ({ side, ...entry, index })),
+  ).sort((a, b) => a.index - b.index);
+}
+
+export function renderVinmecReportMarkup(data, selectedImages) {
+  const optional = (id, label, value) => reportText(value)
+    ? `<div class="datum"><span class="key">${label}</span><strong id="vm_${id}">${esc(value)}</strong></div>`
+    : `<span id="vm_${id}" hidden></span>`;
+
+  const findings = Object.entries(data.sides).map(([side, entries]) => {
+    if (side === "unknown" && !entries.length) return "";
+    const status = data.sideStatus[side];
+    const findings = entries.filter(entry =>
+      [entry.morphology, entry.notes, entry.measurement, entry.doppler, entry.orads, entry.follicleCount]
+        .some(value => reportText(value)),
+    );
+    const summary = status || (!findings.length ? "Chưa ghi nhận kết quả" : "");
+    return `<div class="finding vinmec-row">
+      <h3>${vinmecSideLabels[side]}</h3>
+      ${summary ? `<p class="hint vinmec-finding-status">${esc(summary)}</p>` : ""}
+      ${findings.map((entry, index) => {
+        const right = index === 0 && side === "right";
+        const left = index === 0 && side === "left";
+        const item = (label, value, id) => {
+          const hasVal = value !== null && value !== undefined && String(value).trim() !== "";
+          return `<li${hasVal ? "" : " hidden"}><i>${label}</i><span${id ? ` id="${id}"` : ""}>${esc(hasVal ? value : "")}</span></li>`;
+        };
+        return `${findings.length > 1 ? `<p class="hint vinmec-finding-status">Tổn thương ${index + 1}</p>` : ""}
+          <ul class="finding-list">
+            ${item("Hình thái", entry.morphology, right ? "vm_r_lesion" : "")}
+            ${item("Kích thước", entry.measurement, right ? "vm_r_measure" : "")}
+            ${item("Doppler màu (điểm màu)", entry.doppler, right ? "vm_r_doppler" : "")}
+            ${item("Phân tầng O-RADS", entry.orads)}
+            ${item("Số nang noãn đã xác nhận trên ảnh", entry.follicleCount ?? "")}
+            
+          </ul>`;
+      }).join("")}
+    </div>`;
+  }).join("");
+
+  const sideConclusions = ["right", "left"].map(side => {
+    const details = [...new Set(data.sides[side].map(entry => entry.notes).filter(reportText))];
+    if (!details.length) return "";
+    return `<div class="vinmec-side-conclusion"><strong>${vinmecSideLabels[side]}</strong>${details.map(detail => `<p>${esc(detail)}</p>`).join("")}</div>`;
+  }).join("");
+
+  const cards = vinmecImageCandidates(data)
+    .filter(entry => !selectedImages || selectedImages.has(entry.imageId)).slice(0, 2);
+  const imageBlocks = cards.map(({ side, raw }, i) => {
+    const sideLabel = vinmecSideLabels[side];
+    return `<div class="image-block raw-block vinmec-card" data-card-side="${side}" data-card-kind="raw">
+      <div class="image-label">${sideLabel} <span>Ảnh số ${String(i + 1).padStart(2, "0")}</span></div>
+      <div class="image-box vinmec-ph"><img src="${esc(raw)}" alt="Ảnh siêu âm gốc · ${sideLabel}" /></div>
+      <div class="image-caption vinmec-cap"><span>Ảnh gốc</span></div>
+    </div>`;
+  }).join("");
+
   return `
-    <header class="vinmec-head">
-      ${VINMEC_SVG_LOGO}
-      <div class="vinmec-hosp"><b id="vm_hospitalName">${esc(data.hospitalName)}</b><span id="vm_departmentName">${esc(data.departmentName)}</span></div>
-      <div class="vinmec-rpid">Mã phiếu<b id="vm_rpid">${esc(data.rpid)}</b></div>
+    <header class="header vinmec-head">
+      <div class="brand-logo">
+        ${VINMEC_SVG_LOGO}
+      </div>
+      <div class="hospital vinmec-hosp">
+        <strong id="vm_hospitalName">${esc(data.hospitalName)}</strong>
+        <address class="hospital-address"><span id="vm_departmentName"${data.departmentName ? "" : " hidden"}>${esc(data.departmentName)}</span></address>
+      </div>
+      <div class="barcode-wrap vinmec-rpid">
+        <small>Mã phiếu</small>
+        ${renderVisitBarcode(data.rpid)}
+        <b id="vm_rpid">${esc(data.rpid)}</b>
+      </div>
     </header>
 
+    <div class="document-title vinmec-times">
+      <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
+      <p class="secondary">Ngày siêu âm: <strong id="vm_orderDate">${esc(data.orderDate)}</strong></p>
+    </div>
 
-    <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
-    <div class="vinmec-times">Chỉ định: <span id="vm_orderDate">${esc(data.orderDate)}</span> &nbsp;•&nbsp; Thực hiện: <span id="vm_completedDate">${esc(data.completedDate)}</span></div>
-
-    <section class="vinmec-pt">
-      <div class="vinmec-kv vinmec-name"><i>Họ và tên</i><b id="vm_patientName">${esc(data.patientName)}</b></div>
-      <div class="vinmec-kv"><i>Mã người bệnh</i><b id="vm_patientId">${esc(data.patientId)}</b></div>
-      <div class="vinmec-kv"><i>Ngày sinh</i><b id="vm_patientDob">${esc(data.patientDob)}</b></div>
-      ${data.patientAge ? `<div class="vinmec-kv"><i>Tuổi lúc khám</i><b id="vm_patientAge">${esc(data.patientAge)}</b></div>` : ""}
-      <div class="vinmec-kv"><i>Giới tính</i><b id="vm_patientGender">${esc(data.patientGender)}</b></div>
+    <section class="patient-box vinmec-pt" aria-label="Thông tin người bệnh">
+      <div class="datum vinmec-name"><span class="key">Họ và tên</span><strong id="vm_patientName">${esc(data.patientName)}</strong></div>
+      <div class="datum"><span class="key">Mã người bệnh</span><strong id="vm_patientId">${esc(data.patientId)}</strong></div>
+      <div class="datum"><span class="key">Ngày sinh</span><strong id="vm_patientDob">${esc(data.patientDob)}</strong></div>
+      ${optional("patientAge", "Tuổi lúc khám", data.patientAge)}
+      <div class="datum"><span class="key">Giới tính</span><strong id="vm_patientGender">${esc(data.patientGender)}</strong></div>
+      ${optional("menopause", "Tình trạng mãn kinh", data.menopause)}
+      ${optional("clinicalDiagnosis", "Chỉ định lâm sàng", data.clinicalDiagnosis)}
+      ${optional("technique", "Kỹ thuật", data.technique)}
     </section>
 
-    <h2>Thông tin chỉ định</h2>
-    <div class="vinmec-ind">
-      <p><i>Chỉ định:</i> <span id="vm_orderName">${esc(data.orderName)}</span></p>
-      <p><i>Lý do khám / chẩn đoán lâm sàng:</i> <span id="vm_clinicalDiagnosis">${esc(data.clinicalDiagnosis)}</span></p>
-      <p><i>Kỹ thuật:</i> <span id="vm_technique">${esc(data.technique)}</span></p>
-    </div>
+    <section aria-label="Mô tả siêu âm">
+      <h2 class="section-title">I. Mô tả siêu âm</h2>
+      <div class="findings vinmec-find">${findings}</div>
+    </section>
+    <span id="vm_r_size" hidden></span><span id="vm_l_size" hidden></span>
 
-    <h2>Mô tả hình ảnh</h2>
-    <div class="vinmec-find">
-      <div class="vinmec-row">
-        <div class="vinmec-lab">Buồng trứng phải<small>${data.right_raw ? "Có khám" : "Chưa có ảnh"}</small></div>
-        <div class="vinmec-txt">
-          <ul>
-            <li><i>Kích thước</i><span id="vm_r_size">${esc(data.r_size)}</span></li>
-            <li><i>Tổn thương</i><span id="vm_r_lesion">${esc(data.r_lesion)}</span></li>
-            <li><i>Số đo</i><span class="vinmec-hl" id="vm_r_measure">${esc(data.r_measure)}</span></li>
-            <li><i>Doppler màu</i><span id="vm_r_doppler">${esc(data.r_doppler)}</span></li>
-          </ul>
-        </div>
-      </div>
-      <div class="vinmec-row">
-        <div class="vinmec-lab">Buồng trứng trái<small>${data.left_raw ? "Có khám" : "Chưa có ảnh"}</small></div>
-        <div class="vinmec-txt">
-          <ul>
-            <li><i>Kích thước</i><span id="vm_l_size">${esc(data.l_size)}</span></li>
-            <li><i>Nhận xét</i><span id="vm_l_note">${esc(data.l_note)}</span></li>
-          </ul>
-        </div>
-      </div>
-      <div class="vinmec-row">
-        <div class="vinmec-lab">Túi cùng Douglas &amp; tiểu khung<small>${esc(data.douglasStatus)}</small></div>
-        <div class="vinmec-txt">
-          <ul>
-            <li><span id="vm_douglas">${esc(data.douglas)}</span></li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
-    <h2>Hình ảnh siêu âm</h2>
-    <div class="vinmec-side-label ${data.right_raw || data.right_mask ? "" : "noimg"}" id="vm_lbl_right">Buồng trứng phải</div>
-    <div class="vinmec-imgs" id="vm_g_right">
-      ${renderVinmecCard(data, "right", "raw", "Ảnh siêu âm gốc", "B-mode")}
-      ${renderVinmecCard(data, "right", "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát")}
-    </div>
-    <div class="vinmec-side-label ${data.left_raw || data.left_mask ? "" : "noimg"}" id="vm_lbl_left">Buồng trứng trái</div>
-    <div class="vinmec-imgs" id="vm_g_left">
-      ${renderVinmecCard(data, "left", "raw", "Ảnh siêu âm gốc", "B-mode")}
-      ${renderVinmecCard(data, "left", "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát")}
-    </div>
-    <p class="vinmec-note">Ảnh và kết quả lấy từ bản rà soát đã lưu trên máy chủ. Mọi hiệu chỉnh cần được lưu tại hệ thống trước khi in.</p>
-
-    <section class="vinmec-concl">
-      <h2>Kết luận</h2>
-      <ol>
-        <li id="vm_c1">${esc(data.c1)}</li>
-        <li id="vm_c2">${esc(data.c2)}</li>
-      </ol>
-      <div class="vinmec-follow" id="vm_follow">${esc(data.follow)}</div>
+    <section aria-label="Hình ảnh siêu âm" id="imageSection" class="vinmec-image-section"${cards.length ? "" : " hidden"}>
+      <div class="picture-title"><h2 class="section-title">II. Hình ảnh siêu âm</h2></div>
+      <div class="image-grid vinmec-gallery">${imageBlocks}</div>
     </section>
 
-    <section class="vinmec-sign">
+    <section class="conclusion vinmec-concl" aria-label="Kết luận">
+      <h2 class="section-title">III. Kết luận</h2>
+      <p id="vm_c1"${reportText(data.c1) ? "" : " hidden"}>${esc(data.c1)}</p>
+      ${!reportText(data.c1) && !sideConclusions ? '<p class="hint">Chưa có kết luận được bác sĩ xác nhận.</p>' : ''}
+      ${sideConclusions}
+      <p class="vinmec-follow" id="vm_follow"${reportText(data.follow) ? "" : " hidden"}><strong>Đề nghị:</strong> ${esc(data.follow)}</p>
+    </section>
+
+    <section class="sign-row vinmec-sign" aria-label="Xác nhận bác sĩ">
       <div>
-        <p>Bản xem trước · Dùng để đối chiếu nội bộ</p>
-        <div>Bác sĩ phụ trách / rà soát</div>
-        <b id="vm_doctorName">${esc(data.doctorName)}</b>
+        ${data.isApproved || data.isPreliminary ? `
+          <p class="${data.isApproved ? "vinmec-approved-badge" : "vinmec-preview-badge"}">${data.isApproved ? "Đã duyệt chuyên môn" : "Đã ký sơ bộ"}</p>
+        ` : ""}
+        ${data.approvalDate ? `<p class="vinmec-sign-date">Ngày ký: ${esc(data.approvalDate)}</p>` : ""}
       </div>
-    </section>
-  `;
+      <div class="sign-right vinmec-signature">
+        <strong>BÁC SĨ PHỤ TRÁCH</strong>
+        <p class="vinmec-sign-instruction">(Ký, ghi rõ họ tên)</p>
+        <div class="sign-space" aria-hidden="true"></div>
+        ${reportText(data.doctorName) ? `<b id="vm_doctorName">${esc(data.doctorName)}</b>` : '<b id="vm_doctorName" hidden></b>'}
+      </div>
+    </section>`;
 }
 
-function attachVinmecEditor(container, initialData, onPrint) {
-  let cur = { ...initialData };
-
-  const updateFields = () => {
-    VINMEC_TEXT_FIELDS.forEach((key) => {
-      const el = container.querySelector(`#vm_${key}`);
-      if (el) el.textContent = cur[key] || "";
-    });
-    ["right", "left"].forEach((side) => {
-      const gEl = container.querySelector(`#vm_g_${side}`);
-      if (gEl) {
-        gEl.innerHTML =
-          renderVinmecCard(cur, side, "raw", "Ảnh siêu âm gốc", "B-mode") +
-          renderVinmecCard(cur, side, "mask", "Mask bác sĩ đã rà soát", "Nguồn theo hồ sơ rà soát");
-      }
-      const lbl = container.querySelector(`#vm_lbl_${side}`);
-      if (lbl) {
-        lbl.classList.toggle("noimg", !(cur[`${side}_raw`] || cur[`${side}_mask`]));
-      }
-    });
-  };
-
-  const modal = container.querySelector("#vinmecModal");
-  const modalBody = container.querySelector("#vinmecModalBody");
-
-  const openModal = () => {
-    if (!modal || !modalBody) return;
-    modalBody.innerHTML = VINMEC_PRINT_ONLY_FIELDS.map((key) => {
-      const isWide = VINMEC_WIDE_FIELDS.includes(key);
-      const nhan = VINMEC_LABELS[key] || key;
-      const val = esc(cur[key] || "");
-      return `<div class="${isWide ? "vinmec-w" : ""}"><label for="in_vm_${key}">${esc(nhan)}</label><input id="in_vm_${key}" value="${val}"></div>`;
-    }).join("");
-    modal.classList.add("on");
-  };
-
-  const closeModal = () => {
-    modal?.classList.remove("on");
-  };
-
-  const applyModal = () => {
-    VINMEC_PRINT_ONLY_FIELDS.forEach((key) => {
-      const input = container.querySelector(`#in_vm_${key}`);
-      if (input) cur[key] = input.value;
-    });
-    updateFields();
-    closeModal();
-    toast("Đã cập nhật nội dung phiếu kết quả.");
-  };
-
-  container.querySelectorAll("[data-action=edit-vinmec-inner]").forEach((btn) => {
-    btn.onclick = openModal;
-  });
-  container.querySelectorAll("[data-action=close-vinmec-modal]").forEach((btn) => {
-    btn.onclick = closeModal;
-  });
-  container.querySelectorAll("[data-action=apply-vinmec-modal]").forEach((btn) => {
-    btn.onclick = applyModal;
-  });
-  container.querySelectorAll("[data-action=print-vinmec-inner]").forEach((btn) => {
-    btn.onclick = () => {
-      if (typeof onPrint === "function") onPrint();
-    };
-  });
-
-  return {
-    openModal,
-    getData: () => cur,
-  };
+export function updateDoctorSignature(container, doctorName) {
+  const el = (typeof Element !== "undefined" && container instanceof Element)
+    ? (container.id === "vm_doctorName" ? container : container.querySelector("#vm_doctorName"))
+    : (container && container.id === "vm_doctorName"
+      ? container
+      : container && typeof container.querySelector === "function"
+        ? container.querySelector("#vm_doctorName")
+        : typeof document !== "undefined" ? document.getElementById("vm_doctorName") : null);
+  if (!el) return;
+  const name = reportText(doctorName);
+  el.textContent = name;
+  if (name) {
+    el.removeAttribute("hidden");
+  } else {
+    el.setAttribute("hidden", "");
+  }
 }
 
 export async function hienThiBaoCao(root, id) {
   const rawId = String(id || "").split("?")[0];
   const studyId = decodeURIComponent(rawId);
-  const options = new URLSearchParams(location.hash.split("?")[1] || "");
+  const routeHash = location.hash;
+  const options = new URLSearchParams(routeHash.split("?")[1] || "");
   const shouldAutoPrint = options.get("print") === "1";
-  const requiredRevision = options.has("revision") ? Number(options.get("revision")) : null;
+  const revisionParam = options.get("revision");
+  const requiredRevision = revisionParam === null ? null : /^\d+$/.test(revisionParam) ? Number(revisionParam) : NaN;
 
   root.innerHTML =
     `<header class="report-workspace-heading">
-      <div class="report-workspace-title">
-        <h1>Phiếu kết quả</h1>
-        <p class="muted">Kết quả từng bên được lưu riêng và cần bác sĩ xác nhận.</p>
+      <div class="report-workspace-main">
+        <div class="report-workspace-title">
+          <h1>Phiếu kết quả</h1>
+          <p>Kết quả từng bên được lưu riêng và cần bác sĩ xác nhận.</p>
+        </div>
+        <div class="report-workspace-actions">
+          <button
+            type="button"
+            class="btn quiet report-back-btn"
+            data-action="back-to-viewer"
+          >
+            <span aria-hidden="true">←</span>
+            Quay lại
+          </button>
+          <button
+            type="button"
+            class="btn primary report-print-btn"
+            data-action="print"
+            disabled
+          >
+            <svg width="18" height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M4 2h10l6 6v14H4z
+                       m10 0v6h6
+                       M8 13h8m-8 4h8"/>
+            </svg>
+            In / Lưu PDF
+          </button>
+        </div>
       </div>
-      <div class="report-workspace-actions">
-        ${button("← Quay lại hệ thống", "back-to-viewer", "quiet")}
-        ${button("Bổ sung khi in · không lưu vào hồ sơ", "edit-vinmec", "secondary", "edit")}
-        <span class="report-export-notice muted small" role="note">Xuất tham khảo đang khóa: cần phê duyệt, consent và khử định danh.</span>
-        ${button("In / Lưu PDF", "print", "primary", "file")}
+      <div class="report-export-notice"
+           role="note">
+        <svg width="15" height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true">
+          <rect x="5" y="10" width="14"
+                height="11" rx="2"/>
+          <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+        </svg>
+        <span>Chưa đủ điều kiện in hoặc lưu PDF cho phiên bản này.</span>
       </div>
     </header>
     <div id="reportData">${loading()}</div>`;
   const target = root.querySelector("#reportData"),
     identity = state.user?.id,
     sessionVersion = state.sessionVersion;
-  let disposed = false, printTimer;
-  const active = () => !disposed && root.isConnected && target.isConnected && root.contains(target) && identity === state.user?.id && sessionVersion === state.sessionVersion;
+  let disposed = false, printTimer, printRoot;
+  const clearPrint = () => { printRoot?.remove(); printRoot = null; };
+  const active = () => !disposed && routeHash === location.hash && root.isConnected &&
+    target.isConnected && root.contains(target) && identity === state.user?.id && sessionVersion === state.sessionVersion;
   const printBtn = root.querySelector("[data-action=print]");
   const backBtn = root.querySelector("[data-action=back-to-viewer]");
+  const exportNotice = root.querySelector(".report-export-notice");
   if (backBtn) {
     backBtn.onclick = () => {
       location.hash = "#viewer/" + encodeURIComponent(studyId);
@@ -1093,6 +1021,7 @@ export async function hienThiBaoCao(root, id) {
 
   const showEnvironmentBlock = () => {
     printBtn.disabled = true;
+    if (exportNotice) exportNotice.hidden = false;
     target.innerHTML = `<section class="banner warning report-environment-block" role="alert">
       <strong>Đã khóa phiếu vì chưa xác minh được môi trường dữ liệu.</strong>
       <p>Không tải nội dung ca hoặc cho phép in cho đến khi máy chủ xác nhận chế độ, trạng thái xác thực và nguồn dữ liệu.</p>
@@ -1122,39 +1051,35 @@ export async function hienThiBaoCao(root, id) {
 
   try {
     // Reports read server snapshots; opening one must not restore/mutate a viewer draft.
-    const c = await layCaBenh(studyId);
+    const c = await request("/api/cases/" + encodeURIComponent(studyId));
     if (!active()) return;
+    if (c.study_id !== studyId && c.visit_no !== studyId) throw Error("Máy chủ trả về ca khám khác yêu cầu.");
+    c.images = activeReportImages(c.images);
     if (!c.images || c.images.length === 0) {
       throw Error("Ca khám chưa có ảnh siêu âm. Vui lòng tải ảnh trong phần Tiếp nhận trước khi xuất phiếu.");
     }
     const readiness = reportReadiness(c, requiredRevision, hasUnsavedReportChanges(c));
-    {
-      for (const i of c.images) {
-        if (i.review && (i.review.max_diameter_mm != null || i.review.ortho_diameter_mm != null || i.review.total_area_cm2 != null)) {
-          i.measurements = savedReviewMeasurements(i);
-        } else {
-          let liveM;
-          try {
-            liveM = await request(
-              "/api/images/" + i.image_id + "/measurements",
-              { method: "POST", body: { rle_mask: i.review?.verified_mask_rle || i.prediction?.rle_mask || { shape: [512, 512], first_val: 0, counts: [262144] } } },
-            );
-          } catch (measurementError) {
-            // Measurements are optional; their failure must not hide the clinician's saved report text.
-            if (measurementError?.name === "AbortError") throw measurementError;
-            liveM = unavailableMeasurements(i.prediction?.measurements, i.pixel_spacing_mm);
-          }
-          if (!active()) return;
-          // Review without stored physical units stays uncalibrated; do not retrofit
-          // a subsequently changed image calibration into the saved review.
-          i.measurements = {
-            ...liveM,
-            ...(i.review ? { calibrated: false, max_diameter_mm: null, ortho_diameter_mm: null, total_area_cm2: null } : {}),
-          };
+    const syntheticReport = state.capabilities.synthetic_demo_mode || c.is_demo === true;
+    if (syntheticReport) {
+      for (const image of c.images) {
+        const review = image.review;
+        const ai = image.prediction;
+        const excluded = (review?.disposition || review?.hitl_feedback?.disposition) === "EXCLUDED";
+        const verified = review?.verified_mask_rle;
+        const allowAI = !review || (review.prediction_id === ai?.prediction_id &&
+          review.result_source !== "MANUAL" && review.doctor_action !== "REJECTED_ALL");
+        const mask = excluded ? null : verified || (allowAI ? ai?.rle_mask : null);
+        try {
+          image.mask = mask ? decode(mask) : null;
+        } catch {
+          image.mask = null;
         }
+        image.overlaySource = verified ? "verified" : "ai";
+        image.measurements = review ? savedReviewMeasurements(image) : ai?.measurements;
       }
     }
-    const assets = await mapWithConcurrency(c.images, REPORT_IMAGE_CONCURRENCY, reportImages);
+    const assets = await mapWithConcurrency(c.images, REPORT_IMAGE_CONCURRENCY, image =>
+      syntheticReport || confirmedReportReview(image.review) ? reportImages(image, syntheticReport) : []);
     if (!active()) return;
 
     const orderedImages = c.images
@@ -1165,84 +1090,144 @@ export async function hienThiBaoCao(root, id) {
       })
       .map((entry, index) => ({ ...entry, imageNumber: index + 1 }));
 
-    const syntheticReport = state.capabilities.synthetic_demo_mode || c.is_demo === true;
-    const initialVinmecData = syntheticReport ? null : buildVinmecReportData(c, assets, orderedImages);
+    const initialVinmecData = buildVinmecReportData(c, assets, orderedImages);
+    const imageCandidates = vinmecImageCandidates(initialVinmecData);
+    const selectedImages = new Set(imageCandidates.slice(0, 2).map(entry => entry.imageId));
 
-    target.innerHTML = syntheticReport ? renderReportDocument({ ...c, is_demo: true }, assets) : `
-      <div class="report-preview-label"><h2>Bản xem trước</h2><span>Khổ giấy A4</span></div>
-      <div class="vinmec-view-wrapper" id="vinmecReportWrapper">
-        <article class="vinmec-page" id="vinmecPage" aria-label="Nội dung phiếu kết quả">
-          ${renderVinmecReportMarkup(initialVinmecData)}
-        </article>
-      </div>
-      <div class="vinmec-modal" id="vinmecModal">
-        <div class="vinmec-mc">
-          <div class="vinmec-mh"><span>Bổ sung khi in · không lưu vào hồ sơ</span><button type="button" class="btn small" data-action="close-vinmec-modal">Đóng</button></div>
-          <div class="vinmec-mb" id="vinmecModalBody"></div>
-          <div class="vinmec-mf"><button type="button" class="btn" data-action="close-vinmec-modal">Hủy</button><button type="button" class="btn primary" data-action="apply-vinmec-modal">Cập nhật</button></div>
-        </div>
-      </div>
-    `;
+    const attachBanners = () => {
+      target.insertAdjacentHTML("afterbegin", `<p class="banner ${readiness.canPrint ? "" : "warning"}" data-report-state="${readiness.code}" role="status">${esc(readiness.message)}</p>`);
+    };
+
+    const renderContent = (showVinmec) => {
+      if (showVinmec) {
+        target.innerHTML = `
+          <div class="report-preview-label">
+            <h2>Bản xem trước</h2><span>Khổ giấy A4</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              ${syntheticReport ? '<button type="button" class="btn secondary small" id="btnToggleSyntheticReport">Xem bản nghiên cứu RUO</button>' : ''}
+            </div>
+          </div>
+          ${!syntheticReport && imageCandidates.length ? `<fieldset class="report-image-picker">
+            <legend>Ảnh in trên phiếu (tối đa 2)</legend>
+            ${imageCandidates.map(({ side, index, imageId, raw }) => `<label>
+              <input type="checkbox" data-report-image="${esc(imageId)}"${selectedImages.has(imageId) ? " checked" : ""}>
+              <img src="${esc(raw)}" alt="">
+              <span>${vinmecSideLabels[side]} · ${index + 1}</span>
+            </label>`).join("")}
+          </fieldset>` : ""}
+          <div class="vinmec-view-wrapper canvas" id="vinmecReportWrapper">
+            <article class="sheet vinmec-page" id="vinmecPage" aria-label="Nội dung phiếu kết quả">
+              ${renderVinmecReportMarkup(initialVinmecData, selectedImages)}
+            </article>
+          </div>
+        `;
+        updateDoctorSignature(target, initialVinmecData?.doctorName);
+        const imageChoices = [...target.querySelectorAll("[data-report-image]")];
+        const updateImageChoices = () => {
+          for (const choice of imageChoices) choice.disabled = !choice.checked && selectedImages.size >= 2;
+        };
+        for (const choice of imageChoices) {
+          choice.onchange = () => {
+            if (choice.checked) selectedImages.add(choice.dataset.reportImage);
+            else selectedImages.delete(choice.dataset.reportImage);
+            updateImageChoices();
+            target.querySelector("#vinmecPage").innerHTML = renderVinmecReportMarkup(initialVinmecData, selectedImages);
+          };
+        }
+        updateImageChoices();
+        target.querySelector("#btnToggleSyntheticReport")?.addEventListener("click", () => {
+          renderContent(false);
+          attachBanners();
+        });
+      } else {
+        target.innerHTML = `
+          <div class="report-preview-toolbar" style="margin-bottom:12px;display:flex;justify-content:flex-end;">
+            <button type="button" class="btn secondary small" id="btnToggleVinmecReport">Xem Phiếu kết quả Vinmec A4</button>
+          </div>
+          ${renderReportDocument({ ...c, is_demo: true }, assets)}
+        `;
+        target.querySelector("#btnToggleVinmecReport")?.addEventListener("click", () => {
+          renderContent(true);
+          attachBanners();
+        });
+      }
+    };
+    renderContent(!syntheticReport);
+    attachBanners();
 
     const triggerPrint = async () => {
       if (!active() || printBtn.disabled) return;
       printBtn.disabled = true;
+      clearPrint();
+      let canRetry = true;
       try {
         if (!(await verifyEnvironment())) {
           if (active()) showEnvironmentBlock();
           return;
         }
         if (!active()) return;
-        const fresh = await layCaBenh(studyId);
+        const fresh = await request("/api/cases/" + encodeURIComponent(c.study_id));
         if (!active()) return;
+        fresh.images = activeReportImages(fresh.images);
         const current = reportReadiness(fresh, c.review_revision, hasUnsavedReportChanges(fresh));
-        if (!current.canPrint || fresh.images.length !== c.images.length ||
+        if (!current.canPrint || fresh.study_id !== c.study_id || fresh.report_status !== c.report_status ||
+            JSON.stringify(buildVinmecReportData(fresh)) !== JSON.stringify(buildVinmecReportData(c)) ||
+            fresh.images.length !== c.images.length ||
             c.images.some(image => !fresh.images.some(candidate => candidate.image_id === image.image_id &&
-              candidate.review?.review_id === image.review?.review_id))) {
-          target.querySelector('[data-report-state]').textContent = current.canPrint
-            ? "Dữ liệu rà soát đã thay đổi. Tải lại phiếu trước khi in."
+              candidate.review?.review_id === image.review?.review_id &&
+              candidate.prediction?.prediction_id === image.prediction?.prediction_id &&
+              candidate.laterality === image.laterality))) {
+          canRetry = false;
+          if (exportNotice) exportNotice.hidden = current.canPrint;
+          const status = target.querySelector("[data-report-state]");
+          status.dataset.reportState = current.canPrint ? "revision-conflict" : current.code;
+          status.classList.add("warning");
+          status.textContent = current.canPrint
+            ? "Dữ liệu đã thay đổi. Tải lại phiếu trước khi in."
             : current.message;
           return;
         }
-        if (state.capabilities?.case_workflow === true) {
-          await request(
-            "/api/workspace/cases/" + c.study_id + "/report-export",
-            { method: "POST", body: { version: c.version } },
-          );
+        if (fresh.report_signoff) {
+          const pName = fresh.patient_name;
+          const pId = fresh.patient_code || fresh.patient_id;
+          if (!pName || pName === "Chưa ghi nhận" || !pId || pId === "Chưa ghi nhận") {
+            toast("Không thể xuất phiếu chính thức khi thiếu thông tin định danh người bệnh (họ tên, mã bệnh nhân).", true);
+            return;
+          }
         }
-        document.getElementById("printRoot")?.remove();
         const print = document.createElement("div");
         print.id = "printRoot";
         print.hidden = true;
         if (!active()) return;
         const report = target.querySelector(syntheticReport ? ".report" : "#vinmecPage")?.cloneNode(true);
         if (!report) throw new Error("Không tìm thấy phiếu để in. Vui lòng tải lại phiếu.");
+        report.removeAttribute("id");
+        report.querySelectorAll("[id]:not(svg [id])").forEach(element => element.removeAttribute("id"));
+        const gradient = report.querySelector("#vmGoldGradReport");
+        if (gradient) {
+          gradient.id += "Print";
+          report.querySelector('[fill="url(#vmGoldGradReport)"]')?.setAttribute("fill", "url(#vmGoldGradReportPrint)");
+        }
         print.append(report);
+        printRoot = print;
         document.body.append(print);
         await Promise.all(
           [...print.querySelectorAll("img")].map((i) => i.decode().catch(() => {})),
         );
         if (!active()) { print.remove(); return; }
-        if (!syntheticReport) fitPrintRootToOnePage(print);
+        window.addEventListener("afterprint", clearPrint, { once: true });
         window.print();
       } catch (e) {
         if (active()) toast(e.message, true);
       } finally {
-        if (active() && (target.querySelector("#vinmecPage") || target.querySelector(".report"))) printBtn.disabled = !readiness.canPrint;
+        if (active() && (target.querySelector("#vinmecPage") || target.querySelector(".report"))) printBtn.disabled = !canRetry;
       }
     };
 
     printBtn.disabled = !readiness.canPrint;
+    if (exportNotice) exportNotice.hidden = readiness.canPrint;
     printBtn.onclick = triggerPrint;
 
-    const editBtn = root.querySelector("[data-action=edit-vinmec]");
-    if (editBtn) {
-      editBtn.hidden = syntheticReport;
-      if (!syntheticReport) {
-        const editor = attachVinmecEditor(target, initialVinmecData, triggerPrint);
-        editBtn.onclick = () => editor.openModal();
-      }
-    }
     if (shouldAutoPrint) {
       printTimer = setTimeout(() => {
         if (active() && !printBtn.disabled) {
@@ -1250,7 +1235,12 @@ export async function hienThiBaoCao(root, id) {
         }
       }, 350);
     }
-    return () => { disposed = true; clearTimeout(printTimer); document.getElementById("printRoot")?.remove(); };
+    return () => {
+      disposed = true;
+      clearTimeout(printTimer);
+      window.removeEventListener("afterprint", clearPrint);
+      clearPrint();
+    };
   } catch (e) {
     if (!active()) return;
     target.innerHTML = `<div class="banner warning" role="alert" style="padding:20px;display:flex;flex-direction:column;gap:12px;margin:24px 0">

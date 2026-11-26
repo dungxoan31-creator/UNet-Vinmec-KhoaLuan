@@ -6,7 +6,6 @@ from backend.schemas.schemas import (
     DoctorReviewRequest,
     FeatureEstimate,
     ManualCaliper,
-    UnifiedCaseFindingsResponse,
 )
 
 
@@ -37,23 +36,6 @@ def test_ai_diagnosis_findings_schema():
     assert diag.abstain is False
     assert diag.lesion_type["label"] == "serous_cystadenoma"
     assert diag.features["locules"].confidence == 0.85
-
-
-def test_unified_case_findings_response():
-    resp = UnifiedCaseFindingsResponse(
-        study_id="STUDY-123456",
-        side="right",
-        pixel_spacing_mm=0.15,
-        ovary={"present": True, "area_px": 15000},
-        follicles={"count": 8, "diameters_mm": [3.0, 4.5]},
-        lesion={"present": True, "longest_diameter_mm": 25.4},
-        ai_diagnosis=AIDiagnosisFindings(abstain=False),
-        review_status="PENDING",
-        clinician_overrides={},
-    )
-    assert resp.study_id == "STUDY-123456"
-    assert resp.side == "right"
-    assert resp.review_status == "PENDING"
 
 
 def test_doctor_review_request_with_overrides():

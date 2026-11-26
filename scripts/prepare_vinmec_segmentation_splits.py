@@ -1,6 +1,6 @@
-"""Create verified image-level splits for the local VINMEC OTU_2d masks.
+"""Create verified image-level splits for the local VINMEC masks.
 
-The upstream classification lists define the official train/validation boundary.
+The Vinmec classification lists define the official train/validation boundary.
 This utility uses those lists only to select segmentation pairs; it does not
 interpret global classes as pathology, patient identity, or clinical risk.
 """
@@ -130,7 +130,7 @@ def build_splits(
                     "mask_path": mat_na.relative_to(ROOT).as_posix(),
                     "image_sha256": ma_bam_anh,
                     "mask_sha256": sha256_file(mat_na),
-                    "dataset": "VINMEC OTU_2d",
+                    "dataset": "VINMEC",
                     "global_category_id": nhan["global_category_id"],
                     "global_category": nhan["global_category"],
                 }
@@ -148,13 +148,13 @@ def build_splits(
             writer.writerows(records)
 
     manifest = {
-        "dataset": "VINMEC OTU_2d",
+        "dataset": "VINMEC",
         "task": "binary pixel-mask segmentation",
         "source_label_type": "image-level global category; not used as a diagnosis",
         "split_level": "image-level",
         "patient_identity_available": False,
         "patient_level_independence_verified": False,
-        "split_policy": "official upstream train_cls.txt and val_cls.txt lists",
+        "split_policy": "official Vinmec train_cls.txt and val_cls.txt lists",
         "split_counts": {key: len(records) for key, records in split_records.items()},
         "source_label_files": {
             "train": {
@@ -180,8 +180,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images-dir", type=Path, default=ROOT / "dataset/2d/images")
     parser.add_argument("--masks-dir", type=Path, default=ROOT / "dataset/2d/masks")
-    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/vinmec_2d_train_cls.txt")
-    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/vinmec_2d_val_cls.txt")
+    parser.add_argument("--train-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_train_cls.txt")
+    parser.add_argument("--val-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_val_cls.txt")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "ai_training/splits/vinmec_2d_official_2026-10-27")
     args = parser.parse_args()
     manifest = build_splits(args.images_dir, args.masks_dir, args.train_labels, args.val_labels, args.output_dir)

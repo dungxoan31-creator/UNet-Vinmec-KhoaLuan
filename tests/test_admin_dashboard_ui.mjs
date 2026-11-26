@@ -71,15 +71,26 @@ test('cases.js renderDashboard omits static review guide panel (W2)', async () =
   assert.doesNotMatch(casesCode, /Quy trình rà soát/);
 });
 
-test('ADM-1: admin navigation includes models link and department deletion is in dropdown', async () => {
+test('ADM-1: admin navigation omits models screen and department deletion is in dropdown', async () => {
   const { renderAdminNavigation } = await import('../frontend/app/admin-navigation.js');
   const navHtml = renderAdminNavigation('reports');
-  assert.match(navHtml, /href="#admin\/models"/);
-  assert.match(navHtml, /Mô hình AI/);
+  assert.doesNotMatch(navHtml, /href="#admin\/models"/);
+  assert.doesNotMatch(navHtml, /Mô hình AI/);
 
   const fs = await import('node:fs');
   const path = await import('node:path');
   const dirCode = fs.readFileSync(path.resolve('frontend/app/admin-directory.js'), 'utf8');
   assert.match(dirCode, /<details class="dropdown"[\s\S]*?data-delete-dept/);
   assert.match(dirCode, /xacNhanHanhDong\("Xóa khoa \/ phòng\?"/);
+  assert.match(dirCode, /overflow:visible/);
+  assert.match(dirCode, /closeAllDropdowns/);
+
+  const cssCode = fs.readFileSync(path.resolve('frontend/css/workspace.css'), 'utf8');
+  assert.match(cssCode, /\.dropdown\s*\{[^}]*position:\s*relative/);
+  assert.match(cssCode, /\.dropdown-menu\s*\{[^}]*position:\s*absolute/);
+
+  const adminCode = fs.readFileSync(path.resolve('frontend/app/admin.js'), 'utf8');
+  assert.doesNotMatch(adminCode, /Quản lý vận hành & Báo cáo điều hành; không truy cập ảnh lâm sàng\./);
+  assert.doesNotMatch(adminCode, /href="#capabilities"/);
+  assert.doesNotMatch(adminCode, /Ma trận năng lực AI/);
 });

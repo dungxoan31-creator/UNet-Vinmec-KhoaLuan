@@ -7,17 +7,12 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.routers.cases import create_study, lock_case
 from backend.app.security import get_current_user, require_admin, require_case_reader, require_clinical
-from backend.core.patient_identity import (
-    bi_mat_pid_benh_nhan,
-    chuan_hoa_ma_benh_nhan_nguon,
-    ma_bam_ma_benh_nhan,
-)
 from backend.core.study_domains import ExamStatus
 from backend.db.database import (
     AuditLogModel,
@@ -36,7 +31,7 @@ from backend.schemas.schemas import (
     VisitResponse,
     VisitStudySummary,
 )
-from backend.services.case_lease_service import khoa_ca_benh_de_ghi
+from backend.services.case_lease_service import co_quyen_giu_ca_benh_dang_hoat_dong, khoa_ca_benh_de_ghi
 from backend.services.correction_access import (
     require_case_edit_access,
     require_clinical_facility_access,
@@ -45,7 +40,7 @@ from backend.services.correction_access import (
     yeu_cau_truy_cap_doc_ca_benh,
 )
 from backend.services.facility_service import is_global_admin
-from backend.services.patient_identity import get_or_create_patient, ma_hien_thi_benh_nhan
+from backend.services.patient_identity import BenhNhanChuaDangKy, ma_hien_thi_benh_nhan, tim_benh_nhan_theo_ma_nguon
 
 router = APIRouter(tags=["Visits & Multi-Facility Management"])
 
@@ -56,10 +51,10 @@ _VISIT_TIMEZONE = timezone(timedelta(hours=7))
 def _dinh_dang_phan_hoi_luot_kham(study: StudyModel, db: Session) -> VisitResponse:
     is_locked = study.report_status == "LOCKED"
     legacy_status = "LOCKED" if is_locked else "COMPLETED" if study.exam_status == ExamStatus.COMPLETED else "ACTIVE"
-    created_at = study.legacy_visit_created_at or study.created_at
+    created_at = study.created_at
     return VisitResponse(
-        id=study.legacy_visit_id or study.id,
-        visit_code=study.legacy_visit_code or study.visit_no,
+        id=study.id,
+        visit_code=study.visit_no,
         visit_no=study.visit_no,
         facility_id=study.facility_id,
         patient_id=ma_hien_thi_benh_nhan(study.patient, ma_co_so=study.facility_id),
@@ -83,7 +78,7 @@ def _dinh_dang_phan_hoi_luot_kham(study: StudyModel, db: Session) -> VisitRespon
 
 
 def _study_by_visit_code(db: Session, code: str) -> StudyModel:
-    study = db.query(StudyModel).filter(or_(StudyModel.legacy_visit_code == code, StudyModel.visit_no == code)).first()
+    study = db.query(StudyModel).filter(StudyModel.visit_no == code).first()
     if study is None:
         raise HTTPException(status_code=404, detail="Lượt khám không tồn tại.")
     return study
@@ -125,26 +120,45 @@ def create_visit(
     khoa_ca_benh_de_ghi(db, study.id)
     db.refresh(study)
     require_case_edit_access(db, current_user, study)
+    if req.expected_revision is not None and (study.review_revision or 0) != req.expected_revision:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Ca khám đã thay đổi. Tải lại trước khi liên kết bệnh nhân.")
 
-    if source_pid and study.patient:
-        secret = bi_mat_pid_benh_nhan()
-        normalized = chuan_hoa_ma_benh_nhan_nguon(source_pid)
-        if (
-            source_pid not in (study.patient_id, study.patient.anonymized_pid)
-            and ma_bam_ma_benh_nhan(normalized, secret, ma_co_so=facility_id) != study.patient.source_pid_hmac
-            and ma_bam_ma_benh_nhan(normalized, secret) != study.patient.legacy_source_pid_hmac
-        ):
-            raise HTTPException(status_code=422, detail="Mã bệnh nhân không khớp với ca khám.")
-    elif source_pid:
+    benh_nhan = None
+    if source_pid:
         try:
-            study.patient = get_or_create_patient(db, source_pid, ma_co_so=facility_id)
+            benh_nhan = tim_benh_nhan_theo_ma_nguon(db, source_pid, ma_co_so=facility_id)
+        except BenhNhanChuaDangKy as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=422, detail="Bệnh nhân chưa có trong danh sách của cơ sở. Tiếp nhận hồ sơ trước."
+            ) from exc
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
+    if benh_nhan is not None and study.patient_id:
+        if study.patient_id != benh_nhan.id:
+            raise HTTPException(status_code=422, detail="Mã bệnh nhân không khớp với ca khám.")
+    elif benh_nhan is not None:
+        if co_quyen_giu_ca_benh_dang_hoat_dong(db, study.id):
+            db.rollback()
+            raise HTTPException(status_code=423, detail="Ca khám đang được chỉnh sửa ở phiên khác.")
+        try:
+            study.patient = benh_nhan
+            # Identity change: advance the revision so open clients refresh instead of writing stale state.
+            study.review_revision = (study.review_revision or 0) + 1
+            study.visit_updated_at = datetime.now(UTC)
             db.add(
                 AuditLogModel(
                     entity_name="study",
                     entity_id=study.id,
                     action_type="VISIT_PATIENT_LINKED",
                     actor_id=current_user.id,
-                    details={"visit_code": study.visit_no, "facility_id": facility_id},
+                    details={
+                        "visit_code": study.visit_no,
+                        "facility_id": facility_id,
+                        "review_revision": study.review_revision,
+                    },
                 )
             )
             db.commit()
@@ -177,6 +191,9 @@ def list_visits(
         query = query.filter(StudyModel.exam_status != ExamStatus.COMPLETED, StudyModel.report_status != "LOCKED")
     elif status:
         query = query.filter(StudyModel.exam_status == status)
+
+    if search and (term := search.strip()):
+        query = query.filter(StudyModel.visit_no.icontains(term, autoescape=True))
 
     total = query.count()
     danh_sach_luot_kham = (
@@ -305,9 +322,4 @@ def list_facilities(
 
 
 # Backward compatibility aliases
-tao_luot_kham = create_visit
 danh_sach_luot_kham = list_visits
-lay_luot_kham_theo_ma = get_visit_by_code
-khoa_luot_kham = lock_visit
-tao_co_so_y_te = create_facility
-danh_sach_co_so_y_te = list_facilities

@@ -107,7 +107,10 @@ test("validateBirthDate validates date range and formatting (H4)", () => {
 test("attachPatientValidation attaches birth_date and national_id rules (H4)", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const intakeCode = fs.readFileSync(path.resolve("frontend/app/intake.js"), "utf8");
-  assert.match(intakeCode, /attachInlineValidation\(form,\s*\{[\s\S]*?birth_date:\s*value\s*=>\s*validateBirthDate\(value\)/);
-  assert.match(intakeCode, /national_id:\s*\(value,\s*input\)\s*=>\s*validateNationalId\(value/);
+  const file = fs.existsSync(path.resolve("frontend/app/intake-window.js"))
+    ? path.resolve("frontend/app/intake-window.js")
+    : path.resolve("frontend/app/intake.js");
+  const intakeCode = fs.readFileSync(file, "utf8");
+  assert.match(intakeCode, /attachInlineValidation\(form,\s*\{[\s\S]*?birth_date:\s*validateBirthDate/);
+  assert.match(intakeCode, /national_id:\s*\(value,\s*input\)\s*=>/);
 });

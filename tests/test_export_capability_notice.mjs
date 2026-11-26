@@ -5,12 +5,13 @@ import test from "node:test";
 const viewer = fs.readFileSync(new URL("../frontend/app/viewer.js", import.meta.url), "utf8");
 const report = fs.readFileSync(new URL("../frontend/app/report-preview.js", import.meta.url), "utf8");
 
-test("blocked research export is a clear notice, not a clickable action", () => {
-  assert.match(viewer, /role="note"[^>]*>[\s\S]*Xuất tham khảo đang khóa/);
+test("retired research export and preliminary signing have no controls or notices", () => {
+  assert.doesNotMatch(viewer, /Xuất tham khảo đang khóa|Ký sơ bộ|data-action=sign/);
   assert.doesNotMatch(viewer, /button\("Tải kết quả tham khảo",\s*"export-research"/);
   assert.doesNotMatch(viewer, /researchExportButton\.onclick/);
 
-  assert.match(report, /role="note"[^>]*>[\s\S]*Xuất tham khảo đang khóa/);
+  assert.match(report, /role="note"[^>]*>[\s\S]*Chưa đủ điều kiện in hoặc lưu PDF/);
+  assert.doesNotMatch(report, /Xuất tham khảo đang khóa|consent và khử định danh/);
   assert.doesNotMatch(report, /button\("Tải hồ sơ kết quả",\s*"export-research"/);
   assert.doesNotMatch(report, /exportBtn\.onclick/);
 });

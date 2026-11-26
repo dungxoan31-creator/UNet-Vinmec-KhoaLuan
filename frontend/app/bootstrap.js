@@ -9,7 +9,7 @@
       "Mã giao diện chưa tải hoặc khởi động được. Kiểm tra kết nối máy chủ rồi tải lại trang. Các thao tác vẫn bị khóa.";
   }
   const timer = setTimeout(showStartupFailure, 15000);
-  import("./main.js?v=20261113-environment-check-v2")
+  import("./main.js?v=20261123-retired-workflows")
     .catch((error) => {
       console.error("Workstation startup failed:", error);
       showStartupFailure();

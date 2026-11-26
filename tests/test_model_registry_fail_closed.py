@@ -3,21 +3,18 @@ from fastapi import HTTPException
 
 from backend.services.model_service import (
     BoChuyenDoiMoHinhUngVien,
-    DS2NetAdapter,
-    S4MAdapter,
     SoDangKyMoHinh,
-    SovaSegAdapter,
-    UltraSAMAdapter,
+    _ReferenceModelAdapter,
 )
 
 
 @pytest.mark.parametrize(
     "adapter_factory",
     [
-        lambda: S4MAdapter(fallback_engine=object()),
-        lambda: UltraSAMAdapter(fallback_engine=object()),
-        lambda: DS2NetAdapter(fallback_engine=object()),
-        lambda: SovaSegAdapter(fallback_engine=object()),
+        lambda: _ReferenceModelAdapter("s4m", fallback_engine=object()),
+        lambda: _ReferenceModelAdapter("ultrasam", fallback_engine=object()),
+        lambda: _ReferenceModelAdapter("ds2net", fallback_engine=object()),
+        lambda: _ReferenceModelAdapter("sovaseg", fallback_engine=object()),
         lambda: BoChuyenDoiMoHinhUngVien(name="Research candidate", checkpoint="candidate.pth"),
     ],
 )
@@ -107,8 +104,8 @@ def test_v1_segment_returns_503_when_selected_checkpoint_is_unavailable(monkeypa
     assert error.value.detail == "Checkpoint mô hình chưa được nạp hoặc không khớp SHA-256 đã chọn."
 
 
-@pytest.mark.parametrize("adapter_type", [S4MAdapter, UltraSAMAdapter, DS2NetAdapter, SovaSegAdapter])
-def test_primary_fallback_preserves_actual_model_provenance(adapter_type):
+@pytest.mark.parametrize("model_key", ["s4m", "ultrasam", "ds2net", "sovaseg"])
+def test_primary_fallback_preserves_actual_model_provenance(model_key):
     actual_provenance = {
         "model_name": "U-Net++ + ResNet34 ImageNet encoder",
         "model_version": "candidate-build-2026-10-19",
@@ -120,7 +117,7 @@ def test_primary_fallback_preserves_actual_model_provenance(adapter_type):
         def run_inference(self, *_args, **_kwargs):
             return {"provenance": dict(actual_provenance)}
 
-    adapter = adapter_type(fallback_engine=PrimaryEngine())
+    adapter = _ReferenceModelAdapter(model_key, fallback_engine=PrimaryEngine())
     result = adapter.predict(None, None)
 
     assert result["provenance"]["model_name"] == actual_provenance["model_name"]

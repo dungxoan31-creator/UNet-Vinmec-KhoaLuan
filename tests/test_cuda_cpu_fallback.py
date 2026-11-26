@@ -202,7 +202,6 @@ def test_model_admin_reports_selected_device_instead_of_available_hardware(monke
     registry = model_service.SoDangKyMoHinh.__new__(model_service.SoDangKyMoHinh)
     registry.adapters = {"attention_unet": LoadedAdapter()}
     registry.khoa_mo_hinh_chinh = "attention_unet"
-    registry.ensemble_enabled = False
     monkeypatch.setattr(model_service, "_get_candidate_models_file", lambda: str(tmp_path / "missing.json"))
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
 

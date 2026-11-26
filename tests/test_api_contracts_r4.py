@@ -35,15 +35,15 @@ def r4_test_env():
 
     doc = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_{prefix}",
+        email=f"doc_{prefix}@test.local",
+        email_verified=True,
         full_name="Dr. R4 Tester",
         role="DOCTOR",
         facility_id=fac.id,
-        password_hash=None,
         is_active=True,
     )
     test_db.add(doc)
-    test_db.flush()
+    test_db.commit()
 
     study = StudyModel(
         id=str(uuid.uuid4()),
@@ -66,7 +66,7 @@ def r4_test_env():
     test_db.add(img)
     test_db.commit()
 
-    token = create_access_token({"sub": doc.username, "uid": doc.id})
+    token = create_access_token({"sub": doc.id, "uid": doc.id})
     client = TestClient(app)
 
     try:
@@ -165,7 +165,10 @@ def test_get_cases_contract(r4_test_env):
 
 def test_case_detail_carries_facility_report_header_and_saved_laterality_status(r4_test_env):
     env = r4_test_env
-    env["fac"].config = {"admin_settings": {"report_header": "R4 Imaging Unit"}}
+    env["fac"].config = {
+        "admin_settings": {"report_header": "R4 Imaging Unit"},
+        "directory": {"address": "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."},
+    }
     env["study"].ovary_side = "LEFT"
     env["study"].contralateral_status = "NOT_VISUALIZED"
     env["db"].commit()
@@ -182,6 +185,21 @@ def test_case_detail_carries_facility_report_header_and_saved_laterality_status(
     assert payload["contralateral_status"] == "NOT_VISUALIZED"
     assert payload["facility_address"] == "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
     assert payload["department_name"] == "Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội."
+
+
+def test_case_detail_facility_address_is_none_when_unconfigured(r4_test_env):
+    """When a facility has no configured directory address and is not Times City, facility_address is None."""
+    env = r4_test_env
+    env["fac"].config = {"admin_settings": {"report_header": "Unconfigured Facility"}}
+    env["db"].commit()
+
+    phan_hoi = env["client"].get(
+        f"/api/cases/{env['study'].id}",
+        headers=env["headers"],
+    )
+    assert phan_hoi.status_code == 200, phan_hoi.text
+    payload = phan_hoi.json()
+    assert payload["facility_address"] is None
 
 
 def test_search_cases_contract(r4_test_env):

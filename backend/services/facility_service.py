@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 
 
 def la_quan_tri_vien_toan_cuc(user: UserModel) -> bool:
-    return co_vai_tro(user, "ADMIN") and getattr(user, "is_global_admin", False) is True
+    """The single ADMIN grant is global (uq_user_role_grants_admin); there is no facility admin."""
+    return co_vai_tro(user, "ADMIN")
 
 
 # Backward compatibility alias
@@ -29,7 +30,7 @@ def kiem_tra_truy_cap_co_so(user: UserModel, ma_co_so_thuc_the: str | None) -> N
     """Enforce fail-closed tenant isolation.
 
     Rules:
-    1. Global Admin (`role == "ADMIN"`, `is_global_admin is True`):
+    1. Global Admin (holds the ADMIN grant):
        Full global access regardless of the user's workplace facility.
     2. Any non-global user without an assigned facility (`user.facility_id is None`):
        Fail-closed 403 error.

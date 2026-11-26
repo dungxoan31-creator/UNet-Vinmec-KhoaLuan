@@ -1,5 +1,3 @@
-import { cookieSessionHeaders } from "./api.js";
-
 let yeuCauMacDinh = null;
 const OUTBOX_STORAGE_KEY = "ova.hitl.outbox.v1";
 
@@ -623,70 +621,3 @@ export function createTracker({
 }
 
 export const tracker = createTracker();
-
-let hangDoiGiaoDien = [];
-let uiFlushTimer = null;
-
-export function theoDoiSuKienGiaoDien(maCaBenh, event, payload = {}) {
-  hangDoiGiaoDien.push({
-    case_id: maCaBenh || null,
-    event,
-    t_ms: Date.now(),
-    payload: payload || {},
-  });
-  if (hangDoiGiaoDien.length >= 25) {
-    flushUIEvents();
-  } else if (!uiFlushTimer) {
-    uiFlushTimer = setTimeout(flushUIEvents, 5000);
-  }
-}
-
-export function xoaSachDanhSachSuKienGiaoDien() {
-  if (uiFlushTimer) {
-    clearTimeout(uiFlushTimer);
-    uiFlushTimer = null;
-  }
-  hangDoiGiaoDien = [];
-}
-
-export async function flushUIEvents() {
-  if (uiFlushTimer) {
-    clearTimeout(uiFlushTimer);
-    uiFlushTimer = null;
-  }
-  if (!hangDoiGiaoDien.length) return;
-  try {
-    const stateMod = await import("./state.js");
-    if (stateMod.role?.() !== "BS") {
-      hangDoiGiaoDien = [];
-      return;
-    }
-  } catch {}
-  const batch = hangDoiGiaoDien.splice(0, hangDoiGiaoDien.length);
-  try {
-    const activeRequest = yeuCauMacDinh || (await import("./api.js")).request;
-    await activeRequest("/api/hitl/events", {
-      method: "POST",
-      body: { events: batch },
-    });
-  } catch {
-    hangDoiGiaoDien = [...batch.slice(-50), ...hangDoiGiaoDien].slice(0, 100);
-  }
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => {
-    if (!hangDoiGiaoDien.length) return;
-    const batch = hangDoiGiaoDien.splice(0, hangDoiGiaoDien.length);
-    try {
-      const payload = JSON.stringify({ events: batch });
-      fetch("/api/hitl/events", {
-        method: "POST",
-        headers: { ...cookieSessionHeaders("POST"), "Content-Type": "application/json" },
-        body: payload,
-        credentials: "same-origin",
-        keepalive: true,
-      }).catch(() => {});
-    } catch {}
-  });
-}

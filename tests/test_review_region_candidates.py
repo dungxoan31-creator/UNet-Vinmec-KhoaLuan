@@ -34,9 +34,9 @@ def region_case(tmp_path):
     cv2.rectangle(mat_na, (200, 300), (204, 304), 1, -1)
     rle = InferenceEngine.mask_to_rle(mat_na)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
         db.flush()
-        db.add(PatientModel(id="p", anonymized_pid="SYN-REGION"))
+        db.add(PatientModel(id="p", display_name="SYN-REGION", patient_code="SYN-REGION"))
         db.add(StudyModel(id="s", patient_id="p", study_date="2026-10-28", assignee_id="test-doctor"))
         db.add(StudyModel(id="other", patient_id="p", study_date="2026-10-28", assignee_id="test-doctor"))
         db.add(ImageModel(id="image", study_id="s", filename="synthetic.png", raw_path="unused.png", laterality="L"))
@@ -270,7 +270,9 @@ def test_latest_assignment_marks_old_review_as_stale(region_case, active_case_le
     assert client.get("/api/cases/other/images/image/region-assignments").status_code == 404
 
 
-def test_deleting_review_cascades_assignment_batch(region_case, active_case_lease):
+def test_deleting_review_with_assignment_is_rejected(region_case, active_case_lease):
+    from sqlalchemy.exc import IntegrityError
+
     from backend.db.database import RegionAssignmentBatchModel
 
     client, engine = region_case
@@ -286,9 +288,11 @@ def test_deleting_review_cascades_assignment_batch(region_case, active_case_leas
     }
     assert client.post(base + "/region-assignments", json=payload).status_code == 200
     with Session(engine) as db:
-        db.query(ReviewModel).filter_by(id="review").delete()
-        db.commit()
-        assert db.query(RegionAssignmentBatchModel).count() == 0
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            db.query(ReviewModel).filter_by(id="review").delete()
+        db.rollback()
+        assert db.get(ReviewModel, "review") is not None
+        assert db.query(RegionAssignmentBatchModel).count() == 1
 
 
 def test_previous_region_id_cannot_cross_images(region_case, active_case_lease):
@@ -362,7 +366,7 @@ def test_confirm_denies_non_doctor_and_finalized_study(region_case, active_case_
         **active_case_lease(client, "s"),
     }
     original = app.dependency_overrides[get_current_user]
-    app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech", username="tech", role="TECHNICIAN")
+    app.dependency_overrides[get_current_user] = lambda: UserModel(id="tech")
     try:
         assert client.post(base + "/region-assignments", json=payload).status_code == 403
     finally:

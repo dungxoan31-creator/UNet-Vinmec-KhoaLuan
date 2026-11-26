@@ -6,7 +6,7 @@ Verifies:
 3. Current run hash mismatches are loudly visible/rejected.
 4. Legacy evaluation is explicitly labeled as historical / retrospective replay.
 5. Technical testers are never counted as clinicians.
-6. Missing independent test blocks evaluation_complete while allowing prototype_ready.
+6. Patient identity status is reported without blocking evaluation completeness.
 """
 
 import csv
@@ -199,8 +199,8 @@ def test_technical_tester_not_clinician(tmp_path):
     assert "0 bác sĩ" in results_md or "0 clinician" in results_md.lower()
 
 
-def test_missing_independent_test_blocks_complete(tmp_path):
-    """When prototype is PASS but independent test is BLOCKED: prototype_ready=true, evaluation_complete=false."""
+def test_patient_identity_gate_does_not_block_evaluation_completeness(tmp_path):
+    """Patient identity status is reported but does not gate evaluation completeness."""
     gate_dir = tmp_path / "independent_gate"
     gate_dir.mkdir()
     gate_file = gate_dir / "audit.json"
@@ -215,12 +215,24 @@ def test_missing_independent_test_blocks_complete(tmp_path):
         encoding="utf-8",
     )
 
+    study_dir = tmp_path / "study"
+    study_dir.mkdir()
+    (study_dir / "study_status.json").write_text(
+        json.dumps({
+            "study_status": "NOT_CONDUCTED",
+            "clinician_count": 0,
+            "technical_acceptance": "PASS",
+            "technical_fallback_verified": True,
+            "has_clinician_validation": False,
+        }),
+        encoding="utf-8",
+    )
     out_dir = tmp_path / "report_out"
     _ = build_report(
         root=tmp_path,
         danh_sach_thu_muc_chay=[],
         thu_muc_hitl=None,
-        thu_muc_nguoi_dung=None,
+        thu_muc_nguoi_dung=study_dir,
         duong_dan_cong_chan_doc_lap=gate_file,
         checks={"overall_exit_code": 0, "live_browser_verified": True},
         output=out_dir,
@@ -228,15 +240,12 @@ def test_missing_independent_test_blocks_complete(tmp_path):
 
     status_json = json.loads((out_dir / "release_status.json").read_text(encoding="utf-8"))
     assert status_json["prototype_ready"] is True
-    assert status_json["evaluation_complete"] is False
-    assert any("independent" in b.lower() for b in status_json["blockers"])
+    assert status_json["evaluation_complete"] is True
+    assert any("image-level" in limitation.lower() for limitation in status_json["limitations"])
 
 
 def test_fallback_is_not_a_clinician_blocker(tmp_path):
-    """When scientific/technical gates pass + technical fallback has evidence:
-    evaluation_complete=True, clinician_validation=False.
-    If independent gate is BLOCKED, evaluation_complete remains False.
-    """
+    """Verified technical acceptance permits workflow completion without clinician validation."""
     from scripts.build_evaluation_report import suy_ra_trang_thai_phat_hanh
 
     # Subcase A: Gate is PASS, technical fallback verified, prototype ready
@@ -277,7 +286,7 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
     assert status_pass["clinician_validation"] is False
     assert not any("clinician user study" in b.lower() for b in status_pass.get("blockers", []))
 
-    # Subcase B: Gate is BLOCKED -> evaluation_complete must be False
+    # Patient identity status does not change workflow completion.
     independent_gate_blocked = {
         "status": "BLOCKED",
         "counts": {"total": 402, "valid": 0, "failed": 402},
@@ -290,9 +299,9 @@ def test_fallback_is_not_a_clinician_blocker(tmp_path):
         runs=runs_completed,
     )
     assert status_blocked["prototype_ready"] is True
-    assert status_blocked["evaluation_complete"] is False
+    assert status_blocked["evaluation_complete"] is True
     assert status_blocked["clinician_validation"] is False
-    assert any("independent" in b.lower() for b in status_blocked.get("blockers", []))
+    assert any("image-level" in limitation.lower() for limitation in status_blocked.get("limitations", []))
 
 
 @pytest.mark.parametrize(

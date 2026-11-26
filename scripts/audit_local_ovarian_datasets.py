@@ -409,7 +409,7 @@ def audit_dataset(root: Path | str) -> dict[str, Any]:
         else:
             row["annotation_status"] = "unsupported_class_name"
 
-    # Multiclass Roboflow fields are object presence, never PCOS labels.
+    # Multiclass fields are object presence, never PCOS labels.
     presence_base = root / "dataset" / "pcos-over-segmentasyon.v4i.multiclass"
     invalid_presence_labels = 0
     for csv_path in sorted(presence_base.rglob("_classes.csv")) if presence_base.is_dir() else []:

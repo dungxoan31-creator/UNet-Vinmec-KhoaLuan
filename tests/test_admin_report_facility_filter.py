@@ -11,13 +11,13 @@ def test_reports_filter_facility_without_expanding_admin_scope():
     with Session(engine) as db:
         db.add_all([FacilityModel(id=f, facility_code=f, name=f) for f in ("a", "b")])
         db.flush()
-        admin = UserModel(id="admin", username="admin", full_name="Admin", role="ADMIN", is_global_admin=True)
-        local_admin = UserModel(id="local", username="local", full_name="Local", role="ADMIN", facility_id="a")
+        admin = UserModel(id="admin", full_name="Admin", role="ADMIN", is_global_admin=True)
+        # No ADMIN grant: the routes receive current_user directly to test the facility-scoped branch.
+        local_admin = UserModel(id="local", full_name="Local", facility_id="a")
         db.add_all([admin, local_admin])
         for facility in ("a", "b"):
             doctor = UserModel(
                 id=f"doc-{facility}",
-                username=f"doc-{facility}",
                 full_name=f"Doctor {facility}",
                 role="DOCTOR",
                 facility_id=facility,

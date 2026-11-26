@@ -2,21 +2,13 @@
 Service for atomic batch review persistence, revision validation, and idempotency tracking.
 """
 
-import errno
 import hashlib
 import json
 import logging
 import math
 import os
-import stat
-import tempfile
-import time
 import uuid
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
-from threading import RLock
 from typing import Any
 
 from fastapi import HTTPException
@@ -26,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from backend.core.study_domains import ExamStatus
 from backend.db.database import (
-    ActiveLearningQueueModel,
     AuditLogModel,
     HITLEventModel,
     HITLSessionModel,
@@ -41,179 +32,14 @@ from backend.schemas.schemas import BatchReviewRequest, DoctorReviewRequest
 from backend.services.case_lease_service import thu_hoi_moi_quyen_giu_ca_benh, yeu_cau_quyen_giu_ca_benh_dang_hoat_dong
 from backend.services.correction_access import require_case_edit_access, yeu_cau_truy_cap_doc_ca_benh
 from backend.services.image_service import decode_ultrasound_image, lay_hieu_chuan_anh
+from backend.services.measurement_safety import TRUSTED_CALIBRATION_SOURCES
 from backend.services.review_validation import validate_exam_completion, validate_review_mask
 from backend.services.source_measurements import measure_source_mask
 from backend.services.user_roles import co_vai_tro
 
 _DANH_SACH_TRANG_THAI_BAN_XEM_XET_CUOI_CUNG = {"SIGNED_PRELIM", "APPROVED", "LOCKED"}
 
-_GOC_DU_AN = Path(__file__).resolve().parents[2]
-_LEGACY_ACTIVE_LEARNING_QUEUE_PATH = _GOC_DU_AN / "metadata" / "active_learning_queue.jsonl"
-
-
-def _resolve_active_learning_queue_path(
-    *, goc_du_an: Path | str | None = None, data_dir: Path | str | None = None
-) -> Path:
-    """Place legacy review exports with runtime data, never in source metadata."""
-    root = Path(goc_du_an) if goc_du_an is not None else _GOC_DU_AN
-    configured_data_dir = data_dir if data_dir is not None else os.environ.get("APP_DATA_DIR")
-    if configured_data_dir is None:
-        runtime_dir = root / "data"
-    else:
-        runtime_dir = Path(configured_data_dir)
-        if not runtime_dir.is_absolute():
-            runtime_dir = root / runtime_dir
-    return runtime_dir / "active_learning_queue.jsonl"
-
-
-ACTIVE_LEARNING_QUEUE_PATH = _resolve_active_learning_queue_path()
-_KHOA_CHAN_HANG_DOI_CU = RLock()
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class LegacyActiveLearningCleanupResult:
-    removed_count: int
-    complete: bool
-
-
-class LegacyActiveLearningCleanupTransaction:
-    """Hold queue locks and backups until the caller's database transaction settles."""
-
-    def __init__(self, result, lock_stack, updates):
-        self.result = result
-        self._lock_stack = lock_stack
-        self._updates = updates
-        self._closed = False
-
-    @property
-    def complete(self):
-        return self.result.complete
-
-    def finalize(self):
-        if self._closed:
-            return True
-        cleanup_complete = True
-        for update in self._updates:
-            for key in ("replacement_path", "backup_path"):
-                temporary_path = update.get(key)
-                if temporary_path is None:
-                    continue
-                try:
-                    temporary_path.unlink()
-                    update[key] = None
-                except FileNotFoundError:
-                    update[key] = None
-                except OSError as exc:
-                    cleanup_complete = False
-                    logger.critical(
-                        "Could not remove active-learning cleanup backup after database commit.",
-                        extra={
-                            "legacy_queue_cleanup_failure": True,
-                            "error_type": type(exc).__name__,
-                        },
-                    )
-        self._close()
-        return cleanup_complete
-
-    def rollback(self):
-        if self._closed:
-            return True
-        rollback_complete = True
-        for update in reversed(self._updates):
-            if not update.get("applied"):
-                continue
-            backup_path = update.get("backup_path")
-            if backup_path is None:
-                rollback_complete = False
-                continue
-            try:
-                os.replace(backup_path, update["queue_path"])
-                update["backup_path"] = None
-                update["applied"] = False
-            except OSError as exc:
-                rollback_complete = False
-                logger.critical(
-                    "Could not restore active-learning export after an uncommitted case deletion.",
-                    extra={
-                        "legacy_queue_cleanup_rollback_failure": True,
-                        "error_type": type(exc).__name__,
-                    },
-                )
-        self.result = LegacyActiveLearningCleanupResult(
-            removed_count=(
-                sum(update["removed"] for update in self._updates if update.get("applied"))
-                if not rollback_complete
-                else 0
-            ),
-            complete=False,
-        )
-        self._go_danh_sach_tep_tam_thoi(preserve_applied_backups=True)
-        self._close()
-        return rollback_complete
-
-    def _go_danh_sach_tep_tam_thoi(self, *, preserve_applied_backups):
-        for update in self._updates:
-            temporary_paths = [update.get("replacement_path")]
-            if not (preserve_applied_backups and update.get("applied")):
-                temporary_paths.append(update.get("backup_path"))
-            for temporary_path in temporary_paths:
-                if temporary_path is None:
-                    continue
-                try:
-                    temporary_path.unlink()
-                except FileNotFoundError:
-                    pass
-                except OSError as exc:
-                    logger.error(
-                        "Could not remove a temporary active-learning export file.",
-                        extra={
-                            "legacy_queue_cleanup_failure": True,
-                            "error_type": type(exc).__name__,
-                        },
-                    )
-
-    def _close(self):
-        if self._closed:
-            return
-        self._closed = True
-        self._lock_stack.close()
-
-
-@contextmanager
-def _khoa_chan_tep_hang_doi_cu(duong_dan_hang_doi: Path):
-    """Coordinate legacy JSONL append/rewrite operations across worker processes."""
-    lock_path = duong_dan_hang_doi.with_name(f"{duong_dan_hang_doi.name}.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _KHOA_CHAN_HANG_DOI_CU, open(lock_path, "a+b") as lock_file:
-        if os.name == "nt":
-            import msvcrt
-
-            # The byte-range lock works on an empty file; initialize no bytes
-            # before acquiring it, so competing processes cannot race the setup.
-            deadline = time.monotonic() + 5.0
-            while True:
-                lock_file.seek(0)
-                try:
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError as exc:
-                    if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK} or time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.025)
-            try:
-                yield
-            finally:
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _review_diagnosis_overrides(db: Session, yeu_cau_ban_xem_xet: DoctorReviewRequest) -> dict[str, Any]:
@@ -259,189 +85,6 @@ def _review_diagnosis_overrides(db: Session, yeu_cau_ban_xem_xet: DoctorReviewRe
     }
     changed.update(getattr(yeu_cau_ban_xem_xet, "clinician_overrides", None) or {})
     return changed
-
-
-def log_active_learning_sample(
-    ma_anh: str,
-    ma_du_doan: str,
-    hanh_dong_bac_si: str,
-    rle_mat_na_da_xac_minh: dict[str, Any],
-    loai_ton_thuong: str,
-    clinician_overrides: dict[str, Any] | None = None,
-    ma_tac_nhan: str = "UNVERIFIED_REVIEWER",
-) -> dict[str, Any]:
-    """Write a legacy JSONL export; review persistence uses the transactional DB queue."""
-    ban_ghi = {
-        "timestamp": datetime.now(UTC).isoformat(),
-        "image_id": ma_anh,
-        "prediction_id": ma_du_doan,
-        "doctor_action": hanh_dong_bac_si,
-        "lesion_type": loai_ton_thuong,
-        "clinician_overrides": clinician_overrides or {},
-        "verified_mask_rle": rle_mat_na_da_xac_minh,
-        "actor_id": ma_tac_nhan,
-    }
-    queue_path = Path(ACTIVE_LEARNING_QUEUE_PATH)
-    with _khoa_chan_tep_hang_doi_cu(queue_path):
-        queue_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(queue_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(ban_ghi, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-    return ban_ghi
-
-
-def prepare_legacy_active_learning_cleanup(
-    danh_sach_ma_anh: list[str],
-) -> LegacyActiveLearningCleanupTransaction:
-    """Stage JSONL cleanup and retain backups/locks until DB commit or rollback."""
-    target_image_ids = set(danh_sach_ma_anh)
-    if not target_image_ids:
-        return LegacyActiveLearningCleanupTransaction(
-            LegacyActiveLearningCleanupResult(removed_count=0, complete=True),
-            ExitStack(),
-            [],
-        )
-
-    queue_paths = [
-        Path(ACTIVE_LEARNING_QUEUE_PATH),
-        Path(_LEGACY_ACTIVE_LEARNING_QUEUE_PATH),
-    ]
-    unique_paths = []
-    seen_paths = set()
-    for queue_path in queue_paths:
-        normalized_path = os.path.normcase(str(queue_path.resolve(strict=False)))
-        if normalized_path not in seen_paths:
-            seen_paths.add(normalized_path)
-            unique_paths.append(queue_path)
-
-    lock_stack = ExitStack()
-    updates = []
-    cleanup_complete = True
-    try:
-        for queue_path in sorted(unique_paths, key=lambda item: os.path.normcase(str(item.resolve(strict=False)))):
-            lock_stack.enter_context(_khoa_chan_tep_hang_doi_cu(queue_path))
-
-        for queue_path in unique_paths:
-            if not _active_learning_queue_file_exists(queue_path):
-                continue
-            original_bytes = queue_path.read_bytes()
-            kept_lines = []
-            removed = 0
-            malformed_records = False
-            for line in original_bytes.splitlines(keepends=True):
-                if not line.strip():
-                    kept_lines.append(line)
-                    continue
-                try:
-                    ban_ghi = json.loads(line.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    malformed_records = True
-                    kept_lines.append(line)
-                    continue
-                if (
-                    not isinstance(ban_ghi, dict)
-                    or not isinstance(ban_ghi.get("image_id"), str)
-                    or not ban_ghi["image_id"].strip()
-                ):
-                    malformed_records = True
-                    kept_lines.append(line)
-                    continue
-                if ban_ghi["image_id"] in target_image_ids:
-                    removed += 1
-                else:
-                    kept_lines.append(line)
-
-            if malformed_records:
-                cleanup_complete = False
-                logger.error(
-                    "Cannot safely prune active-learning export with unidentified rows.",
-                    extra={
-                        "legacy_queue_cleanup_failure": True,
-                        "error_type": "UnidentifiedQueueRow",
-                    },
-                )
-            elif removed:
-                updates.append(
-                    {
-                        "queue_path": queue_path,
-                        "original_bytes": original_bytes,
-                        "replacement_bytes": b"".join(kept_lines),
-                        "removed": removed,
-                        "replacement_path": None,
-                        "backup_path": None,
-                        "applied": False,
-                    }
-                )
-
-        if cleanup_complete:
-            for update in updates:
-                for key, contents, suffix in (
-                    ("replacement_path", update["replacement_bytes"], ".tmp"),
-                    ("backup_path", update["original_bytes"], ".bak"),
-                ):
-                    descriptor, temporary_name = tempfile.mkstemp(
-                        prefix=f"{update['queue_path'].name}.",
-                        suffix=suffix,
-                        dir=update["queue_path"].parent,
-                    )
-                    update[key] = Path(temporary_name)
-                    with os.fdopen(descriptor, "wb") as temporary_file:
-                        temporary_file.write(contents)
-                        temporary_file.flush()
-                        os.fsync(temporary_file.fileno())
-            try:
-                for update in updates:
-                    os.replace(update["replacement_path"], update["queue_path"])
-                    update["replacement_path"] = None
-                    update["applied"] = True
-            except OSError as exc:
-                cleanup_complete = False
-                logger.error(
-                    "Could not atomically prune all active-learning exports.",
-                    extra={
-                        "legacy_queue_cleanup_failure": True,
-                        "error_type": type(exc).__name__,
-                    },
-                )
-    except OSError as exc:
-        cleanup_complete = False
-        logger.error(
-            "Could not prepare active-learning export cleanup.",
-            extra={"legacy_queue_cleanup_failure": True, "error_type": type(exc).__name__},
-        )
-
-    result = LegacyActiveLearningCleanupResult(
-        removed_count=sum(update["removed"] for update in updates) if cleanup_complete else 0,
-        complete=cleanup_complete,
-    )
-    return LegacyActiveLearningCleanupTransaction(result, lock_stack, updates)
-
-
-def remove_legacy_active_learning_samples(
-    danh_sach_ma_anh: list[str],
-) -> LegacyActiveLearningCleanupResult:
-    """Remove samples immediately, rolling back every export if any file fails."""
-    transaction = prepare_legacy_active_learning_cleanup(danh_sach_ma_anh)
-    if not transaction.complete:
-        transaction.rollback()
-        return transaction.result
-    if not transaction.finalize():
-        return LegacyActiveLearningCleanupResult(
-            removed_count=transaction.result.removed_count,
-            complete=False,
-        )
-    return transaction.result
-
-
-def _active_learning_queue_file_exists(duong_dan_hang_doi: Path) -> bool:
-    try:
-        queue_stat = os.stat(duong_dan_hang_doi)
-    except FileNotFoundError:
-        return False
-    if not stat.S_ISREG(queue_stat.st_mode):
-        raise OSError(errno.EINVAL, "Active-learning queue path is not a regular file")
-    return True
 
 
 def tinh_ma_bam_yeu_cau(request: BatchReviewRequest) -> str:
@@ -514,7 +157,7 @@ def _claim_hitl_session_for_review(db: Session, sess: HITLSessionModel, ma_batch
     )
     if rows_updated == 0:
         raise HTTPException(status_code=409, detail="HITL session changed or was linked by another request.")
-    db.refresh(sess, attribute_names=["status", "review_batch_id"])
+    db.refresh(sess, attribute_names=["trang_thai", "dot_danh_gia_id"])
 
 
 def _do_dong_thuan_mat_na(mat_na_du_doan, mat_na_xac_minh) -> dict[str, Any]:
@@ -572,7 +215,7 @@ def luu_danh_gia_don(
         "message": "Đã lưu mask rà soát và nhật ký thao tác.",
         "is_ground_truth": False,
         "reviewed_at": first_review.get("reviewed_at"),
-        "reviewer_id": user.username,
+        "reviewer_id": user.id,
     }
 
 
@@ -600,7 +243,7 @@ def luu_lo_danh_gia(
     # 1. Idempotency Check
     existing_batch = db.query(ReviewBatchModel).filter(ReviewBatchModel.request_id == req_id_str).first()
     if existing_batch:
-        if existing_batch.actor_id != user.username:
+        if existing_batch.actor_id != user.id:
             raise HTTPException(status_code=409, detail="Request ID đã được sử dụng bởi người dùng khác.")
         if existing_batch.request_hash != current_hash:
             raise HTTPException(status_code=409, detail="Request ID đã tồn tại với nội dung khác.")
@@ -634,6 +277,9 @@ def luu_lo_danh_gia(
             detail=f"Xung đột phiên bản rà soát: máy chủ đang ở bản {study.review_revision}, yêu cầu gửi {request.expected_revision}.",
         )
 
+    if request.complete_exam and study.exam_status != ExamStatus.IN_PROGRESS:
+        raise HTTPException(status_code=409, detail="Ca khám phải đang khám.")
+
     # 3b. Optional HITL Session Validation
     hitl_sess = None
     if request.hitl_session_id:
@@ -642,7 +288,7 @@ def luu_lo_danh_gia(
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên HITL.")
         if hitl_sess.study_id != request.study_id:
             raise HTTPException(status_code=422, detail="Phiên HITL không thuộc ca khám.")
-        if hitl_sess.actor_id != user.username and not co_vai_tro(user, "ADMIN"):
+        if hitl_sess.actor_id != user.id and not co_vai_tro(user, "ADMIN"):
             raise HTTPException(status_code=403, detail="Chỉ người tạo phiên HITL mới có quyền liên kết rà soát.")
 
     if hitl_sess and hitl_sess.status in {"COMPLETED", "ABORTED"}:
@@ -733,6 +379,8 @@ def luu_lo_danh_gia(
 
         for r, img_rec, pred, mask_agreement in validated_items:
             hieu_chuan = lay_hieu_chuan_anh(img_rec)
+            if hieu_chuan["calibration_source"] not in TRUSTED_CALIBRATION_SOURCES:
+                hieu_chuan = {**hieu_chuan, "pixel_spacing_mm": None, "calibrated": False}
             decoded = (
                 decode_ultrasound_image(img_rec.raw_path)
                 if (img_rec.raw_path and os.path.isfile(img_rec.raw_path))
@@ -753,7 +401,6 @@ def luu_lo_danh_gia(
             feedback.update(
                 {
                     "result_source": "AI_ASSISTED" if pred is not None else "MANUAL",
-                    "review_source": "AI_ASSISTED" if pred is not None else "MANUAL",
                     "review_status": request.review_status,
                     "disposition": r.disposition,
                     "exclusion_reason": r.exclusion_reason,
@@ -792,15 +439,15 @@ def luu_lo_danh_gia(
                         "calibrated": distance_mm is not None,
                         "calibration_source": hieu_chuan["calibration_source"] if distance_mm is not None else "NONE",
                     }
+                if hieu_chuan["calibrated"]:
+                    feedback["measurement_context"]["status"] = "AVAILABLE"
                 feedback["manual_measurements"] = manual_measurements
                 feedback["manual_calipers"] = [item.model_dump() for item in r.manual_calipers]
             orads_val = getattr(r, "orads", None) or getattr(r, "orads_score", None)
             morph_desc = getattr(r, "morphology_description", None)
             if orads_val:
                 feedback["orads"] = orads_val
-                feedback["orads_score"] = orads_val
             if morph_desc:
-                feedback["morphologyDesc"] = morph_desc
                 feedback["morphology_description"] = morph_desc
             clinician_overrides = _review_diagnosis_overrides(db, r)
             if clinician_overrides:
@@ -811,7 +458,7 @@ def luu_lo_danh_gia(
                 id=ma_ban_xem_xet,
                 image_id=r.image_id,
                 prediction_id=r.prediction_id,
-                doctor_id=user.username,
+                doctor_user_id=user.id,
                 doctor_action=r.doctor_action,
                 verified_mask_rle=r.verified_mask_rle,
                 max_diameter_mm=(
@@ -829,41 +476,16 @@ def luu_lo_danh_gia(
                 clinical_notes=r.clinical_notes,
                 time_spent_seconds=r.time_spent_seconds,
                 hitl_feedback=feedback if feedback else None,
-                is_official_ground_truth=False,
                 created_at=now_utc,
             )
             db.add(ban_ghi_ban_xem_xet)
-            # The queue row has a database FK to this review; flush the parent
-            # before inserting its child while keeping both in the same transaction.
             db.flush()
-            has_diag_override = bool(clinician_overrides)
-            if not is_draft and r.disposition == "INCLUDED" and (r.doctor_action == "MODIFIED" or has_diag_override):
-                db.add(
-                    ActiveLearningQueueModel(
-                        review_id=ma_ban_xem_xet,
-                        sample={
-                            "timestamp": now_utc.isoformat(),
-                            "study_id": study.id,
-                            "image_id": r.image_id,
-                            "prediction_id": r.prediction_id,
-                            "doctor_action": r.doctor_action,
-                            "result_source": feedback["result_source"],
-                            "lesion_type": r.lesion_type,
-                            "clinician_overrides": clinician_overrides,
-                            "verified_mask_rle": r.verified_mask_rle,
-                            "actor_id": user.username,
-                            "model_version": pred.model_version if pred is not None else None,
-                            "mask_agreement": mask_agreement,
-                        },
-                        created_at=now_utc,
-                    )
-                )
 
             audit = AuditLogModel(
                 entity_name="doctor_reviews",
                 entity_id=ma_ban_xem_xet,
                 action_type=f"DOCTOR_{r.doctor_action}",
-                actor_id=user.username,
+                actor_id=user.id,
                 details={
                     "image_id": r.image_id,
                     "time_spent_s": r.time_spent_seconds,
@@ -904,7 +526,14 @@ def luu_lo_danh_gia(
             for img in study.images
             if img.reviews
             and (
-                max(img.reviews, key=lambda item: (item.created_at.replace(tzinfo=UTC), item.id)).hitl_feedback or {}
+                max(
+                    img.reviews,
+                    key=lambda item: (
+                        item.created_at is not None,
+                        item.created_at.replace(tzinfo=None) if hasattr(item.created_at, "replace") else item.created_at,
+                        item.id,
+                    ),
+                ).hitl_feedback or {}
             ).get("review_status", "COMPLETED")
             == "COMPLETED"
         } | (submitted_ids if not is_draft else set())
@@ -954,7 +583,7 @@ def luu_lo_danh_gia(
             db.refresh(study)
             if study.exam_status != ExamStatus.IN_PROGRESS:
                 raise HTTPException(status_code=409, detail="Ca khám phải đang khám.")
-            validate_exam_completion(study)
+            validate_exam_completion(study, db)
             study.exam_status = ExamStatus.COMPLETED
             thu_hoi_moi_quyen_giu_ca_benh(db, study.id)
             db.add(
@@ -978,7 +607,7 @@ def luu_lo_danh_gia(
         batch_record = ReviewBatchModel(
             id=str(uuid.uuid4()),
             request_id=req_id_str,
-            actor_id=user.username,
+            actor_id=user.id,
             study_id=study.id,
             request_hash=current_hash,
             response_json=response_data,
@@ -1009,7 +638,6 @@ def luu_lo_danh_gia(
                 )
                 ev = HITLEventModel(
                     id=str(uuid.uuid4()),
-                    event_id=str(uuid.uuid4()),
                     session_id=hitl_sess.id,
                     task_id=t_id,
                     image_id=img_id,
@@ -1031,7 +659,7 @@ def luu_lo_danh_gia(
                         "batch_request_id": req_id_str,
                         "review_revision": new_revision,
                     },
-                    actor_id=user.username,
+                    actor_id=user.id,
                     received_at=now_utc,
                 )
                 db.add(ev)

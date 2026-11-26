@@ -1,6 +1,6 @@
 export function nhanBanGhiBenhNhan(banGhi) {
   const name = String(banGhi?.patient_name || "").trim();
-  if (name) return `Hồ sơ tại cơ sở: ${name}`;
+  if (name) return `Bệnh nhân: ${name}`;
   const researchId = String(banGhi?.patient_id || "").trim();
   if (researchId) return `Mã nghiên cứu (giả danh): ${researchId}`;
   return banGhi?.patient_linked === true

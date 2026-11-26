@@ -66,7 +66,6 @@ def repredict_all_images():
                     "threshold": getattr(engine, "threshold", 0.4),
                     "created_at": datetime.now(UTC).isoformat(),
                 }
-                existing_pred.uncertainty_map_png = res.get("uncertainty_map_png")
                 existing_pred.response_extras_json = {
                     "iqa": iqa_report,
                     "uncertainty": res.get("uncertainty"),
@@ -94,7 +93,6 @@ def repredict_all_images():
                         "threshold": getattr(engine, "threshold", 0.4),
                         "created_at": datetime.now(UTC).isoformat(),
                     },
-                    uncertainty_map_png=res.get("uncertainty_map_png"),
                     response_extras_json={
                         "iqa": iqa_report,
                         "uncertainty": res.get("uncertainty"),

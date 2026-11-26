@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import test from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildResearchDraft } from '../frontend/app/research-report-draft.js';
 import { isVerifiedResearchEnvironment } from '../frontend/app/environment-notices.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -26,8 +25,10 @@ const {
   reportReviewStatus,
   renderVinmecReportMarkup,
   savedReviewMeasurements,
+  updateDoctorSignature,
   withReportDecodeTimeout,
 } = await import('../frontend/app/report-preview.js');
+const { state } = await import('../frontend/app/state.js');
 
 test('Vinmec preview leaves unsupported clinical fields blank and omits demo notices', () => {
   const missing = buildVinmecReportData({ study_id: 'study-without-report-fields' }, [], []);
@@ -42,11 +43,37 @@ test('Vinmec preview leaves unsupported clinical fields blank and omits demo not
   assert.equal(missing.doctorName, 'Chưa ghi nhận');
 
   const markup = renderVinmecReportMarkup(missing);
-  assert.doesNotMatch(markup, /report-ruo-banner|report-synthetic-demo-banner|NGHIÊN CỨU RUO/);
+  assert.doesNotMatch(markup, /report-ruo-banner|report-synthetic-demo-banner|NGHIÊN CỨU RUO|vinmec-ruo/);
+  assert.doesNotMatch(markup, /Tài liệu nghiên cứu RUO/);
   assert.match(markup, /PHIẾU KẾT QUẢ SIÊU ÂM BUỒNG TRỨNG/);
-  assert.match(markup, /Bản xem trước · Dùng để đối chiếu nội bộ/);
+  assert.doesNotMatch(markup, /Bản xem trước · Dùng để đối chiếu nội bộ/);
   assert.doesNotMatch(markup, /Ngày ký|vm_signDate/);
   assert.doesNotMatch(markup, /1991|O-RADS 2|Theo dõi u nang buồng trứng|BS\.CKII\. Trương Thị Phượng/);
+  assert.doesNotMatch(markup, /Túi cùng Douglas|vm_douglas/);
+  assert.doesNotMatch(markup, /class="vinmec-barcode"/);
+});
+
+test('Vinmec report barcode encodes the six-digit visit number with its leading zeros', () => {
+  const markup = renderVinmecReportMarkup(buildVinmecReportData({
+    visit_no: '000109', patient_code: 'PID-2611-0214',
+  }));
+  const barcode = markup.match(/<svg class="vinmec-barcode"[\s\S]*?<\/svg>/)?.[0];
+  assert.ok(barcode);
+  assert.match(barcode, /viewBox="0 0 125 50"/);
+  assert.match(barcode, /aria-label="Mã vạch Code 128 của phiếu 000109"/);
+  assert.match(markup, /<b id="vm_rpid">000109<\/b>/);
+
+  const bars = [...barcode.matchAll(/M(\d+) 0h(\d+)v50h-\d+z/g)]
+    .map(([, x, width]) => [Number(x), Number(width)]);
+  const modules = Array(125).fill('0');
+  for (const [x, width] of bars) modules.fill('1', x, x + width);
+  const runs = modules.join('').match(/1+|0+/g).map(run => run.length).join('');
+  // Quiet zones, start B, six data symbols, checksum 86, stop, quiet zone.
+  assert.equal(runs, '12' + ['211214', '123122', '123122', '123122', '123221',
+    '123122', '321122', '411212', '2331112'].join('') + '12');
+  assert.doesNotMatch(renderVinmecReportMarkup(buildVinmecReportData({
+    visit_no: '<bad>', patient_code: 'PID-2611-0214',
+  })), /class="vinmec-barcode"/);
 });
 
 test('Vinmec preview formats doctor with title and full name properly', () => {
@@ -61,15 +88,15 @@ test('Vinmec preview formats doctor with title and full name properly', () => {
 
   const dataPlain = buildVinmecReportData({
     study_id: 'study-plain-doc',
-    doctor_name: 'Nguyễn Hữu Dũng',
-    doctor_title: 'Bác sĩ Chẩn đoán hình ảnh',
+    report_status: 'APPROVED',
+    report_signoff: { doctor_name: 'Nguyễn Hữu Dũng', doctor_title: 'Bác sĩ Chẩn đoán hình ảnh' },
   }, [], []);
   assert.equal(dataPlain.doctorName, 'BS. Nguyễn Hữu Dũng');
 
   const dataWithTitle = buildVinmecReportData({
     study_id: 'study-titled-doc',
-    doctor_name: 'Trần Thị Thanh Vân',
-    doctor_title: 'BSCKII.',
+    report_status: 'APPROVED',
+    report_signoff: { doctor_name: 'Trần Thị Thanh Vân', doctor_title: 'BSCKII.' },
   }, [], []);
   assert.equal(dataWithTitle.doctorName, 'BSCKII. Trần Thị Thanh Vân');
 });
@@ -83,7 +110,7 @@ test('Vinmec preview preserves clinical values supplied by the saved server reco
     clinical_diagnosis: 'Đau bụng dưới',
     order_name: 'Siêu âm qua ngả âm đạo',
     technique: 'Siêu âm 2D',
-    reviewer_name: 'Bác sĩ A',
+    assigned_physician_name: 'Bác sĩ A',
     follow_up: 'Theo dõi sau khi bác sĩ xác nhận',
   }, [], [{
     image: {
@@ -99,9 +126,40 @@ test('Vinmec preview preserves clinical values supplied by the saved server reco
   assert.equal(data.clinicalDiagnosis, 'Đau bụng dưới');
   assert.equal(data.orderName, 'Siêu âm qua ngả âm đạo');
   assert.equal(data.technique, 'Siêu âm 2D');
-  assert.equal(data.c1, 'Mô tả đã lưu, phân loại O-RADS 4');
+  assert.equal(data.c1, 'Chưa ghi nhận');
   assert.equal(data.doctorName, 'Bác sĩ A');
-  assert.equal(data.follow, 'Theo dõi sau khi bác sĩ xác nhận');
+  assert.equal(data.follow, 'Chưa ghi nhận');
+  const markup = renderVinmecReportMarkup(data);
+  assert.match(markup, /Tuổi lúc khám<\/span><strong id="vm_patientAge">41 tuổi</);
+  assert.match(markup, /Chỉ định lâm sàng<\/span><strong id="vm_clinicalDiagnosis">Đau bụng dưới</);
+  assert.match(markup, /Kỹ thuật<\/span><strong id="vm_technique">Siêu âm 2D</);
+});
+
+test('Vinmec explains the doctor-selected O-RADS tier in plain language', () => {
+  const markup = renderVinmecReportMarkup(buildVinmecReportData({ images: [
+    { image_id: 'r', laterality: 'R', review: { review_id: 'x', doctor_id: 'd', orads_score: 'O-RADS 2' } },
+  ] }));
+  assert.match(markup, /Phân tầng O-RADS<\/i><span>O-RADS 2 – gần như chắc chắn lành tính \(nguy cơ ác tính &lt; 1%\)</);
+  const empty = renderVinmecReportMarkup(buildVinmecReportData({ study_id: 's' }, [], []));
+  assert.doesNotMatch(empty, /vm_clinicalDiagnosis">|vm_technique">|vm_patientAge">/, "unknown context stays hidden");
+});
+
+test('Vinmec uses persisted sign-off and keeps unknown findings and unsigned reports explicit', () => {
+  const entry = { image: { laterality: 'L', review: { review_id: 'review', doctor_id: 'doctor', clinical_notes: 'Ghi chú trái' } }, assets: ['source', ''] };
+  const study = { study_date: '2025-01-02', patient_age: '0', report_status: 'APPROVED', reviewer_name: 'Người rà soát' };
+  const missing = buildVinmecReportData(study, [], [entry]);
+  assert.equal(missing.isApproved, false);
+  assert.equal(missing.doctorName, 'Chưa ghi nhận');
+  assert.equal(missing.patientAge, '0 tuổi');
+  const markup = renderVinmecReportMarkup(missing);
+  assert.doesNotMatch(markup, /Hình thái bình thường|không thấy khối/);
+  assert.match(markup, /Ghi chú trái/);
+  const signed = buildVinmecReportData({ ...study, report_signoff: {
+    status: 'APPROVED', doctor_name: 'Người ký', conclusion: 'Kết luận đã ký', recommendations: 'Đề nghị đã ký',
+  } }, [], [entry]);
+  assert.equal(signed.doctorName, 'BS. Người ký');
+  assert.equal(signed.c1, 'Kết luận đã ký');
+  assert.equal(signed.follow, 'Đề nghị đã ký');
 });
 
 test('report content requires a current, explicit revision with saved reviews for every image', () => {
@@ -136,7 +194,7 @@ test('report summary carries the facility header and contralateral status withou
     images: [{ image_id: 'left-image', laterality: 'L', mask: new Uint8Array(512 * 512), review: null }],
   }, asset);
   assert.match(baoCao, /Cơ sở kiểm thử/);
-  assert.match(baoCao, /BÊN PHẢI[\s\S]*?Không quan sát được/);
+  assert.match(baoCao, /BÊN PHẢI[\s\S]*?Không quan sát thấy buồng trứng/);
   assert.match(baoCao, /Chưa có ảnh khám bên này/);
   assert.doesNotMatch(baoCao, /alt="Ảnh gốc Buồng trứng phải"/);
 
@@ -604,21 +662,6 @@ assert.ok(
 
 console.log('PASS: FE-02 report content, dynamic A4 pagination, and Visit No');
 
-test('test_research_report_preview_renders_html_like_text_as_inert', () => {
-  const literal = '<img src=x onerror=alert(1)>';
-  const draft = buildResearchDraft({
-    visitNumber: 'CASE-HTML',
-    image: {
-      laterality: 'L',
-      review: { clinical_notes: literal },
-      measurements: {},
-    },
-  });
-
-  assert.ok(draft.text.includes(literal), 'Clinician-entered text is preserved as data.');
-  assert.equal(draft.text.includes('<script>'), false);
-});
-
 test('report has no automatic patient-facing classification or care advice', () => {
   const baoCao = renderReportDocument({
     study_id: 'ruo-source-unverified',
@@ -685,17 +728,228 @@ test('Vinmec report header embeds hospital address into span#vm_departmentName',
   assert.match(markup, /<span id="vm_departmentName">Số 720A Điện Biên Phủ, Phường 22, Quận Bình Thạnh, TP\. Hồ Chí Minh\.<\/span>/);
 
   const defaultData = buildVinmecReportData({ study_id: 'study-default-addr' }, [], []);
-  assert.equal(defaultData.departmentName, 'Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội.');
+  assert.equal(defaultData.departmentName, '');
   const defaultMarkup = renderVinmecReportMarkup(defaultData);
-  assert.match(defaultMarkup, /<span id="vm_departmentName">Số 458 Minh Khai, Phường Vĩnh Tuy, Quận Hai Bà Trưng, Hà Nội\.<\/span>/);
+  assert.match(defaultMarkup, /<span id="vm_departmentName" hidden><\/span>/);
 });
 
-test('print editor only exposes fields that have no saved server source', async () => {
-  const { VINMEC_PRINT_ONLY_FIELDS } = await import('../frontend/app/report-preview.js');
-  for (const locked of ['patientName','patientId','patientDob','patientGender','rpid','r_size','r_lesion',
-    'r_measure','l_size','l_note','c1','c2','follow','signDate','doctorTitle','doctorName','completedDate'])
-    assert.ok(!VINMEC_PRINT_ONLY_FIELDS?.includes(locked), locked);
-  assert.doesNotMatch(content, /vinmec-up|readAsDataURL/);
-  assert.match(content, /Bổ sung khi in · không lưu vào hồ sơ/);
+test('report uses saved review only for physical measurements and keeps zero counts', () => {
+  const image = {
+    image_id: 'right', laterality: 'R',
+    review: {
+      review_id: 'review-right',
+      doctor_id: 'doctor',
+      max_diameter_mm: 22,
+      ortho_diameter_mm: 10,
+      hitl_feedback: {
+        measurement_context: { version: 1, status: 'AVAILABLE', calibration_source: 'DICOM' },
+        manual_measurements: { D1: { diameter_mm: 18, calibrated: true, calibration_source: 'DICOM' } },
+        follicle_review: { confirmed: true, marks: [] },
+        doppler_score: 0,
+      },
+    },
+  };
+  const data = buildVinmecReportData({ images: [image] });
+  const markup = renderVinmecReportMarkup(data);
+  assert.match(markup, /id="vm_r_measure">D1 18,0 mm<\/span>/);
+  assert.doesNotMatch(markup, /D2 10|22[.,]0+ mm/);
+  assert.match(markup, /Số nang noãn đã xác nhận trên ảnh<\/i><span>0<\/span>/);
+  assert.match(markup, /id="vm_r_doppler">0<\/span>/);
+  image.review.hitl_feedback.manual_measurements.D1.calibrated = false;
+  assert.doesNotMatch(renderVinmecReportMarkup(buildVinmecReportData({ images: [image] })), /18\.00 mm|22\.00 mm/);
 });
 
+test('Vinmec prints at most two selected source images and omits unconfirmed findings', () => {
+  const review = { review_id: 'saved', doctor_id: 'doctor' };
+  const study = {
+    menopausal_status: 'POST',
+    follow_up: 'Theo dõi chưa duyệt',
+    reviewer_name: 'Bác sĩ không phụ trách',
+    report_status: 'APPROVED',
+    report_signoff: { conclusion: 'Kết luận đã duyệt', orads_category: 'O-RADS 5' },
+    images: [
+      { image_id: 'right', laterality: 'R', review: { ...review, orads: '2' } },
+      { image_id: 'right-second', laterality: 'R', review: { ...review, orads: '3' } },
+      { image_id: 'left', laterality: 'L', review },
+      { image_id: 'excluded', laterality: 'L', review: { ...review, disposition: 'EXCLUDED' } },
+      { image_id: 'draft', laterality: 'L', review: { ...review, review_status: 'DRAFT', orads: '4' } },
+    ],
+  };
+  const data = buildVinmecReportData(study, [
+    ['right-original', 'ai-layer', false, 'ai'],
+    ['right-second-original'],
+    ['left-original', 'reviewed-layer', false, 'verified', 'manual-caliper'],
+    ['excluded-original'],
+    ['draft-original'],
+  ]);
+  const markup = renderVinmecReportMarkup(data);
+  assert.match(markup, /src="right-original"/);
+  assert.match(markup, /src="left-original"/);
+  assert.match(markup, /Ảnh số 01[\s\S]*?Ảnh số 02/);
+  assert.match(markup, /Đã mãn kinh/);
+  assert.match(markup, /O-RADS 2[\s\S]*?O-RADS 3/);
+  assert.doesNotMatch(markup, /right-second-original|ai-layer|reviewed-layer|manual-caliper|excluded-original|draft-original|O-RADS [45]|Theo dõi chưa duyệt|Bác sĩ không phụ trách/);
+  const selected = renderVinmecReportMarkup(data, new Set(['right-second']));
+  assert.match(selected, /src="right-second-original"/);
+  assert.doesNotMatch(selected, /src="right-original"|src="left-original"|Ảnh số 02/);
+});
+
+test('Vinmec distinguishes missing results from documented contralateral findings', () => {
+  for (const [status, expected] of [
+    ['UNKNOWN', 'Chưa ghi nhận kết quả'],
+    ['NOT_VISUALIZED', 'Không quan sát thấy buồng trứng'],
+    ['NORMAL', 'Đã quan sát, không phát hiện bất thường'],
+  ]) {
+    const markup = renderVinmecReportMarkup(buildVinmecReportData({ ovary_side: 'RIGHT', contralateral_status: status }));
+    assert.ok(markup.includes(`<h3>Buồng trứng trái</h3>\n      <p class="hint vinmec-finding-status">${expected}</p>`));
+    assert.match(markup, /id="imageSection" class="vinmec-image-section" hidden/);
+  }
+});
+
+test('auto-fill doctor full name: assigned physician exists displays correct full name', () => {
+  const caseData = {
+    study_id: 'study-assigned-doc',
+    assigned_physician_name: 'Nguyễn Văn A',
+    assignee_id: 'doc-user-1',
+  };
+  const reportData = buildVinmecReportData(caseData, [], []);
+  assert.equal(reportData.doctorName, 'Nguyễn Văn A');
+
+  const markup = renderVinmecReportMarkup(reportData);
+  assert.match(markup, /<b id="vm_doctorName">Nguyễn Văn A<\/b>/);
+  assert.doesNotMatch(markup, /<b id="vm_doctorName"[^>]*hidden/);
+  assert.match(markup, /class="vinmec-sign-instruction">\(Ký, ghi rõ họ tên\)<\/p>/);
+});
+
+test('auto-fill doctor full name: assigned physician differs from logged-in user', () => {
+  const originalUser = state.user;
+  try {
+    state.user = { id: 'logged-in-user-id', full_name: 'Bác sĩ Đang Đăng Nhập' };
+    const caseData = {
+      study_id: 'study-other-doctor',
+      assignee_id: 'other-doctor-id',
+      assigned_physician_name: 'Trần Thị B',
+    };
+    const reportData = buildVinmecReportData(caseData, [], []);
+    assert.equal(reportData.doctorName, 'Trần Thị B');
+    assert.notEqual(reportData.doctorName, state.user.full_name);
+
+    const markup = renderVinmecReportMarkup(reportData);
+    assert.match(markup, /<b id="vm_doctorName">Trần Thị B<\/b>/);
+    assert.doesNotMatch(markup, /Bác sĩ Đang Đăng Nhập/);
+  } finally {
+    state.user = originalUser;
+  }
+});
+
+test('auto-fill doctor full name: logged-in user is assigned physician when assigned_physician_name not yet set', () => {
+  const originalUser = state.user;
+  try {
+    state.user = { id: 'my-doctor-id', full_name: 'Lê Hoàng C' };
+    const caseData = {
+      study_id: 'study-my-case',
+      assignee_id: 'my-doctor-id',
+    };
+    const reportData = buildVinmecReportData(caseData, [], []);
+    assert.equal(reportData.doctorName, 'Lê Hoàng C');
+
+    const markup = renderVinmecReportMarkup(reportData);
+    assert.match(markup, /<b id="vm_doctorName">Lê Hoàng C<\/b>/);
+  } finally {
+    state.user = originalUser;
+  }
+});
+
+test('auto-fill doctor full name: missing physician name leaves element blank and hidden', () => {
+  const originalUser = state.user;
+  try {
+    state.user = { id: 'some-user', full_name: 'Người dùng bất kỳ' };
+    const caseData = {
+      study_id: 'study-unassigned',
+      assignee_id: null,
+      assigned_physician_name: null,
+    };
+    const reportData = buildVinmecReportData(caseData, [], []);
+    assert.equal(reportData.doctorName, 'Chưa ghi nhận');
+
+    const markup = renderVinmecReportMarkup(reportData);
+    assert.match(markup, /<b id="vm_doctorName" hidden><\/b>/);
+    assert.doesNotMatch(markup, /<b id="vm_doctorName">/);
+    assert.doesNotMatch(markup, /<b id="vm_doctorName"[^>]*>(undefined|null|Chưa ghi nhận|Người dùng bất kỳ)<\/b>/);
+  } finally {
+    state.user = originalUser;
+  }
+});
+
+test('auto-fill doctor full name: switching examinations updates displayed name', () => {
+  const exam1 = { study_id: 'exam-1', assigned_physician_name: 'Phạm Thị D' };
+  const exam2 = { study_id: 'exam-2', assigned_physician_name: 'Vũ Văn E' };
+
+  const report1 = buildVinmecReportData(exam1, [], []);
+  const report2 = buildVinmecReportData(exam2, [], []);
+
+  assert.equal(report1.doctorName, 'Phạm Thị D');
+  assert.equal(report2.doctorName, 'Vũ Văn E');
+
+  const markup1 = renderVinmecReportMarkup(report1);
+  const markup2 = renderVinmecReportMarkup(report2);
+
+  assert.match(markup1, /<b id="vm_doctorName">Phạm Thị D<\/b>/);
+  assert.match(markup2, /<b id="vm_doctorName">Vũ Văn E<\/b>/);
+});
+
+test('auto-fill doctor full name: updateDoctorSignature uses textContent and safely handles DOM state', () => {
+  const fakeElement = {
+    id: 'vm_doctorName',
+    textContent: '',
+    attributes: { hidden: '' },
+    removeAttribute(attr) { delete this.attributes[attr]; },
+    setAttribute(attr, val) { this.attributes[attr] = val; },
+    hasAttribute(attr) { return Object.prototype.hasOwnProperty.call(this.attributes, attr); },
+  };
+
+  updateDoctorSignature(fakeElement, 'Đặng Quốc F');
+  assert.equal(fakeElement.textContent, 'Đặng Quốc F');
+  assert.equal(fakeElement.hasAttribute('hidden'), false);
+
+  updateDoctorSignature(fakeElement, '');
+  assert.equal(fakeElement.textContent, '');
+  assert.equal(fakeElement.hasAttribute('hidden'), true);
+
+  updateDoctorSignature(fakeElement, 'Chưa ghi nhận');
+  assert.equal(fakeElement.textContent, '');
+  assert.equal(fakeElement.hasAttribute('hidden'), true);
+
+  updateDoctorSignature(fakeElement, null);
+  assert.equal(fakeElement.textContent, '');
+  assert.equal(fakeElement.hasAttribute('hidden'), true);
+});
+
+test('auto-fill doctor full name: long Vietnamese name preserves diacritics and CSS has word-break', () => {
+  const longName = 'GS.TS.BSCKII. Nguyễn Hoàng Trương Gia Phan Bảo Linh';
+  const reportData = buildVinmecReportData({
+    study_id: 'study-long-name',
+    assigned_physician_name: longName,
+  }, [], []);
+
+  assert.equal(reportData.doctorName, longName);
+  const markup = renderVinmecReportMarkup(reportData);
+  assert.match(markup, /<b id="vm_doctorName">GS\.TS\.BSCKII\. Nguyễn Hoàng Trương Gia Phan Bảo Linh<\/b>/);
+
+  const css = fs.readFileSync(path.resolve(__dirname, '../frontend/css/report-preview.css'), 'utf8');
+  assert.match(css, /\.vinmec-signature b[\s\S]*?word-break:\s*break-word/);
+  assert.match(css, /\.vinmec-signature b[\s\S]*?overflow-wrap:\s*break-word/);
+  assert.match(css, /\.vinmec-signature b[\s\S]*?margin-top:\s*18mm/);
+  assert.match(css, /\.vinmec-sign[\s\S]*?page-break-inside:\s*avoid/);
+});
+
+
+test('unsigned report names the assigned physician with that physician\'s own title (same rule as server PDF)', () => {
+  const reportData = buildVinmecReportData({
+    study_id: 'study-reassigned', report_status: 'REVIEWED',
+    assignee_id: 'doc-b', assigned_physician_name: 'Trần Thị B', assignee_title: 'ThS.BS',
+    reviewer_name: 'Nguyễn Văn A', reviewer_title: 'BSCKI', doctor_title: 'BSCKI',
+  }, [], []);
+  assert.equal(reportData.doctorName, 'Trần Thị B');
+  assert.equal(reportData.doctorTitle, 'ThS.BS', 'the reviewer\'s title must not be attached to the assignee');
+});

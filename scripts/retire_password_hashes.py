@@ -54,9 +54,9 @@ def main() -> int:
             if not errors:
                 candidates = connection.execute(
                     text(
-                        "SELECT COUNT(*) FROM users WHERE is_active = :active "
-                        "AND password_hash IS NOT NULL AND email_verified = :verified "
-                        "AND google_subject IS NOT NULL AND email IS NOT NULL"
+                        "SELECT COUNT(*) FROM nguoi_dung WHERE kich_hoat = :active "
+                        "AND password_hash IS NOT NULL AND email_da_xac_thuc = :verified "
+                        "AND dinh_danh_google_subject IS NOT NULL AND email IS NOT NULL"
                     ),
                     {"active": True, "verified": True},
                 ).scalar_one()

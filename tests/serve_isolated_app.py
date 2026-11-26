@@ -1,7 +1,9 @@
 import json
 import logging
 import os
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -65,23 +67,24 @@ _TEST_GOOGLE_IDENTITIES = {
 database.Base.metadata.create_all(database.engine)
 with database.SessionLocal() as db:
     if not db.query(database.UserModel).filter_by(email="admin@example.test").first():
-        db.add(
-            database.UserModel(
-                id="e2e-admin-user",
-                username="admin",
-                email="admin@example.test",
-                email_verified=True,
-                google_subject="e2e-admin-subject",
-                full_name="Synthetic Test Administrator",
-                role="ADMIN",
-                facility_id=None,
-                is_global_admin=True,
-                is_active=True,
-                password_hash=None,
-            )
+        admin_user = database.UserModel(
+            id="e2e-admin-user",
+            email="admin@example.test",
+            email_verified=True,
+            google_subject="e2e-admin-subject",
+            full_name="Synthetic Test Administrator",
+            facility_id=None,
+            is_active=True,
         )
+        admin_user.role = "ADMIN"
+        db.add(admin_user)
         db.commit()
 
+from backend.db.clinical_hardening import apply as apply_clinical_hardening
+
+with closing(sqlite3.connect(database.DB_PATH, isolation_level=None)) as connection:
+    connection.execute("PRAGMA foreign_keys = ON")
+    apply_clinical_hardening(connection)
 
 def _verify_isolated_google_identity(credential, client_id):
     identity = _TEST_GOOGLE_IDENTITIES.get(credential)
@@ -101,18 +104,15 @@ with database.SessionLocal() as db:
     if doctor is None:
         doctor = database.UserModel(
             id="e2e-doctor-user",
-            username="doctor",
             email="doctor@example.test",
             email_verified=True,
             google_subject="e2e-doctor-subject",
             full_name="Synthetic Test Doctor",
-            role="DOCTOR",
             department="Khoa Chẩn đoán Hình ảnh",
             facility_id=os.environ["APP_DOCTOR_FACILITY_ID"],
-            is_global_admin=False,
             is_active=True,
-            password_hash=None,
         )
+        doctor.role = "DOCTOR"
         db.add(doctor)
         db.flush()
         db.add(database.UserRoleGrantModel(user_id=doctor.id, role="DOCTOR"))

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
@@ -22,12 +20,18 @@ test("intake sends combined filters, preserves typing and clears filters", { tim
     await pid.fill("PID-123");
     await page.waitForFunction(() => document.activeElement?.dataset.patientFilter === "patient_code" &&
       !document.querySelector('.intake-patient-list[aria-busy="true"]'));
-    await page.locator('[data-patient-filter="examination_status"]').selectOption("COMPLETED");
-    await page.waitForResponse(response => response.url().includes("exam_status=COMPLETED"));
-    await page.waitForFunction(() => !document.querySelector('.intake-patient-list[aria-busy="true"]'));
-    const clearResponse = page.waitForResponse(response => response.url().includes("/api/patient-directory") && !response.url().includes("patient_code"));
-    await page.locator('[data-action="clear-patient-filters"]').click();
-    await clearResponse;
+    const directoryResponse = predicate => page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/patient-directory" && predicate(url.searchParams);
+    });
+    await Promise.all([
+      directoryResponse(params => params.get("patient_code") === "PID-123" && params.get("exam_status") === "COMPLETED"),
+      page.locator('[data-patient-filter="examination_status"]').selectOption("COMPLETED"),
+    ]);
+    await Promise.all([
+      directoryResponse(params => !params.has("patient_code") && !params.has("exam_status")),
+      page.locator('[data-action="clear-patient-filters"]').click(),
+    ]);
     await page.waitForFunction(() => document.querySelector('[data-patient-filter="patient_code"]')?.value === "");
     assert(requests.some(params => params.get("patient_code") === "PID-123" && params.get("exam_status") === "COMPLETED"));
     assert.equal(requests.at(-1).has("patient_code"), false);
@@ -48,7 +52,6 @@ test("intake sends combined filters, preserves typing and clears filters", { tim
         };
       });
       assert.deepEqual(layout, { fits: true, fieldsFit: true }, `filters must not clip at ${width}px`);
-      if (width === 1440 || width === 390) await page.screenshot({ path: `reports/intake-filters-${width}.png`, fullPage: true });
     }
     await details.locator("summary").click();
     assert.equal(await pid.isVisible(), false);
@@ -56,11 +59,4 @@ test("intake sends combined filters, preserves typing and clears filters", { tim
   } finally {
     await server.close();
   }
-});
-
-test("intake has one entry: search list + 'Bệnh nhân mới', no chooser modal", () => {
-  const code = fs.readFileSync(path.resolve("frontend/app/intake.js"), "utf8");
-  assert.doesNotMatch(code, /Chọn hình thức tiếp nhận|Khách hàng cũ|Khách hàng mới/);
-  assert.match(code, /button\("Bệnh nhân mới", "add-patient"/);
-  assert.match(code, /data-create-visit/);
 });

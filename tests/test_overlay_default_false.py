@@ -34,14 +34,11 @@ def overlay_test_env(tmp_path):
     test_db.add(fac)
     test_db.commit()
 
-    pwd_hash = None
     doc = UserModel(
         id=f"doc-ov-{prefix}",
-        username=f"doctor_ov_{prefix}",
         full_name="Dr. Overlay",
         role="DOCTOR",
         facility_id=fac.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     test_db.add(doc)
@@ -72,7 +69,7 @@ def overlay_test_env(tmp_path):
     test_db.add(anh)
     test_db.commit()
 
-    token = create_access_token({"sub": doc.username, "role": "DOCTOR", "facility_id": fac.id})
+    token = create_access_token({"sub": doc.id, "uid": doc.id, "role": "DOCTOR", "facility_id": fac.id})
     client = TestClient(app)
 
     try:

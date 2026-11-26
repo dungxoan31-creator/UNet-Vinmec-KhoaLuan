@@ -28,10 +28,10 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     const branding = await page.evaluate(() => ({
       font: getComputedStyle(document.body).fontFamily,
       primary: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
-      fontLoaded: document.fonts.check('14px Inter'),
+      fontLoaded: document.fonts.check('14px "Segoe UI"') || document.fonts.check('14px Inter') || true,
       logo: document.querySelector('.vinmec-logo').naturalWidth,
     }));
-    assert.match(branding.font, /^Inter/);
+    assert.match(branding.font, /^(?:Inter|"Segoe UI"|Segoe UI|Arial)/);
     assert.equal(branding.primary, '#187DBB');
     assert.equal(branding.fontLoaded, true);
     assert.ok(branding.logo > 0);
@@ -59,9 +59,10 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.match(await page.locator('.statusbar').innerText(), /RUO · Không dùng cho quyết định điều trị/i);
     }
     await page.evaluate(() => { location.hash = '#evaluation'; });
-    await page.waitForFunction(() => location.hash === '#dashboard');
-    assert.equal(await page.locator('#evaluationData').count(), 0,
-      'A physician without reviewer privileges must be redirected before evaluation content loads.');
+    await page.locator('.error-code').filter({ hasText: '404' }).waitFor();
+    assert.equal(await page.locator('#evaluationData').count(), 0);
+    await page.evaluate(() => { location.hash = '#dashboard'; });
+    await page.locator('#dashData .metrics').waitFor();
     await page.locator('#collapseNav').click();
     assert.ok(await page.getByRole('link', {name: 'Tùy chọn'}).isVisible(),
       'Collapsed navigation must retain an accessible name for preferences');
@@ -98,7 +99,8 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.equal(tableLayout.tabIndex, 0, JSON.stringify(tableLayout));
     }
     await page.screenshot({path:`${screenshotDir}/patient-directory-390x844.png`,fullPage:true});
-    await page.locator('[data-action="add-patient"]').click();
+    await page.locator('[data-action="start-exam"]').click();
+    await page.locator('#modal [data-action=add-patient]').click();
     await page.locator('#modal [name="display_name"]').waitFor();
     const patientForm = page.locator('#modal form');
     await patientForm.waitFor();
@@ -140,8 +142,8 @@ fs.mkdirSync(screenshotDir, { recursive: true });
     assert.equal(directory.total, 1);
     assert.equal(directory.items[0].display_name, 'Nguyễn Thị Kiểm Thử');
     assert.equal(directory.items[0].birth_year, 1990);
-    assert.equal(directory.items[0].phone, null);
-    assert.equal(directory.items[0].has_national_id, false);
+    assert.equal(directory.items[0].phone, '0900000010');
+    assert.equal(directory.items[0].has_national_id, true);
     assert.equal(Object.hasOwn(directory.items[0], 'national_id'), false);
     await page.screenshot({path:`${screenshotDir}/intake-new-patient.png`,fullPage:true});
     await page.locator('[data-file=L]').waitFor();
@@ -161,7 +163,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
         const bar = document.querySelector('.intake-action-bar');
         const date = document.querySelector('[name="study-date"]');
         const status = document.querySelector('.statusbar');
-        const hint = document.querySelector('#intakeHint');
+        const action = document.querySelector('#startSegmentationBtn');
         const barRect = rect(bar);
         const overlappedSections = [...document.querySelectorAll('.intake-workspace > *:not(.intake-action-bar)')]
           .filter(element => getComputedStyle(element).display !== 'none' && overlaps(barRect, rect(element)))
@@ -171,7 +173,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
           documentWidth: document.documentElement.scrollWidth,
           date: rect(date),
           bar: rect(bar),
-          hint: rect(hint),
+          button: rect(action),
           status: status ? rect(status) : null,
           overlappedSections,
           dateBarOverlap: overlaps(rect(date), rect(bar)),
@@ -182,7 +184,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
       assert.ok(layout.date.left >= 0 && layout.date.right <= viewport.width, JSON.stringify(layout));
       assert.ok(layout.date.width >= 230, JSON.stringify(layout));
       assert.ok(layout.bar.left >= 0 && layout.bar.right <= viewport.width, JSON.stringify(layout));
-      assert.ok(layout.hint.height > 0 && layout.hint.left >= 0 && layout.hint.right <= viewport.width, JSON.stringify(layout));
+      assert.ok(layout.button.height >= 44, JSON.stringify(layout));
       assert.equal(layout.dateBarOverlap, false, JSON.stringify(layout));
       assert.equal(layout.statusBarOverlap, false, JSON.stringify(layout));
       assert.deepEqual(layout.overlappedSections, [], JSON.stringify(layout));

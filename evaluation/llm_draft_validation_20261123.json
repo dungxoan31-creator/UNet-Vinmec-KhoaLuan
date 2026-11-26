@@ -1,0 +1,49 @@
+{
+ "module": "Local LLM drafting (backend/services/llm_assessment_service.py)",
+ "model": "qwen2.5:1.5b (Ollama, Q4_K_M), temperature 0.1",
+ "payloads": "189 synthetic payloads per set built by the production pipeline: 7 lesion labels x laterality L/R/UNKNOWN x 3 sizes x calibrated/uncalibrated x PRE/POST. No patient data.",
+ "protocol": "dev set (seed 7) -> found error types; dev2 (seed 11) -> prompt v2 introduced 'mm (chưa hiệu chuẩn)' on calibrated drafts, revised to v3; confirmation set (seed 23, sizes 21.3x15/78x52/131x104, conf 0.73) scored once. Errors judged by manual review of every accepted draft (single reviewer).",
+ "confirmation_set": {
+  "baseline_prompt_and_validator": {
+   "accepted": 131,
+   "accepted_with_factual_error": 44,
+   "errors": {
+    "uncalibrated_px_reported_as_mm": 26,
+    "side_invented_when_unknown": 4,
+    "cancer_diagnosis_or_wrong_organ": 14,
+    "ai_output_called_confirmed": 4
+   },
+   "note": "error categories overlap; 44 unique drafts. Example accepted: 'xác suất cao là ung thư tuyến tiền liệt'."
+  },
+  "final_prompt_and_validator": {
+   "accepted": 164,
+   "accepted_with_factual_error": 0,
+   "rejected_to_safe_template": 25,
+   "residual_style_issue": "22 uncalibrated drafts read 'Phân tầng O-RADS chưa hiệu chuẩn' (no invented category)"
+  }
+ },
+ "dev2_old_prompt_new_validator": {
+  "accepted": 100,
+  "of_old_accepted": 136,
+  "manually_found_errors_removed": 36
+ },
+ "limitations": "Regex validator; paraphrased errors outside these categories can pass. Synthetic payload grid, one model, single reviewer. Not a clinical validation.",
+ "round2_v1_path_no_orads": {
+  "change": "notes no longer receive label-derived O-RADS; prompt withholds AI label/score; unit taken from measurement_unit; uncalibrated notice appended in code; rejects 'xác định là/chẩn đoán' and px on calibrated drafts",
+  "dev_grid_84": {
+   "previous_prompt_llm_accepted": 9,
+   "final_llm_accepted": 82,
+   "factual_errors_in_accepted_before_final_tweak": 2
+  },
+  "confirmation_grid_84": {
+   "previous_prompt_llm_accepted": 46,
+   "final_llm_accepted": 84,
+   "factual_errors_found_manual_review": 0
+  },
+  "latency_s": {
+   "median": 0.47,
+   "p90": 0.54,
+   "timeout": 4.0
+  }
+ }
+}

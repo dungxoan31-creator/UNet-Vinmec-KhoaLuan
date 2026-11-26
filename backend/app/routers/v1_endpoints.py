@@ -31,7 +31,6 @@ from backend.core.image_utils import (
 )
 from backend.db.database import ImageModel, PredictionModel, StudyModel, UserModel, lay_db
 from backend.schemas.schemas import (
-    ApplyClinicalTemplateRequest,
     CaseConfirmRequest,
     SegmentAPIResponse,
     SegmentationCandidateRequest,
@@ -294,26 +293,3 @@ def confirm_case_v1(
         "message": ban_xem_xet["message"],
         "is_ground_truth": ban_xem_xet["is_ground_truth"],
     }
-
-
-@router.get("/clinical-templates")
-def list_clinical_templates_v1():
-    """Danh sách các Smart Macro Chips mẫu lâm sàng nhanh chuẩn O-RADS/IOTA."""
-    from backend.services.clinical_templates import get_clinical_templates_list
-
-    return {"templates": get_clinical_templates_list()}
-
-
-@router.post("/clinical-templates/apply")
-def apply_clinical_template_v1(req: ApplyClinicalTemplateRequest):
-    """Áp dụng 1 mẫu lâm sàng nhanh và tự động tính toán CDSS."""
-    from backend.services.clinical_templates import apply_clinical_template
-
-    try:
-        return apply_clinical_template(
-            ma_mau=req.template_id,
-            duong_kinh_toi_da_mm=req.max_diameter_mm,
-            ngu_canh_benh_nhan=req.patient_context,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))

@@ -41,7 +41,6 @@ def role_engine():
                 FacilityModel(id=facility_b_id, facility_code="ROLE-B", name="Facility B", is_active=True),
                 UserModel(
                     id=dual_admin_id,
-                    username="dual-admin",
                     full_name="Dual Role Administrator",
                     role="ADMIN",
                     is_global_admin=True,
@@ -50,7 +49,6 @@ def role_engine():
                 ),
                 UserModel(
                     id=scoped_doctor_id,
-                    username="scoped-doctor",
                     full_name="Scoped Doctor",
                     role="DOCTOR",
                     facility_id=facility_a_id,
@@ -58,9 +56,7 @@ def role_engine():
                 ),
                 UserModel(
                     id=unknown_role_id,
-                    username="unknown-role",
-                    full_name="Unmapped Role",
-                    role="BS",
+                    full_name="Unmapped Role",  # no canonical grant: not a clinician
                     facility_id=facility_a_id,
                     is_active=True,
                 ),

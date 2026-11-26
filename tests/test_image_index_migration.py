@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-MIGRATIONS = Path(__file__).resolve().parents[1] / "docs" / "migrations"
+MIGRATIONS = Path(__file__).resolve().parents[1] / "backend" / "db" / "migrations"
 UP = MIGRATIONS / "20261117_image_content_index.up.sql"
 DOWN = MIGRATIONS / "20261117_image_content_index.down.sql"
 

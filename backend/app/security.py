@@ -47,6 +47,7 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     payload = {
         "purpose": "access",
         "type": "access",
+        "token_version": 1,
         **data,
         "exp": now + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)),
         "iat": now,
@@ -116,12 +117,12 @@ def get_current_user(
     if payload.get("purpose") == "reset_password" or payload.get("type") == "reset":
         raise HTTPException(status_code=401, detail="Invalid token type.")
 
-    ten_dang_nhap = payload.get("sub")
+    subject = payload.get("sub")
     uid = payload.get("uid")
     token_ver = payload.get("token_version")
-    issued_at = payload.get("iat")
+    lookup_id = uid or subject
 
-    nguoi_dung = db.query(UserModel).filter(UserModel.username == ten_dang_nhap).first() if ten_dang_nhap else None
+    nguoi_dung = db.get(UserModel, lookup_id) if lookup_id else None
     if not nguoi_dung or not nguoi_dung.is_active:
         raise HTTPException(status_code=401, detail="Account unavailable.")
     if not roles_for(nguoi_dung):
@@ -129,23 +130,8 @@ def get_current_user(
     if nguoi_dung.email and not nguoi_dung.email_verified:
         raise HTTPException(status_code=401, detail="Account unavailable.")
 
-    if uid and nguoi_dung.id != uid:
-        raise HTTPException(status_code=401, detail="Account identity changed.")
-    created_at = getattr(nguoi_dung, "created_at", None)
-    if not uid and created_at is not None and issued_at is not None:
-        created_ts = (created_at.replace(tzinfo=UTC) if created_at.tzinfo is None else created_at).timestamp()
-        if float(issued_at) < (created_ts - 1.0):
-            raise HTTPException(status_code=401, detail="Account identity changed.")
-
-    if token_ver is not None and getattr(nguoi_dung, "token_version", None) is not None:
-        if token_ver != nguoi_dung.token_version:
-            raise HTTPException(status_code=401, detail="Token has been revoked.")
-    else:
-        revoked_at = getattr(nguoi_dung, "tokens_revoked_at", None)
-        if revoked_at is not None and issued_at is not None:
-            revoked_ts = (revoked_at.replace(tzinfo=UTC) if revoked_at.tzinfo is None else revoked_at).timestamp()
-            if float(issued_at) <= revoked_ts:
-                raise HTTPException(status_code=401, detail="Token has been revoked.")
+    if token_ver is None or getattr(nguoi_dung, "token_version", None) is None or token_ver != nguoi_dung.token_version:
+        raise HTTPException(status_code=401, detail="Token has been revoked.")
 
     return nguoi_dung
 
@@ -204,14 +190,3 @@ def require_case_reader(
             )
         raise HTTPException(status_code=403, detail="Không có quyền xem hồ sơ ca bệnh.")
     return current_user
-
-
-# Backward compatibility aliases
-tao_token_truy_cap = create_access_token
-la_yeu_cau_phien_cookie = is_cookie_session_request
-thiet_lap_cookie_xac_thuc = set_auth_cookies
-xoa_cookie_xac_thuc = clear_auth_cookies
-lay_nguoi_dung_hien_tai = get_current_user
-yeu_cau_quyen_quan_tri = require_admin
-yeu_cau_quyen_lam_sang = require_clinical
-yeu_cau_quyen_doc_ca = require_case_reader

@@ -1,0 +1,1 @@
+case_id,patient_id,patient_identity_status,encounter_id,laterality,source_collection,image_path,image_sha256,instance_path,instance_mask_sha256,follicle_count,physician_review_ref

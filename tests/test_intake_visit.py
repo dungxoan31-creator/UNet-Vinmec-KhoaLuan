@@ -6,7 +6,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
-from backend.db.database import ImageModel, PatientDirectoryModel, SessionLocal, StudyModel
+from backend.db.database import AuditLogModel, ImageModel, PatientModel, SessionLocal, StudyModel
 from tests.helpers.fixture_factory import create_test_image
 
 
@@ -116,7 +116,6 @@ def test_registration_and_first_upload_reuse_the_confirmed_study(doctor_access, 
     with TestClient(app) as client:
         payload = {
             "display_name": "Hồ sơ tiếp nhận thử nghiệm",
-            "birth_year": 1991,
             "birth_date": "1991-07-08",
             "phone": "0900200123",
             "gender": "female",
@@ -143,7 +142,10 @@ def test_registration_and_first_upload_reuse_the_confirmed_study(doctor_access, 
             "active_ovary_side": "LEFT",
             "contralateral_status": "NOT_VISUALIZED",
         }
-        data = {"case": json.dumps(case), "study_id": study_id, "expected_revision": 0, "lateralities": "L"}
+        data = {
+            "case": json.dumps(case), "study_id": study_id,
+            "expected_revision": 0, "lateralities": "L", "start_exam": "true",
+        }
         headers = {"Idempotency-Key": str(uuid4())}
         pixels = np.arange(192 * 192, dtype=np.uint8).reshape((192, 192))
         image = cv2.imencode(".png", pixels)[1].tobytes()
@@ -161,6 +163,7 @@ def test_registration_and_first_upload_reuse_the_confirmed_study(doctor_access, 
         )
         with SessionLocal() as db:
             assert db.get(StudyModel, study_id).ovary_side == "UNKNOWN"
+            assert db.get(StudyModel, study_id).exam_status == "WAITING"
             assert db.query(ImageModel).filter_by(study_id=study_id).count() == 0
         lease = active_case_lease(client, study_id)
         locked = client.post("/api/intake/cases", data=data, files=files, headers=headers)
@@ -172,10 +175,14 @@ def test_registration_and_first_upload_reuse_the_confirmed_study(doctor_access, 
         assert saved.json()["study_id"] == study_id
         assert saved.json()["visit_no"] == patient["visit_no"]
         assert saved.json()["review_revision"] == 1
+        assert saved.json()["exam_status"] == "IN_PROGRESS"
         replay = client.post("/api/intake/cases", data=data, files=files, headers=headers)
         assert replay.status_code == 200, replay.text
         assert replay.json()["images"] == saved.json()["images"]
+        assert replay.json()["review_revision"] == 1
         with SessionLocal() as db:
-            assert db.get(PatientDirectoryModel, patient["id"]).display_name == payload["display_name"]
-            assert db.query(StudyModel).filter_by(patient_directory_id=patient["id"]).count() == 1
+            assert db.get(PatientModel, patient["id"]).display_name == payload["display_name"]
+            assert db.query(StudyModel).filter_by(patient_id=patient["id"]).count() == 1
             assert db.query(ImageModel).filter_by(study_id=study_id).count() == 1
+            event = db.query(AuditLogModel).filter_by(entity_id=study_id, action_type="EXAM_STARTED").one()
+            assert event.details["review_revision"] == 1

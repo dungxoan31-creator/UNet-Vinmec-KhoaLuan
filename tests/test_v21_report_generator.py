@@ -3,7 +3,6 @@ import pytest
 
 from backend.services.report_generator import (
     build_structured_findings_report,
-    numbers_match,
 )
 
 
@@ -81,25 +80,6 @@ def test_report_omits_unavailable_probabilities_and_missing_mask_is_not_a_negati
     assert "PCOS" not in bao_cao
     assert "Chưa có dữ liệu mask tổn thương" in bao_cao
     assert "Không phát hiện tổn thương trên ảnh này" not in bao_cao
-
-
-def test_numbers_match_validator():
-    nguon = "Đường kính 24.5 mm và 18.0 mm, diện tích 130.5 mm²."
-    # Valid: only uses existing numbers
-    valid_llm = "Tổn thương có kích thước 24.5 mm nhân 18.0 mm (diện tích 130.5 mm²)."
-    assert numbers_match(valid_llm, nguon) is True
-
-    # Invalid: hallucinated a new number 99
-    invalid_llm = "Tổn thương có kích thước 24.5 mm và 99 mm."
-    assert numbers_match(invalid_llm, nguon) is False
-
-
-def test_numbers_match_preserves_value_unit_pairs():
-    nguon = "Đường kính 25 mm; O-RADS 2; diện tích 130.5 mm²."
-
-    assert numbers_match("Đường kính 25 mm; O-RADS 2", nguon) is True
-    assert numbers_match("Đường kính 2 mm; O-RADS 25", nguon) is False
-    assert numbers_match("Diện tích 130.5 cm²", nguon) is False
 
 
 def test_structured_report_never_echoes_untrusted_diagnosis_fields():
@@ -204,10 +184,11 @@ def test_structured_report_does_not_echo_invalid_follicle_count_values():
         "follicles": {
             "count": 4,
             "count_in_range": "UNG THƯ 99% · TÁI KHÁM GẤP",
+            "confirmed": True,
         },
     })
 
-    assert "Số vùng ứng viên trên mask (chưa xác nhận là nang): 4" in bao_cao
+    assert "Số vùng ứng viên trên mask: 4" in bao_cao
     assert "trong khoảng kích thước cấu hình: không xác định" in bao_cao
     assert "UNG THƯ" not in bao_cao
     assert "99%" not in bao_cao
@@ -236,17 +217,28 @@ def test_structured_report_rejects_boolean_and_impossible_follicle_counts():
     bao_cao = build_structured_findings_report({
         "side": "left",
         "pixel_spacing_mm": 0.1,
-        "follicles": {"count": True, "count_in_range": True},
+        "follicles": {"count": True, "count_in_range": True, "confirmed": True},
     })
 
     assert "Số vùng ứng viên trên mask: không xác định do dữ liệu đếm không hợp lệ." in bao_cao
-    assert "Số vùng ứng viên trên mask (chưa xác nhận là nang): True" not in bao_cao
+    assert "Số vùng ứng viên trên mask: True" not in bao_cao
 
 
 def test_structured_report_accepts_zero_candidate_count_as_valid():
     bao_cao = build_structured_findings_report({
         "side": "left",
-        "follicles": {"count": 0, "count_in_range": 0},
+        "follicles": {"count": 0, "count_in_range": 0, "confirmed": True},
     })
 
     assert "Số vùng ứng viên trên mask: không xác định do dữ liệu đếm không hợp lệ." not in bao_cao
+
+
+def test_structured_report_withholds_follicle_count_when_unconfirmed():
+    bao_cao = build_structured_findings_report({
+        "side": "left",
+        "pixel_spacing_mm": 0.1,
+        "follicles": {"count": 4, "count_in_range": 4, "confirmed": False},
+    })
+
+    assert "4" not in bao_cao
+    assert "Số vùng ứng viên trên mask" not in bao_cao

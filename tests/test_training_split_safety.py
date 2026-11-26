@@ -84,7 +84,7 @@ def test_image_level_training_integrity_does_not_require_patient_ids(tmp_path, m
     assert not output.exists()
 
 
-def test_refinement_rejects_incomplete_image_level_split_before_reading_checkpoint(tmp_path, monkeypatch):
+def test_refinement_rejects_empty_image_level_split_before_reading_checkpoint(tmp_path, monkeypatch):
     from scripts import refine_unified_vinmec_unet as refinement
 
     split_dir = tmp_path / "ai_training/splits/unified_vinmec_clean_2026-10-06"
@@ -95,7 +95,7 @@ def test_refinement_rejects_incomplete_image_level_split_before_reading_checkpoi
     split_hashes = {}
     for split in ("train", "val", "test"):
         csv_path = split_dir / f"{split}.csv"
-        csv_path.write_text("image_path,mask_path,image_sha256\n", encoding="utf-8")
+        csv_path.write_text("case_id,image_path,mask_path,image_sha256,mask_sha256\n", encoding="utf-8")
         split_hashes[split] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
 
     baseline_dir = tmp_path / "checkpoints/unified_vinmec_2026-10-06"
@@ -117,7 +117,7 @@ def test_refinement_rejects_incomplete_image_level_split_before_reading_checkpoi
 
     def reject_checkpoint_read(path):
         if Path(path).resolve() == checkpoint.resolve():
-            raise AssertionError("The split identity gate must run before reading a checkpoint")
+            raise AssertionError("The image-level split validation must run before reading a checkpoint")
         return real_file_sha256(path)
 
     monkeypatch.setattr(refinement, "sha256_tep", reject_checkpoint_read)
@@ -254,7 +254,7 @@ def test_baseline_blocks_checkpoint_without_provenance_before_creating_output(tm
     assert not output.exists()
 
 
-def test_verified_patient_split_rejects_patient_overlap(tmp_path):
+def test_image_level_split_does_not_group_or_block_patient_overlap(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -262,11 +262,10 @@ def test_verified_patient_split_rejects_patient_overlap(tmp_path):
         {"patient_ids_verified": True},
     )
 
-    with pytest.raises(ValueError, match="overlap"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
-def test_verified_patient_split_accepts_disjoint_patients(tmp_path):
+def test_image_level_split_status_is_independent_of_patient_groups(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -274,10 +273,10 @@ def test_verified_patient_split_accepts_disjoint_patients(tmp_path):
         {"patient_ids_verified": True},
     )
 
-    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "patient_level_verified"
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
-def test_patient_split_flags_without_source_identity_artifacts_are_not_verified(tmp_path):
+def test_image_split_does_not_require_source_identity_artifacts(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -295,11 +294,10 @@ def test_patient_split_flags_without_source_identity_artifacts_are_not_verified(
         manifest.pop(key, None)
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="(?i)source identity evidence"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
-def test_verified_patient_split_rejects_patient_id_changed_after_split_creation(tmp_path):
+def test_image_split_ignores_patient_metadata_changes(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -311,15 +309,14 @@ def test_verified_patient_split_rejects_patient_id_changed_after_split_creation(
     train_rows.loc[0, "patient_id"] = "FORGED-PATIENT"
     train_rows.to_csv(duong_dan_huan_luyen, index=False)
 
-    with pytest.raises(ValueError, match="(?i)patient_id.*source metadata"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
 @pytest.mark.parametrize(
     ("source_field", "error_pattern"),
     (("source_metadata_path", "source metadata SHA-256"), ("identity_manifest_path", "identity manifest SHA-256")),
 )
-def test_verified_patient_split_rejects_changed_source_identity_artifact(tmp_path, source_field, error_pattern):
+def test_image_split_does_not_bind_patient_identity_artifacts(tmp_path, source_field, error_pattern):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -330,11 +327,10 @@ def test_verified_patient_split_rejects_changed_source_identity_artifact(tmp_pat
     duong_dan_nguon = Path(manifest[source_field])
     duong_dan_nguon.write_bytes(duong_dan_nguon.read_bytes() + b" ")
 
-    with pytest.raises(ValueError, match=f"(?i){error_pattern}"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
-def test_verified_patient_split_rejects_hashed_synthetic_identity_attestation(tmp_path):
+def test_image_split_ignores_synthetic_patient_identity_attestation(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -350,11 +346,10 @@ def test_verified_patient_split_rejects_hashed_synthetic_identity_attestation(tm
     manifest["identity_manifest_sha256"] = hashlib.sha256(identity_path.read_bytes()).hexdigest()
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="(?i)identity manifest does not verify"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
-def test_synthetic_ids_cannot_claim_verified_source_patient_identity(tmp_path):
+def test_image_split_keeps_independence_unverified_for_synthetic_ids(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -366,8 +361,9 @@ def test_synthetic_ids_cannot_claim_verified_source_patient_identity(tmp_path):
         },
     )
 
-    with pytest.raises(ValueError, match="(?i)patient-level independence"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    result = kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits)
+    assert result["status"] == "image_level_verified"
+    assert result["patient_level_independence_verified"] is False
 
 
 def test_verified_dataset_loader_loads_only_train_and_validation(tmp_path, monkeypatch):
@@ -436,7 +432,7 @@ def test_baseline_uses_a_train_validation_only_loader(tmp_path, monkeypatch):
     assert loaded == ["train.csv", "val.csv"]
 
 
-def test_verified_patient_split_rejects_a_row_without_patient_id(tmp_path):
+def test_image_split_accepts_rows_without_patient_id(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -444,8 +440,7 @@ def test_verified_patient_split_rejects_a_row_without_patient_id(tmp_path):
         {"patient_ids_verified": True},
     )
 
-    with pytest.raises(ValueError, match="(?i)empty patient_id"):
-        kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
+    assert kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits) == "image_level_verified"
 
 
 def test_training_split_rejects_duplicate_image_hash_between_splits(tmp_path):
@@ -458,7 +453,7 @@ def test_training_split_rejects_duplicate_image_hash_between_splits(tmp_path):
         {"train": [repeated_hash], "val": [repeated_hash], "test": ["b" * 64]},
     )
 
-    with pytest.raises(ValueError, match="(?i)image SHA-256 overlap"):
+    with pytest.raises(ValueError, match="(?i)duplicate image content"):
         kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
@@ -494,7 +489,7 @@ def test_verified_split_rejects_image_hash_metadata_mismatch(tmp_path):
     (splits / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     gan_kem_bang_chung_dinh_danh_nguon(splits)
 
-    with pytest.raises(ValueError, match="(?i)image SHA-256 does not match the source file"):
+    with pytest.raises(ValueError, match="(?i)image SHA-256 does not match source file"):
         kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
@@ -510,7 +505,7 @@ def test_verified_split_rejects_mask_changed_after_hashing(tmp_path):
     changed_mask[5:15, 8:20] = 1
     assert cv2.imwrite(str(train_row["mask_path"]), changed_mask)
 
-    with pytest.raises(ValueError, match="(?i)mask SHA-256 does not match the source file"):
+    with pytest.raises(ValueError, match="(?i)mask SHA-256 does not match source file"):
         kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
@@ -524,11 +519,11 @@ def test_verified_split_requires_mask_hash_column(tmp_path):
     duong_dan_huan_luyen = splits / "train.csv"
     pd.read_csv(duong_dan_huan_luyen).drop(columns=["mask_sha256"]).to_csv(duong_dan_huan_luyen, index=False)
 
-    with pytest.raises(ValueError, match="(?i)mask_sha256 column"):
+    with pytest.raises(ValueError, match="(?i)mask_sha256"):
         kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits)
 
 
-def test_verified_patient_split_rejects_malformed_counts(tmp_path):
+def test_image_split_rejects_malformed_counts(tmp_path):
     splits = tmp_path / "splits"
     _write_splits(
         splits,
@@ -575,7 +570,9 @@ def test_full_training_rejects_empty_legacy_split_before_reading_source_test(tmp
     split_dir = tmp_path / "legacy-sample-level-split"
     split_dir.mkdir()
     for split in ("train", "val", "test"):
-        (split_dir / f"{split}.csv").write_text("image_path,mask_path\n", encoding="utf-8")
+            (split_dir / f"{split}.csv").write_text(
+                "case_id,image_path,mask_path,image_sha256,mask_sha256\n", encoding="utf-8"
+            )
     (split_dir / "manifest.json").write_text(
         json.dumps(
             {

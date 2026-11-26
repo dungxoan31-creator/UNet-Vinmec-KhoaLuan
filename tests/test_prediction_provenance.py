@@ -17,7 +17,7 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
     cursor = conn.cursor()
     # Create minimal legacy tables without review_revision and provenance_json
     cursor.execute("""
-    CREATE TABLE studies (
+    CREATE TABLE visits (
         id VARCHAR(36) PRIMARY KEY,
         patient_id VARCHAR(36) NOT NULL,
         study_code VARCHAR(64),
@@ -29,7 +29,7 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
     cursor.execute("""
     CREATE TABLE images (
         id VARCHAR(36) PRIMARY KEY,
-        study_id VARCHAR(36) NOT NULL,
+        visit_id VARCHAR(36) NOT NULL,
         filename VARCHAR(255) NOT NULL,
         raw_path VARCHAR(500) NOT NULL,
         created_at DATETIME
@@ -77,16 +77,16 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
         # Check columns were added
         conn = sqlite3.connect(legacy_db_path)
         cursor = conn.cursor()
-        cursor.execute("PRAGMA table_info(studies);")
+        cursor.execute("PRAGMA table_info(visits);")
         study_cols = [row[1] for row in cursor.fetchall()]
-        assert "review_revision" in study_cols, "studies missing review_revision"
+        assert "review_revision" in study_cols, "visits missing review_revision"
 
         cursor.execute("PRAGMA table_info(predictions);")
         pred_cols = [row[1] for row in cursor.fetchall()]
         assert "provenance_json" in pred_cols, "predictions missing provenance_json"
         cursor.execute("PRAGMA foreign_key_list(predictions);")
         prediction_fks = cursor.fetchall()
-        assert any(row[2] == "images" and row[3] == "image_id" and row[4] == "id" for row in prediction_fks), (
+        assert any(row[2] == "images" and row[3] == "image_id" and row[4] in ("id", "image_id") for row in prediction_fks), (
             "legacy predictions table missing image foreign key"
         )
         conn.close()
@@ -107,7 +107,8 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
-            anonymized_pid=f"TEST_PID_{uuid.uuid4().hex[:6]}",
+            display_name=f"TEST_PID_{uuid.uuid4().hex[:6]}",
+            patient_code=f"TEST_PID_{uuid.uuid4().hex[:6]}",
         )
         db.add(benh_nhan)
         study = database.StudyModel(
@@ -145,7 +146,7 @@ def test_old_prediction_provenance_remains_unknown(tmp_path):
 
     from backend.app.routers.auth import create_access_token
 
-    token = create_access_token({"sub": "doctor"})
+    token = create_access_token({"sub": "test-doctor", "uid": "test-doctor"})
     headers = {"Authorization": f"Bearer {token}"}
 
     resp = client.get(f"/api/cases/{study_id}", headers=headers)
@@ -176,7 +177,8 @@ def test_prediction_provenance_survives_restart(tmp_path):
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
-            anonymized_pid=f"TEST_PROV_{uuid.uuid4().hex[:6]}",
+            display_name=f"TEST_PROV_{uuid.uuid4().hex[:6]}",
+            patient_code=f"TEST_PROV_{uuid.uuid4().hex[:6]}",
         )
         db.add(benh_nhan)
         study = database.StudyModel(
@@ -232,7 +234,7 @@ def test_prediction_provenance_survives_restart(tmp_path):
 
     from backend.app.routers.auth import create_access_token
 
-    token = create_access_token({"sub": "doctor"})
+    token = create_access_token({"sub": "test-doctor", "uid": "test-doctor"})
     headers = {"Authorization": f"Bearer {token}"}
 
     resp = client.get(f"/api/cases/{study_id}", headers=headers)

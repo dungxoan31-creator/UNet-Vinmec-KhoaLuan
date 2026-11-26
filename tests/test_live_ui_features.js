@@ -2,7 +2,7 @@
  * End-to-End Browser verification of newly implemented UI/UX features:
  * 1. Google sign-in through the isolated GIS verifier
  * 2. Cookie-based browser session without embedded credentials
- * 3. Automatic analysis once intake inputs are ready
+ * 3. Manual AI activation button (#startSegmentationBtn) on #intake
  * 4. Full segmentation, measurements, and viewer loading
  */
 
@@ -194,65 +194,6 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
   assert.equal(studyAfter.review_revision, studyBefore.review_revision);
 }
 
-async function test_research_report_preview_renders_html_like_text_as_inert(page, study, requests) {
-  const draftPanel = page.locator('.research-report-draft');
-  if (!(await draftPanel.evaluate(element => element.open)))
-    await draftPanel.locator('summary').click();
-  const right = study.images.find(anh => anh.laterality === 'R');
-  const writesBefore = clinicalWriteCount(requests);
-  const clinicalStateBefore = await page.evaluate(async () => {
-    const { state } = await import('/static/app/state.js');
-    return state.case.images.map(anh => ({
-      imageId: anh.image_id,
-      notes: anh.review?.clinical_notes ?? anh.notes ?? '',
-      orads: anh.review?.orads_score ?? anh.orads ?? '',
-    }));
-  });
-
-  await page.locator('#researchDraftSide').selectOption(right.image_id);
-  const draft = page.locator('#researchDraftText');
-  const generated = await draft.inputValue();
-  assert.ok(generated.includes('Mô tả nang noãn: kích thước 24 mm, nội dung trống và thành mỏng trong dữ liệu tổng hợp.'),
-    'the completed clinical dot-phrase is preserved in report draft');
-  assert.ok(generated.includes('<img src=x onerror=alert(1)>'),
-    'the clinician literal is included as draft text');
-  assert.equal(await page.locator('.research-report-draft img, .research-report-draft script').count(), 0,
-    'HTML-like clinician text does not create DOM elements');
-  assert.match(await page.locator('#researchDraftDisclosure').textContent(), /RUO/i);
-
-  const edited = `${generated}\nBản chỉnh sửa cục bộ`;
-  await draft.fill(edited);
-  const afterEdit = await page.evaluate(async () => {
-    const { state } = await import('/static/app/state.js');
-    return {
-      dirty: state.dirty,
-      clinical: state.case.images.map(anh => ({
-        imageId: anh.image_id,
-        notes: anh.review?.clinical_notes ?? anh.notes ?? '',
-        orads: anh.review?.orads_score ?? anh.orads ?? '',
-      })),
-    };
-  });
-  assert.equal(afterEdit.dirty, false, 'editing report preview does not dirty the clinical review');
-  assert.deepEqual(afterEdit.clinical, clinicalStateBefore,
-    'preview edits do not change saved notes or O-RADS fields');
-
-  await page.evaluate(() => {
-    window.__copiedResearchDraft = null;
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: async text => { window.__copiedResearchDraft = text; } },
-    });
-  });
-  await page.locator('#researchDraftCopy').click();
-  await page.waitForFunction(() => window.__copiedResearchDraft !== null);
-  const disclosure = await page.locator('#researchDraftDisclosure').textContent();
-  assert.equal(await page.evaluate(() => window.__copiedResearchDraft),
-    `${edited.trimEnd()}\n\n${disclosure}`,
-    'the explicit copy action includes the RUO disclosure');
-  assert.equal(clinicalWriteCount(requests), writesBefore, 'preview selection, editing and copying issue no clinical writes');
-}
-
 (async () => {
   const server = await startIsolatedBrowser();
   base = server.base;
@@ -263,7 +204,6 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
   const errors = [];
   const httpFailures = [];
   const browserRequests = [];
-  let createdStudyId = null;
   page.on('request', request => {
     const url = new URL(request.url());
     browserRequests.push({ method: request.method(), path: url.pathname });
@@ -291,8 +231,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     // ==========================================
     await signInWithGoogle(page, base, 'doctor');
     assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'),
-      '/static/assets/brand/vinmec-logo.png?v=20261029-vinmec-tab',
-      'the browser tab must use the supplied VINMEC logo');
+      '/static/assets/brand/vinmec-favicon.svg?v=20261114',
+      'the browser tab must use the VINMEC favicon');
     assert.ok(browserRequests.some(request => request.path === '/static/assets/brand/vinmec-logo.png'),
       'the RUO app must load its local VINMEC tab logo');
     await page.locator('h1').filter({ hasText: 'Tổng quan' }).waitFor({ timeout: 10000 });
@@ -306,7 +246,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('[data-action="start-exam"]').click();
+      await page.locator('#modal [data-action="add-patient"]').click();
       await page.locator('#modal [name="display_name"]').waitFor();
       await page.locator('#modal form').waitFor();
       await page.locator('#modal [name="display_name"]').fill('Bệnh nhân kiểm thử trực tiếp');
@@ -316,8 +257,10 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       await page.locator('#modal [name="national_id"]').fill('001234567890');
       await page.locator('#modal button[type="submit"]').click();
     }
-    const intakeHint = page.locator('#intakeHint');
-    await intakeHint.getByText(/chọn ít nhất/i).waitFor();
+    await page.locator('#startSegmentationBtn').waitFor({ timeout: 5000 });
+
+    // Verify initial button state is disabled
+    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
 
     const danhSachTep = require('./validation_files.cjs');
     assert.equal(danhSachTep.length, 2, 'Validation files must exist');
@@ -326,24 +269,33 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     await page.locator('[data-file=L]').setInputFiles(danhSachTep[0]);
     await page.waitForTimeout(400);
     assert.equal(await page.locator('#stage-R').textContent(), 'Chờ ảnh');
-    await intakeHint.getByText(/tình trạng/i).waitFor();
+    // Button still disabled because Right image is not yet chosen
+    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
 
-    await page.locator('[name=study-date]').fill('');
+    // Upload Right image
     await page.locator('[data-file=R]').setInputFiles(danhSachTep[1]);
-    await intakeHint.getByText(/ngày giờ khám hợp lệ/i).waitFor();
+    await page.waitForTimeout(400);
+    // The confirmed study date is also required: verify when empty it is disabled
+    await page.locator('[name=study-date]').fill('');
+    await page.locator('[name=study-date]').dispatchEvent('input');
+    assert.equal(await page.locator('#startSegmentationBtn').isDisabled(), true);
+    await page.locator('[name=study-date]').fill('2026-10-21T09:00');
+    await page.locator('[name=study-date]').dispatchEvent('input');
+    assert.equal(await page.locator('#startSegmentationBtn').isEnabled(), true);
+    console.log('[Test Live UI] startSegmentationBtn enabled after date and bilateral images are set.');
 
+    // Click the manual activation button
     const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
       { timeout: 90000 },
     );
-    await page.locator('[name=study-date]').fill('2026-10-21T09:00');
+    await page.locator('#startSegmentationBtn').click();
+    console.log('[Test Live UI] Clicked startSegmentationBtn, waiting for bilateral inference...');
 
     const firstInferenceResponse = await firstInferenceResponsePromise;
     const inferenceBody = await firstInferenceResponse.text();
     if (firstInferenceResponse.status() === 503 &&
       firstInferenceResponse.headers()['x-model-unavailability-reason']) {
-      await page.locator('#toasts').getByText(/ảnh đã được lưu.*rà soát thủ công/i).waitFor();
-      await page.locator('#notes').waitFor();
       await waitForAppState(page, snapshot => !snapshot.busy, { message: 'provenance gate response settled' });
       const blockedUi = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js');
@@ -390,7 +342,6 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       const { state } = await import('/static/app/state.js');
       return state.case.study_id;
     });
-    createdStudyId = studyId;
     assert.ok(studyId, 'Study ID must be created');
     console.log('[Test Live UI] AI inference completed, viewer loaded study ' + studyId);
 
@@ -404,20 +355,6 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.equal(initialCaseResponse.status(), 200);
     const initialCase = await initialCaseResponse.json();
     const expectedReviewRevision = (initialCase.review_revision || 0) + 1;
-    const leftPrediction = initialCase.images.find(anh => anh.laterality === 'L')?.prediction;
-    const hasUncertaintyMap = Boolean(leftPrediction?.uncertainty_map_base64);
-    if (await page.locator('#researchTab').count() > 0) await page.locator('#researchTab').click();
-    const uncertaintyToggle = page.locator('#uncertaintyToggle');
-    assert.equal(await uncertaintyToggle.isEnabled(), hasUncertaintyMap,
-      'The entropy control must follow map availability: ' + await page.locator('#uncertaintyInfo').textContent());
-    if (hasUncertaintyMap) {
-      assert.match(await page.locator('#uncertaintyInfo').textContent(), /độ bất định.*khác với xác suất chẩn đoán/i);
-      await uncertaintyToggle.check();
-      assert.equal(await uncertaintyToggle.isChecked(), true);
-      await uncertaintyToggle.uncheck();
-      assert.equal(await uncertaintyToggle.isChecked(), false);
-    }
-    if (await page.locator('#clinicalTab').count() > 0) await page.locator('#clinicalTab').click();
 
     await page.locator('[data-action="side-R"]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
@@ -462,8 +399,8 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
       };
     });
     assert.equal(await page.locator('[data-action="save-review"]').isEnabled(), true, JSON.stringify(reviewReadiness));
-    assert.equal(await page.locator('[data-action="sign"]').isDisabled(), true,
-      'Research-use-only mode must keep clinical sign-off unavailable');
+    assert.equal(await page.locator('[data-action="sign"]').count(), 0,
+      'The Viewer must not show the retired preliminary sign-off');
 
     // Test clinical dot-phrase typing expansion (.nang1 + Space)
     await page.locator('#notes').fill('');
@@ -578,7 +515,7 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.match(reportText, /Xác thực chữ ký số:?\s*ngoài phạm vi tài liệu này/i);
     assert.match(reportText, /Đơn vị hiển thị: pixel/i);
     assert.doesNotMatch(reportText, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/i);
-    await test_research_report_preview_renders_html_like_text_as_inert(page, reviewedStudy, browserRequests);
+    assert.equal(await page.locator('.research-report-draft').count(), 0, 'research report draft panel is permanently removed from preview');
     await page.evaluate(() => {
       window.print = () => { window.__e2ePrintCalled = true; };
     });
@@ -587,34 +524,11 @@ async function test_research_report_preview_renders_html_like_text_as_inert(page
     assert.equal(await page.locator('#printRoot .report').count(), 1);
     console.log('[Test Live UI] Report preview and browser print path remain research-only.');
 
-    // Cleanup created study
-    const adminToken = fixtureBearerToken(server, 'admin');
-    const deletion = await page.request.delete(base + '/api/cases/' + studyId, {
-      headers: { Authorization: 'Bearer ' + adminToken },
-    });
-    assert.equal(deletion.status(), 200, 'Isolated E2E case cleanup must succeed');
-    createdStudyId = null;
-
     assert.deepEqual(errors, [], JSON.stringify(httpFailures));
     assert.deepEqual(httpFailures, []);
     console.log('ALL TESTS PASSED: Google sign-in, manual AI trigger, bilateral segmentation & review!');
   } finally {
-    let cleanupError = null;
-    if (createdStudyId) {
-      try {
-        const adminToken = fixtureBearerToken(server, 'admin');
-        const deletion = await page.request.delete(base + '/api/cases/' + createdStudyId, {
-          headers: { Authorization: 'Bearer ' + adminToken },
-        });
-        if (deletion.status() !== 200 && deletion.status() !== 404)
-          throw new Error(`Unable to clean synthetic case ${createdStudyId}: HTTP ${deletion.status()}.`);
-        createdStudyId = null;
-      } catch (error) {
-        cleanupError = error;
-      }
-    }
     await server.close();
-    if (cleanupError) throw cleanupError;
   }
 })().catch((e) => {
   console.error(e);

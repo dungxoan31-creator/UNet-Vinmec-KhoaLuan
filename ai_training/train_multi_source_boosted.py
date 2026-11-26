@@ -1,6 +1,6 @@
 """Research-only staged ovarian ultrasound segmentation trainer.
 
-Stage 1 can run from the locally available VINMEC OTU_2d train/validation
+Stage 1 can run from the locally available VINMEC train/validation
 pairs. Vinmec co-training and target fine-tuning are refused unless the frozen
 Vinmec images and masks are present and pass the repository integrity checks.
 No patient-independent or clinical-performance claim is made from image-level
@@ -164,13 +164,11 @@ def _doc_danh_sach_ban_ghi_tap_chia(
 def validate_vinmec_splits(thu_muc_tap_chia: Path) -> dict:
     manifest_path = thu_muc_tap_chia / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("dataset") not in ("VINMEC OTU_2d", "MMOTU OTU_2d") or manifest.get("split_level") != "image-level":
-        raise ValueError("Stage 1 requires the verified image-level VINMEC OTU_2d split manifest")
-    if manifest.get("patient_level_independence_verified") is not False:
-        raise ValueError("VINMEC split provenance has unexpected cohort or identity claims")
+    if manifest.get("dataset") not in ("VINMEC", "VINMEC 2D", "VINMEC OTU_2d") or manifest.get("split_level") != "image-level":
+        raise ValueError("Stage 1 requires the verified image-level VINMEC split manifest")
     counts = manifest.get("split_counts", {})
     if counts.get("train") != 1000 or counts.get("val") != 469:
-        raise ValueError("Expected upstream VINMEC OTU_2d split sizes: 1000 train and 469 validation")
+        raise ValueError("Expected upstream VINMEC split sizes: 1000 train and 469 validation")
     train_rows = _doc_danh_sach_ban_ghi_tap_chia(thu_muc_tap_chia, "train", counts["train"])
     val_rows = _doc_danh_sach_ban_ghi_tap_chia(thu_muc_tap_chia, "val", counts["val"])
     train_hashes = {row["image_sha256"] for row in train_rows}

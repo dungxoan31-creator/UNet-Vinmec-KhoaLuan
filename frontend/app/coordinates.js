@@ -16,10 +16,6 @@ export const screenToModel = (x, y, rect, view) => ({
   x: (x - rect.left - view.x) / view.scale,
   y: (y - rect.top - view.y) / view.scale,
 });
-export const modelToScreen = (x, y, view) => ({
-  x: x * view.scale + view.x,
-  y: y * view.scale + view.y,
-});
 export const moHinhThanhNguon = (x, y, b) => ({
   x: ((x - b.left) * b.sourceWidth) / b.width,
   y: ((y - b.top) * b.sourceHeight) / b.height,

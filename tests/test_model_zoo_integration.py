@@ -9,11 +9,11 @@ import pytest
 import torch
 from safetensors.torch import save
 
-from backend.services.model_service import NNUNetAdapter, S4MAdapter, SoDangKyMoHinh
+from backend.services.model_service import NNUNetAdapter, SoDangKyMoHinh, _ReferenceModelAdapter
 
 
 def test_registry_describes_unimplemented_and_research_native_models():
-    info = S4MAdapter().get_info()
+    info = _ReferenceModelAdapter("s4m").get_info()
     assert info["integration_status"] == "NATIVE_NOT_IMPLEMENTED"
     assert info["native_loader_available"] is False
     assert info["serving_eligible"] is False
@@ -36,12 +36,14 @@ def test_loaded_research_adapter_cannot_run_through_serving_registry():
 
 
 @pytest.mark.parametrize("with_prior_prediction", [False, True])
-def test_clinical_route_rejects_loaded_research_even_on_replay(
+@pytest.mark.parametrize("model_key", ["nnunet", "follicle_unet"])
+def test_clinical_route_rejects_unavailable_adapter_even_on_replay(
     doctor_access,
     active_case_lease,
     tmp_path,
     monkeypatch,
     with_prior_prediction,
+    model_key,
 ):
     from uuid import uuid4
 
@@ -51,14 +53,33 @@ def test_clinical_route_rejects_loaded_research_even_on_replay(
     from backend.app.config import model_registry
     from backend.app.main import app
     from backend.db.database import PredictionModel, SessionLocal
+    from backend.services.pcos_classifier import pcos_classifier
     from tests.helpers.fixture_factory import create_test_image, create_test_study
     from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
 
     bat_suy_luan_tong_hop(monkeypatch, model_registry)
-    research = NNUNetAdapter(device="cpu")
-    research.is_loaded = True
-    research.CHE_DO_BO_CHUYEN_DOI = "NATIVE"
-    monkeypatch.setitem(model_registry.adapters, "nnunet", research)
+    if model_key == "nnunet":
+        research = NNUNetAdapter(device="cpu")
+        research.is_loaded = True
+        research.CHE_DO_BO_CHUYEN_DOI = "NATIVE"
+        monkeypatch.setitem(model_registry.adapters, "nnunet", research)
+        # Even if the automatic router finds a loaded candidate, it must apply
+        # the same research-only exclusion as explicit selection.
+        monkeypatch.setitem(model_registry.adapters, "follicle_unet", research)
+    else:
+        assert model_registry.get_adapter("follicle_unet").is_loaded is False
+    monkeypatch.setattr(
+        pcos_classifier, "predict",
+        lambda _: {"suggested_label": "PCOS", "pcos_probability": 1.0},
+    )
+    calls = []
+    predict = model_registry.predict
+
+    def record_prediction(*args, **kwargs):
+        calls.append(kwargs["model_key"])
+        return predict(*args, **kwargs)
+
+    monkeypatch.setattr(model_registry, "predict", record_prediction)
     pixels = np.random.default_rng(314).integers(30, 190, (180, 360, 3), dtype=np.uint8)
     image_path = tmp_path / "synthetic.png"
     assert cv2.imwrite(str(image_path), pixels)
@@ -80,8 +101,9 @@ def test_clinical_route_rejects_loaded_research_even_on_replay(
             headers["X-Case-Expected-Revision"] = str(response.json()["review_revision"])
         with SessionLocal() as db:
             before = db.query(PredictionModel).count()
-        response = client.post(f"/api/predict/{image_id}?model_key=nnunet", headers=headers)
+        response = client.post(f"/api/predict/{image_id}?model_key={model_key}", headers=headers)
         assert response.status_code == 503, response.json().get("detail", response.status_code)
+        assert calls == ([None] if with_prior_prediction else [])
         with SessionLocal() as db:
             assert db.query(PredictionModel).count() == before
 

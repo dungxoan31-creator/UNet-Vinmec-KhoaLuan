@@ -225,8 +225,8 @@ def run_accuracy_search(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bounded VINMEC image-level classifier search by validation accuracy.")
     parser.add_argument("--images-dir", type=Path, default=ROOT / "dataset/2d/images")
-    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/vinmec_2d_train_cls.txt")
-    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/vinmec_2d_val_cls.txt")
+    parser.add_argument("--train-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_train_cls.txt")
+    parser.add_argument("--val-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_val_cls.txt")
     parser.add_argument(
         "--output-dir", type=Path, default=ROOT / "checkpoints/vinmec_8class_accuracy_search_2026-10-27"
     )

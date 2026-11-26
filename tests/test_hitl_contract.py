@@ -93,7 +93,6 @@ def test_admin_overview_has_no_fabricated_benchmark():
     registry = SoDangKyMoHinh.__new__(SoDangKyMoHinh)
     registry.adapters = {}
     registry.khoa_mo_hinh_chinh = "attention_unet"
-    registry.ensemble_enabled = False
     overview = registry.get_admin_overview()
     assert overview["active_primary_model"] is None
     assert overview["fallback_model"] is None
@@ -170,8 +169,9 @@ def test_dashboard_counts_only_database_records():
         empty = get_dashboard_statistics(db)
         assert empty["total_cases_received"] == 0
         assert empty["doctor_approved_cases"] == 0
-        db.add(PatientModel(id="patient-1", anonymized_pid="test-patient"))
-        db.add(UserModel(id="doc-1", username="doctor-1", full_name="Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient-1", display_name="test-patient", patient_code="test-patient"))
+        db.add(UserModel(id="doc-1", full_name="Doctor", role="DOCTOR"))
+        db.add(UserModel(id="UNVERIFIED_REVIEWER", full_name="Unverified Reviewer"))
         study = StudyModel(id="study-1", patient_id="patient-1", study_date="2026-09-29")
         db.add(study)
         db.commit()
@@ -195,7 +195,6 @@ def test_dashboard_counts_only_database_records():
                 doctor_action="ACCEPTED_RAW",
                 verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [512 * 512]},
                 time_spent_seconds=17,
-                is_official_ground_truth=False,
             )
         )
         db.commit()
@@ -204,14 +203,16 @@ def test_dashboard_counts_only_database_records():
         assert simulated["ground_truth_confirmed"] == 0
         assert simulated["ai_consensus_rate_pct"] is None
         assert simulated["average_review_time_seconds"] is None
-        db.get(ReviewModel, "review-1").is_official_ground_truth = True
-        db.commit()
-        # The flag alone (e.g. seeded data) is not official ground truth without a recorded confirmer.
+        assert db.get(ReviewModel, "review-1").is_official_ground_truth is False
+        # Without recorded confirmer, timestamp, and mask sha256 it is never official ground truth.
         flag_only = get_dashboard_statistics(db)
         assert flag_only["ground_truth_confirmed"] == 0
         assert flag_only["doctor_approved_cases"] == 0
+        from datetime import UTC, datetime
+
         review = db.get(ReviewModel, "review-1")
         review.ground_truth_confirmed_by = "doc-1"
+        review.ground_truth_confirmed_at = datetime.now(UTC)
         review.ground_truth_mask_sha256 = "0" * 64
         db.commit()
         official_fixture = get_dashboard_statistics(db)
@@ -274,8 +275,9 @@ def test_predict_rejects_missing_checkpoint(monkeypatch):
             db=Database(),
             current_user=SimpleNamespace(
                 id="doctor-test",
-                username="doctor-test",
                 role="DOCTOR",
+                roles=["DOCTOR"],
+                role_grants=[SimpleNamespace(role="DOCTOR")],
                 facility_id="FAC-DEFAULT-TEST",
             ),
         )
@@ -287,15 +289,23 @@ def test_review_stores_final_mask_and_prediction_link():
     from sqlalchemy.orm import Session
 
     from backend.app.routers.reviews import submit_doctor_review
-    from backend.db.database import Base, ImageModel, PatientModel, PredictionModel, ReviewModel, StudyModel, UserModel
+    from backend.db.database import (
+        Base,
+        ImageModel,
+        PatientModel,
+        PredictionModel,
+        ReviewModel,
+        StudyModel,
+        UserModel,
+    )
     from backend.services.case_lease_service import chiem_giu_quyen_giu_ca_benh
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     mat_na = {"shape": [512, 512], "first_val": 0, "counts": [512 * 512]}
-    nguoi_xem_xet = UserModel(id="doctor-test", username="doctor", full_name="Test Doctor", role="DOCTOR")
+    nguoi_xem_xet = UserModel(id="doctor-test", full_name="Test Doctor", role="DOCTOR")
     with Session(engine) as db:
-        db.add(PatientModel(id="patient-1", anonymized_pid="test-patient"))
+        db.add(PatientModel(id="patient-1", display_name="test-patient", patient_code="test-patient"))
         db.add(
             StudyModel(
                 id="study-1",

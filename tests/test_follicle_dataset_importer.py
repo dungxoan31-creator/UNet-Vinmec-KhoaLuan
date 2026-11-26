@@ -16,7 +16,7 @@ from ai_training.external_dataset_adapters import (
     ExternalUltrasoundAdapter,
 )
 from ai_training.follicle_dataset_importer import (
-    create_patient_aware_splits,
+    create_source_group_splits,
     extract_patient_id_from_filename,
     import_coco_follicle_dataset,
     import_fuid_folder,
@@ -93,11 +93,11 @@ def test_missing_patient_identity_keeps_source_groups_together_and_reports_limit
         {"case_id": "frame_3", "patient_id": None, "source_group_id": "case_b"},
     ]
 
-    files = create_patient_aware_splits(records, tmp_path / "splits", seed=3)
+    files = create_source_group_splits(records, tmp_path / "splits", seed=3)
 
     manifest = json.loads(Path(files["manifest"]).read_text(encoding="utf-8"))
     assert manifest["split_level"] == "source_group_or_image"
-    assert manifest["source_patient_identity_verified"] is False
+    assert "source_patient_identity_verified" not in manifest
     split_for_case_a = [
         split
         for split in ("train", "val", "test")
@@ -183,9 +183,9 @@ def test_import_coco_workflow_and_splits(tmp_path: Path):
     assert loaded_mask.shape == (img_h, img_w)
     assert set(np.unique(loaded_mask)).issubset({0, 1})
 
-    # 5. Test patient-aware splits
+    # 5. Test source-group splits
     splits_dir = dest_dir / "splits"
-    split_files = create_patient_aware_splits(
+    split_files = create_source_group_splits(
         records=records,
         output_split_dir=splits_dir,
         train_ratio=1.0,
@@ -207,7 +207,7 @@ def test_import_coco_workflow_and_splits(tmp_path: Path):
     assert sample["image"].shape == (1, 512, 512)
     assert sample["mask"].shape == (1, 512, 512)
     assert sample["has_mask"] is True
-    assert sample["dataset_name"] == "Follicles Detection (ranaudio)"
+    assert sample["dataset_name"] == "VINMEC"
 
 
 def test_import_fuid_folder(tmp_path: Path):

@@ -20,6 +20,19 @@ def test_pdf_measurement_rows_keep_left_right_and_calibration_separate():
     assert "phải" in uncalibrated and "chờ ghi nhận" in uncalibrated and "99" not in uncalibrated
 
 
+@pytest.mark.parametrize("source", ["MANUAL", "manual_caliper", "MANUAL_CALIPER", "DICOM"])
+def test_reviewed_rows_accept_every_trusted_calibration_source(source):
+    # POST /api/cases/{id}/images/{id}/calibrate stores MANUAL_CALIPER; viewer and review save trust it too.
+    row = {"laterality": "L", "reviewed": True,
+           "measurements": {"calibrated": True, "calibration_source": source, "max_diameter_mm": 15.0}}
+    unreviewed = {**row, "reviewed": False, "measurements": {**row["measurements"], "calibration_source": "MANUAL_CALIPER"}}
+    reviewed_text, ai_text = MedicalReportGenerator()._normalize_report_data(
+        {"imageMeasurements": [row, unreviewed]}
+    )["imageMeasurements"]
+    assert "15.0 mm" in reviewed_text
+    assert "15.0 mm" not in ai_text
+
+
 def test_untrusted_report_text_cannot_create_pdf_link_annotations():
     bao_cao = MedicalReportGenerator().sinh_bao_cao_pdf(
         {

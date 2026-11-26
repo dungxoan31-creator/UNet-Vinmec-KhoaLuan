@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -32,26 +33,20 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
     with Session(engine) as db:
         nguoi_dung_quan_tri = UserModel(
             id="admin-1",
-            username="admin",
             full_name="Quản trị viên",
             role="ADMIN",
             is_global_admin=True,
-            password_hash=None,
         )
         nguoi_dung_bac_si = UserModel(
             id="doc-1",
-            username="doctor",
             full_name="BS.CKI Nguyễn Văn A",
             role="DOCTOR",
             department="Khoa Chẩn đoán Hình ảnh",
-            password_hash=None,
         )
         inactive_doctor = UserModel(
             id="doc-2",
-            username="doctor-no-reviews",
             full_name="BS chưa có lượt rà soát",
             role="DOCTOR",
-            password_hash=None,
         )
         study = StudyModel(
             id="study-1",
@@ -79,7 +74,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             id="rev-1",
             image_id="img-1",
             prediction_id="pred-1",
-            doctor_id="doctor",
+            doctor_user_id=nguoi_dung_bac_si.id,
             doctor_action="ACCEPTED_RAW",
             verified_mask_rle={"counts": [10, 20]},
             lesion_type="U quái (Dermoid cyst)",
@@ -143,7 +138,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
 
             # Test summary with filters
             filtered_summary = client.get(
-                "/api/admin/analytics/summary?days=30&status=REVIEWED&doctor_id=doctor", headers=admin_headers
+                "/api/admin/analytics/summary?days=30&status=REVIEWED&doctor_id=doc-1", headers=admin_headers
             )
             assert filtered_summary.status_code == 200
             assert filtered_summary.json()["total_cases"] == 1
@@ -180,13 +175,7 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
                 db.get(StudyModel, "study-1").created_at = original_created_at
                 db.commit()
 
-            # Admin reporting must not expose case-level clinical details.
-            drilldown_all = client.get("/api/admin/reports/cases", headers=admin_headers)
-            assert drilldown_all.status_code == 403
 
-            # Case-level CSV export follows the same restriction.
-            drilldown_csv = client.get("/api/admin/reports/cases/export-csv?orads=O-RADS 2", headers=admin_headers)
-            assert drilldown_csv.status_code == 403
 
             # 4. Test GET /api/admin/doctor-stats
             doc_stats_res = client.get("/api/admin/doctor-stats", headers=admin_headers)
@@ -234,8 +223,6 @@ def test_admin_analytics_summary_and_doctor_stats(tmp_path, monkeypatch):
             forbidden_summary = client.get("/api/admin/analytics/summary", headers=doc_headers)
             assert forbidden_summary.status_code == 403
 
-            forbidden_cases = client.get("/api/admin/reports/cases", headers=doc_headers)
-            assert forbidden_cases.status_code == 403
     finally:
         app.dependency_overrides.pop(lay_db, None)
 
@@ -250,7 +237,6 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
     Base.metadata.create_all(engine)
     quan_tri_vien = UserModel(
         id="csv-admin",
-        username="csv-admin",
         full_name="Synthetic Admin",
         role="ADMIN",
         facility_id=None,
@@ -263,7 +249,6 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
     doctor_name = 'Dr, "Quoted"' + chr(10) + "Second Line"
     bac_si = UserModel(
         id="csv-doctor-id",
-        username="csv-doctor",
         full_name=doctor_name,
         role="DOCTOR",
         department="Synthetic",
@@ -288,7 +273,7 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
             ReviewModel(
                 id="csv-review",
                 image_id=anh.id,
-                doctor_id=bac_si.username,
+                doctor_user_id=bac_si.id,
                 doctor_action="ACCEPTED_RAW",
                 verified_mask_rle={"counts": [1, 1]},
                 time_spent_seconds=10,
@@ -306,8 +291,6 @@ def test_admin_csv_exports_round_trip_commas_quotes_and_newlines(tmp_path):
     app.dependency_overrides[require_admin] = lambda: quan_tri_vien
     try:
         with TestClient(app) as client:
-            drilldown_response = client.get("/api/admin/reports/cases/export-csv")
-            assert drilldown_response.status_code == 403
 
             productivity_response = client.get("/api/admin/reports/doctor-productivity/export-csv")
             assert productivity_response.status_code == 200
@@ -354,8 +337,8 @@ def test_ai_agreement_metrics_exclude_manual_reviews(tmp_path, monkeypatch):
     with Session(engine) as db:
         db.add_all(
             [
-                UserModel(id="admin-1", username="admin", full_name="Admin", role="ADMIN", is_global_admin=True),
-                UserModel(id="doc-1", username="doctor", full_name="Doctor", role="DOCTOR"),
+                UserModel(id="admin-1", full_name="Admin", role="ADMIN", is_global_admin=True),
+                UserModel(id="doc-1", full_name="Doctor", role="DOCTOR"),
                 UserRoleGrantModel(user_id="admin-1", role="ADMIN"),
                 UserRoleGrantModel(user_id="doc-1", role="DOCTOR"),
                 StudyModel(id="study-1", study_date="2026-11-01", status="REVIEWED"),
@@ -380,22 +363,22 @@ def test_ai_agreement_metrics_exclude_manual_reviews(tmp_path, monkeypatch):
                     id="rev-ai",
                     image_id="img-ai",
                     prediction_id="pred-1",
-                    doctor_id="doctor",
+                    doctor_user_id="doc-1",
                     doctor_action="ACCEPTED_RAW",
                     verified_mask_rle={"counts": [1]},
-                    is_official_ground_truth=True,
                     ground_truth_confirmed_by="doc-1",
+                    ground_truth_confirmed_at=datetime(2026, 11, 1, tzinfo=UTC),
                     ground_truth_mask_sha256="0" * 64,
                 ),
                 ReviewModel(
                     id="rev-manual",
                     image_id="img-manual",
                     prediction_id=None,
-                    doctor_id="doctor",
+                    doctor_user_id="doc-1",
                     doctor_action="MODIFIED",
                     verified_mask_rle={"counts": [1]},
-                    is_official_ground_truth=True,
                     ground_truth_confirmed_by="doc-1",
+                    ground_truth_confirmed_at=datetime(2026, 11, 1, tzinfo=UTC),
                     ground_truth_mask_sha256="0" * 64,
                     hitl_feedback={"result_source": "MANUAL"},
                 ),
@@ -457,8 +440,8 @@ def test_doctor_table_and_csv_follow_report_date_filters(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         rows = [
-            UserModel(id="admin-1", username="admin", full_name="Admin", role="ADMIN", is_global_admin=True),
-            UserModel(id="doc-1", username="doctor", full_name="Doctor", role="DOCTOR"),
+            UserModel(id="admin-1", full_name="Admin", role="ADMIN", is_global_admin=True),
+            UserModel(id="doc-1", full_name="Doctor", role="DOCTOR"),
             UserRoleGrantModel(user_id="admin-1", role="ADMIN"),
             UserRoleGrantModel(user_id="doc-1", role="DOCTOR"),
         ]
@@ -488,7 +471,7 @@ def test_doctor_table_and_csv_follow_report_date_filters(tmp_path, monkeypatch):
                     id=f"rev-{key}",
                     image_id=f"img-{key}",
                     prediction_id=f"pred-{key}",
-                    doctor_id="doctor",
+                    doctor_user_id="doc-1",
                     doctor_action="ACCEPTED_RAW" if key == "new" else "REJECTED_ALL",
                     verified_mask_rle={"counts": [1]},
                     created_at=created_at,

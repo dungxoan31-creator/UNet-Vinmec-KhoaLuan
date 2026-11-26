@@ -1,7 +1,6 @@
 """Tests for evaluation baseline and release evidence verification."""
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -54,9 +53,6 @@ def test_prototype_only_requires_live_browser_evidence_for_zero_exit():
 
 
 def test_verifier_preserves_exit_status(tmp_path):
-    if os.environ.get("VERIFIER_TEST_RUNNING"):
-        return
-
     verifier_script = ROOT / "scripts" / "verify_evaluation_release.ps1"
     assert verifier_script.exists(), f"Verifier script {verifier_script} must exist"
 
@@ -74,9 +70,7 @@ def test_verifier_preserves_exit_status(tmp_path):
         str(tmp_path),
         "-BaselineOnly",
     ]
-    env = dict(os.environ)
-    env["VERIFIER_TEST_RUNNING"] = "1"
-    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     assert result.returncode != 0, (
         f"Verifier must exit nonzero when child process exits 7. Output: {result.stdout}\nError: {result.stderr}"
     )
@@ -119,7 +113,9 @@ def test_missing_independent_test_blocks_complete(tmp_path):
     )
     assert bao_cao["prototype_ready"] is True
     assert bao_cao["evaluation_complete"] is False
-    assert any("independent" in b.lower() for b in bao_cao["blockers"])
+    # Image-level evaluation: an unverified patient-independence gate is reported as a limitation, not a blocker.
+    assert not any("independent" in b.lower() for b in bao_cao["blockers"])
+    assert any("patient independence was not verified" in item.lower() for item in bao_cao["limitations"])
 
 
 def test_release_rejects_missing_artifact_or_stale_hash(tmp_path):
@@ -181,8 +177,11 @@ def test_handoff_does_not_claim_current_supervised_pilot_or_zip_export_readiness
     assert "không phải nghiệm thu cho codebase hiện tại" in manual
     assert "tuyên bố lịch sử, chưa xác minh ở codebase hiện tại" in manual
     assert "prototype_ready_for_supervised_pilot" not in manual
-    assert "không đủ để khẳng định hệ thống sẵn sàng cho Supervised Pilot" in handoff
-    assert "Cổng đánh giá độc lập vẫn `BLOCKED`" in handoff
+    # The handoff keeps the gate status explicit and never claims pilot readiness or independent evaluation.
+    assert "`independent_test_status: BLOCKED`" in handoff
+    assert "không dùng kết quả trên tập này để khẳng định đánh giá độc lập" in handoff
+    assert "prototype_ready_for_supervised_pilot" not in handoff
+    assert "sẵn sàng cho Supervised Pilot" not in handoff
 
 
 def test_skipped_browser_is_not_live_verified(tmp_path):

@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from backend.core.vinmec_labels import DANH_SACH_LOP_MMOTU_8, DANH_SACH_LOP_VINMEC_8
+from backend.core.vinmec_labels import DANH_SACH_LOP_VINMEC_8
 from backend.services.auto_assessment_service import generate_auto_assessment
 
 
@@ -22,10 +22,10 @@ def _so_do(d1: float, d2: float = 20.0) -> dict:
         ("simple_cyst", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
         ("teratoma", 99.9, "Nang đơn thùy có phần đặc", "O-RADS 2"),
         ("teratoma", 100, "Nang đơn thùy có phần đặc", "O-RADS 3"),
-        ("chocolate_cyst", 45, "Nang đơn thùy dịch trong", "O-RADS 2"),
-        ("chocolate_cyst", 120, "Nang đơn thùy dịch trong", "O-RADS 3"),
-        ("serous_cystadenoma", 60, "Nang đơn thùy dịch trong", "O-RADS 2"),
-        ("serous_cystadenoma", 100, "Nang đơn thùy dịch trong", "O-RADS 3"),
+        ("chocolate_cyst", 45, "Nang đơn thùy", "O-RADS 2"),
+        ("chocolate_cyst", 120, "Nang đơn thùy", "O-RADS 3"),
+        ("serous_cystadenoma", 60, "Nang đơn thùy", "O-RADS 2"),
+        ("serous_cystadenoma", 100, "Nang đơn thùy", "O-RADS 3"),
         ("mucinous_cystadenoma", 25, "Nang nhiều thùy", "O-RADS 3"),
         ("theca_cell_tumor", 50, "Khối u đặc", "O-RADS 4"),
         ("high_grade_serous_cystadenocarcinoma", 20, "Nang nhiều thùy có phần đặc", "O-RADS 5"),
@@ -67,7 +67,7 @@ def test_nang_don_gian_le_30mm_theo_tinh_trang_man_kinh(d1, man_kinh, orads):
 
 
 def test_auto_assessment_withholds_legacy_normal_ovary_label():
-    assert DANH_SACH_LOP_MMOTU_8 == DANH_SACH_LOP_VINMEC_8
+    assert "normal_ovary" in DANH_SACH_LOP_VINMEC_8
     assert generate_auto_assessment(_chan_doan("normal_ovary", 0.999), _so_do(150)) is None
 
 
@@ -75,7 +75,7 @@ def test_van_ban_mau_chen_kich_thuoc():
     ket_qua = generate_auto_assessment(_chan_doan("simple_cyst"), _so_do(42, 35))
     assert ket_qua is not None
     assert "kích thước 42x35 mm" in ket_qua["suggested_notes"]
-    assert ket_qua["suggested_notes"].startswith("Gợi ý AI (RUO, chưa xác nhận): Nang đơn giản")
+    assert ket_qua["suggested_notes"].startswith("Nang đơn giản")
 
 
 def test_canh_bao_do_chi_cho_ung_thu():
@@ -120,3 +120,22 @@ def test_chua_hieu_chuan_khong_doan_orads_phu_thuoc_kich_thuoc(so_do):
 )
 def test_khong_goi_y_khi_khong_co_nhan_tin_cay(chan_doan):
     assert generate_auto_assessment(chan_doan, _so_do(42)) is None
+
+
+def test_only_simple_cyst_is_described_as_anechoic_unilocular():
+    # Endometrioma content is ground glass; an image label cannot observe serous cyst content.
+    from backend.services.assessment_suggestion_service import (
+        VALID_IOTA_MORPHOLOGY_VALUES,
+        evaluate_clinical_morphology,
+    )
+
+    # Only classes whose definition fixes the IOTA category fill it; the others stay unknown.
+    expected = {
+        "simple_cyst": "Nang đơn thùy dịch trong", "theca_cell_tumor": "Khối u đặc",
+        "chocolate_cyst": None, "serous_cystadenoma": None, "teratoma": None, "mucinous_cystadenoma": None,
+        "high_grade_serous_cystadenocarcinoma": None,
+    }
+    for label, value in expected.items():
+        result = evaluate_clinical_morphology({"status": "PREDICTED", "suggested_label": label, "probabilities": {label: 0.9}})
+        assert result["value"] == value and (value is None or value in VALID_IOTA_MORPHOLOGY_VALUES), label
+    assert "Nang đơn thùy dịch trong" in VALID_IOTA_MORPHOLOGY_VALUES  # stored legacy values stay valid

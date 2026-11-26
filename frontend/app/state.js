@@ -199,7 +199,7 @@ export const permissions = {
     "report",
     "notifications",
   ],
-  ADMIN: ["admin", "evaluation"],
+  ADMIN: ["admin"],
   SHARED: ["profile", "preferences", "help"],
 };
 export const can = (route) => {
@@ -404,6 +404,24 @@ export function saveDraft() {
     window.dispatchEvent(new CustomEvent("ova:storage-error"));
   }
 }
+function hasMeaningfulClinicalEdits(draft, c) {
+  if (!draft || !Array.isArray(draft.images)) return false;
+  for (const saved of draft.images) {
+    if (!saved || typeof saved !== "object") continue;
+    const current = c.images?.find((anh) => anh.image_id === saved.image_id);
+    if ((saved.notes || "").trim() !== (current?.notes || "").trim()) return true;
+    if ((saved.morphology || "").trim() !== (current?.morphology || "").trim()) return true;
+    if ((saved.morphologyDesc || "").trim() !== (current?.morphologyDesc || "").trim()) return true;
+    if ((saved.orads || "").trim() !== (current?.orads || "").trim()) return true;
+    if (Array.isArray(saved.manual_calipers) && saved.manual_calipers.length > 0) return true;
+    if (Array.isArray(saved.manual_follicles) && saved.manual_follicles.length > 0) return true;
+    if (saved.disposition && saved.disposition !== (current?.disposition || "INCLUDED")) return true;
+    if ((saved.exclusionReason || "").trim() !== (current?.exclusionReason || "").trim()) return true;
+    if (Boolean(saved.manualReview) !== Boolean(current?.manualReview)) return true;
+    if (saved.mask != null) return true;
+  }
+  return false;
+}
 export function restoreDraft(c) {
   state.draftConflict = null;
   if (!state.user?.id || !c || !Array.isArray(c.images)) return false;
@@ -428,10 +446,23 @@ export function restoreDraft(c) {
       ),
     );
   if (!versionsMatch || !reviewsMatch) {
+    if (!hasMeaningfulClinicalEdits(draft, c)) {
+      try {
+        localStorage.removeItem(draftKey(c.study_id));
+      } catch {}
+      return false;
+    }
     return conflict();
   }
-  if (!Array.isArray(draft.images) || draft.images.length !== c.images.length)
+  if (!Array.isArray(draft.images) || draft.images.length !== c.images.length) {
+    if (!hasMeaningfulClinicalEdits(draft, c)) {
+      try {
+        localStorage.removeItem(draftKey(c.study_id));
+      } catch {}
+      return false;
+    }
     return conflict();
+  }
 
   const savedById = new Map();
   for (const saved of draft.images) {

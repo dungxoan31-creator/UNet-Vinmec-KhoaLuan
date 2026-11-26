@@ -33,31 +33,25 @@ def notif_env():
     test_db.add(fac)
     test_db.commit()
 
-    pwd_hash = None
-
     user_a = UserModel(
         id=f"user-a-{prefix}",
-        username=f"user_a_{prefix}",
         full_name="User Alpha",
         role="DOCTOR",
         facility_id=fac.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     user_b = UserModel(
         id=f"user-b-{prefix}",
-        username=f"user_b_{prefix}",
         full_name="User Beta",
         role="DOCTOR",
         facility_id=fac.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     test_db.add_all([user_a, user_b])
     test_db.commit()
 
-    token_a = create_access_token({"sub": user_a.username, "role": "DOCTOR", "facility_id": fac.id})
-    token_b = create_access_token({"sub": user_b.username, "role": "DOCTOR", "facility_id": fac.id})
+    token_a = create_access_token({"sub": user_a.id, "uid": user_a.id, "role": "DOCTOR", "facility_id": fac.id})
+    token_b = create_access_token({"sub": user_b.id, "uid": user_b.id, "role": "DOCTOR", "facility_id": fac.id})
 
     client = TestClient(app)
     try:
@@ -87,21 +81,19 @@ def test_user_only_sees_own_notifications(notif_env):
     notif_a1 = NotificationModel(
         id=f"n-a1-{prefix}",
         recipient_id=user_a.id,
-        facility_id=user_a.facility_id,
         event_type="CASE_ASSIGNED",
         title="Notice A1",
         message="Message for A1",
-        is_read=False,
+        read_at=None,
         created_at=datetime.now(UTC),
     )
     notif_b1 = NotificationModel(
         id=f"n-b1-{prefix}",
         recipient_id=user_b.id,
-        facility_id=user_b.facility_id,
         event_type="CORRECTION_REQUESTED",
         title="Notice B1",
         message="Message for B1",
-        is_read=False,
+        read_at=None,
         created_at=datetime.now(UTC),
     )
     db.add_all([notif_a1, notif_b1])
@@ -137,11 +129,10 @@ def test_notifications_read_only_updates_own(notif_env):
     notif_a = NotificationModel(
         id=f"n-read-a-{prefix}",
         recipient_id=user_a.id,
-        facility_id=user_a.facility_id,
         event_type="CASE_ASSIGNED",
         title="Notice A",
         message="Message A",
-        is_read=False,
+        read_at=None,
         created_at=datetime.now(UTC),
     )
     db.add(notif_a)
@@ -203,12 +194,11 @@ def test_notifications_display_visit_number(notif_env):
     notif = NotificationModel(
         id=f"n-demo-{prefix}",
         recipient_id=user_a.id,
-        facility_id=user_a.facility_id,
         study_id=study.id,
         event_type="CASE_ASSIGNED",
         title="Phân công ca siêu âm: STD-261116-ABCD",
         message="Bác sĩ được giao ca STD-DEMO-0001 của bệnh nhân.",
-        is_read=False,
+        read_at=None,
         created_at=datetime.now(UTC),
     )
     db.add(notif)
@@ -224,3 +214,68 @@ def test_notifications_display_visit_number(notif_env):
     assert f"Visit {study.visit_no}" in matched["message"]
     assert "STD-" not in matched["title"]
     assert "DEMO" not in matched["message"]
+
+
+def test_notifications_strip_menopausal_status(notif_env):
+    client = notif_env["client"]
+    db = notif_env["db"]
+    user_a = notif_env["user_a"]
+    token_a = notif_env["token_a"]
+    prefix = uuid.uuid4().hex[:8]
+    study = StudyModel(
+        id=f"std-meno-{prefix}",
+        facility_id=user_a.facility_id,
+        assignee_id=user_a.id,
+        status="PENDING",
+        study_date="2026-11-16",
+    )
+    db.add(study)
+    db.commit()
+
+    notif = NotificationModel(
+        id=f"n-meno-{prefix}",
+        recipient_id=user_a.id,
+        study_id=study.id,
+        event_type="CASE_ASSIGNED",
+        title="Phân công ca siêu âm: STD-DEMO-0001",
+        message="Bác sĩ được giao ca STD-DEMO-0001 của bệnh nhân Nguyễn Thu Hương (51 tuổi, POST).",
+        read_at=None,
+        created_at=datetime.now(UTC),
+    )
+    db.add(notif)
+    db.commit()
+
+    resp = client.get("/api/notifications", headers={"Authorization": f"Bearer {token_a}"})
+    assert resp.status_code == 200, resp.text
+    matched = next((item for item in resp.json() if item["id"] == notif.id), None)
+    assert matched is not None
+    assert matched["message"] == f"Bác sĩ được giao ca Visit {study.visit_no} của bệnh nhân Nguyễn Thu Hương (51 tuổi)."
+
+
+
+def test_doctor_does_not_receive_links_to_unassigned_cases(notif_env):
+    db = notif_env["db"]
+    doctor = notif_env["user_a"]
+    study = StudyModel(
+        id=f'unassigned-{notif_env["prefix"]}',
+        facility_id=doctor.facility_id,
+        study_date="2026-11-23",
+    )
+    db.add(study)
+    db.flush()
+    notification = NotificationModel(
+        id=f'unassigned-notification-{notif_env["prefix"]}',
+        recipient_id=doctor.id,
+        study_id=study.id,
+        event_type="CASE_ASSIGNED",
+        title="Synthetic assignment",
+        message="Synthetic notification",
+    )
+    db.add(notification)
+    db.commit()
+    headers = {"Authorization": f'Bearer {notif_env["token_a"]}'}
+    client = notif_env["client"]
+    assert client.get(f"/api/cases/{study.id}", headers=headers).status_code == 404
+    response = client.get("/api/notifications", headers=headers)
+    assert response.status_code == 200, response.text
+    assert notification.id not in {item["id"] for item in response.json()}

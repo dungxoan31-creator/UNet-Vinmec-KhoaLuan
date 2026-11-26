@@ -34,18 +34,16 @@ def r2_client_env():
 
     doc = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_{prefix}",
         full_name="Dr. Tester",
         role="DOCTOR",
         role_grants=[UserRoleGrantModel(role="DOCTOR")],
         facility_id=fac.id,
-        password_hash=None,
         is_active=True,
     )
     test_db.add(doc)
     test_db.commit()
 
-    token = create_access_token({"sub": doc.username, "uid": doc.id})
+    token = create_access_token({"sub": doc.id, "uid": doc.id})
     client = TestClient(app)
 
     try:
@@ -130,30 +128,38 @@ def test_create_case_legacy_with_valid_patient_id(r2_client_env):
     db = r2_client_env["db"]
 
     source_pid = f"{int(r2_client_env['prefix'], 16):09d}"
+    db.add(
+        PatientModel(
+            id=str(uuid.uuid4()),
+            display_name="Registered Patient",
+            patient_code=source_pid,
+            facility_id=r2_client_env["fac"].id,
+        )
+    )
+    db.commit()
     payload = {
         "patient_id": source_pid,
         "study_date": "2026-10-31",
-        "patient_age": "30-34",
+        "patient_age": "32",
         "active_ovary_side": "BOTH",
     }
 
     resp = client.post("/api/cases", headers=headers, json=payload)
     assert resp.status_code == 200, resp.text
     data = resp.json()
-    assert data["patient_id"] is not None
-    assert data["patient_id"] != source_pid  # Anonymized pseudonym
+    assert data["patient_id"] == source_pid
     study_id = data["study_id"]
 
     study = db.get(StudyModel, study_id)
     assert study is not None
     assert study.patient_id is not None
     assert study.patient is not None
-    assert study.patient.age_bucket == "30-34"
+    assert study.patient_age == "32"  # age is a fact of the visit, not of the patient
 
     detail_resp = client.get(f"/api/cases/{study_id}", headers=r2_client_env["headers"])
     assert detail_resp.status_code == 200
-    assert detail_resp.json()["patient_id"] == study.patient.anonymized_pid
-    assert detail_resp.json()["patient_age"] == "30-34"
+    assert detail_resp.json()["patient_id"] == study.patient.patient_code
+    assert detail_resp.json()["patient_age"] == "32"
 
 
 def test_case_and_visit_responses_hide_unverified_legacy_patient_ids(r2_client_env):
@@ -175,7 +181,7 @@ def test_case_and_visit_responses_hide_unverified_legacy_patient_ids(r2_client_e
 
     legacy_patient = PatientModel(
         id=str(uuid.uuid4()),
-        anonymized_pid=source_sentinel,
+        display_name="",
         facility_id=r2_client_env["fac"].id,
     )
     db.add(legacy_patient)
@@ -219,10 +225,12 @@ def test_case_and_visit_responses_hide_unverified_legacy_patient_ids(r2_client_e
 
 
 def test_legacy_patient_search_uses_post_body_not_get_query(r2_client_env):
+    from backend.services.patient_identity import ma_bam_cccd
+
     client = r2_client_env["client"]
     db = r2_client_env["db"]
     headers = r2_client_env["headers"]
-    source_sentinel = f"RAW-LEGACY-SEARCH-{uuid.uuid4().hex}"
+    source_sentinel = "090000123456"
     idempotency_key = str(uuid.uuid4())
     create_payload = {"study_date": "2026-11-07"}
 
@@ -237,7 +245,8 @@ def test_legacy_patient_search_uses_post_body_not_get_query(r2_client_env):
 
     legacy_patient = PatientModel(
         id=str(uuid.uuid4()),
-        anonymized_pid=source_sentinel,
+        display_name="",
+        national_id_hmac=ma_bam_cccd(source_sentinel, r2_client_env["fac"].id),
         facility_id=r2_client_env["fac"].id,
     )
     db.add(legacy_patient)

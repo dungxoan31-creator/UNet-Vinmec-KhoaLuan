@@ -22,6 +22,7 @@ from backend.db.database import (
     UserRoleGrantModel,
 )
 from backend.services.facility_service import kiem_tra_truy_cap_co_so
+from backend.services.patient_identity import ma_bam_cccd
 
 
 def _role_grants(*roles: str):
@@ -35,7 +36,6 @@ class TestFacilityIsolationP0:
         """User accessing entity in the same facility is permitted."""
         bac_si = UserModel(
             id="doc-1",
-            username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
             role_grants=_role_grants("DOCTOR"),
@@ -48,7 +48,6 @@ class TestFacilityIsolationP0:
         """User accessing entity in a different facility raises 403."""
         bac_si = UserModel(
             id="doc-1",
-            username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
             role_grants=_role_grants("DOCTOR"),
@@ -63,7 +62,6 @@ class TestFacilityIsolationP0:
     def test_dependency_attribute_does_not_bypass_facility_isolation(self):
         bac_si = UserModel(
             id="doc-proxy",
-            username="doctor_proxy",
             full_name="Dr. Proxy",
             role="DOCTOR",
             role_grants=_role_grants("DOCTOR"),
@@ -81,7 +79,6 @@ class TestFacilityIsolationP0:
         """User without facility assignment (facility_id is None) raises 403."""
         bac_si = UserModel(
             id="doc-unassigned",
-            username="doctor_floating",
             full_name="Dr. Floating",
             role="DOCTOR",
             role_grants=_role_grants("DOCTOR"),
@@ -105,7 +102,6 @@ class TestFacilityIsolationP0:
         """Entity without facility (entity_facility_id is None) raises 403 for scoped doctor."""
         bac_si = UserModel(
             id="doc-1",
-            username="doctor_alpha",
             full_name="Dr. Alpha",
             role="DOCTOR",
             role_grants=_role_grants("DOCTOR"),
@@ -121,7 +117,6 @@ class TestFacilityIsolationP0:
         """Global Admin (role == 'ADMIN' and facility_id is None) can access any facility and unassigned entities."""
         global_admin = UserModel(
             id="admin-1",
-            username="super_admin",
             full_name="Super Admin",
             role="ADMIN",
             role_grants=_role_grants("ADMIN", "DOCTOR"),
@@ -135,14 +130,12 @@ class TestFacilityIsolationP0:
         # Access unassigned record (entity_facility_id is None)
         kiem_tra_truy_cap_co_so(global_admin, None)
 
-    def test_facility_scoped_admin_restricted_to_own_facility(self):
-        """Facility Admin (role == 'ADMIN' and facility_id == 'FAC-001') is confined to their facility."""
+    def test_facility_scoped_account_restricted_to_own_facility(self):
+        """Without the (single, global) ADMIN grant an account with facility FAC-001 is confined to it."""
         quan_tri_vien_co_so = UserModel(
             id="admin-fac1",
-            username="fac1_admin",
-            full_name="Facility 1 Admin",
-            role="ADMIN",
-            role_grants=_role_grants("ADMIN"),
+            full_name="Facility 1 Account",
+            role_grants=_role_grants("DOCTOR"),
             facility_id="FAC-001",
         )
         # Can access own facility
@@ -185,32 +178,26 @@ def facility_env(tmp_path):
 
     doc_a = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_a_{prefix}",
         full_name="Dr. Alpha",
         role="DOCTOR",
         role_grants=_role_grants("DOCTOR"),
         facility_id=fac_a.id,
-        password_hash=None,
         is_active=True,
     )
     doc_b = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_b_{prefix}",
         full_name="Dr. Beta",
         role="DOCTOR",
         role_grants=_role_grants("DOCTOR"),
         facility_id=fac_b.id,
-        password_hash=None,
         is_active=True,
     )
     doc_unassigned = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_none_{prefix}",
         full_name="Dr. Floating",
         role="DOCTOR",
         role_grants=_role_grants("DOCTOR"),
         facility_id=None,
-        password_hash=None,
         is_active=True,
     )
     test_db.add_all([doc_a, doc_b, doc_unassigned])
@@ -222,12 +209,10 @@ def facility_env(tmp_path):
         if not admin_global:
             admin_global = UserModel(
                 id=str(uuid.uuid4()),
-                username=f"admin_glob_{prefix}",
                 full_name="Global Administrator",
                 role="ADMIN",
                 facility_id=None,
                 is_global_admin=True,
-                password_hash=None,
                 is_active=True,
             )
             test_db.add(admin_global)
@@ -238,10 +223,26 @@ def facility_env(tmp_path):
         admin_global.role_grants.append(UserRoleGrantModel(role="DOCTOR"))
     test_db.commit()
 
-    token_a = create_access_token({"sub": doc_a.username, "uid": doc_a.id})
-    token_b = create_access_token({"sub": doc_b.username, "uid": doc_b.id})
-    token_none = create_access_token({"sub": doc_unassigned.username, "uid": doc_unassigned.id})
-    token_admin = create_access_token({"sub": admin_global.username, "uid": admin_global.id})
+    prefix_pid = f"{int(prefix, 16) % 10_000_000:07d}"
+    for suffix in ("01", "10", "20", "30", "40", "50", "70", "99"):
+        code = prefix_pid + suffix
+        test_db.add(PatientModel(id=str(uuid.uuid4()), facility_id=fac_a.id, patient_code=code, display_name=code))
+    shared_national_id = "001234567890"
+    directory_rows = []
+    for facility, doctor, suffix in ((fac_a, doc_a, "91"), (fac_b, doc_b, "92")):
+        patient = PatientModel(
+            id=str(uuid.uuid4()), facility_id=facility.id, patient_code=prefix_pid + suffix,
+            display_name="Synthetic record", received_by_id=doctor.id,
+            national_id_hmac=ma_bam_cccd(shared_national_id, facility.id),
+        )
+        test_db.add(patient)
+        directory_rows.append(patient)
+    test_db.commit()
+
+    token_a = create_access_token({"sub": doc_a.id, "uid": doc_a.id})
+    token_b = create_access_token({"sub": doc_b.id, "uid": doc_b.id})
+    token_none = create_access_token({"sub": doc_unassigned.id, "uid": doc_unassigned.id})
+    token_admin = create_access_token({"sub": admin_global.id, "uid": admin_global.id})
 
     # Prepare dummy image file
     img_file = tmp_path / f"test_{prefix}.png"
@@ -265,6 +266,7 @@ def facility_env(tmp_path):
             "token_admin": token_admin,
             "db": test_db,
             "prefix": prefix,
+            "patient_pair": directory_rows,
             "img_path": str(img_file),
         }
     finally:
@@ -273,21 +275,25 @@ def facility_env(tmp_path):
 
 def test_same_local_pid_maps_to_separate_patients_per_facility(facility_env):
     client = facility_env["client"]
-    source_pid = "123456789"
+    patient_a, patient_b = facility_env["patient_pair"]
+    national_id = "001234567890"
+    assert patient_a.national_id_hmac == ma_bam_cccd(national_id, patient_a.facility_id)
+    assert patient_b.national_id_hmac == ma_bam_cccd(national_id, patient_b.facility_id)
+    assert patient_a.national_id_hmac != patient_b.national_id_hmac
     created = []
-    for token in (facility_env["token_a"], facility_env["token_b"]):
+    for token, patient in zip((facility_env["token_a"], facility_env["token_b"]), (patient_a, patient_b), strict=True):
         phan_hoi = client.post(
             "/api/cases",
             headers={"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid.uuid4())},
-            json={"patient_id": source_pid, "study_date": "2026-11-04", "active_ovary_side": "LEFT"},
+            json={"patient_directory_id": patient.id, "study_date": "2026-11-04", "active_ovary_side": "LEFT"},
         )
         assert phan_hoi.status_code == 200, phan_hoi.text
         created.append(phan_hoi.json())
 
     assert created[0]["patient_id"] != created[1]["patient_id"]
     db = facility_env["db"]
-    patient_a = db.query(PatientModel).filter_by(anonymized_pid=created[0]["patient_id"]).one()
-    patient_b = db.query(PatientModel).filter_by(anonymized_pid=created[1]["patient_id"]).one()
+    assert db.get(StudyModel, created[0]["study_id"]).patient_id == patient_a.id
+    assert db.get(StudyModel, created[1]["study_id"]).patient_id == patient_b.id
     assert patient_a.facility_id == facility_env["fac_a"].id
     assert patient_b.facility_id == facility_env["fac_b"].id
 
@@ -698,6 +704,7 @@ def test_visit_patient_id_mismatch_rejected(facility_env):
     assert resp_case.status_code == 200
     study_id = resp_case.json()["study_id"]
     case_pid = resp_case.json()["patient_id"]
+    conflicting_patient, _ = facility_env["patient_pair"]
 
     # Attempt to create visit with conflicting patient ID -> 422
     resp_mismatch = client.post(
@@ -705,7 +712,7 @@ def test_visit_patient_id_mismatch_rejected(facility_env):
         headers={"Authorization": f"Bearer {token_a}"},
         json={
             "study_id": study_id,
-            "patient_id": "P-CONFLICTING-999",
+            "patient_id": conflicting_patient.patient_code,
         },
     )
     assert resp_mismatch.status_code == 422
@@ -735,8 +742,7 @@ def test_visit_patient_id_mismatch_rejected(facility_env):
     assert resp_inherit.json()["patient_id"] == case_pid
 
 
-@pytest.mark.parametrize("role", ["SENIOR", "TK", "BS", "QT", "ADMIN"])
-def test_non_clinical_roles_fail_closed_for_case_workspace_and_visit_reads(facility_env, role):
+def test_account_without_role_grants_fails_closed_for_case_workspace_and_visit_reads(facility_env):
     client = facility_env["client"]
     db = facility_env["db"]
     bac_si = facility_env["doc_a"]
@@ -758,8 +764,6 @@ def test_non_clinical_roles_fail_closed_for_case_workspace_and_visit_reads(facil
     )
     assert phan_hoi_ca_benh.status_code == 200, phan_hoi_ca_benh.text
     study_id = phan_hoi_ca_benh.json()["study_id"]
-    study = db.query(StudyModel).filter(StudyModel.id == study_id).one()
-    study.status = "SIGNED_PRELIM"
     ma_anh = f"img-{uuid.uuid4().hex[:8]}"
     db.add(
         ImageModel(
@@ -774,9 +778,8 @@ def test_non_clinical_roles_fail_closed_for_case_workspace_and_visit_reads(facil
     )
     db.commit()
 
-    # The same authenticated account now has a stored legacy role. Its existing
-    # token must not bypass canonical role authorization on any clinical read route.
-    bac_si.role = role
+    # The same authenticated account loses its grants (the only stored authority). Its existing
+    # token must not keep clinical read access on any route.
     db.query(UserRoleGrantModel).filter_by(user_id=bac_si.id).delete(synchronize_session=False)
     db.commit()
 
@@ -816,7 +819,6 @@ def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(
     fac_a = facility_env["fac_a"]
     doc_a_other = UserModel(
         id=str(uuid.uuid4()),
-        username=f"doc_a_other_{facility_env['prefix']}",
         full_name="Dr. Alpha Other",
         role="DOCTOR",
         role_grants=_role_grants("DOCTOR"),
@@ -850,7 +852,7 @@ def test_case_list_hides_cases_assigned_to_another_doctor_and_scopes_dual_admin(
     global_dual.email_verified = True
     db.add_all([own_case, other_case, unassigned_case])
     db.commit()
-    global_dual_token = create_access_token({"sub": global_dual.username, "uid": global_dual.id})
+    global_dual_token = create_access_token({"sub": global_dual.id, "uid": global_dual.id})
 
     phan_hoi = client.get(
         "/api/cases",

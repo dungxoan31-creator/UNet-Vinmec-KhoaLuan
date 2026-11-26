@@ -48,7 +48,6 @@ def _them_nguoi_dung(
         db.add(
             UserModel(
                 id=ma_nguoi_dung,
-                username=username,
                 email=email,
                 email_verified=True,
                 google_subject=doi_tuong_google,
@@ -114,9 +113,10 @@ def provisioning_client(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path", ["/api/auth/users", "/api/auth/current-user"])
 def test_profiles_serialize_nullable_workplace_fields(provisioning_client, path):
     fixture = provisioning_client
-    fields = ("department", "title", "hospital", "avatar")
+    db_fields = ("department", "title")
+    response_fields = ("department", "title")
     with Session(fixture["engine"]) as db:
-        db.query(UserModel).filter_by(id=fixture["doctor_id"]).update({field: None for field in fields})
+        db.query(UserModel).filter_by(id=fixture["doctor_id"]).update({field: None for field in db_fields})
         db.commit()
 
     headers = fixture["admin_headers"] if path.endswith("/users") else fixture["doctor_headers"]
@@ -124,11 +124,11 @@ def test_profiles_serialize_nullable_workplace_fields(provisioning_client, path)
     assert response.status_code == 200, response.text
     profiles = response.json() if path.endswith("/users") else [response.json()]
     doctor = next(profile for profile in profiles if profile["id"] == fixture["doctor_id"])
-    assert all(doctor[field] == "" for field in fields)
+    assert all(doctor[field] == "" for field in response_fields)
     assert doctor["roles"] == ["DOCTOR"]
     with Session(fixture["engine"]) as db:
         doctor_row = db.get(UserModel, fixture["doctor_id"])
-        assert all(getattr(doctor_row, field) is None for field in fields)
+        assert all(getattr(doctor_row, field) is None for field in db_fields)
 
 
 def test_configured_admin_bootstrap_sets_only_both_global_roles(tmp_path):
@@ -145,6 +145,7 @@ def test_configured_admin_bootstrap_sets_only_both_global_roles(tmp_path):
             assert admin.roles == ["ADMIN", "DOCTOR"]
             assert admin.is_global_admin is True
             assert admin.facility_id is None
+            assert "password_hash" not in UserModel.__table__.columns
             assert admin.password_hash is None
             assert db.query(UserRoleGrantModel).filter_by(role="ADMIN").count() == 1
     finally:
@@ -206,11 +207,12 @@ def test_admin_provisioning_requires_unique_email_and_returns_no_password(provis
     assert created.status_code == 200, created.text
     response = created.json()
     assert response["email"] == payload["email"]
-    assert response["username"]
-    assert not {"password", "temp_password", "must_change_password"}.intersection(response)
+    assert response["user_id"]
+    assert not {"password", "temp_password", "must_change_password", "username"}.intersection(response)
     with Session(provisioning_client["engine"]) as db:
         user = db.get(UserModel, response["user_id"])
         assert user.email == payload["email"]
+        assert "password_hash" not in UserModel.__table__.columns
         assert user.password_hash is None
         assert user.roles == ["DOCTOR"]
 

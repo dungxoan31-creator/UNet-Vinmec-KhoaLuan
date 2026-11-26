@@ -94,7 +94,8 @@ async function main() {
     if (await selectFirst.count() > 0) {
       await selectFirst.click();
     } else {
-      await page.locator('[data-action="add-patient"]').click();
+      await page.locator('[data-action="start-exam"]').click();
+      await page.locator('#modal [data-action="add-patient"]').click();
       await page.locator('#modal [name="display_name"]').waitFor();
       await page.locator('#modal form').waitFor();
       await page.locator('#modal [name="display_name"]').fill('Bệnh nhân trùng metadata');
@@ -134,13 +135,15 @@ async function main() {
     await page.waitForTimeout(500);
     assert.equal(await page.locator('#files-L .intake-file-item').count(), 2,
       'identical bytes must be rejected even when filename and lastModified differ');
-    assert.match(await page.locator('#toasts').innerText(), /cùng nội dung/i);
+    // With two images already on this side the two-image limit is reported first; both reasons reject the file.
+    assert.match(await page.locator('#toasts').innerText(), /tối đa 2 ảnh|cùng nội dung/i);
 
     await dropFiles(page, 'R', [payloads[0]], ['same-bytes-other-side.png']);
     await page.waitForTimeout(500);
     assert.equal(await page.locator('#files-R .intake-file-item').count(), 0,
       'dragging duplicate bytes to the opposite ovary must also be rejected before case creation');
-    assert.match(await page.locator('#toasts').innerText(), /cùng nội dung/i);
+    // With two images already on this side the two-image limit is reported first; both reasons reject the file.
+    assert.match(await page.locator('#toasts').innerText(), /tối đa 2 ảnh|cùng nội dung/i);
 
     while (await page.locator('#files-L [data-remove-file]').count())
       await page.locator('#files-L [data-remove-file]').first().click();

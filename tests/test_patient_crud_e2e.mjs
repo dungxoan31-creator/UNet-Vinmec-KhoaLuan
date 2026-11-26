@@ -15,7 +15,8 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(await first.locator("[data-select]").count(), 0, "a new facility has an empty directory");
     assert.equal(await first.locator("[name=pid]").count(), 0, "intake does not ask for or generate a patient ID");
 
-    await first.locator('[data-action="add-patient"]').click();
+    await first.locator('[data-action="start-exam"]').click();
+    await first.locator('#modal [data-action="add-patient"]').click();
     await first.locator('#modal [name="display_name"]').waitFor();
     assert.equal(await first.locator('#modal [name="birth_date"]').evaluate(input => input.required), true);
     assert.equal(await first.locator('#modal [name="patient_code"]').count(), 0);
@@ -38,7 +39,7 @@ test("patient directory demographics persist across browser sessions without loc
     const createdDirectoryId = registered.id;
     const expectedAge = String(new Date().getFullYear() - 1994);
     assert.ok(createdDirectoryId);
-    await first.waitForFunction(() => location.hash.startsWith('#viewer/'));
+    await first.locator("[data-visit-no]").waitFor();
     assert.equal(await first.locator("[name=pid]").count(), 0);
     assert.equal(await first.locator("[data-visit-no]").innerText(), registered.visit_no);
     const createdCase = await first.evaluate(async studyId => {
@@ -83,10 +84,10 @@ test("patient directory demographics persist across browser sessions without loc
     assert.equal(preservedCase.status, 200);
     assert.equal(preservedCase.body.patient_directory_id, maBenhNhan);
     assert.equal(preservedCase.body.patient_age, expectedAge);
-    await updatedRow.getByRole("link", { name: "Xem lịch sử của Synthetic Directory Patient Updated" }).click();
-    await second.getByRole("heading", { name: "Lịch sử khám" }).waitFor();
-    await second.locator(`#patientData a[href="#viewer/${studyId}"]`).waitFor();
-    await second.getByRole("link", { name: "Về tiếp nhận" }).click();
+    assert.equal(await updatedRow.locator("strong.intake-patient-name").textContent(), "Synthetic Directory Patient Updated");
+    assert.equal(await updatedRow.getByRole("link", { name: /Xem lịch sử/ }).count(), 0);
+    await second.evaluate(id => { location.hash = "#intake/" + encodeURIComponent(id); }, maBenhNhan);
+    await second.waitForFunction(() => location.hash === "#intake");
     await updatedRow.waitFor();
     const legacyKey = await second.evaluate(async () => {
       const nguoiDung = await fetch("/api/auth/current-user").then(phanHoi => phanHoi.json());

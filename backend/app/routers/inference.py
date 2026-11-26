@@ -44,6 +44,7 @@ from backend.app.config import (
 from backend.app.security import require_case_reader, require_clinical
 from backend.core.image_utils import BYTE_TAI_LEN_TOI_DA, MAX_DECODED_IMAGE_PIXELS
 from backend.core.prediction_idempotency import prediction_idempotency_digests
+from backend.core.study_domains import ExamStatus
 from backend.core.upload_idempotency import upload_idempotency_digests
 from backend.db.database import (
     AuditLogModel,
@@ -76,6 +77,7 @@ from backend.services.correction_access import require_case_edit_access, yeu_cau
 from backend.services.dicom_privacy import minimize_dicom_patient_metadata
 from backend.services.facility_service import is_global_admin
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
+from backend.services.follicle_shadow import FollicleShadow
 from backend.services.image_classifier import image_classifier, withhold_normal_ovary_suggestion
 from backend.services.image_service import (
     decode_ultrasound_image,
@@ -88,16 +90,22 @@ from backend.services.image_service import (
 )
 from backend.services.inference_engine import InferenceEngine, InvalidModelOutputError
 from backend.services.measurement_safety import (
+    TRUSTED_CALIBRATION_SOURCES,
     prediction_measurements_match_calibration,
     strip_unverified_physical_measurements,
 )
 from backend.services.metadata_extractor import extract_file_metadata
 from backend.services.model_service import InferenceBusyError
-from backend.services.patient_identity import get_or_create_patient
+from backend.services.patient_identity import BenhNhanChuaDangKy, tim_benh_nhan_theo_ma_nguon
+from backend.services.pcos_classifier import withhold_pcos_suggestion
 from backend.services.source_measurements import doi_chieu_hieu_chuan_dicom, measure_source_mask
 
 router = APIRouter(tags=["Image & Inference"], dependencies=[Depends(require_case_reader)])
 logger = logging.getLogger(__name__)
+follicle_shadow = FollicleShadow.from_manifest(
+    os.getenv("APP_FOLLICLE_SHADOW_MANIFEST"), stop_file=os.getenv("APP_FOLLICLE_SHADOW_STOP_FILE")
+)
+PCOS_AUTO_ROUTING_THRESHOLD = float(os.getenv("APP_PCOS_AUTO_ROUTING_THRESHOLD", "0.90"))
 
 
 class ImageQualityLifecycleResult(ImageValidationResult):
@@ -277,6 +285,7 @@ def _stored_upload_replay_response(
 
     return {
         "image_id": image_record.id,
+        "exam_status": study.exam_status,
         "study_id": image_record.study_id,
         "visit_no": study.visit_no,
         "laterality": image_record.laterality,
@@ -360,11 +369,6 @@ def _stored_prediction_replay_response(
     else:
         orig_b64 = None
 
-    uncertainty_map_base64 = (
-        "data:image/png;base64," + base64.b64encode(prediction.uncertainty_map_png).decode("ascii")
-        if prediction.uncertainty_map_png
-        else None
-    )
     return {
         "image_id": image_record.id,
         "prediction_id": prediction.id,
@@ -380,12 +384,12 @@ def _stored_prediction_replay_response(
         "rle_mask": prediction.raw_mask_rle,
         "overlay_base64": overlay,
         "original_image_base64": orig_b64,
-        "uncertainty_map_base64": uncertainty_map_base64,
         "uncertainty": extras.get("uncertainty"),
         "quality_gate": extras.get("quality_gate"),
         "provenance": safe_provenance,
         "timings": extras.get("timings"),
         "ai_diagnosis": withhold_normal_ovary_suggestion(extras.get("ai_diagnosis")),
+        "pcos_classification": withhold_pcos_suggestion(extras.get("pcos_classification")),
         "auto_assessment": generate_auto_assessment(
             extras.get("ai_diagnosis"),
             safe_measurements,
@@ -556,23 +560,20 @@ def _create_study_for_upload(db: Session, current_user: UserModel, anonymized_pi
 
     clean_pid = anonymized_pid.strip() if anonymized_pid else None
     try:
-        benh_nhan = get_or_create_patient(
-            db,
-            clean_pid,
-            patient_age,
-            ma_co_so=assigned_facility_id,
-        )
+        benh_nhan = tim_benh_nhan_theo_ma_nguon(db, clean_pid, ma_co_so=assigned_facility_id)
+    except BenhNhanChuaDangKy as exc:
+        raise HTTPException(
+            status_code=422, detail="Bệnh nhân chưa có trong danh sách của cơ sở. Tiếp nhận hồ sơ trước."
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Mã bệnh nhân nguồn không hợp lệ.") from exc
-    if benh_nhan:
-        db.flush()
 
     study = StudyModel(
         id=str(uuid.uuid4()),
         patient=benh_nhan,
-        patient_id=benh_nhan.id if benh_nhan else None,
+        # Age is a fact of this visit, not of the pseudonymized patient.
+        patient_age=(patient_age or None),
         study_date=datetime.now().strftime("%Y-%m-%d"),
-        device_vendor=None,
         probe_type=None,
         facility_id=assigned_facility_id,
         assignee_id=current_user.id,
@@ -580,6 +581,33 @@ def _create_study_for_upload(db: Session, current_user: UserModel, anonymized_pi
     db.add(study)
     db.flush()
     return study
+
+
+def _start_exam_on_persisted_image(db: Session, study: StudyModel, current_user: UserModel, *, bump_revision: bool):
+    """WAITING -> IN_PROGRESS in the same transaction that persists the image (S1: images start an exam)."""
+    if study.exam_status == ExamStatus.IN_PROGRESS:
+        return
+    if study.exam_status != ExamStatus.WAITING:
+        raise HTTPException(status_code=409, detail="Ca khám đã đóng. Mở lại ca để tải ảnh.")
+    study.exam_status = ExamStatus.IN_PROGRESS
+    if bump_revision:
+        study.review_revision = (study.review_revision or 0) + 1
+    study.visit_updated_at = datetime.now(UTC)
+    db.add(
+        AuditLogModel(
+            entity_name="study",
+            entity_id=study.id,
+            action_type="EXAM_STARTED",
+            actor_id=current_user.id,
+            details={
+                "from_status": ExamStatus.WAITING,
+                "to_status": ExamStatus.IN_PROGRESS,
+                "facility_id": study.facility_id,
+                "review_revision": study.review_revision,
+            },
+            timestamp=study.visit_updated_at,
+        )
+    )
 
 
 def _map_upload_integrity_error(exc: IntegrityError) -> None:
@@ -991,7 +1019,7 @@ async def upload_image(
             entity_name="image",
             entity_id=ma_anh,
             action_type="UPLOAD_IMAGE",
-            actor_id=current_user.username,
+            actor_id=current_user.id,
             details={
                 "dimensions": [w, h],
                 "size_kb": round(len(contents) / 1024, 1),
@@ -1000,11 +1028,16 @@ async def upload_image(
             },
         )
         db.add(audit_log)
+        if study is not None:
+            # The upload already advances the revision once; the status change shares that revision.
+            _start_exam_on_persisted_image(db, study, current_user, bump_revision=False)
 
         autofill_meta = extract_file_metadata(staged_path, file.filename)
         autofill_calib = get_automatic_calibration(staged_path, img_np)
 
+        db.flush()
         response_payload = {
+            "exam_status": study.exam_status,
             "image_id": ma_anh,
             "study_id": target_study_id,
             "visit_no": study.visit_no if study is not None else None,
@@ -1057,6 +1090,7 @@ async def upload_image(
             return verified_payload
         raise
 
+    response_payload["exam_status"] = study.exam_status
     return response_payload
 
 
@@ -1067,6 +1101,7 @@ async def create_case_with_images(
     files: list[UploadFile] = File(),
     study_id: str | None = Form(None, max_length=36),
     expected_revision: int | None = Form(None, ge=0),
+    start_exam: bool = Form(False),
     idempotency_key: UUID = Header(alias="Idempotency-Key"),
     db: Session = Depends(lay_db),
     current_user: UserModel = Depends(require_clinical),
@@ -1151,9 +1186,11 @@ async def create_case_with_images(
 
         if study_id is None:
             result = create_study(
-                request, idempotency_key, current_user, db, initial_intake=(target_study_id, fingerprints)
+                request, idempotency_key, current_user, db, initial_intake=(target_study_id, fingerprints),
+                start_with_images=start_exam,
             )
             replayed = result["study_id"] != target_study_id
+            study = db.get(StudyModel, result["study_id"])
         else:
             khoa_ca_benh_de_ghi(db, study_id)
             study = db.get(StudyModel, study_id, populate_existing=True)
@@ -1166,12 +1203,13 @@ async def create_case_with_images(
                     "case": request.model_dump(mode="json"),
                     "images": fingerprints,
                     "expected_revision": expected_revision,
+                    **({"start_with_images": True} if start_exam else {}),
                 },
             )
             replayed = _find_upload_replay(db, key_digest, request_digest) is not None
             if not replayed:
                 require_case_edit_access(db, current_user, study)
-                if request.patient_directory_id != study.patient_directory_id or request.patient_id is not None:
+                if request.patient_directory_id != study.patient_id or request.patient_id is not None:
                     raise HTTPException(status_code=422, detail="Hồ sơ bệnh nhân không khớp với ca khám.")
                 if (
                     study.report_status != "PENDING"
@@ -1210,6 +1248,13 @@ async def create_case_with_images(
                 "images": [_initial_image_response(saved_images[digest]) for _, _, digest in fingerprints],
             }
 
+        if study.exam_status != ExamStatus.IN_PROGRESS:
+            # An explicit start request keeps its original rule: only the assignee may start the exam.
+            if start_exam and study.exam_status == ExamStatus.WAITING and study.assignee_id != current_user.id:
+                raise HTTPException(status_code=403, detail="Chỉ bác sĩ được phân công ca mới có thể bắt đầu khám.")
+            _start_exam_on_persisted_image(db, study, current_user, bump_revision=study_id is None)
+            result = _phan_hoi_tao_ca_benh(study)
+
         for path, image in staged_images:
             db.add(image)
             db.add(
@@ -1217,7 +1262,7 @@ async def create_case_with_images(
                     entity_name="image",
                     entity_id=image.id,
                     action_type="UPLOAD_IMAGE",
-                    actor_id=current_user.username,
+                    actor_id=current_user.id,
                     details={
                         "dimensions": [image.width, image.height],
                         "size_kb": round(os.path.getsize(path) / 1024, 1),
@@ -1227,6 +1272,7 @@ async def create_case_with_images(
                 )
             )
         db.flush()
+        result["exam_status"] = study.exam_status
         result["images"] = [_initial_image_response(image) for _, image in staged_images]
         for path, image in staged_images:
             os.replace(path, image.raw_path)
@@ -1457,45 +1503,6 @@ def _selected_source_mask(
     return ban_ghi_anh, result, decoded, mat_na_nguon
 
 
-@router.get("/api/images/{image_id}/mask.png")
-def export_source_mask(
-    image_id: str,
-    kind: Literal["ai", "reviewed"] = "reviewed",
-    review_id: str | None = None,
-    prediction_id: str | None = None,
-    db: Session = Depends(lay_db),
-    current_user: UserModel = Depends(require_case_reader),
-):
-    """Export the selected binary mask in the decoded source image's pixel space."""
-    ban_ghi_anh, _, _, mat_na_nguon = _selected_source_mask(
-        image_id,
-        kind,
-        review_id,
-        prediction_id,
-        db,
-        current_user,
-    )
-    encoded, buffer = cv2.imencode(".png", (mat_na_nguon > 0).astype("uint8") * 255)
-    if not encoded:
-        raise HTTPException(status_code=500, detail="Mask export failed.")
-    record_clinical_access(
-        db,
-        current_user,
-        loai_hanh_dong="CLINICAL_MASK_READ",
-        ten_thuc_the="image",
-        ma_thuc_the=ban_ghi_anh.id,
-        ma_ca_chup=ban_ghi_anh.study_id,
-    )
-    return Response(
-        content=buffer.tobytes(),
-        media_type="image/png",
-        headers={
-            "Content-Disposition": f"attachment; filename={kind}_mask.png",
-            "X-Mask-Coordinate-Space": "decoded-source-image",
-        },
-    )
-
-
 @router.get("/api/images/{image_id}/follicles.zip")
 def export_source_follicle_bundle(
     image_id: str,
@@ -1507,8 +1514,7 @@ def export_source_follicle_bundle(
 ):
     """Download source-coordinate masks and measurements, without source image pixels.
 
-    Source-image overlays remain behind the separate research-export gate. This
-    endpoint extends the protected mask export and does not confirm clinical truth.
+    The bundle excludes source-image overlays and does not confirm clinical truth.
     """
     from backend.services.follicle_artifacts import build_follicle_artifacts
 
@@ -1542,7 +1548,7 @@ def export_source_follicle_bundle(
             "clinical_follicle_count": None,
             "overlay_included": False,
             "source_image_included": False,
-            "overlay_exclusion_reason": "RESEARCH_SOURCE_EXPORT_GATE",
+            "overlay_exclusion_reason": "MASK_BUNDLE_EXCLUDES_SOURCE_IMAGE",
         }
     )
     files[f"{kind}_items.json"] = (json.dumps(analysis, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -1676,7 +1682,7 @@ def validate_image_quality(
         entity_name="image",
         entity_id=image_id,
         action_type="VALIDATE_IQA",
-        actor_id=current_user.username,
+        actor_id=current_user.id,
         details={
             "is_acceptable": validation["is_suitable"],
             "iqa_score": validation["iqa_score"],
@@ -1693,7 +1699,7 @@ def validate_image_quality(
                 entity_name="image",
                 entity_id=image_id,
                 action_type="IMAGE_QUALITY_UPDATED",
-                actor_id=current_user.username,
+                actor_id=current_user.id,
                 details={
                     "study_id": img_record.study_id,
                     "quality_status": quality_status,
@@ -1776,6 +1782,14 @@ def override_iqa_warning(
     return {"image_id": image_id, "review_revision": new_revision}
 
 
+def _adapter_available_for_serving(adapter) -> bool:
+    return (
+        getattr(adapter, "is_loaded", False)
+        and getattr(adapter, "CHE_DO_BO_CHUYEN_DOI", None) != "FALLBACK_TO_PRIMARY_MODEL"
+        and not getattr(adapter, "research_only", False)
+    )
+
+
 @router.post("/api/predict/{image_id}", response_model=PredictionResponse)
 def run_ai_prediction(
     image_id: str,
@@ -1842,11 +1856,7 @@ def run_ai_prediction(
         selected_adapter = model_registry.get_adapter(model_key)
         if selected_adapter is None:
             raise HTTPException(status_code=422, detail="Mã mô hình không tồn tại.")
-        if (
-            not selected_adapter.is_loaded
-            or getattr(selected_adapter, "CHE_DO_BO_CHUYEN_DOI", None) == "FALLBACK_TO_PRIMARY_MODEL"
-            or getattr(selected_adapter, "research_only", False)
-        ):
+        if not _adapter_available_for_serving(selected_adapter):
             raise HTTPException(
                 status_code=503, detail="Mô hình được chọn chưa có triển khai và checkpoint độc lập đã xác minh."
             )
@@ -1932,14 +1942,41 @@ def run_ai_prediction(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
-    # 2. Run Pure Neural Network Inference via SoDangKyMoHinh
+    # 2. Screening & Auto-Routing: Pre-screen image with PCOS Classifier
+    auto_model_key = model_key
+    decoded_ultrasound = decode_ultrasound_image(duong_dan_tep)
+    pcos_phan_loai = None
+    try:
+        from backend.services.pcos_classifier import pcos_classifier
+
+        pcos_phan_loai = pcos_classifier.predict(decoded_ultrasound if decoded_ultrasound is not None else img_np)
+        if auto_model_key is None:
+            if (
+                isinstance(pcos_phan_loai, dict)
+                and pcos_phan_loai.get("suggested_label") == "PCOS"
+                and float(pcos_phan_loai.get("pcos_probability", 0.0)) >= PCOS_AUTO_ROUTING_THRESHOLD
+            ):
+                follicle_ad = model_registry.get_adapter("follicle_unet")
+                if _adapter_available_for_serving(follicle_ad):
+                    auto_model_key = "follicle_unet"
+                    logger.info(
+                        "Auto-routed to follicle_unet adapter based on PCOS confidence (%.4f >= %.2f) [image_id=%s]",
+                        float(pcos_phan_loai.get("pcos_probability", 0.0)),
+                        PCOS_AUTO_ROUTING_THRESHOLD,
+                        image_id,
+                    )
+    except Exception:
+        logger.exception("PCOS screening prior to inference failed [image_id=%s]", image_id)
+
+    # 3. Run Pure Neural Network Inference via SoDangKyMoHinh
     scale = float(transform_params.get("scale", 1.0))
+    primary_start = time.perf_counter()
     try:
         inference_result = model_registry.predict(
             tensor,
             padded_gray,
             pixel_spacing_mm=pixel_spacing,
-            model_key=model_key,
+            model_key=auto_model_key,
             scale=scale,
             generate_overlay=should_generate_overlay,
             use_gradient_watershed=use_gradient_watershed,
@@ -1961,6 +1998,7 @@ def run_ai_prediction(
             headers={"X-Model-Unavailability-Reason": "INFERENCE_RUNTIME_FAILURE"},
         )
 
+    primary_ms = (time.perf_counter() - primary_start) * 1000
     if isinstance(inference_result.get("measurements"), dict):
         inference_result["measurements"]["calibration_source"] = nguon_hieu_chuan
 
@@ -2016,7 +2054,7 @@ def run_ai_prediction(
 
     # Include source decoding and classification in the end-to-end server timing.
     classification_start = time.perf_counter()
-    phan_loai = image_classifier.predict(decode_ultrasound_image(duong_dan_tep))
+    phan_loai = image_classifier.predict(decoded_ultrasound)
     classification_duration_ms = (time.perf_counter() - classification_start) * 1000.0
     pipeline_duration_ms = (time.perf_counter() - pipeline_start) * 1000.0
     forward_ms = inference_result.get("timings", {}).get("model_forward_ms")
@@ -2033,12 +2071,14 @@ def run_ai_prediction(
         "acoustic_profile": inference_result.get("acoustic_profile"),
         "cdss_classification": inference_result.get("cdss_classification"),
         "ai_diagnosis": phan_loai,
+        "pcos_classification": withhold_pcos_suggestion(pcos_phan_loai),
         "unified_findings": None,
     }
 
     ma_du_doan = None
     response_review_revision = None
     # If real DB record, save prediction and update study status
+    shadow_source_hash = img_record.source_content_sha256
     if not image_id.startswith("sample_"):
         yeu_cau_quyen_giu_ca_benh_dang_hoat_dong(
             db,
@@ -2067,7 +2107,6 @@ def run_ai_prediction(
             raw_mask_rle=inference_result["rle_mask"],
             measurements=inference_result["measurements"],
             provenance_json=provenance_payload,
-            uncertainty_map_png=inference_result.get("uncertainty_map_png"),
             idempotency_key_digest=prediction_key_digest,
             idempotency_request_digest=prediction_request_digest,
             response_extras_json=response_extras,
@@ -2128,6 +2167,9 @@ def run_ai_prediction(
                     )
             raise
 
+        if model_key is None:
+            follicle_shadow.submit(shadow_source_hash, tensor, padded_gray, scale, inference_result, primary_ms)
+
     return {
         "image_id": image_id,
         "prediction_id": ma_du_doan,
@@ -2143,11 +2185,6 @@ def run_ai_prediction(
         "rle_mask": inference_result["rle_mask"],
         "overlay_base64": inference_result.get("overlay_base64") if should_generate_overlay else None,
         "original_image_base64": orig_b64,
-        "uncertainty_map_base64": (
-            "data:image/png;base64," + base64.b64encode(inference_result["uncertainty_map_png"]).decode("ascii")
-            if inference_result.get("uncertainty_map_png")
-            else None
-        ),
         "uncertainty": inference_result.get("uncertainty"),
         "quality_gate": inference_result.get("quality_gate"),
         "provenance": provenance_payload,
@@ -2155,6 +2192,7 @@ def run_ai_prediction(
         # Image classification comes from its separate hash-verified checkpoint,
         # never from segmentation geometry; it does not establish histology.
         "ai_diagnosis": phan_loai,
+        "pcos_classification": withhold_pcos_suggestion(pcos_phan_loai),
         "auto_assessment": generate_auto_assessment(
             phan_loai,
             inference_result["measurements"],
@@ -2299,7 +2337,7 @@ def calibrate_image_spacing(
         calib_history.append(
             {
                 "calibrated_at": datetime.now(UTC).isoformat(),
-                "actor": current_user.username,
+                "actor": current_user.id,
                 "previous_pixel_spacing_mm": old_spacing,
                 "new_pixel_spacing_mm": spacing,
                 "calibration_source": source_tag,
@@ -2312,7 +2350,7 @@ def calibrate_image_spacing(
         prov["calibration_source"] = source_tag
         prov["calibration_history"] = calib_history
         prov["last_calibrated_at"] = datetime.now(UTC).isoformat()
-        prov["calibrated_by"] = current_user.username
+        prov["calibrated_by"] = current_user.id
         updated_provenance = prov
 
     img_record.pixel_spacing_mm = spacing
@@ -2325,7 +2363,7 @@ def calibrate_image_spacing(
         entity_name="image",
         entity_id=image_id,
         action_type="CALIBRATE_SPACING",
-        actor_id=current_user.username,
+        actor_id=current_user.id,
         details={"pixel_spacing_mm": spacing, **calibration_decision},
     )
     db.add(audit)
@@ -2369,7 +2407,7 @@ def classify_lesion(
 ):
     """
     Classifies ovarian pathology across 8 VINMEC disease categories given an image and optional mask.
-    Combines ResNet-34 pathology classification, morphological measurements, and DiagnosticReasoningEngine.
+    Returns research classifier probabilities and optional mask geometry measurements.
     """
     img_record = db.query(ImageModel).filter(ImageModel.id == image_id).first()
     if not img_record:
@@ -2395,8 +2433,14 @@ def classify_lesion(
             except Exception as exc:
                 raise HTTPException(status_code=422, detail=f"Dữ liệu mask RLE không hợp lệ: {exc}")
 
-    if pixel_spacing is None:
-        pixel_spacing = lay_hieu_chuan_anh(img_record)["pixel_spacing_mm"]
+    if pixel_spacing is not None:
+        spacing_source = "CLIENT_SUPPLIED"
+    else:
+        # Same trust rule as review save: only a verified stored scale yields physical units.
+        stored = lay_hieu_chuan_anh(img_record)
+        trusted = stored["calibration_source"] in TRUSTED_CALIBRATION_SOURCES
+        pixel_spacing = stored["pixel_spacing_mm"] if trusted else None
+        spacing_source = stored["calibration_source"] if pixel_spacing is not None else "NONE"
 
     from backend.services.disease_classifier import DiseaseClassifierService
 
@@ -2405,18 +2449,7 @@ def classify_lesion(
         result = classifier.predict_disease(image_np, mask=mask_np, khoang_cach_diem_anh_mm=pixel_spacing)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # A caller-supplied scale is honoured for research use but never reported as verified calibration.
+    result["mask_measurements"]["calibration_source"] = spacing_source
+    result["mask_measurements"]["calibrated"] = spacing_source in TRUSTED_CALIBRATION_SOURCES
     return result
-
-
-# Backward compatibility aliases
-tai_len_anh = upload_image
-trich_xuat_sieu_du_lieu_tiep_nhan = extract_intake_metadata
-lay_nguon_trinh_xem = get_viewer_source
-xuat_mat_na_nguon = export_source_mask
-xuat_nguon_da_giai_ma = export_decoded_source
-phep_do_mat_na_nguon = source_mask_measurements
-kiem_tra_chat_luong_anh = validate_image_quality
-chay_du_doan_ai = run_ai_prediction
-hieu_chuan_thang_do_anh = calibrate_image_spacing
-chay_phan_doan_nhac_tuong_tac = run_interactive_prompt_segmentation
-phan_loai_ton_thuong = classify_lesion

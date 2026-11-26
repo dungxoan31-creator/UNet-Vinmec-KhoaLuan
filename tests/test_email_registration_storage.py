@@ -56,15 +56,15 @@ def test_email_unique_index_is_case_insensitive(tmp_path):
     database.Base.metadata.create_all(engine)
     with Session(engine) as session:
         session.add(
-            database.UserModel(id="first", username="first-doctor", full_name="First", email="Doctor@Example.org")
+            database.UserModel(id="first", full_name="First", email="Doctor@Example.org")
         )
         session.commit()
         session.add(
-            database.UserModel(id="second", username="second-doctor", full_name="Second", email="second@example.org")
+            database.UserModel(id="second", full_name="Second", email="second@example.org")
         )
         session.commit()
         session.add(
-            database.UserModel(id="third", username="third-doctor", full_name="Third", email="doctor@example.org")
+            database.UserModel(id="third", full_name="Third", email="doctor@example.org")
         )
         with pytest.raises(IntegrityError):
             session.commit()

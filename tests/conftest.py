@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 # Test fixtures must never be written into the application's default database.
-_runtime = tempfile.TemporaryDirectory(prefix="ova-pytest-")
+_runtime = tempfile.TemporaryDirectory(prefix="ova-pytest-", ignore_cleanup_errors=True)
 _goc_luc_chay = Path(_runtime.name).resolve()
 _test_db_path = _goc_luc_chay / "tests.sqlite3"
 
@@ -19,6 +19,7 @@ os.environ["APP_DATA_DIR"] = str(_goc_luc_chay / "data")
 os.environ["APP_BACKUP_DIR"] = str(_goc_luc_chay / "backups")
 os.environ.setdefault("APP_PATIENT_PID_HMAC_SECRET", "test-only-patient-id-hmac-key-2026-10-21")
 os.environ["APP_ADMIN_EMAIL"] = "test-admin@example.test"
+# Legacy-schema fixtures are disposable, so startup may normalize them in place.
 
 from sqlalchemy.engine import make_url
 
@@ -51,7 +52,14 @@ if (
 
 from backend.app.main import app
 from backend.app.routers.auth import get_current_user
-from backend.db.database import FacilityModel, SessionLocal, StudyModel, UserModel, UserRoleGrantModel
+from backend.db.database import (
+    FacilityModel,
+    PatientModel,
+    SessionLocal,
+    StudyModel,
+    UserModel,
+    UserRoleGrantModel,
+)
 
 _test_engine = database.engine
 
@@ -61,9 +69,9 @@ from sqlalchemy.engine import Engine
 
 @event.listens_for(Engine, "before_cursor_execute", retval=True)
 def intercept_facilities_insert(conn, cursor, statement, parameters, context, executemany):
-    if statement.startswith("INSERT INTO facilities "):
+    if statement.startswith("INSERT INTO co_so_y_te "):
         if conn.dialect.name == "sqlite":
-            statement = statement.replace("INSERT INTO facilities ", "INSERT OR REPLACE INTO facilities ", 1)
+            statement = statement.replace("INSERT INTO co_so_y_te ", "INSERT OR REPLACE INTO co_so_y_te ", 1)
     return statement, parameters
 
 
@@ -72,13 +80,42 @@ def auto_seed_default_test_facility(target, connection, **kw):
     try:
         connection.execute(
             text(
-                "INSERT INTO facilities (id, facility_code, name, is_active) "
+                "INSERT INTO co_so_y_te (co_so_y_te_id, ma_co_so_viet_tat, ten, kich_hoat) "
                 "VALUES ('FAC-DEFAULT-TEST', 'FAC-DEF-TEST', 'Default Test Facility', 1) "
-                "ON CONFLICT(id) DO NOTHING"
+                "ON CONFLICT(co_so_y_te_id) DO NOTHING"
             )
         )
     except Exception:
         pass
+
+
+@event.listens_for(SessionLocal.class_, "before_commit", insert=True)
+def hand_single_admin_grant_to_requesting_test_user(session):
+    """Production allows exactly one ADMIN grant. A test that builds its own administrator
+    (``UserModel(role="ADMIN")``) makes that user the administrator for the rest of the test."""
+    from backend.db.database import _collect_requested_role_grants
+
+    requesting = [user_id for user_id, roles in _collect_requested_role_grants(session).items() if "ADMIN" in roles]
+    if not requesting:
+        return
+    keeper = requesting[-1]
+    with session.no_autoflush:
+        stale = session.execute(
+            UserRoleGrantModel.__table__.select().where(
+                UserRoleGrantModel.role == "ADMIN", UserRoleGrantModel.user_id != keeper
+            )
+        ).all()
+        if stale:
+            session.execute(
+                UserRoleGrantModel.__table__.delete().where(
+                    UserRoleGrantModel.role == "ADMIN", UserRoleGrantModel.user_id != keeper
+                )
+            )
+            for obj in list(session.identity_map.values()):
+                if isinstance(obj, UserModel):
+                    session.expire(obj, ["role_grants"])
+    for user_id in requesting[:-1]:
+        session.info["pending_role_grants"][user_id].discard("ADMIN")
 
 
 @event.listens_for(StudyModel, "init")
@@ -87,20 +124,33 @@ def auto_default_test_study_facility(target, args, kwargs):
         kwargs["facility_id"] = "FAC-DEFAULT-TEST"
 
 
+@event.listens_for(PatientModel, "init")
+def auto_default_test_patient_facility(target, args, kwargs):
+    # Pseudonymized patients are facility-scoped (patients.facility_id NOT NULL). A fixture that
+    # omits it gets the facility of the first study it is linked to (see the flush hook below).
+    if "facility_id" not in kwargs:
+        kwargs["facility_id"] = "FAC-DEFAULT-TEST"
+        target.__dict__["_test_default_facility"] = True
+
+
+@event.listens_for(SessionLocal.class_, "before_flush")
+def align_defaulted_test_patient_facility(session, flush_context, instances):
+    for study in list(session.new) + list(session.dirty):
+        if not isinstance(study, StudyModel) or not study.facility_id:
+            continue
+        with session.no_autoflush:
+            patient = study.patient or (session.get(PatientModel, study.patient_id) if study.patient_id else None)
+        if patient is not None and patient.__dict__.pop("_test_default_facility", False):
+            patient.facility_id = study.facility_id
+
+
 @event.listens_for(UserModel, "init")
 def auto_default_test_user_facility(target, args, kwargs):
-    # If caller explicitly passed facility_id (even if None), do not override
-    if "facility_id" in kwargs:
-        if kwargs.get("facility_id") is None and kwargs.get("role") == "ADMIN" and "is_global_admin" not in kwargs:
-            kwargs["is_global_admin"] = True
+    # If caller explicitly passed facility_id (even if None), do not override.
+    # The global administrator is the ADMIN grant holder and keeps no workplace facility.
+    if "facility_id" in kwargs or kwargs.get("role") == "ADMIN" or kwargs.get("is_global_admin"):
         return
-
-    # Only default when facility_id was completely omitted
-    if not kwargs.get("is_global_admin", False):
-        if kwargs.get("role") == "ADMIN":
-            kwargs["is_global_admin"] = True
-        else:
-            kwargs["facility_id"] = "FAC-DEFAULT-TEST"
+    kwargs["facility_id"] = "FAC-DEFAULT-TEST"
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -128,16 +178,16 @@ def ensure_default_test_tenants():
             )
             db.commit()
 
-        bac_si = db.query(UserModel).filter_by(username="doctor").first()
+        bac_si = db.get(UserModel, "test-doctor")
         if not bac_si:
             bac_si = UserModel(
                 id="test-doctor",
-                username="doctor",
+                email="doctor@test.local",
+                email_verified=True,
                 full_name="Bác sĩ Mặc định",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
                 is_active=True,
-                must_change_password=False,
                 token_version=1,
             )
             db.add(bac_si)
@@ -149,16 +199,16 @@ def ensure_default_test_tenants():
             bac_si.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        bacsi = db.query(UserModel).filter_by(username="bacsi").first()
+        bacsi = db.get(UserModel, "test-bacsi")
         if not bacsi:
             bacsi = UserModel(
                 id="test-bacsi",
-                username="bacsi",
+                email="bacsi@test.local",
+                email_verified=True,
                 full_name="Bác sĩ Phụ",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
                 is_active=True,
-                must_change_password=False,
                 token_version=1,
             )
             db.add(bacsi)
@@ -170,26 +220,31 @@ def ensure_default_test_tenants():
             bacsi.facility_id = "FAC-DEFAULT-TEST"
             db.commit()
 
-        quan_tri_vien = db.query(UserModel).filter_by(username="admin").first()
+        quan_tri_vien = db.get(UserModel, "test-admin")
         if not quan_tri_vien:
+            # The system has exactly one ADMIN grant. The startup bootstrap created it for
+            # APP_ADMIN_EMAIL; the "admin" fixture user takes over that single identity.
+            for bootstrap in db.query(UserModel).filter(UserModel.is_global_admin).all():
+                db.delete(bootstrap)
+            db.flush()
             quan_tri_vien = UserModel(
                 id="test-admin",
-                username="admin",
+                email=os.environ["APP_ADMIN_EMAIL"],
+                email_verified=True,
                 full_name="Quản trị viên",
-                role="ADMIN",
                 facility_id=None,
-                is_global_admin=True,
                 is_active=True,
-                must_change_password=False,
                 token_version=1,
             )
+            quan_tri_vien.role = "ADMIN"
+            quan_tri_vien.role = "DOCTOR"
             db.add(quan_tri_vien)
-            db.flush()
-            if not db.query(UserRoleGrantModel).filter_by(role="ADMIN").first():
-                db.add(UserRoleGrantModel(user_id=quan_tri_vien.id, role="ADMIN"))
             db.commit()
         elif not quan_tri_vien.is_global_admin:
-            quan_tri_vien.is_global_admin = True
+            for other in db.query(UserRoleGrantModel).filter_by(role="ADMIN").all():
+                db.delete(other)
+            db.flush()
+            quan_tri_vien.role = "ADMIN"
             db.commit()
     yield
 
@@ -205,20 +260,16 @@ def doctor_access():
                 )
             )
             db.commit()
-        db.execute(
-            text(
-                "INSERT INTO users (id, username, full_name, role, facility_id, is_active, must_change_password) "
-                "VALUES ('test-doctor', 'doctor', 'Test Doctor', 'DOCTOR', 'FAC-DEFAULT-TEST', 1, 0) "
-                "ON CONFLICT(username) DO UPDATE SET id='test-doctor', facility_id='FAC-DEFAULT-TEST'"
-            )
-        )
+        doctor = db.get(UserModel, "test-doctor")
+        assert doctor is not None and doctor.id == "test-doctor" and doctor.facility_id == "FAC-DEFAULT-TEST"
         if not db.query(UserRoleGrantModel).filter_by(user_id="test-doctor", role="DOCTOR").first():
             db.add(UserRoleGrantModel(user_id="test-doctor", role="DOCTOR"))
         db.commit()
 
     app.dependency_overrides[get_current_user] = lambda: UserModel(
         id="test-doctor",
-        username="doctor",
+        email="doctor@test.local",
+        email_verified=True,
         full_name="Test Doctor",
         role="DOCTOR",
         role_grants=[UserRoleGrantModel(role="DOCTOR")],
@@ -236,7 +287,8 @@ def evaluation_admin_access():
     original = app.dependency_overrides.get(get_current_user)
     app.dependency_overrides[get_current_user] = lambda: UserModel(
         id="test-evaluation-admin",
-        username="evaluation_admin",
+        email="eval-admin@test.local",
+        email_verified=True,
         full_name="Synthetic Evaluation Admin",
         role="ADMIN",
         role_grants=[UserRoleGrantModel(role="ADMIN")],

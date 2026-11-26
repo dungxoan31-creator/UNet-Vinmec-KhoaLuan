@@ -1,13 +1,13 @@
 """
 Follicle Ultrasound Dataset Importer & Standardization Engine.
-Converts external follicle datasets (Roboflow COCO, Polygon, FUID) into
+Converts follicle datasets (COCO format, Polygon annotations, and paired folders) into
 strict 2-layer masks (Semantic & Instance) conforming to SPEC-MED-FOLLICLE-SEG-01.
 
 Key Guarantees:
 1. Exact coordinate registration (1:1 aspect ratio with original image).
 2. Semantic Mask: 8-bit PNG, values in {0, 255}.
 3. Instance Mask: 16-bit PNG (uint16), background 0, follicle IDs 1..N.
-4. Source-group splitting by default; patient-level splitting only when identity is verified.
+4. Source-group splitting; records are never grouped by patient.
 """
 
 from __future__ import annotations
@@ -289,18 +289,16 @@ def import_fuid_folder(
     return records
 
 
-def create_patient_aware_splits(
+def create_source_group_splits(
     records: list[dict[str, Any]],
     output_split_dir: Path | str,
     train_ratio: float = 0.7,
     val_ratio: float = 0.15,
     test_ratio: float = 0.15,
     seed: int = 42,
-    source_patient_identity_verified: bool = False,
 ) -> dict[str, str]:
     """
-    Splits by verified patient ID only when explicitly attested; otherwise keeps
-    known source groups together and treats ungrouped records as image-level.
+    Keeps known source groups together and treats ungrouped records as image-level.
     """
     if not records:
         raise ValueError("Cannot split an empty records list.")
@@ -308,12 +306,9 @@ def create_patient_aware_splits(
     out_dir = Path(output_split_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if source_patient_identity_verified and any(not r.get("patient_id") for r in records):
-        raise ValueError("Verified patient-level splits require a patient_id for every record")
-
     group_to_records: dict[str, list[dict[str, Any]]] = {}
     for r in records:
-        group_id = r["patient_id"] if source_patient_identity_verified else (r.get("source_group_id") or r["case_id"])
+        group_id = r.get("source_group_id") or r["case_id"]
         group_to_records.setdefault(str(group_id), []).append(r)
 
     group_ids = sorted(group_to_records.keys())
@@ -373,23 +368,11 @@ def create_patient_aware_splits(
     manifest = {
         "total_records": len(records),
         "total_groups": n_groups,
-        "total_patients": n_groups if source_patient_identity_verified else None,
-        "source_patient_identity_verified": source_patient_identity_verified,
-        "split_level": "verified_patient" if source_patient_identity_verified else "source_group_or_image",
+        "split_level": "source_group_or_image",
         "splits": {
             k: {
                 "records_count": len(v),
-                "groups_count": len(
-                    {
-                        str(
-                            r["patient_id"]
-                            if source_patient_identity_verified
-                            else (r.get("source_group_id") or r["case_id"])
-                        )
-                        for r in v
-                    }
-                ),
-                "patients_count": len({r["patient_id"] for r in v}) if source_patient_identity_verified else None,
+                "groups_count": len({str(r.get("source_group_id") or r["case_id"]) for r in v}),
             }
             for k, v in splits_data.items()
         },

@@ -10,9 +10,30 @@
   border: 0;
   min-height: 0;
 }
-.auth-layout .brand-mark { gap: 18px; }
-.auth-layout .brand-mark .vinmec-logo-card { padding: 10px 16px; border-radius: 7px; flex-shrink: 0; }
-.auth-layout .brand-mark .vinmec-logo { width: clamp(105px, 7.7vw, 132px); }
+.auth-layout .brand-mark { gap: 18px; align-items: center; }
+.auth-layout .brand-mark .vinmec-logo-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  padding: 8px 14px;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+}
+.auth-layout .brand-mark .vinmec-logo {
+  width: clamp(105px, 7.7vw, 132px);
+  height: auto;
+  display: block;
+}
+.auth-layout .brand-mark > .vinmec-logo {
+  background: #ffffff;
+  padding: 8px 14px;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  box-sizing: border-box;
+}
 .auth-layout .brand-subtext { border-left: 1px solid #8dbad1; padding: 3px 0 3px 17px; gap: 6px; }
 .auth-layout .brand-name { font-size: clamp(15px, 1.5vw, 25px); letter-spacing: -.025em; }
 .auth-layout .brand-dept { color: #e0f0ff; font-size: clamp(12px, 1.1vw, 18px); font-weight: 400; }
@@ -83,6 +104,7 @@
 @media (min-width: 901px) and (max-width: 1200px) {
   .auth-layout .auth-aside { padding-inline: 30px; }
   .auth-layout .brand-mark { gap: 12px; }
+  .auth-layout .brand-mark .vinmec-logo-card { padding: 6px 12px; }
   .auth-layout .brand-subtext { padding-left: 12px; }
   .auth-layout .brand-mark .vinmec-logo { width: 86px; }
   .auth-layout .auth-aside h1 { font-size: 32px; }
@@ -96,6 +118,7 @@
 @media (max-width: 900px) {
   .auth-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .auth-layout .auth-aside { min-height: auto; padding: 26px 28px 30px; gap: 0; }
+  .auth-layout .brand-mark .vinmec-logo-card { padding: 6px 10px; }
   .auth-layout .brand-mark .vinmec-logo { width: 95px; }
   .auth-layout .brand-name { font-size: 16px; }
   .auth-layout .brand-dept { font-size: 12px; }
@@ -116,27 +139,27 @@
 @media (max-width: 480px) {
   .auth-layout .auth-aside { padding: 16px 20px 18px; }
   .auth-layout .brand-mark { gap: 10px; }
-  .auth-layout .brand-mark .vinmec-logo-card { padding: 7px 9px; }
+  .auth-layout .brand-mark .vinmec-logo-card { padding: 5px 8px; border-radius: 6px; }
   .auth-layout .brand-mark .vinmec-logo { width: 75px; }
   .auth-layout .brand-subtext { padding-left: 10px; }
-  .auth-layout .brand-name { font-size: 12px; }
-  .auth-layout .brand-dept { font-size: 10px; }
-  .auth-layout .eyebrow-badge { font-size: 9px; padding: 7px 10px; gap: 6px; }
+  .auth-layout .brand-name { font-size: 14px; }
+  .auth-layout .brand-dept { font-size: 12px; }
+  .auth-layout .eyebrow-badge { font-size: 12px; padding: 7px 10px; gap: 6px; }
   .auth-layout .auth-aside h1 { font-size: 24px; max-width: 100%; margin-bottom: 0; }
   .auth-workflow { gap: 9px; }
-  .auth-workflow li { font-size: 12px; gap: 10px; }
+  .auth-workflow li { font-size: 13px; gap: 10px; }
   .auth-medical-art { display: none; }
   .auth-login-panel { padding: 52px 16px 20px; min-height: 0; }
   .auth-login-panel .auth-card { padding: 44px 17px 20px; border-radius: 18px; }
   .auth-login-panel .auth-card h2 { font-size: 28px; }
   .auth-login-panel .auth-card > p.muted { font-size: 14px; }
-  .auth-access-note { font-size: 12px; gap: 6px; align-items: flex-start; }
-  .auth-card .auth-help { font-size: 12px; }
+  .auth-access-note { font-size: 13px; gap: 6px; align-items: flex-start; }
+  .auth-card .auth-help { font-size: 13px; }
   .auth-hospital { width: 65%; bottom: 0; opacity: .45; }
 }
 @media (min-width: 901px) and (max-height: 800px) {
+  .auth-layout .brand-mark .vinmec-logo-card { padding: 6px 10px; }
   .auth-layout .brand-mark .vinmec-logo { width: 90px; }
-  .auth-layout .brand-mark .vinmec-logo-card { padding: 7px 12px; }
   .auth-layout .brand-name { font-size: clamp(15px, 1.4vw, 21px); }
   .auth-layout .brand-dept { font-size: 13px; }
   .auth-layout .auth-aside h1 { font-size: clamp(28px, 4.8dvh, 38px); margin-bottom: 14px; }

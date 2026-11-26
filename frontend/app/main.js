@@ -1,9 +1,9 @@
 import { applyBrandIdentity } from "./branding.js";
 applyBrandIdentity();
 import { restoreSession, sessionMonitor } from "./auth.js?v=20261113-google-button";
-import { bindGlobal, navigate } from "./navigation.js?v=20261114-admin-sidebar";
+import { bindGlobal, navigate } from "./navigation.js?v=20261123-retired-workflows";
 import { nextCase } from "./workflow.js";
-import { currentViewer } from "./viewer.js";
+import { currentViewer } from "./viewer.js?v=20261123-retired-workflows";
 window.addEventListener("ova:next-case", (e) => nextCase(e.detail));
 import { state } from "./state.js";
 import { request } from "./api.js";

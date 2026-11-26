@@ -56,7 +56,7 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(upload_dir))
     with Session(db_engine) as db:
         fac = FacilityModel(id="FAC-DEFAULT-TEST", facility_code="FAC-DEFAULT-TEST", name="Default Facility", is_active=True)
-        doc = UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST")
+        doc = UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR", facility_id="FAC-DEFAULT-TEST")
         db.add(fac)
         db.add(doc)
         db.commit()
@@ -170,12 +170,11 @@ def test_upload_predict_edit_confirm_and_retrieve(tmp_path, monkeypatch, active_
                 AuditLogModel.action_type == "UPLOAD_IMAGE",
             ).one()
             assert ban_ghi_anh.pixel_spacing_mm is None
-            assert study.device_vendor is None
             assert study.patient_id is None
             assert ban_xem_xet.is_official_ground_truth is False
-            assert ban_xem_xet.doctor_id == "doctor"
-            assert audit.actor_id == "doctor"
-            assert upload_audit.actor_id == "doctor"
+            assert ban_xem_xet.doctor_id == "test-doctor"
+            assert audit.actor_id == "test-doctor"
+            assert upload_audit.actor_id == "test-doctor"
     finally:
         app.dependency_overrides.pop(lay_db, None)
         db_engine.dispose()

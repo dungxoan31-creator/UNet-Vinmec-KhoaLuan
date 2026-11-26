@@ -142,3 +142,33 @@ def test_overlapping_circles_still_split(circles, expected):
     for center, radius in circles:
         cv2.circle(mat_na, center, radius, 1, -1)
     assert separate_and_count_follicles(mat_na)["count"] == expected
+
+
+def test_inner_center_stays_inside_concave_region_and_flags_low_solidity():
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
+    mat_na[20:80, 20:35] = 1  # C shape: the centroid lies in the empty opening
+    mat_na[20:35, 20:80] = 1
+    mat_na[65:80, 20:80] = 1
+    item = separate_and_count_follicles(mat_na)["items"][0]
+    cx, cy = (int(v) for v in item["center"])
+    ix, iy = (int(v) for v in item["inner_center"])
+    assert mat_na[cy, cx] == 0
+    assert mat_na[iy, ix] == 1
+    assert item["low_solidity"] is True
+
+
+def test_round_region_is_not_low_solidity():
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
+    cv2.circle(mat_na, (50, 50), 12, 1, -1)
+    item = separate_and_count_follicles(mat_na)["items"][0]
+    assert item["low_solidity"] is False
+    assert abs(item["inner_center"][0] - 50) <= 1 and abs(item["inner_center"][1] - 50) <= 1
+
+
+def test_outline_hugs_region_boundary():
+    mat_na = np.zeros((100, 100), dtype=np.uint8)
+    cv2.ellipse(mat_na, (50, 50), (20, 8), 0, 0, 360, 1, -1)
+    outline = np.array(separate_and_count_follicles(mat_na)["items"][0]["outline"])
+    assert len(outline) >= 3
+    assert all(mat_na[y, x] == 1 for x, y in outline)  # vertices lie on the region
+    assert outline[:, 0].min() == 30 and outline[:, 0].max() == 70

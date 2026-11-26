@@ -204,10 +204,3 @@ def get_dashboard_statistics(
         "realtime_active_users": None,
         "last_updated": datetime.now(UTC).isoformat(),
     }
-
-
-# Backward compatibility aliases
-lay_kha_nang_he_thong = get_system_capabilities
-kiem_tra_song_con = liveness_check
-kiem_tra_san_sang = readiness_check
-lay_thong_ke_bang_dieu_khien = get_dashboard_statistics

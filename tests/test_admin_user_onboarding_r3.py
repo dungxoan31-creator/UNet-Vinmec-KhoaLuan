@@ -30,7 +30,6 @@ def test_env(tmp_path, monkeypatch):
     with Session(engine) as db:
         nguoi_dung_quan_tri = UserModel(
             id=ma_quan_tri_vien,
-            username="admin_r3",
             email="admin-r3@example.test",
             email_verified=True,
             full_name="Admin R3",
@@ -41,7 +40,6 @@ def test_env(tmp_path, monkeypatch):
         )
         nguoi_dung_bac_si = UserModel(
             id=ma_bac_si,
-            username="doctor_r3",
             full_name="Doctor R3",
             role="DOCTOR",
             is_active=True,
@@ -67,10 +65,10 @@ def test_env(tmp_path, monkeypatch):
 
     admin_headers = {
         "Authorization": "Bearer "
-        + create_access_token({"sub": "admin_r3", "uid": ma_quan_tri_vien, "token_version": 1})
+        + create_access_token({"sub": ma_quan_tri_vien, "uid": ma_quan_tri_vien, "token_version": 1})
     }
     doctor_headers = {
-        "Authorization": "Bearer " + create_access_token({"sub": "doctor_r3", "uid": ma_bac_si, "token_version": 1})
+        "Authorization": "Bearer " + create_access_token({"sub": ma_bac_si, "uid": ma_bac_si, "token_version": 1})
     }
 
     try:
@@ -99,7 +97,6 @@ def test_schema_contracts():
     create_resp = AdminCreateUserResponse(
         status="SUCCESS",
         user_id="test-id",
-        username="test_user",
         email="doctor@example.test",
         roles=["DOCTOR"],
     )
@@ -152,13 +149,12 @@ def test_admin_creates_preprovisioned_doctor_without_password(test_env):
     data = resp.json()
 
     assert data["status"] == "SUCCESS"
-    assert data["username"].startswith("doctor-")
+    assert data["user_id"]
     assert data["email"] == payload["email"]
     assert data["roles"] == ["DOCTOR"]
-    assert not {"password", "temp_password", "must_change_password"}.intersection(data)
+    assert not {"password", "temp_password", "must_change_password", "username"}.intersection(data)
     with Session(test_env["engine"]) as db:
         bac_si = db.get(UserModel, data["user_id"])
-        assert bac_si.password_hash is None
         assert bac_si.email_verified is False
 
 
@@ -249,35 +245,56 @@ def test_global_admin_facility_rejects_invalid_destination(test_env, facility_id
 
 def test_facility_admin_cannot_manage_global_admin_at_same_workplace(test_env):
     env = test_env
+    from backend.app.main import app
+    from backend.app.security import require_admin
+
     with Session(env["engine"]) as db:
         db.get(UserModel, env["admin_id"]).facility_id = "FAC-DEFAULT-TEST"
         db.add(
             UserModel(
                 id="local-admin",
-                username="local-admin",
+                email="local-admin@example.test",
+                email_verified=True,
                 full_name="Local Admin",
-                role="ADMIN",
-                is_global_admin=False,
+                # No ADMIN grant: uq_user_role_grants_admin permits one ADMIN; override require_admin
+                # below to exercise the facility-scoped (non-global) admin branch.
                 facility_id="FAC-DEFAULT-TEST",
                 is_active=True,
                 token_version=1,
             )
         )
         db.commit()
-    headers = {
-        "Authorization": "Bearer "
-        + create_access_token({"sub": "local-admin", "uid": "local-admin", "token_version": 1})
-    }
-    users = env["client"].get("/api/auth/users", headers=headers)
-    assert users.status_code == 200, users.text
-    assert env["admin_id"] not in {user["id"] for user in users.json()}
-    for method, body in (("PATCH", {"full_name": "Unauthorized"}), ("DELETE", None)):
-        response = env["client"].request(method, f"/api/admin/users/{env['admin_id']}", headers=headers, json=body)
-        assert response.status_code == 404, response.text
+
+    def _local_admin():
+        with Session(env["engine"]) as db:
+            user = db.get(UserModel, "local-admin")
+            _ = user.role_grants
+            db.expunge(user)
+            return user
+
+    previous = app.dependency_overrides.get(require_admin)
+    app.dependency_overrides[require_admin] = _local_admin
+    try:
+        users = env["client"].get("/api/auth/users", headers=env["admin_headers"])
+        assert users.status_code == 200, users.text
+        assert env["admin_id"] not in {user["id"] for user in users.json()}
+        for method, body in (("PATCH", {"full_name": "Unauthorized"}), ("DELETE", None)):
+            response = env["client"].request(
+                method, f"/api/admin/users/{env['admin_id']}", headers=env["admin_headers"], json=body
+            )
+            assert response.status_code == 404, response.text
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(require_admin, None)
+        else:
+            app.dependency_overrides[require_admin] = previous
 
 
 def test_user_update_api_fails_closed_for_role_and_facility_changes(test_env):
     env = test_env
+    from backend.app.main import app
+    from backend.app.security import require_admin
+
     ma_co_so = "FACILITY-ROLE-UPDATE-TEST"
     with Session(env["engine"]) as db:
         co_so = FacilityModel(
@@ -286,27 +303,51 @@ def test_user_update_api_fails_closed_for_role_and_facility_changes(test_env):
             name="Facility role update test",
             is_active=True,
         )
-        quan_tri_vien = db.get(UserModel, env["admin_id"])
-        bac_si = db.get(UserModel, env["doctor_id"])
-        quan_tri_vien.facility_id = ma_co_so
-        quan_tri_vien.is_global_admin = False
-        bac_si.facility_id = ma_co_so
         db.add(co_so)
+        db.flush()
+        bac_si = db.get(UserModel, env["doctor_id"])
+        bac_si.facility_id = ma_co_so
+        db.add(
+            UserModel(
+                id="local-admin-update",
+                email="local-admin-update@example.test",
+                email_verified=True,
+                full_name="Local Admin Update",
+                facility_id=ma_co_so,
+                is_active=True,
+                token_version=1,
+            )
+        )
         db.commit()
 
-    phan_hoi_vai_tro = env["client"].patch(
-        f"/api/admin/users/{env['doctor_id']}",
-        headers=env["admin_headers"],
-        json={"role": "ADMIN"},
-    )
-    assert phan_hoi_vai_tro.status_code == 501, phan_hoi_vai_tro.text
+    def _local_admin():
+        with Session(env["engine"]) as db:
+            user = db.get(UserModel, "local-admin-update")
+            _ = user.role_grants
+            db.expunge(user)
+            return user
 
-    scope_response = env["client"].patch(
-        f"/api/admin/users/{env['doctor_id']}",
-        headers=env["admin_headers"],
-        json={"facility_id": "OTHER-FACILITY"},
-    )
-    assert scope_response.status_code == 501, scope_response.text
+    previous = app.dependency_overrides.get(require_admin)
+    app.dependency_overrides[require_admin] = _local_admin
+    try:
+        phan_hoi_vai_tro = env["client"].patch(
+            f"/api/admin/users/{env['doctor_id']}",
+            headers=env["admin_headers"],
+            json={"role": "ADMIN"},
+        )
+        assert phan_hoi_vai_tro.status_code == 501, phan_hoi_vai_tro.text
+
+        scope_response = env["client"].patch(
+            f"/api/admin/users/{env['doctor_id']}",
+            headers=env["admin_headers"],
+            json={"facility_id": "OTHER-FACILITY"},
+        )
+        assert scope_response.status_code == 501, scope_response.text
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(require_admin, None)
+        else:
+            app.dependency_overrides[require_admin] = previous
 
     with Session(env["engine"]) as db:
         bac_si = db.get(UserModel, env["doctor_id"])

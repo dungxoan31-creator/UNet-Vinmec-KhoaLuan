@@ -2,13 +2,13 @@ import { state, hasRole, clearDraft, setBusy } from "./state.js";
 import { request } from "./api.js";
 
 import { encode } from "./coordinates.js";
-import { $, esc, modal, toast } from "./ui.js";
+import { toast } from "./ui.js";
 import { tracker } from "./hitl-tracker.js";
-import { matchesSubmittedReview, isCompleteReviewAck, hasUnresolvedReviewWarning, clinicianDiagnosisOverrides, draftSignoffConclusion } from "./review-content.js";
 import { dinhDangBen } from "./laterality-hint.js";
-const blocked = (reason, message) => {
+import { matchesSubmittedReview, isCompleteReviewAck, hasUnresolvedReviewWarning, clinicianDiagnosisOverrides, physicianOrads } from "./review-content.js";
+const blocked = (reason, message, extra = {}) => {
   toast(message, true);
-  return { status: "blocked", reason };
+  return { status: "blocked", reason, ...extra };
 };
 const notifyReviewDraftStateChanged = () => {
   if (typeof window !== "undefined")
@@ -31,7 +31,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
   const c = state.case,
     identity = state.user?.id,
     sessionVersion = state.sessionVersion,
-    tenDangNhap = state.user?.username;
+    tenDangNhap = state.user?.username || state.user?.email || state.user?.id;
   if (
     !c ||
     !hasRole("DOCTOR") ||
@@ -41,11 +41,17 @@ export async function saveResearchReview({ draft = false, completeExam = false }
     ["LOCKED", "APPROVED", "SIGNED_PRELIM"].includes(c.report_status)
   )
     return { status: "blocked", reason: "not-editable" };
+  const missingClinicalNote = c.images.find(image => !String(image.notes || "").trim());
+  if (missingClinicalNote)
+    return blocked("clinical-note-required", `Bổ sung mô tả và nhận định lâm sàng cho ảnh buồng trứng ${dinhDangBen(missingClinicalNote.laterality)} trước khi lưu.`);
   if (!c.images.length || (!draft && (c.images.some(anh => !anh.seen) ||
       (c.ovary_side === "BOTH" && !["L", "R"].every(side => c.images.some(i => i.laterality === side))))))
     return blocked("unseen-image", "Xem toàn bộ ảnh và xác nhận bên khám trước khi lưu rà soát.");
-  if (!draft && c.images.some(hasUnresolvedReviewWarning))
-    return blocked("content-warning", "Kiểm tra cảnh báo mô tả/O-RADS và hoàn tất các chỗ trống trước khi lưu.");
+  const warnedImage = draft ? null : c.images.find(hasUnresolvedReviewWarning);
+  if (warnedImage)
+    return blocked("content-warning",
+      `Ảnh buồng trứng ${dinhDangBen(warnedImage.laterality)}: xác nhận cảnh báo mô tả/O-RADS (hoặc chọn lại O-RADS) và hoàn tất các chỗ trống trước khi lưu.`,
+      { imageId: warnedImage.image_id, laterality: warnedImage.laterality });
   if (!draft && c.images.some(i => i.disposition === "EXCLUDED" && !i.exclusionReason?.trim()))
     return blocked("exclusion-reason", "Ghi lý do cho từng ảnh bị loại khỏi kết luận trước khi hoàn tất.");
   if (!navigator.onLine) {
@@ -107,8 +113,8 @@ export async function saveResearchReview({ draft = false, completeExam = false }
         exclusion_reason: i.exclusionReason || null,
         clinical_notes: i.notes || "",
         lesion_type: i.morphology || "Chưa đánh giá",
-        orads: i.orads || null,
-        orads_score: i.orads || null,
+        orads: physicianOrads(i) || null,
+        orads_score: physicianOrads(i) || null,
         morphology_description: i.morphologyDesc || "",
         ...(Object.keys(clinicianOverrides).length
           ? { clinician_overrides: clinicianOverrides }
@@ -338,84 +344,6 @@ export async function saveResearchReview({ draft = false, completeExam = false }
     if (state.operation === operation) setBusy(false);
   }
 }
-export function openSignoff() {
-  const c = state.case,
-    identity = state.user?.id,
-    sessionVersion = state.sessionVersion;
-  const canSignCompleted = () => c?.exam_status === "COMPLETED" && hasRole("DOCTOR") &&
-    (c.assignee_id === state.user?.id || hasRole("ADMIN"));
-  if (state.busy || !canSignCompleted()) return;
-  if (!state.capabilities?.case_workflow)
-    return toast("Tính năng quy trình hai cấp (Ký sơ bộ / Chuyển duyệt) chưa được kích hoạt trên hệ thống.", true);
-  if (
-    !hasRole("DOCTOR") ||
-    !c ||
-    !c.images.length ||
-    !c.images.every((anh) => anh.seen) ||
-    (c.ovary_side === "BOTH" && !["L", "R"].every((side) => c.images.some((anh) => anh.laterality === side)))
-  )
-    return toast("Cần xem toàn bộ ảnh và xác nhận đủ bên của ca trước khi ký.", true);
-  if (["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(c.report_status)) return;
-  if (c.report_status !== "REVIEWED" || state.dirty)
-    return toast("Lưu toàn bộ rà soát trước khi ký sơ bộ.", true);
-  const expectedRevision = c.review_revision;
-  if (!Number.isInteger(expectedRevision)) return toast("Tải lại ca để xác nhận phiên bản trước khi ký.", true);
-  const sameSession = () =>
-    state.user?.id === identity && state.sessionVersion === sessionVersion && state.case === c;
-  const conclusionDraft = draftSignoffConclusion(c.images).slice(0, 2000);
-  const d = modal(
-    "Ký sơ bộ ca khám",
-    `<p>Kiểm tra ghi chú của ${c.images.length} ảnh đã lưu trước khi chuyển duyệt.</p>
-    <div class="grid-2">${c.images.map((image, index) => `<section class="panel"><div class="panel-body">
-      <h3>Buồng trứng ${dinhDangBen(image.laterality)} · ảnh ${index + 1}</h3>
-      <p>${image.manualReview || !image.prediction?.prediction_id ? "Mask vẽ tay" : "Rà soát phân đoạn AI"}</p>
-      <p>${esc(image.notes || "Không có ghi chú")}</p>
-    </div></section>`).join("")}</div>
-    <label class="field">Kết luận chuyên môn<textarea name="conclusion" required maxlength="2000">${esc(conclusionDraft)}</textarea></label>
-    ${conclusionDraft ? '<p class="small muted">Bản nháp tạo từ rà soát bác sĩ đã lưu (hình thái, O-RADS đã chọn). Kiểm tra và chỉnh sửa trước khi ký.</p>' : ""}
-    <label class="field">Đề nghị theo dõi hoặc xử trí<textarea name="recommendations" maxlength="1000"></textarea></label>
-    <p class="form-error" id="signError" role="alert"></p>
-    <div class="actions"><button class="btn" value="cancel">Tiếp tục rà soát</button><button class="btn primary" type="submit">Ký sơ bộ và chuyển duyệt</button></div>`,
-    async (e, dialog) => {
-      const btn = e.submitter;
-      btn.disabled = true;
-      setBusy(true);
-      try {
-        if (!sameSession() || state.dirty || c.review_revision !== expectedRevision ||
-            !canSignCompleted())
-          throw Error("Phiên hoặc bản rà soát đã thay đổi. Kiểm tra lại ca trước khi ký.");
-        const form = Object.fromEntries(new FormData(e.target));
-        const conclusion = form.conclusion.trim();
-        if (!conclusion) throw Error("Cần nhập kết luận chuyên môn trước khi ký.");
-        const result = await request("/api/cases/" + encodeURIComponent(c.study_id) + "/sign-off", {
-          method: "POST",
-          body: {
-            conclusion,
-            recommendations: form.recommendations.trim() || null,
-            final_status: "SIGNED_PRELIM",
-            expected_revision: expectedRevision,
-          },
-        });
-        if (!sameSession()) throw Error("Phiên hoặc ca đã thay đổi. Mở lại ca để kiểm tra kết quả.");
-        if (result.status !== "SIGNED_PRELIM" || result.study_id !== c.study_id ||
-            result.review_revision !== expectedRevision + 1)
-          throw Error("Máy chủ chưa xác nhận ký sơ bộ.");
-        c.report_status = result.status;
-        c.review_revision = result.review_revision;
-        dialog.close();
-        toast("Đã ký sơ bộ và chuyển duyệt.");
-        location.hash = "#case/" + encodeURIComponent(c.study_id);
-      } catch (err) {
-        $("#signError").textContent = err.message;
-      } finally {
-        btn.disabled = false;
-        setBusy(false);
-      }
-    },
-  );
-  return d;
-}
 
 export const thongDiepDanhGiaDaLuu = savedReviewMessage;
 export const luuDanhGiaNghienCuu = saveResearchReview;
-export const moKyXacNhan = openSignoff;

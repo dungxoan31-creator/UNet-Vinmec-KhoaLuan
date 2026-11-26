@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import math
-from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, update
@@ -57,22 +56,6 @@ def _giai_ma_cursor_lich_su(cursor: str | None, kind: str) -> dict | None:
     return payload
 
 
-def _normalize_cursor_datetime(value: datetime) -> datetime:
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
-def _parse_cursor_datetime(value: object) -> datetime:
-    if not isinstance(value, str):
-        raise HTTPException(422, "Cursor thời gian lịch sử không hợp lệ.")
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        raise HTTPException(422, "Cursor thời gian lịch sử không hợp lệ.") from None
-    return _normalize_cursor_datetime(parsed)
-
-
 def _ban_chup_hieu_chuan(image: ImageModel) -> dict:
     hieu_chuan = lay_hieu_chuan_anh(image)
     spacing = hieu_chuan.get("pixel_spacing_mm")
@@ -104,7 +87,9 @@ def _ban_xem_xet_moi_nhat(db: Session, ma_anh: str):
 def _phan_cong_moi_nhat(db: Session, ma_ca_chup: str, ma_anh: str):
     return (
         db.query(RegionAssignmentBatchModel)
-        .filter_by(study_id=ma_ca_chup, image_id=ma_anh)
+        .join(ReviewModel, ReviewModel.id == RegionAssignmentBatchModel.review_id)
+        .join(ImageModel, ImageModel.id == ReviewModel.image_id)
+        .filter(ReviewModel.image_id == ma_anh, ImageModel.study_id == ma_ca_chup)
         .order_by(RegionAssignmentBatchModel.review_revision.desc(), RegionAssignmentBatchModel.created_at.desc())
         .first()
     )
@@ -488,18 +473,11 @@ def luu_caliper_vung(
     event = RegionCaliperEventModel(
         request_id=str(request.request_id),
         assignment_request_id=str(request.assignment_request_id),
-        study_id=ma_ca_chup,
-        image_id=ma_anh,
-        review_id=str(request.review_id),
         region_id=str(request.region_id),
-        review_revision=context["review_revision"],
         mask_sha256=request.mask_sha256,
         label=request.label,
         measurement_revision=latest_revision + 1,
-        coordinate_space=request.coordinate_space,
         points_json=request.points,
-        source_width=chieu_rong,
-        source_height=chieu_cao,
         diameter_px=round(distance_px, 3),
         diameter_mm=diameter_mm,
         pixel_spacing_mm=spacing if known_calibration else None,

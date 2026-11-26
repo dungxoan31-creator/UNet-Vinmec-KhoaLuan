@@ -10,6 +10,7 @@ from backend.app.main import app
 from backend.app.routers.auth import create_access_token
 from backend.db.database import (
     Base,
+    ExamStatus,
     FacilityModel,
     PatientModel,
     StudyModel,
@@ -23,19 +24,6 @@ from backend.db.database import (
 def authenticated_api(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_JWT_SECRET", "test-only-api-validation-signing-secret-123456")
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
-    from backend.app.routers import admin as admin_router
-
-    class CandidateRegistry:
-        def __init__(self):
-            self.adapters = {}
-
-        def register_adapter(self, key, adapter):
-            self.adapters[key] = adapter
-
-        def luu_danh_sach_ung_vien_da_luu_ben_vung(self):
-            return None
-
-    monkeypatch.setattr(admin_router, "model_registry", CandidateRegistry())
     engine = create_engine(
         f"sqlite:///{tmp_path / 'api-validation.db'}",
         connect_args={"check_same_thread": False},
@@ -55,7 +43,8 @@ def authenticated_api(tmp_path, monkeypatch):
             [
                 UserModel(
                     id="api-validation-admin",
-                    username="api-validation-admin",
+                    email="api-validation-admin@test.local",
+                    email_verified=True,
                     full_name="Admin",
                     role="ADMIN",
                     is_global_admin=True,
@@ -63,11 +52,11 @@ def authenticated_api(tmp_path, monkeypatch):
                 ),
                 UserModel(
                     id="api-validation-doctor",
-                    username="api-validation-doctor",
+                    email="api-validation-doctor@test.local",
+                    email_verified=True,
                     full_name="Doctor",
                     role="DOCTOR",
                     facility_id="FAC-API-VAL",
-                    password_hash=None,
                     is_active=True,
                 ),
             ]
@@ -146,7 +135,7 @@ def test_removed_password_routes_and_admin_user_endpoint_validate_requests(authe
     create_user = client.post(
         "/api/admin/users",
         headers=quan_tri_vien,
-        json={"username": 123, "full_name": "New user"},
+        json={"email": 123, "full_name": "New user"},
     )
     reset_password = client.post(
         "/api/admin/users/api-validation-doctor/reset-password",
@@ -173,7 +162,7 @@ def test_local_login_and_registration_routes_are_removed(authenticated_api):
     assert client.post("/api/auth/register", json={"email": "new@example.test"}).status_code == 404
 
 
-def test_department_model_and_settings_endpoints_reject_invalid_contracts(authenticated_api):
+def test_department_endpoints_reject_invalid_contracts(authenticated_api):
     client, _, quan_tri_vien, _ = authenticated_api
 
     create_department = client.post(
@@ -186,55 +175,32 @@ def test_department_model_and_settings_endpoints_reject_invalid_contracts(authen
         headers=quan_tri_vien,
         json={"id": "dep-test", "name": None},
     )
-    register_model = client.post(
-        "/api/admin/models/register",
-        headers=quan_tri_vien,
-        json={"model_id": "candidate-invalid", "name": ["Wrong", "type"], "checkpoint": "candidate.pth"},
-    )
-    update_settings = client.put(
-        "/api/admin/settings",
-        headers=quan_tri_vien,
-        json={"iqa_threshold": 0.4},
-    )
-
     assert [
         create_department.status_code,
         update_department.status_code,
-        register_model.status_code,
-        update_settings.status_code,
-    ] == [422, 422, 422, 422]
-
-
-def test_candidate_metadata_can_be_removed_but_serving_models_are_protected(authenticated_api):
-    client, _, quan_tri_vien, _ = authenticated_api
-    from backend.app.routers import admin as admin_router
-
-    registered = client.post(
-        "/api/admin/models/register",
-        headers=quan_tri_vien,
-        json={"model_id": "candidate-to-remove", "name": "Research candidate", "artifact_id": "artifact-001"},
-    )
-    assert registered.status_code == 200
-
-    removed = client.delete("/api/admin/models/candidate-to-remove", headers=quan_tri_vien)
-    assert removed.status_code == 200
-    assert "candidate-to-remove" not in admin_router.model_registry.adapters
-
-    admin_router.model_registry.adapters["attention_unet"] = object()
-    protected = client.delete("/api/admin/models/attention_unet", headers=quan_tri_vien)
-    assert protected.status_code == 409
+    ] == [422, 422]
 
 
 def test_case_creation_accepts_explicit_surgically_absent_contralateral(authenticated_api):
     from fastapi.testclient import TestClient
 
     client, engine, _, bac_si = authenticated_api
+    with Session(engine) as db:
+        db.add(
+            PatientModel(
+                id="pat-900000108",
+                facility_id="FAC-API-VAL",
+                display_name="900000108",
+                patient_code="900000108",
+            )
+        )
+        db.commit()
     with TestClient(app) as strict_client:
         phan_hoi = strict_client.post(
             "/api/cases",
             headers={**bac_si, "Idempotency-Key": str(uuid4())},
             json={
-                "patient_id": "900000108",
+                "patient_directory_id": "pat-900000108",
                 "study_date": "2026-10-27",
                 "active_ovary_side": "LEFT",
                 "contralateral_status": "SURGICALLY_ABSENT",
@@ -259,7 +225,7 @@ def test_admin_cannot_assign_roles_without_an_active_api_boundary(authenticated_
             "/api/admin/users",
             headers=quan_tri_vien,
             json={
-                "username": f"unsupported-{unsupported_role.lower()}",
+                "email": f"unsupported-{unsupported_role.lower()}@test.local",
                 "full_name": "Unavailable Role",
                 "role": unsupported_role,
             },
@@ -309,7 +275,9 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
             db.add(
                 PatientModel(
                     id=f"patient-{ma_benh_nhan}",
-                    anonymized_pid=f"PID-{ma_benh_nhan}",
+                    facility_id="FAC-API-VAL",
+                    display_name=f"PID-{ma_benh_nhan}",
+                    patient_code=f"PID-{ma_benh_nhan}",
                 )
             )
             db.add(
@@ -317,6 +285,7 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
                     id=ma_benh_nhan,
                     patient_id=f"patient-{ma_benh_nhan}",
                     status=status,
+                    exam_status=ExamStatus.COMPLETED if status == "REVIEWED" else ExamStatus.WAITING,
                     study_date=study_date,
                     facility_id="FAC-API-VAL",
                     assignee_id="api-validation-doctor",
@@ -365,7 +334,6 @@ def test_workspace_search_returns_total_and_applies_stable_server_sort(authentic
     assert {item["study_id"] for item in summary["items"]} == {
         "worklist-a",
         "worklist-b",
-        "worklist-c",
         "worklist-d",
     }
 
@@ -374,7 +342,13 @@ def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_
     client, engine, _, bac_si = authenticated_api
     with Session(engine) as db:
         danh_sach_benh_nhan = [
-            PatientModel(id=f"page-patient-{index}", anonymized_pid=f"PAGE-PID-{index}") for index in range(101)
+            PatientModel(
+                id=f"page-patient-{index}",
+                facility_id="FAC-API-VAL",
+                display_name=f"PAGE-PID-{index}",
+                patient_code=f"PAGE-PID-{index}",
+            )
+            for index in range(101)
         ]
         studies = [
             StudyModel(
@@ -402,27 +376,6 @@ def test_case_list_defaults_to_bounded_pages_and_supports_offsets(authenticated_
     )
 
 
-def test_candidate_registration_rolls_back_when_metadata_cannot_be_saved(authenticated_api, monkeypatch):
-    client, engine, quan_tri_vien, _ = authenticated_api
-    from backend.app.routers import admin as admin_router
-    from backend.db.database import AuditLogModel
-
-    def fail_save():
-        raise OSError("simulated candidate metadata storage failure")
-
-    monkeypatch.setattr(admin_router.model_registry, "luu_danh_sach_ung_vien_da_luu_ben_vung", fail_save)
-    phan_hoi = client.post(
-        "/api/admin/models/register",
-        headers=quan_tri_vien,
-        json={"model_id": "candidate-unsaved", "name": "Candidate", "artifact_id": "artifact-002"},
-    )
-
-    assert phan_hoi.status_code == 500
-    assert "candidate-unsaved" not in admin_router.model_registry.adapters
-    with Session(engine) as db:
-        assert db.query(AuditLogModel).filter_by(entity_id="candidate-unsaved").count() == 0
-
-
 def test_admin_configuration_is_not_updated_when_atomic_save_fails(authenticated_api, monkeypatch):
     client, engine, quan_tri_vien, _ = authenticated_api
     from sqlalchemy.orm import Session as OrmSession
@@ -430,50 +383,17 @@ def test_admin_configuration_is_not_updated_when_atomic_save_fails(authenticated
     monkeypatch.setattr(
         OrmSession, "commit", lambda _self: (_ for _ in ()).throw(OSError("simulated database failure"))
     )
-    settings = client.put(
-        "/api/admin/settings",
-        headers=quan_tri_vien,
-        json={"facility_id": "FAC-API-VAL", "report_header": "Must not be saved"},
-    )
     department = client.post(
         "/api/admin/departments?facility_id=FAC-API-VAL",
         headers=quan_tri_vien,
         json={"id": "dep-unsaved", "name": "Unsaved department", "code": "UNSAVED"},
     )
 
-    assert settings.status_code == department.status_code == 500
+    assert department.status_code == 500
     with Session(engine) as db:
         co_so = db.get(FacilityModel, "FAC-API-VAL")
         assert not (co_so.config or {}).get("admin_settings")
         assert [item["id"] for item in co_so.config["departments"]] == ["dep-test"]
-
-
-def test_admin_facility_defaults_use_facility_data_until_explicitly_configured(
-    authenticated_api,
-    monkeypatch,
-    tmp_path,
-):
-    client, _engine, quan_tri_vien, _doctor = authenticated_api
-
-    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
-
-    defaults = client.get("/api/admin/settings?facility_id=FAC-API-VAL", headers=quan_tri_vien)
-    assert defaults.status_code == 200
-    assert defaults.json()["facility_name"] == "API Val Facility"
-    assert defaults.json()["report_header"] == "API Val Facility"
-
-    configured = client.put(
-        "/api/admin/settings",
-        headers=quan_tri_vien,
-        json={
-            "facility_id": "FAC-API-VAL",
-            "hospital_name": "Approved Demo Site",
-            "report_header": "APPROVED DEMO SITE",
-        },
-    )
-    assert configured.status_code == 200, configured.text
-    assert configured.json()["settings"]["hospital_name"] == "Approved Demo Site"
-    assert configured.json()["settings"]["report_header"] == "APPROVED DEMO SITE"
 
 
 def test_department_codes_are_unique_within_facility(authenticated_api):
@@ -540,10 +460,10 @@ def test_admin_model_overview_includes_stable_model_ids_and_candidate_status(mon
         "candidate-research": BoChuyenDoiMoHinhUngVien(name="Research candidate", checkpoint="artifact-003"),
     }
     registry.khoa_mo_hinh_chinh = "attention_unet"
-    registry.ensemble_enabled = False
     monkeypatch.setattr(registry, "tai_danh_sach_ung_vien_da_luu_ben_vung", lambda: None)
 
     overview = registry.get_admin_overview()
+    assert overview["ensemble_enabled"] is False
     by_id = {model["model_id"]: model for model in overview["registered_models"]}
 
     assert by_id["attention_unet"]["is_candidate"] is False
@@ -553,7 +473,7 @@ def test_admin_model_overview_includes_stable_model_ids_and_candidate_status(mon
 def test_workspace_dashboard_counts_timed_studies_by_calendar_date(authenticated_api):
     client, engine, _, bac_si = authenticated_api
     with Session(engine) as db:
-        db.add(PatientModel(id="patient-dashboard-timed", anonymized_pid="PID-DASHBOARD-TIMED"))
+        db.add(PatientModel(id="patient-dashboard-timed", facility_id="FAC-API-VAL", display_name="PID-DASHBOARD-TIMED", patient_code="PID-DASHBOARD-TIMED"))
         db.add(
             StudyModel(
                 id="study-dashboard-timed",
@@ -573,3 +493,32 @@ def test_workspace_dashboard_counts_timed_studies_by_calendar_date(authenticated
 
     assert phan_hoi.status_code == 200, phan_hoi.text
     assert phan_hoi.json()["counts"]["today"] == 1
+
+@pytest.mark.parametrize(("method", "path", "expected"), [
+    ("GET", "/api/admin/models", 404),
+    ("POST", "/api/admin/models/register", 404),
+    ("DELETE", "/api/admin/models/test-candidate", 404),
+    ("GET", "/api/admin/reports/cases", 404),
+    ("GET", "/api/admin/reports/cases/export-csv", 404),
+    ("GET", "/api/admin/settings", 404),
+    ("PUT", "/api/admin/settings", 404),
+    ("GET", "/api/admin/metadata", 404),
+    ("POST", "/api/admin/backups/create", 404),
+    ("GET", "/api/admin/backups/list", 404),
+    ("GET", "/api/cases/test-study/images/test-image/manual-mask-drafts", 404),
+    ("POST", "/api/cases/test-study/images/test-image/manual-mask-drafts", 404),
+    ("GET", "/api/cases/test-study/report-pdf", 404),
+    ("GET", "/api/images/test-image/mask.png", 404),
+    ("POST", "/api/cases/test-study/research-export", 404),
+    ("GET", "/api/admin/export-ground-truth", 404),
+    ("GET", "/api/evaluation/samples", 404),
+    ("GET", "/api/evaluation/samples/test-case/workstation-bundle", 404),
+    ("GET", "/api/evaluation/samples/test-case/download/image", 404),
+    ("DELETE", "/api/cases/test-study", 405),
+    ("DELETE", "/api/patient-directory/test-patient", 405),
+])
+def test_retired_workstation_routes_are_unavailable(authenticated_api, method, path, expected):
+    client, _engine, admin, doctor = authenticated_api
+    headers = admin if path.startswith("/api/admin/") else doctor
+    response = client.request(method, path, headers=headers)
+    assert response.status_code == expected, response.text

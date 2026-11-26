@@ -31,7 +31,7 @@ test('missing or invalid physical scale cannot label pixels as millimeters', () 
 test('calibration uses the committed server scale for both image and existing measurement', () => {
   const anh = { image_id: 'img-a', pixel_spacing_mm: 0.3,
     measurements: { calibrated: true, pixel_spacing_mm: 0.3 } };
-  applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.1235 });
+  applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.1235, calibration_source: 'MANUAL' });
   assert.equal(anh.pixel_spacing_mm, 0.1235);
   assert.equal(anh.measurements.pixel_spacing_mm, 0.1235);
   assert.equal(manualCaliperLength({ points: [[0, 0], [100, 0]] }, true, anh.measurements.pixel_spacing_mm), 12.35);
@@ -39,8 +39,11 @@ test('calibration uses the committed server scale for both image and existing me
 
 test('invalid or wrong-image calibration acknowledgement cannot change state', () => {
   const anh = { image_id: 'img-a', pixel_spacing_mm: 0.3, measurements: {} };
-  assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-b', pixel_spacing_mm: 0.2 }));
+  assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-b', pixel_spacing_mm: 0.2, calibration_source: 'MANUAL' }));
   assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0 }));
+  for (const source of [undefined, 'auto_scalebar', 'RULER_DETECTION']) {
+    assert.throws(() => applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.2, calibration_source: source }));
+  }
   assert.equal(anh.pixel_spacing_mm, 0.3);
 });
 
@@ -58,7 +61,7 @@ test('calibration acknowledgement keeps the chosen source and any remaining DICO
   const anh = { image_id: 'img-a', pixel_spacing_mm: 0.1, measurements: { calibrated: true } };
   const conflict = { dicom_pixel_spacing_mm: 0.1, manual_pixel_spacing_mm: 0.15, relative_difference_pct: 50, threshold_pct: 5 };
   applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.15, calibration_source: 'manual_caliper', calibration_conflict: conflict });
-  assert.equal(anh.measurements.calibration_source, 'MANUAL');
+  assert.equal(anh.measurements.calibration_source, 'manual_caliper');
   assert.equal(anh.calibration_conflict, conflict);
   assert.equal(anh.dicom_pixel_spacing_mm, 0.1);
   applyCalibrationAck(anh, { image_id: 'img-a', pixel_spacing_mm: 0.1, calibration_source: 'DICOM', calibration_conflict: conflict });

@@ -1,0 +1,39 @@
+# codebase-memory-mcp: chỉ lập chỉ mục mã nguồn.
+# Không lập chỉ mục dataset, trọng số model, cache, kết quả và dữ liệu bệnh nhân.
+data/
+dataset/
+checkpoints/
+artifacts/
+evaluation/
+reports/
+backups/
+ai_training/datasets/
+ai_training/splits/
+ai_training/outputs/
+ai_training/runs/
+logs/
+uploads/
+
+# Binary, ảnh y khoa, cơ sở dữ liệu và trọng số
+*.db
+*.db-*
+*.sqlite
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.h5
+*.npy
+*.npz
+*.nii
+*.nii.gz
+*.dcm
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+*.zip
+*.7z
+*.tar
+*.gz

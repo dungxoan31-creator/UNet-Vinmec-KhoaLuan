@@ -23,6 +23,7 @@ from torchvision.models import resnet34  # noqa: E402
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Path | None = None
+EXPECTED_PCOS_CHECKSUM = "0e823078d7f77e712f79c175b330e68e49477414c4ac1d110b0fd3420abc1f1f"
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -77,6 +78,8 @@ class PCOSPatternClassifier:
                     return {"status": "UNAVAILABLE", "reason": "CHECKPOINT_NOT_FOUND", "research_use_only": True}
                 snapshot = self.checkpoint_path.read_bytes()
                 self.checksum = hashlib.sha256(snapshot).hexdigest()
+                if EXPECTED_PCOS_CHECKSUM and self.checksum != EXPECTED_PCOS_CHECKSUM:
+                    raise ValueError(f"PCOS checkpoint checksum mismatch: {self.checksum}")
                 mo_hinh = resnet34(weights=None)
                 mo_hinh.fc = torch.nn.Linear(mo_hinh.fc.in_features, 2)
                 mo_hinh.load_state_dict(
@@ -118,6 +121,22 @@ class PCOSPatternClassifier:
             return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_INFERENCE_FAILED", "research_use_only": True}
         finally:
             self.lock.release()
+
+
+def withhold_pcos_suggestion(result: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Apply clinical scope withholding to PCOS / PCOM candidate classifier output.
+
+    PCOM evaluation has not been validated on an independent patient cohort with
+    physician-confirmed reference standard. Diagnostic suggestions are withheld.
+    """
+    if not isinstance(result, dict) or result.get("status") not in ("PREDICTED", "ABSTAIN"):
+        return result
+    return {
+        **result,
+        "status": "ABSTAIN",
+        "suggested_label": None,
+        "reason": "PCOM_OUTSIDE_CLINICAL_SCOPE",
+    }
 
 
 pcos_classifier = PCOSPatternClassifier()

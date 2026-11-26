@@ -60,7 +60,6 @@ def test_env(tmp_path, monkeypatch):
 
         admin_user = UserModel(
             id=admin_id,
-            username="admin_test",
             email="admin@example.test",
             email_verified=True,
             full_name="Quản trị viên Hệ thống",
@@ -71,7 +70,6 @@ def test_env(tmp_path, monkeypatch):
         )
         doc_user = UserModel(
             id=doctor_id,
-            username="doctor_test",
             email="doctor@example.test",
             email_verified=True,
             full_name="BS. Nguyễn Văn Thực",
@@ -230,13 +228,13 @@ class TestSeederDatabaseLifecycle:
         grants = (
             test_db.query(UserRoleGrantModel.user_id)
             .join(UserModel, UserModel.id == UserRoleGrantModel.user_id)
-            .filter(UserModel.username.like(f"{SYNTHETIC_USERNAME_PREFIX}%"))
+            .filter(UserModel.email.endswith(f"@{RESERVED_SYNTHETIC_DOMAIN}"))
             .all()
         )
         assert len(grants) == 100
 
         # Verify facilities exist
-        users = test_db.query(UserModel).filter(UserModel.username.like(f"{SYNTHETIC_USERNAME_PREFIX}%")).all()
+        users = test_db.query(UserModel).filter(UserModel.email.endswith(f"@{RESERVED_SYNTHETIC_DOMAIN}")).all()
         facility_ids = {f.id for f in test_db.query(FacilityModel).all()}
         for u in users:
             assert u.facility_id in facility_ids
@@ -308,7 +306,6 @@ class TestAuthUsersApiPaginationAndFiltering:
             match = (
                 search_query.lower() in item["full_name"].lower()
                 or search_query.lower() in (item["email"] or "").lower()
-                or search_query.lower() in item["username"].lower()
             )
             assert match
 

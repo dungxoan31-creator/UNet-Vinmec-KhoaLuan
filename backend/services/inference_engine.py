@@ -11,7 +11,6 @@ RUO inference and measurement service for research review:
 import base64
 import hashlib
 import logging
-import math
 import os
 import tempfile
 import threading
@@ -23,7 +22,11 @@ import segmentation_models_pytorch as smp
 import torch
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
-from backend.core.image_utils import MAX_DECODED_IMAGE_PIXELS
+from backend.core.image_utils import (
+    MAX_DECODED_IMAGE_PIXELS,
+    feret_calipers,
+    principal_axis_calipers,
+)
 from backend.models.attention_unet import AttentionUNet
 from backend.models.unet import StandardUNet
 
@@ -87,27 +90,7 @@ class InferenceEngine:
     TEN_MO_HINH = "Unspecified segmentation model"
     PHIEN_BAN_MO_HINH = "unspecified"
     PHIEN_BAN_BO_TIEN_XU_LY = "UltrasoundPreprocessor-v1.2"
-
-    @staticmethod
-    def encode_uncertainty_heatmap_png(probabilities: np.ndarray) -> bytes | None:
-        """Encode uncalibrated binary entropy as an orange, alpha-blended RUO layer."""
-        probability_map = np.asarray(probabilities)
-        if probability_map.shape != (512, 512) or not np.isfinite(probability_map).all():
-            return None
-
-        p = np.clip(probability_map.astype(np.float32, copy=False), 1e-7, 1.0 - 1e-7)
-        entropy = -(p * np.log2(p) + (1.0 - p) * np.log2(1.0 - p))
-        alpha = np.rint(entropy * 255.0).astype(np.uint8)
-
-        bgra = np.zeros((512, 512, 4), dtype=np.uint8)
-        bgra[:, :, 1] = 128
-        bgra[:, :, 2] = 255
-        bgra[:, :, 3] = alpha
-        try:
-            success, buffer = cv2.imencode(".png", bgra)
-        except cv2.error:
-            return None
-        return buffer.tobytes() if success and buffer is not None else None
+    NGUONG_TIN_CAY_CALIPER_TU_DONG = 0.94
 
     def __init__(
         self,
@@ -678,43 +661,21 @@ class InferenceEngine:
 
         outer_candidates.sort(key=lambda x: x[1], reverse=True)
         danh_sach_ton_thuong = []
-        filtered_components = []
         total_area_px = 0.0
 
         for idx, (cnt, area_px) in enumerate(outer_candidates):
             perimeter_px = float(cv2.arcLength(cnt, True))
 
-            # Minimum Area Bounding Box for true oriented diameters
-            rect = cv2.minAreaRect(cnt)
-            (cx, cy), (dim1_px, dim2_px), _angle = rect
-
-            # Identify max diameter and orthogonal diameter
-            d_max_px = float(max(dim1_px, dim2_px))
-            d_orth_px = float(min(dim1_px, dim2_px))
+            # Max Feret diameter (D1) and longest perpendicular chord (D2); endpoints lie on the contour.
+            (cx, cy), _dims, _angle = cv2.minAreaRect(cnt)
+            d_max_px, d_orth_px, caliper_dmax, caliper_dorth = feret_calipers(cnt)
+            axis_d1_px, axis_d2_px, _, _ = principal_axis_calipers(cnt)
 
             d_max_mm = float(d_max_px * pixel_spacing_mm) if calibrated else None
             d_orth_mm = float(d_orth_px * pixel_spacing_mm) if calibrated else None
+            axis_d1_mm = float(axis_d1_px * pixel_spacing_mm) if calibrated else None
+            axis_d2_mm = float(axis_d2_px * pixel_spacing_mm) if calibrated else None
             area_cm2 = float((area_px * (pixel_spacing_mm**2)) / 100.0) if calibrated else None
-
-            # Compute oriented caliper endpoints for drawing crosshairs
-            box_points = cv2.boxPoints(rect)  # 4 vertices
-            p0, p1, p2, p3 = box_points
-
-            # Center-points of opposite edges with pure python floats
-            mid_01 = [float((p0[0] + p1[0]) / 2), float((p0[1] + p1[1]) / 2)]
-            mid_23 = [float((p2[0] + p3[0]) / 2), float((p2[1] + p3[1]) / 2)]
-            mid_12 = [float((p1[0] + p2[0]) / 2), float((p1[1] + p2[1]) / 2)]
-            mid_30 = [float((p3[0] + p0[0]) / 2), float((p3[1] + p0[1]) / 2)]
-
-            # Ensure caliper_dmax is strictly the longer axis and caliper_dorth is the orthogonal shorter axis
-            d_01_23 = math.dist(mid_01, mid_23)
-            d_12_30 = math.dist(mid_12, mid_30)
-            if d_12_30 >= d_01_23:
-                caliper_dmax = [mid_12, mid_30]
-                caliper_dorth = [mid_01, mid_23]
-            else:
-                caliper_dmax = [mid_01, mid_23]
-                caliper_dorth = [mid_12, mid_30]
 
             # Convert contour points to simple polygon list of ints
             polygon = [[int(pt[0]), int(pt[1])] for pt in cnt.reshape(-1, 2)]
@@ -733,8 +694,12 @@ class InferenceEngine:
                 "center": [round(float(cx), 1), round(float(cy), 1)],
                 "max_diameter_mm": round(d_max_mm, 2) if d_max_mm is not None else None,
                 "ortho_diameter_mm": round(d_orth_mm, 2) if d_orth_mm is not None else None,
+                "principal_axis_d1_mm": round(axis_d1_mm, 2) if axis_d1_mm is not None else None,
+                "principal_axis_d2_mm": round(axis_d2_mm, 2) if axis_d2_mm is not None else None,
                 "max_diameter_px": round(d_max_px, 2),
                 "ortho_diameter_px": round(d_orth_px, 2),
+                "principal_axis_d1_px": round(axis_d1_px, 2),
+                "principal_axis_d2_px": round(axis_d2_px, 2),
                 "area_px": round(area_px, 2),
                 "perimeter_px": round(perimeter_px, 2),
                 "d3_mm": None,
@@ -744,21 +709,17 @@ class InferenceEngine:
                 "caliper_dmax_points": caliper_dmax,
                 "caliper_dorth_points": caliper_dorth,
                 "polygon": polygon,
-                "measurement_method": "external_contour_min_area_rectangle",
-                "proxy_type": "oriented_bounding_box",
+                "measurement_method": "max_feret_with_perpendicular_chord",
+                "proxy_type": "feret_diameter",
                 "endpoints_outside_mask": endpoints_outside,
             }
 
-            if area_px < 50:
-                lesion_entry["exclusion_reason"] = f"Diện tích ({round(area_px, 1)} px²) dưới ngưỡng lọc (50 px²)"
-                filtered_components.append(lesion_entry)
+            if area_px <= 0:
                 continue
 
             total_area_px += area_px
             danh_sach_ton_thuong.append(lesion_entry)
 
-        warning = None
-        exclusion_reason = None
         if danh_sach_ton_thuong:
             dominant = danh_sach_ton_thuong[0]
             max_d_overall = dominant["max_diameter_mm"]
@@ -767,25 +728,6 @@ class InferenceEngine:
             max_d_overall_px = dominant["max_diameter_px"]
             ortho_d_overall_px = dominant["ortho_diameter_px"]
             has_lesion = True
-            if filtered_components:
-                warning = (
-                    f"Mask có {len(filtered_components)} vùng dưới ngưỡng lọc diện tích (50 px²); "
-                    "tổng diện tích không bao gồm các vùng này. Cần bác sĩ rà soát từng vùng."
-                )
-                exclusion_reason = "some_components_below_min_area"
-        elif filtered_components:
-            dominant = filtered_components[0]
-            max_d_overall = dominant["max_diameter_mm"]
-            ortho_d_overall = dominant["ortho_diameter_mm"]
-            total_area_cm2 = float(sum(comp["area_cm2"] for comp in filtered_components)) if calibrated else None
-            max_d_overall_px = dominant["max_diameter_px"]
-            ortho_d_overall_px = dominant["ortho_diameter_px"]
-            has_lesion = True
-            warning = (
-                f"Mặt nạ có {len(filtered_components)} vùng tổn thương dưới ngưỡng lọc diện tích (50 px²). "
-                "Số đo được giữ lại kèm cảnh báo để bác sĩ rà soát lâm sàng."
-            )
-            exclusion_reason = "all_components_below_min_area"
         else:
             max_d_overall = None
             ortho_d_overall = None
@@ -839,12 +781,12 @@ class InferenceEngine:
 
         return {
             "has_lesion": has_lesion,
-            "total_lesions": len(danh_sach_ton_thuong) if danh_sach_ton_thuong else len(filtered_components),
+            "total_lesions": len(danh_sach_ton_thuong),
             "lesions": danh_sach_ton_thuong,
-            "filtered_components": filtered_components,
+            "filtered_components": [],
             "follicles": follicles_data,
-            "exclusion_reason": exclusion_reason,
-            "warning": warning,
+            "exclusion_reason": None,
+            "warning": None,
             "max_diameter_mm": round(max_d_overall, 2) if max_d_overall is not None else None,
             "ortho_diameter_mm": round(ortho_d_overall, 2) if ortho_d_overall is not None else None,
             "max_diameter_px": round(max_d_overall_px, 2),
@@ -854,11 +796,11 @@ class InferenceEngine:
             "total_volume_cm3": None,
             "total_area_cm2": round(total_area_cm2, 3) if total_area_cm2 is not None else None,
             "calibrated": calibrated,
-            "measurement_method": "external_contour_min_area_rectangle",
-            "proxy_type": "oriented_bounding_box",
+            "measurement_method": "max_feret_with_perpendicular_chord",
+            "proxy_type": "feret_diameter",
             "clinical_disclaimer": (
-                "Automated 2D bounding proxy. Measurement represents in-plane oriented bounding box axes (minAreaRect), "
-                "not full 3D clinical diameter. Caliper endpoints may extend outside concave lesion contours."
+                "Automated 2D proxy. D1 is the in-plane maximum Feret diameter and D2 the longest chord perpendicular to it, "
+                "not a full 3D clinical diameter."
             ),
         }
 
@@ -978,6 +920,16 @@ class InferenceEngine:
         )
         if not is_quality_valid:
             danh_sach_phep_do["quality_alert"] = quality_gate["alert"]
+        # Rule chosen on lesion val (541) to keep unflagged D1 errors >20% at <=10%; for the served scSE
+        # checkpoint the held-out test (402) rate is 18.4% -> 8.8% at 68% coverage (lesion_scse_promotion_20261124.json).
+        auto_caliper_ok = bool(
+            uncertainty.get("uncertainty_level") == "LOW" and do_tin_cay >= self.NGUONG_TIN_CAY_CALIPER_TU_DONG
+        )
+        danh_sach_phep_do["lesion_caliper_reliability"] = {
+            "status": "AUTO_CALIPER_ACCEPTABLE" if auto_caliper_ok else "MANUAL_CALIPER_RECOMMENDED",
+            "rule": f"uncertainty_level == LOW and mean_mask_probability >= {self.NGUONG_TIN_CAY_CALIPER_TU_DONG}",
+            "validated_for": "served lesion U-Net++ checkpoint; D1 relative error vs ground-truth-mask calipers",
+        }
         calibrated = calibrated_spacing is not None
         danh_sach_phep_do["calibrated"] = calibrated
         if not calibrated:
@@ -1038,7 +990,6 @@ class InferenceEngine:
             "cdss_classification": cdss,
             "ai_diagnosis": ai_diagnosis,
             "overlay_base64": overlay_base64,
-            "uncertainty_map_png": self.encode_uncertainty_heatmap_png(probs),
             "binary_mask_np": mat_na_sach,
             "provenance": provenance,
             "timings": {
@@ -1053,87 +1004,7 @@ class InferenceEngine:
     hau_xu_ly_mat_na = post_process_mask
     xac_suat_truyen_thang = forward_probabilities
     du_doan_nhi_phan = predict_binary
-    ma_hoa_ban_do_nhiet_do_bat_dinh_png = encode_uncertainty_heatmap_png
 
 
 # Backward compatibility alias
 DongCoSuyLuan = InferenceEngine
-
-
-def synthesize_multibranch_findings(
-    ma_ca_chup: str,
-    side: str,
-    khoang_cach_diem_anh_mm: float | None = None,
-    danh_sach_phep_do_ton_thuong: dict | None = None,
-    danh_sach_phep_do_buong_trung: dict | None = None,
-    danh_sach_phep_do_nang_noan: dict | None = None,
-    lesion_probs: dict | None = None,
-    anh_xam=None,
-    mat_na_nhi_phan=None,
-    ood_score: float | None = None,
-    ngu_canh_benh_nhan: dict | None = None,
-    ket_qua_ghi_nhan_bac_si_lam_sang: dict | None = None,
-) -> dict:
-    from backend.services.cdss_engine import CDSSReasoningEngine
-    from backend.services.diagnostic_engine import DiagnosticReasoningEngine
-
-    diag_engine = DiagnosticReasoningEngine()
-    cdss_engine = CDSSReasoningEngine()
-
-    lm = danh_sach_phep_do_ton_thuong or {}
-    om = danh_sach_phep_do_buong_trung
-    fm = danh_sach_phep_do_nang_noan
-
-    # 1. Estimate features if image and mask are available
-    if anh_xam is not None and mat_na_nhi_phan is not None:
-        estimated_features = diag_engine.uoc_tinh_danh_sach_dac_trung_orads(
-            anh_xam=anh_xam,
-            mat_na_nhi_phan=mat_na_nhi_phan,
-            khoang_cach_diem_anh_mm=khoang_cach_diem_anh_mm,
-        )
-    else:
-        estimated_features = {}
-
-    # A mask-derived count for one image is not a validated whole-ovary FNPO.
-    # Keep PCOM assessment unavailable until a clinician confirms the complete
-    # acquisition and the measured follicle set.
-    pcos_res = None
-
-    # 3. Fuse 8-class probabilities + features + abstain logic
-    ai_diag = diag_engine.fuse_and_evaluate(
-        lesion_probs=lesion_probs,
-        estimated_features=estimated_features,
-        ood_score=ood_score,
-        pcos_suggestion=pcos_res,
-    )
-
-    # 4. Integrate into CDSS Reasoning Engine
-    cdss_result = None
-    if ket_qua_ghi_nhan_bac_si_lam_sang is not None:
-        try:
-            cdss_result = cdss_engine.danh_gia_ca_benh(
-                vision_findings=ket_qua_ghi_nhan_bac_si_lam_sang,
-                ngu_canh_benh_nhan=ngu_canh_benh_nhan,
-            )
-            ai_diag["cdss_raw"] = cdss_result
-            category = (cdss_result.get("orads_stratification") or {}).get("category")
-            if cdss_result.get("status") == "RULE_MATCHED" and category is not None:
-                ai_diag["orads_suggested"]["category"] = category
-        except Exception:
-            cdss_result = None
-
-    return {
-        "study_id": ma_ca_chup,
-        "side": side,
-        "pixel_spacing_mm": khoang_cach_diem_anh_mm,
-        "ovary": om,
-        "follicles": fm,
-        "lesion": lm,
-        "ai_diagnosis": ai_diag,
-        "review_status": "PENDING",
-        "clinician_overrides": {},
-    }
-
-
-# Backward compatibility alias
-tong_hop_phat_hien_da_nhanh = synthesize_multibranch_findings

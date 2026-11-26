@@ -32,7 +32,7 @@ def candidate_case():
     prediction_right_id = str(uuid.uuid4())
     mat_na = {"shape": [512, 512], "first_val": 0, "counts": [1000, 200, 260944]}
     try:
-        db.add(PatientModel(id=ma_benh_nhan, anonymized_pid=f"CANDIDATE_{uuid.uuid4().hex[:12]}"))
+        db.add(PatientModel(id=ma_benh_nhan, display_name=f"CANDIDATE_{uuid.uuid4().hex[:12]}", patient_code=f"CANDIDATE_{uuid.uuid4().hex[:12]}"))
         study = StudyModel(
             id=study_id,
             patient_id=ma_benh_nhan,
@@ -95,6 +95,8 @@ def candidate_case():
     finally:
         db = next(database.lay_db())
         try:
+            db.query(PredictionModel).filter(PredictionModel.image_id.in_([image_left_id, image_right_id])).delete()
+            db.query(ImageModel).filter_by(study_id=study_id).delete()
             study = db.query(StudyModel).filter_by(id=study_id).first()
             if study is not None:
                 db.delete(study)
@@ -151,7 +153,7 @@ def test_candidate_requires_clinical_access(candidate_case):
         assert client.post("/api/v1/segment/candidate", json=body).status_code == 401
 
         app.dependency_overrides[get_current_user] = lambda: UserModel(
-            id="candidate-admin", username="admin", full_name="Admin", role="ADMIN"
+            id="candidate-admin", full_name="Admin", role="ADMIN"
         )
         try:
             denied = client.post("/api/v1/segment/candidate", json=body)

@@ -137,7 +137,9 @@ def xac_nhan_danh_sach_vung(db, ma_ca_chup, ma_anh, ma_ban_xem_xet, request, use
         raise HTTPException(422, "Phải xác nhận mỗi vùng đúng một lần.")
     previous = (
         db.query(RegionAssignmentBatchModel)
-        .filter_by(image_id=ma_anh, study_id=ma_ca_chup)
+        .join(ReviewModel, ReviewModel.id == RegionAssignmentBatchModel.review_id)
+        .join(ImageModel, ImageModel.id == ReviewModel.image_id)
+        .filter(ReviewModel.image_id == ma_anh, ImageModel.study_id == ma_ca_chup)
         .order_by(RegionAssignmentBatchModel.review_revision.desc())
         .first()
     )
@@ -174,8 +176,6 @@ def xac_nhan_danh_sach_vung(db, ma_ca_chup, ma_anh, ma_ban_xem_xet, request, use
     db.add(
         RegionAssignmentBatchModel(
             request_id=str(request.request_id),
-            study_id=ma_ca_chup,
-            image_id=ma_anh,
             review_id=ma_ban_xem_xet,
             actor_id=user.id,
             request_hash=digest,
@@ -224,7 +224,9 @@ def region_proposals(db, ma_ca_chup, ma_anh, ma_ban_xem_xet):
         raise HTTPException(422, "Không thể phân tích mask của bản rà soát.") from exc
     batch = (
         db.query(RegionAssignmentBatchModel)
-        .filter_by(study_id=ma_ca_chup, image_id=ma_anh)
+        .join(ReviewModel, ReviewModel.id == RegionAssignmentBatchModel.review_id)
+        .join(ImageModel, ImageModel.id == ReviewModel.image_id)
+        .filter(ReviewModel.image_id == ma_anh, ImageModel.study_id == ma_ca_chup)
         .order_by(RegionAssignmentBatchModel.review_revision.desc())
         .first()
     )

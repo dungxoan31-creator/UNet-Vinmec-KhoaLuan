@@ -32,7 +32,7 @@ beforeEach(() => {
     case: { study_id: 'study', status: 'ANALYZED', review_revision: 0,
       images: ['L', 'R'].map(side => ({ image_id: side, laterality: side, seen: true,
         prediction: { prediction_id: 'p-' + side }, mask: new Uint8Array(512 * 512),
-        aiMask: new Uint8Array(512 * 512), notes: '', morphology: '', morphologyDesc: '', orads: '' })) },
+        aiMask: new Uint8Array(512 * 512), notes: 'Synthetic clinical observation.', morphology: '', morphologyDesc: '', orads: '' })) },
     pendingReviewTelemetryAck: null, pendingReview: null, currentReviewRequestId: null,
     lastClinicalSnapshot: null, lastReviewTimeSpent: null, routeController: null,
   });
@@ -94,7 +94,18 @@ test('review save localizes browser transport failures and gives retry guidance'
   assert.match(result.message, /Không thể kết nối máy chủ.*thử lại/i);
   assert.equal(toasts.at(-1), result.message);
 });
-const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+test('unconfirmed AI O-RADS blocks without POST and names the image that needs confirmation', async () => {
+  const payloads = [];
+  globalThis.fetch = async (_url, options) => { payloads.push(JSON.parse(options.body)); return response(ack(JSON.parse(options.body))); };
+  Object.assign(state.case.images[1], { orads: 'O-RADS 2', _autoFilledOrads: true });
+
+  const result = await saveResearchReview();
+
+  assert.deepEqual(result, { status: 'blocked', reason: 'content-warning', imageId: 'R', laterality: 'R' });
+  assert.equal(payloads.length, 0);
+  assert.match(toasts.at(-1), /buồng trứng phải/);
+});
+const response = (data, status = 200) =>({ ok: status >= 200 && status < 300, status, json: async () => data });
 const ack = body => ({ status: 'SUCCESS', study_id: body.study_id, review_revision: body.expected_revision + 1,
   reviews: body.reviews.map(row => ({ image_id: row.image_id, prediction_id: row.prediction_id,
     doctor_action: row.doctor_action, review_id: 'review-' + row.image_id })) });
@@ -165,7 +176,7 @@ test('new mask/text edits during an acknowledged save remain dirty', async () =>
   const result = await saving;
   assert.equal(result.status, 'saved'); assert.equal(result.clean, false);
   assert.equal(state.dirty, true); assert.equal(removals, 0);
-  assert.equal(state.case.images[0].review.clinical_notes, '');
+  assert.equal(state.case.images[0].review.clinical_notes, 'Synthetic clinical observation.');
   assert.equal(state.case.images[0].notes, 'new after snapshot');
 });
 

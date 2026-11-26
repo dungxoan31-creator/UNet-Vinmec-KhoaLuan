@@ -31,7 +31,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
     assert.equal(datNguCanhDangHoatDong('admin'), true);
     assert.equal(activeContext(), 'admin');
     assert.equal(can('dashboard'), false);
-    assert.equal(can('evaluation'), true);
+    assert.equal(can('evaluation'), false);
     assert.equal(can('admin'), true);
     assert.equal(can('cases'), false);
     assert.equal(can('intake'), false);
@@ -52,7 +52,7 @@ test('combined accounts use one validated, per-user UI context at a time', () =>
     state.user = { id: 'admin-only', role: 'ADMIN', roles: ['ADMIN'] };
     assert.deepEqual(availableContexts(), ['admin']);
     assert.equal(activeContext(), 'admin');
-    assert.equal(can('evaluation'), true);
+    assert.equal(can('evaluation'), false);
     assert.equal(can('cases'), false);
   } finally {
     state.user = null;

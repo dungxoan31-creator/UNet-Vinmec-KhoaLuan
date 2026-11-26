@@ -1,1 +1,0 @@
-Follow .agents/rules/strict_medical_ai.md as the canonical medical AI and 2-actor system rules. Read only task-relevant rules in .agents/rules/; do not duplicate project policies here.

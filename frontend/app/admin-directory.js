@@ -36,7 +36,30 @@ export async function hienThiDanhSachKhoaPhong(target) {
       : `<p class="muted">${esc(ownFacility.name)}</p>`;
     target.innerHTML = location +
       button("Thêm khoa / phòng", "add-dept", "primary") +
-      `<section class="panel" style="margin-top:20px">${rows.map((d) => `<div class="list-row"><div><strong>${esc(d.name)}</strong><p class="muted">Mã ${esc(d.id)} · ${d.members ?? "—"} thành viên</p></div><div class="actions"><button class="btn small" data-edit-dept="${esc(d.id)}">Chỉnh sửa</button><details class="dropdown" style="display:inline-block"><summary class="btn small quiet" title="Thao tác khác">⋯</summary><div class="dropdown-menu"><button class="btn small danger" data-delete-dept="${esc(d.id)}" ${d.members ? "disabled" : ""}>Xóa khoa</button></div></details></div></div>`).join("") || empty()}</section>`;
+      `<section class="panel" style="margin-top:20px;overflow:visible">${rows.map((d) => `<div class="list-row"><div><strong>${esc(d.name)}</strong><p class="muted">Mã ${esc(d.id)} · ${d.members ?? "—"} thành viên</p></div><div class="actions"><button class="btn small" data-edit-dept="${esc(d.id)}">Chỉnh sửa</button><details class="dropdown" name="admin-dept-actions"><summary class="btn small quiet" title="Thao tác khác" aria-haspopup="menu">⋯</summary><div class="dropdown-menu" role="menu"><button class="btn small danger" role="menuitem" data-delete-dept="${esc(d.id)}" ${d.members ? "disabled" : ""}>Xóa khoa</button></div></details></div></div>`).join("") || empty()}</section>`;
+
+    const closeAllDropdowns = (except) => {
+      $$("details.dropdown[open]", target).forEach((details) => {
+        if (details !== except) details.removeAttribute("open");
+      });
+    };
+
+    $$("details.dropdown", target).forEach((details) => {
+      details.addEventListener("toggle", () => {
+        if (details.open) closeAllDropdowns(details);
+      });
+    });
+
+    const onDocumentClick = (event) => {
+      if (!target.isConnected) {
+        document.removeEventListener("click", onDocumentClick);
+        return;
+      }
+      if (!event.target.closest("details.dropdown")) {
+        closeAllDropdowns();
+      }
+    };
+    document.addEventListener("click", onDocumentClick);
 
     const selector = $("[data-department-facility]", target);
     if (selector) selector.onchange = () => {
@@ -72,7 +95,9 @@ export async function hienThiDanhSachKhoaPhong(target) {
     });
     $$("[data-delete-dept]", target).forEach((control) => {
       control.onclick = async () => {
+        control.closest("details")?.removeAttribute("open");
         const d = rows.find((item) => item.id === control.dataset.deleteDept);
+        if (!d) return;
         if (!(await xacNhanHanhDong("Xóa khoa / phòng?", d.name))) return;
         try {
           await request("/api/admin/departments/" + encodeURIComponent(d.id) + scope, { method: "DELETE" });

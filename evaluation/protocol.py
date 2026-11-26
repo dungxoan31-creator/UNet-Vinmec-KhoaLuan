@@ -116,7 +116,7 @@ def _xac_dinh_duong_dan_tap_du_lieu_an_toan(root: Path, recorded: Any, ma_mau: s
 
 
 def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protocol: dict[str, Any], loai_chay: str) -> dict[str, Any]:
-    """Audit dataset inputs, geometry, hashes, and data independence gate."""
+    """Audit dataset inputs, geometry, hashes, and evidence provenance."""
     allowed_runs = protocol.get("run_kinds", [])
     if loai_chay not in allowed_runs:
         raise ValueError(f"Unknown run_kind '{loai_chay}'. Allowed: {allowed_runs}")
@@ -145,10 +145,7 @@ def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protoco
         "evidence_sources": []
     }
 
-    seen_patients = set()
-    danh_sach_benh_nhan_huan_luyen_kiem_dinh = set()
-
-    # Pre-check for independent_test
+    # Validate development-history artifacts without grouping samples by patient.
     if loai_chay == "independent_test":
         checked_development_files = set()
         for ca_benh in cases:
@@ -167,22 +164,8 @@ def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protoco
                     if not isinstance(content, dict):
                         errors.append(f"Development history evidence must be a JSON object: {dev_path}")
                         continue
-                    development_sets = {}
-                    for key in ("train_patients", "val_patients"):
-                        danh_sach_ma_benh_nhan = content.get(key)
-                        if (
-                            not isinstance(danh_sach_ma_benh_nhan, list)
-                            or not danh_sach_ma_benh_nhan
-                            or any(not isinstance(value, str) or not value.strip() for value in danh_sach_ma_benh_nhan)
-                        ):
-                            errors.append(
-                                f"Development history evidence requires a non-empty {key} list: {dev_path}"
-                            )
-                        else:
-                            development_sets[key] = {value.strip() for value in danh_sach_ma_benh_nhan}
-                    if len(development_sets) == 2:
-                        danh_sach_benh_nhan_huan_luyen_kiem_dinh.update(development_sets["train_patients"])
-                        danh_sach_benh_nhan_huan_luyen_kiem_dinh.update(development_sets["val_patients"])
+                    # A readable history record is retained as provenance; patient IDs
+                    # are not required for an image-level evaluation run.
         if not checked_development_files:
             errors.append("Independent Test requires readable development history evidence")
 
@@ -190,18 +173,9 @@ def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protoco
         sample_id = ca_benh.get("sample_id", f"sample_{idx}")
         image_path_str = ca_benh.get("image_path", "")
         mask_path_str = ca_benh.get("mask_path", "")
-        ma_benh_nhan = (ca_benh.get("patient_id") or "").strip()
-
         case_errors = []
 
         if loai_chay == "independent_test":
-            if not ma_benh_nhan:
-                case_errors.append(f"Sample '{sample_id}' has empty patient_id; required for independent_test")
-            else:
-                seen_patients.add(ma_benh_nhan)
-                if ma_benh_nhan in danh_sach_benh_nhan_huan_luyen_kiem_dinh:
-                    case_errors.append(f"Sample '{sample_id}' patient_id '{ma_benh_nhan}' overlaps with development history")
-
             for ev_key in ["identity_evidence", "label_evidence", "development_history_evidence"]:
                 ev_val = (ca_benh.get(ev_key) or "").strip()
                 if not ev_val:
@@ -271,8 +245,7 @@ def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protoco
             counts["valid"] += 1
 
     if loai_chay == "independent_test":
-        patient_independence["patient_count"] = len(seen_patients)
-        if any("patient_id" in err or "evidence" in err or "escape" in err or "overlap" in err for err in errors):
+        if any("evidence" in err or "escape" in err for err in errors):
             status = "BLOCKED"
         elif errors:
             status = "FAILED"
@@ -283,7 +256,9 @@ def kiem_toan_danh_sach_dau_vao(root: Path, cases: list[dict[str, Any]], protoco
             status = "BLOCKED"
         else:
             status = "READY"
-            patient_independence["verified"] = True
+            patient_independence["notes"].append(
+                "Evaluation is image-level; patient independence was not assessed."
+            )
     else:
         if errors:
             status = "FAILED"

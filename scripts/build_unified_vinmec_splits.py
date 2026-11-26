@@ -134,7 +134,7 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
 
     counts = {split: sum(row["split"] == split for row in danh_sach_ban_ghi) for split in ("train", "val", "test")}
     summary = {
-        "status": "blocked_unverified_patient_identity",
+        "status": "image_level_ready",
         "source_patient_identity_verified": False,
         "patient_ids_verified": False,
         "patient_level_independence_verified": False,
@@ -151,7 +151,7 @@ def build(root: Path, split_dir: Path, index_path: Path) -> dict:
         "split_seed": None,
         "canonical_index": index_path.relative_to(root).as_posix(),
         "split_manifest_directory": split_dir.relative_to(root).as_posix(),
-        "training_test_policy": "Training and independent evaluation are blocked until source-verified patient IDs and disjoint patient splits are available.",
+        "training_test_policy": "Train/Validation/Test may be used for image-level research evaluation; patient independence is not assessed.",
     }
     (split_dir / "manifest.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary

@@ -40,9 +40,10 @@ def create_test_user(
     role: str = "DOCTOR",
     ten_day_du: str = "Dr. Test User",
     la_quan_tri_vien_toan_cuc: bool = False,
+    email: str | None = None,
 ) -> UserModel:
     usr_id = f"USR-{uuid.uuid4().hex[:8]}"
-    uname = username or f"user_{uuid.uuid4().hex[:6]}"
+    resolved_email = email or (f"{username}@test.local" if username else f"{usr_id.lower()}@test.local")
 
     # If not global admin and no facility specified, ensure default facility exists
     fac_id = ma_co_so
@@ -50,20 +51,21 @@ def create_test_user(
         default_fac = create_test_facility(db, "FAC-DEFAULT-TEST", "Default Facility", "FAC-DEF-TEST")
         fac_id = default_fac.id
 
-    nguoi_dung = db.query(UserModel).filter_by(username=uname).first()
+    nguoi_dung = db.query(UserModel).filter_by(email=resolved_email).first()
     if not nguoi_dung:
         nguoi_dung = UserModel(
             id=usr_id,
-            username=uname,
-            role=role,
+            email=resolved_email,
+            email_verified=True,
+            # Only canonical grants carry authority; retired labels (e.g. SENIOR) create none.
+            role=role if role in ("ADMIN", "DOCTOR") else None,
             full_name=ten_day_du,
             facility_id=fac_id,
             is_active=True,
-            must_change_password=False,
             token_version=1,
         )
-        if hasattr(nguoi_dung, "is_global_admin"):
-            setattr(nguoi_dung, "is_global_admin", la_quan_tri_vien_toan_cuc)
+        if la_quan_tri_vien_toan_cuc:
+            nguoi_dung.is_global_admin = True
         db.add(nguoi_dung)
         db.commit()
     return nguoi_dung
@@ -78,7 +80,7 @@ def create_test_patient(
     anon_pid = anonymized_pid or f"ANON-{uuid.uuid4().hex[:6].upper()}"
     benh_nhan = db.query(PatientModel).filter_by(id=pat_id).first()
     if not benh_nhan:
-        benh_nhan = PatientModel(id=pat_id, anonymized_pid=anon_pid)
+        benh_nhan = PatientModel(id=pat_id, display_name=anon_pid, patient_code=anon_pid)
         db.add(benh_nhan)
         db.commit()
     return benh_nhan

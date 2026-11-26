@@ -59,12 +59,11 @@ def bundle_env(tmp_path, doctor_access):
             [
                 UserModel(
                     id="test-doctor",
-                    username="doctor",
                     full_name="Doctor",
                     role="DOCTOR",
                     facility_id="FAC-DEFAULT-TEST",
                 ),
-                PatientModel(id="patient", anonymized_pid="BUNDLE-PATIENT"),
+                PatientModel(id="patient", display_name="BUNDLE-PATIENT", patient_code="BUNDLE-PATIENT"),
             ]
         )
         db.flush()
@@ -77,7 +76,7 @@ def bundle_env(tmp_path, doctor_access):
                     facility_id="FAC-DEFAULT-TEST",
                     assignee_id="test-doctor",
                 ),
-                StudyModel(id="foreign-study", patient_id="patient", study_date="2026-11-15", facility_id="other-fac"),
+                StudyModel(id="foreign-study", study_date="2026-11-15", facility_id="other-fac"),
             ]
         )
         db.flush()
@@ -165,7 +164,7 @@ def test_bundle_contains_matching_source_semantic_instance_and_json_without_disk
     assert metadata["overlay_alpha"] == 0.4
     assert metadata["overlay_included"] is False
     assert metadata["source_image_included"] is False
-    assert metadata["overlay_exclusion_reason"] == "RESEARCH_SOURCE_EXPORT_GATE"
+    assert metadata["overlay_exclusion_reason"] == "MASK_BUNDLE_EXCLUDES_SOURCE_IMAGE"
     assert "overlay" not in metadata["files"]
     assert "overlay" not in metadata["sha256"]
     assert metadata["region_semantics"] == "UNCONFIRMED"

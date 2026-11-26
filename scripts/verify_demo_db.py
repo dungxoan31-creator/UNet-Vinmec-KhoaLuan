@@ -6,7 +6,7 @@ conn = sqlite3.connect(db_path)
 cursor = conn.cursor()
 
 print("=== MAIN TABLES ROW COUNTS ===")
-for tbl in ["studies", "images", "predictions", "reviews", "users", "audit_logs"]:
+for tbl in ["visits", "images", "predictions", "reviews", "users", "audit_logs"]:
     cnt = cursor.execute(f"SELECT COUNT(*) FROM {tbl};").fetchone()[0]
     print(f"{tbl}: {cnt}")
 

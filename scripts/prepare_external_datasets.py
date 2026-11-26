@@ -1,10 +1,6 @@
 """
-CLI tool for auditing and preparing external ovarian ultrasound datasets:
-- VINMEC (Ovarian Tumor Ultrasound: 2D B-mode & CEUS)
-- OvaTUS (Bệnh viện Phụ sản TW / Sigmlab)
-- ShaunSpinelli/OTU_2D
-- HananSaadat/ovarian_ultrasound_dataset
-- PCOSGen
+CLI tool for auditing and preparing Vinmec ovarian ultrasound datasets:
+- VINMEC (Ovarian Ultrasound: 2D B-mode & Doppler)
 
 Records available image-level labels and does not infer patient identity or O-RADS from dataset names.
 """
@@ -87,7 +83,7 @@ def scan_external_dataset_directory(
     config = SUPPORTED_EXTERNAL_DATASETS[khoa_tap_du_lieu]
     labels_by_name = tai_danh_sach_nhan_nhom_toan_cuc(labels_csv)
     if labels_by_name and khoa_tap_du_lieu not in ("vinmec", "mmotu"):
-        raise ValueError("The configured global category label schema is specific to VINMEC / MMOTU")
+        raise ValueError("The configured global category label schema is specific to VINMEC")
     valid_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
     danh_sach_tep_anh = sorted([f for f in images_dir.glob("**/*") if f.suffix.lower() in valid_extensions])

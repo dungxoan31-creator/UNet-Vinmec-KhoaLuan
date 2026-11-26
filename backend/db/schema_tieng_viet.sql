@@ -1,427 +1,544 @@
--- ============================================================================
--- CƠ SỞ DỮ LIỆU HỆ THỐNG AI PHÂN ĐOẠN U BUỒNG TRỨNG & CDSS (VINMEC - NEU)
--- BẢN ĐẶC TẢ TÊN TIẾNG VIỆT 100% - KHỚP 1:1 VỚI SQLAlchemy Database Models
--- Thứ tự bảng được sắp xếp chuẩn TOPOLOGICAL FOREIGN KEY DEPENDENCIES
--- Tuyệt đối không có vai trò TECHNICIAN (Tuân thủ mô hình 2-Actor DOCTOR/ADMIN)
--- Lệnh sinh lại tự động: .\.venv\Scripts\python.exe scripts/generate_schema_tieng_viet.py
--- ============================================================================
+PRAGMA foreign_keys = ON;
 
--- ============================================================================
--- Bảng: NHAT_KY_KIEM_TOAN /* Codebase Table: audit_logs */
--- ============================================================================
-CREATE TABLE NHAT_KY_KIEM_TOAN (
-    ma_dinh_danh INTEGER PRIMARY KEY                         /* Codebase: audit_logs.id */,
-    ten_thuc_the VARCHAR(50) NOT NULL                        /* Codebase: audit_logs.entity_name */,
-    ma_thuc_the VARCHAR(36) NOT NULL                         /* Codebase: audit_logs.entity_id */,
-    loai_hanh_dong VARCHAR(50) NOT NULL                      /* Codebase: audit_logs.action_type */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: audit_logs.actor_id */,
-    chi_tiet_thao_tac_json JSON                              /* Codebase: audit_logs.details */,
-    thoi_gian_ghi_nhan DATETIME                              /* Codebase: audit_logs.timestamp */
+-- Lược đồ SQLite vật lý chuẩn; không dùng VIEW hoặc bí danh để thay tên cột.
+CREATE TABLE bo_dem_ca_kham (
+	bo_dem_ca_kham_id INTEGER NOT NULL,
+	gia_tri_tiep_theo INTEGER NOT NULL,
+	CONSTRAINT pk_bo_dem_ca_kham PRIMARY KEY (bo_dem_ca_kham_id),
+	CONSTRAINT ck_bo_dem_ca_kham_pham_vi CHECK (gia_tri_tiep_theo BETWEEN 1 AND 1000000),
+	CONSTRAINT ck_bo_dem_ca_kham_don_ban_ghi CHECK (bo_dem_ca_kham_id = 1)
 );
 
--- ============================================================================
--- Bảng: GIOI_HAN_LUOT_XAC_THUC /* Codebase Table: auth_rate_limits */
--- ============================================================================
-CREATE TABLE GIOI_HAN_LUOT_XAC_THUC (
-    khoa_chu_the VARCHAR(64) PRIMARY KEY                     /* Codebase: auth_rate_limits.subject_key */,
-    thoi_gian_bat_dau_cua_so DATETIME NOT NULL               /* Codebase: auth_rate_limits.window_started_at */,
-    so_lan_thu_hien_tai INTEGER NOT NULL                     /* Codebase: auth_rate_limits.attempt_count */
+CREATE TABLE co_so_y_te (
+	co_so_y_te_id VARCHAR(36) NOT NULL,
+	ma_co_so_viet_tat VARCHAR(32) NOT NULL,
+	ten VARCHAR(128) NOT NULL,
+	kich_hoat BOOLEAN NOT NULL,
+	cau_hinh_json JSON,
+	tao_luc DATETIME,
+	CONSTRAINT pk_co_so_y_te PRIMARY KEY (co_so_y_te_id),
+	UNIQUE (ma_co_so_viet_tat),
+	CONSTRAINT ck_co_so_y_te_kich_hoat CHECK (typeof(kich_hoat) = 'integer' AND kich_hoat IN (0, 1)),
+	CONSTRAINT ck_co_so_y_te_cau_hinh_json CHECK (cau_hinh_json IS NULL OR json_valid(cau_hinh_json))
 );
 
--- ============================================================================
--- Bảng: CO_SO_Y_TE /* Codebase Table: facilities */
--- ============================================================================
-CREATE TABLE CO_SO_Y_TE (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: facilities.id */,
-    ma_co_so_viet_tat VARCHAR(32) NOT NULL                   /* Codebase: facilities.facility_code */,
-    ten VARCHAR(128) NOT NULL                                /* Codebase: facilities.name */,
-    kich_hoat BOOLEAN NOT NULL                               /* Codebase: facilities.is_active */,
-    cau_hinh_json JSON                                       /* Codebase: facilities.config */,
-    thoi_diem_tao DATETIME                                   /* Codebase: facilities.created_at */
+CREATE TABLE hang_doi_xoa_tep (
+	hang_doi_xoa_tep_id VARCHAR(36) NOT NULL,
+	duong_dan_tuong_doi VARCHAR(500) NOT NULL,
+	tao_luc DATETIME NOT NULL,
+	CONSTRAINT pk_hang_doi_xoa_tep PRIMARY KEY (hang_doi_xoa_tep_id)
 );
 
--- ============================================================================
--- Bảng: TEP_CHO_XOA /* Codebase Table: pending_file_deletions */
--- ============================================================================
-CREATE TABLE TEP_CHO_XOA (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: pending_file_deletions.id */,
-    duong_dan_tuong_doi VARCHAR(500) NOT NULL                /* Codebase: pending_file_deletions.relative_path */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: pending_file_deletions.created_at */
+CREATE TABLE nhat_ky_kiem_toan (
+	nhat_ky_kiem_toan_id INTEGER NOT NULL,
+	ten_thuc_the VARCHAR(50) NOT NULL,
+	thuc_the_id VARCHAR(36) NOT NULL,
+	loai_hanh_dong VARCHAR(50) NOT NULL,
+	nguoi_thao_tac_id VARCHAR(64) NOT NULL,
+	chi_tiet_json JSON,
+	tao_luc DATETIME,
+	CONSTRAINT pk_nhat_ky_kiem_toan PRIMARY KEY (nhat_ky_kiem_toan_id)
 );
 
--- ============================================================================
--- Bảng: CHUOI_SO_PHIEU_KHAM /* Codebase Table: visit_number_sequences */
--- ============================================================================
-CREATE TABLE CHUOI_SO_PHIEU_KHAM (
-    ma_dinh_danh INTEGER PRIMARY KEY                         /* Codebase: visit_number_sequences.id */,
-    gia_tri_tiep_theo INTEGER NOT NULL                       /* Codebase: visit_number_sequences.next_value */
+CREATE TABLE nguoi_dung (
+	nguoi_dung_id VARCHAR(36) NOT NULL,
+	email VARCHAR(254),
+	email_da_xac_thuc BOOLEAN DEFAULT '0' NOT NULL,
+	dinh_danh_google_subject VARCHAR(255),
+	ho_va_ten VARCHAR(100) NOT NULL,
+	khoa_phong VARCHAR(100),
+	tieu_de VARCHAR(50),
+	co_so_y_te_id VARCHAR(36),
+	kich_hoat BOOLEAN NOT NULL,
+	phien_ban_token INTEGER NOT NULL,
+	tao_luc DATETIME,
+	CONSTRAINT pk_nguoi_dung PRIMARY KEY (nguoi_dung_id),
+	CONSTRAINT ck_nguoi_dung_truong_bat_tat CHECK (typeof(kich_hoat) = 'integer' AND kich_hoat IN (0, 1) AND typeof(email_da_xac_thuc) = 'integer' AND email_da_xac_thuc IN (0, 1)),
+	CONSTRAINT fk_nguoi_dung_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
+	CONSTRAINT ck_nguoi_dung_phien_ban_token CHECK (typeof(phien_ban_token) = 'integer' AND phien_ban_token >= 0)
 );
 
--- ============================================================================
--- Bảng: BENH_NHAN /* Codebase Table: patients */
--- ============================================================================
-CREATE TABLE BENH_NHAN (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: patients.id */,
-    ma_benh_nhan_an_danh VARCHAR(64) NOT NULL                /* Codebase: patients.anonymized_pid */,
-    ma_bam_hmac_pid_nguon VARCHAR(64)                        /* Codebase: patients.source_pid_hmac */,
-    ma_bam_hmac_pid_cu VARCHAR(64)                           /* Codebase: patients.legacy_source_pid_hmac */,
-    khoa_key_id_hmac VARCHAR(64)                             /* Codebase: patients.pid_hmac_key_id */,
-    phien_ban_pham_vi_hmac INTEGER NOT NULL                  /* Codebase: patients.pid_hmac_scope_version */,
-    ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: patients.facility_id */,
-    nhom_tuoi VARCHAR(20)                                    /* Codebase: patients.age_bucket */,
-    tinh_trang_man_kinh VARCHAR(20)                          /* Codebase: patients.menopausal_status */,
-    thoi_diem_tao DATETIME                                   /* Codebase: patients.created_at */
+CREATE TABLE benh_nhan (
+	benh_nhan_id VARCHAR(36) NOT NULL,
+	co_so_y_te_id VARCHAR(36) NOT NULL,
+	ma_benh_nhan VARCHAR(32),
+	ten_hien_thi VARCHAR(120),
+	ngay_sinh VARCHAR(10),
+	so_dien_thoai VARCHAR(13),
+	gioi_tinh VARCHAR(10),
+	ma_bam_cccd_hmac VARCHAR(64),
+	nguoi_tiep_nhan_id VARCHAR(36),
+	phien_ban INTEGER DEFAULT '1' NOT NULL,
+	kich_hoat BOOLEAN DEFAULT 1 NOT NULL,
+	tao_luc DATETIME,
+	cap_nhat_luc DATETIME,
+	CONSTRAINT pk_benh_nhan PRIMARY KEY (benh_nhan_id),
+	UNIQUE (ma_benh_nhan),
+	CONSTRAINT ck_benh_nhan_kich_hoat CHECK (kich_hoat IN (0, 1)),
+	CONSTRAINT fk_benh_nhan_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
+	CONSTRAINT fk_benh_nhan_nguoi_tiep_nhan_id_nguoi_dung FOREIGN KEY(nguoi_tiep_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT ck_benh_nhan_phien_ban CHECK (typeof(phien_ban) = 'integer' AND phien_ban >= 1),
+	CONSTRAINT ck_benh_nhan_ngay_sinh_duong_lich CHECK (ngay_sinh IS NULL OR (date(ngay_sinh, '+0 days') IS NOT NULL AND date(ngay_sinh, '+0 days') = ngay_sinh)),
+	CONSTRAINT uq_benh_nhan_co_so_cccd UNIQUE (co_so_y_te_id, ma_bam_cccd_hmac),
+	CONSTRAINT uq_benh_nhan_id_co_so_y_te_id UNIQUE (benh_nhan_id, co_so_y_te_id)
 );
 
--- ============================================================================
--- Bảng: NGUOI_DUNG /* Codebase Table: users */
--- ============================================================================
-CREATE TABLE NGUOI_DUNG (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: users.id */,
-    ten_dang_nhap VARCHAR(50) NOT NULL                       /* Codebase: users.username */,
-    email VARCHAR(254)                                       /* Codebase: users.email */,
-    email_da_xac_thuc BOOLEAN NOT NULL                       /* Codebase: users.email_verified */,
-    dinh_danh_google_subject VARCHAR(255)                    /* Codebase: users.google_subject */,
-    ma_bam_mat_khau VARCHAR(255)                             /* Codebase: users.password_hash */,
-    ho_va_ten VARCHAR(100) NOT NULL                          /* Codebase: users.full_name */,
-    vai_tro VARCHAR(20)                                      /* Codebase: users.role */,
-    khoa_phong VARCHAR(100)                                  /* Codebase: users.department */,
-    tieu_de VARCHAR(50)                                      /* Codebase: users.title */,
-    benh_vien VARCHAR(100)                                   /* Codebase: users.hospital */,
-    ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: users.facility_id */,
-    la_quan_tri_vien_toan_cuc BOOLEAN NOT NULL               /* Codebase: users.is_global_admin */,
-    anh_dai_dien VARCHAR(255)                                /* Codebase: users.avatar */,
-    kich_hoat BOOLEAN                                        /* Codebase: users.is_active */,
-    phai_doi_mat_khau BOOLEAN NOT NULL                       /* Codebase: users.must_change_password */,
-    phien_ban_token INTEGER                                  /* Codebase: users.token_version */,
-    thoi_gian_thu_hoi_token DATETIME                         /* Codebase: users.tokens_revoked_at */,
-    thoi_diem_tao DATETIME                                   /* Codebase: users.created_at */
+CREATE TABLE phan_quyen_nguoi_dung (
+	phan_quyen_nguoi_dung_id VARCHAR(36) NOT NULL,
+	nguoi_dung_id VARCHAR(36) NOT NULL,
+	vai_tro VARCHAR(20) NOT NULL,
+	tao_luc DATETIME NOT NULL,
+	CONSTRAINT pk_phan_quyen_nguoi_dung PRIMARY KEY (phan_quyen_nguoi_dung_id),
+	CONSTRAINT uq_phan_quyen_nguoi_dung_vai_tro UNIQUE (nguoi_dung_id, vai_tro),
+	CONSTRAINT ck_phan_quyen_nguoi_dung_vai_tro CHECK (vai_tro IN ('ADMIN', 'DOCTOR')),
+	CONSTRAINT fk_phan_quyen_nguoi_dung_nguoi_dung_id_nguoi_dung FOREIGN KEY(nguoi_dung_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE
 );
 
--- ============================================================================
--- Bảng: DANH_SACH_BENH_NHAN /* Codebase Table: patient_directory */
--- ============================================================================
-CREATE TABLE DANH_SACH_BENH_NHAN (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: patient_directory.id */,
-    ma_co_so VARCHAR(36) NOT NULL REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: patient_directory.facility_id */,
-    ma_benh_nhan VARCHAR(32)                                 /* Codebase: patient_directory.patient_code */,
-    ten_hien_thi VARCHAR(120) NOT NULL                       /* Codebase: patient_directory.display_name */,
-    nam_sinh INTEGER                                         /* Codebase: patient_directory.birth_year */,
-    ngay_sinh VARCHAR(10)                                    /* Codebase: patient_directory.birth_date */,
-    quoc_tich VARCHAR(60)                                    /* Codebase: patient_directory.nationality */,
-    so_dien_thoai VARCHAR(13)                                /* Codebase: patient_directory.phone */,
-    gioi_tinh VARCHAR(10) NOT NULL                           /* Codebase: patient_directory.gender */,
-    ma_bam_so_dinh_danh VARCHAR(64)                          /* Codebase: patient_directory.national_id_hmac */,
-    ma_nguoi_tiep_nhan VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: patient_directory.received_by_id */,
-    phien_ban INTEGER NOT NULL                               /* Codebase: patient_directory.version */,
-    kich_hoat BOOLEAN NOT NULL                               /* Codebase: patient_directory.is_active */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: patient_directory.created_at */,
-    thoi_gian_cap_nhat DATETIME NOT NULL                     /* Codebase: patient_directory.updated_at */
+CREATE TABLE yeu_cau_lien_ket_google (
+	yeu_cau_lien_ket_google_id VARCHAR(36) NOT NULL,
+	nguoi_dung_id VARCHAR(36) NOT NULL,
+	dinh_danh_google_subject VARCHAR(255) NOT NULL,
+	email VARCHAR(254) NOT NULL,
+	trang_thai VARCHAR(16) DEFAULT 'PENDING' NOT NULL,
+	tao_luc DATETIME NOT NULL,
+	duyet_luc DATETIME,
+	nguoi_duyet_id VARCHAR(36),
+	CONSTRAINT pk_yeu_cau_lien_ket_google PRIMARY KEY (yeu_cau_lien_ket_google_id),
+	CONSTRAINT fk_yeu_cau_lien_ket_google_nguoi_duyet_id_nguoi_dung FOREIGN KEY(nguoi_duyet_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT fk_yeu_cau_lien_ket_google_nguoi_dung_id_nguoi_dung FOREIGN KEY(nguoi_dung_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE,
+	CONSTRAINT uq_yeu_cau_lien_ket_google_dinh_danh_google UNIQUE (dinh_danh_google_subject)
 );
 
--- ============================================================================
--- Bảng: LIEN_KET_GOOGLE_CHO_DUYET /* Codebase Table: pending_google_identity_links */
--- ============================================================================
-CREATE TABLE LIEN_KET_GOOGLE_CHO_DUYET (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: pending_google_identity_links.id */,
-    ma_nguoi_dung VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: pending_google_identity_links.user_id */,
-    dinh_danh_google_subject VARCHAR(255) NOT NULL           /* Codebase: pending_google_identity_links.google_subject */,
-    email VARCHAR(254) NOT NULL                              /* Codebase: pending_google_identity_links.email */,
-    trang_thai VARCHAR(16) NOT NULL                          /* Codebase: pending_google_identity_links.status */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: pending_google_identity_links.created_at */,
-    thoi_diem_duyet DATETIME                                 /* Codebase: pending_google_identity_links.reviewed_at */,
-    ma_nguoi_duyet VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: pending_google_identity_links.reviewed_by_user_id */
+CREATE TABLE ca_kham (
+	ca_kham_id VARCHAR(36) NOT NULL,
+	benh_nhan_id VARCHAR(36),
+	tuoi_benh_nhan INTEGER,
+	tinh_trang_man_kinh VARCHAR(10),
+	ma_ca_kham VARCHAR(6),
+	la_ca_demo BOOLEAN DEFAULT 0 NOT NULL,
+	ma_bam_khoa_luy_thua VARCHAR(64),
+	ma_bam_yeu_cau_luy_thua VARCHAR(64),
+	ngay_kham VARCHAR(20) NOT NULL,
+	trang_thai_kham VARCHAR(30) DEFAULT 'WAITING' NOT NULL,
+	trang_thai_bao_cao VARCHAR(30) DEFAULT 'PENDING' NOT NULL,
+	loai_dau_do VARCHAR(50),
+	ben_buong_trung VARCHAR(10) NOT NULL,
+	trang_thai_doi_ben VARCHAR(30) NOT NULL,
+	chi_dinh_lam_sang TEXT,
+	phien_ban_danh_gia INTEGER NOT NULL,
+	cap_nhat_luc DATETIME,
+	co_so_y_te_id VARCHAR(36) NOT NULL,
+	bac_si_phu_trach_id VARCHAR(36),
+	tao_luc DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	CONSTRAINT pk_ca_kham PRIMARY KEY (ca_kham_id),
+	CONSTRAINT ck_ca_kham_la_ca_mo_phong CHECK (la_ca_demo IN (0, 1)),
+	CONSTRAINT ck_ca_kham_phien_ban_danh_gia CHECK (typeof(phien_ban_danh_gia) = 'integer' AND phien_ban_danh_gia >= 0),
+	CONSTRAINT fk_ca_kham_bac_si_phu_trach_id_nguoi_dung FOREIGN KEY(bac_si_phu_trach_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT fk_ca_kham_benh_nhan_co_so FOREIGN KEY(benh_nhan_id, co_so_y_te_id) REFERENCES benh_nhan (benh_nhan_id, co_so_y_te_id),
+	CONSTRAINT ck_ca_kham_trang_thai_bao_cao CHECK (trang_thai_bao_cao IS NOT NULL AND trang_thai_bao_cao IN ('ANALYZED', 'APPROVED', 'LOCKED', 'PARTIALLY_REVIEWED', 'PENDING', 'REVIEWED', 'SIGNED_PRELIM')),
+	CONSTRAINT ck_ca_kham_ngay_kham_duong_lich CHECK ((substr(ngay_kham, 1, 10) BETWEEN '0001-01-01' AND '9999-12-31' AND date(substr(ngay_kham, 1, 10), '+0 days') IS substr(ngay_kham, 1, 10)) AND (length(ngay_kham) = 10 OR (length(ngay_kham) = 16 AND substr(ngay_kham, 11, 1) = ' ' AND substr(ngay_kham, 12, 5) GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ngay_kham, 12, 2) < '24'))),
+	CONSTRAINT ck_ca_kham_ben_buong_trung CHECK (ben_buong_trung IS NOT NULL AND ben_buong_trung IN ('BOTH', 'LEFT', 'RIGHT', 'UNKNOWN')),
+	CONSTRAINT ck_ca_kham_trang_thai_kham CHECK (trang_thai_kham IS NOT NULL AND trang_thai_kham IN ('COMPLETED', 'IN_PROGRESS', 'WAITING')),
+	CONSTRAINT fk_ca_kham_co_so_y_te_id_co_so_y_te FOREIGN KEY(co_so_y_te_id) REFERENCES co_so_y_te (co_so_y_te_id),
+	CONSTRAINT ck_ca_kham_trang_thai_doi_ben CHECK (trang_thai_doi_ben IS NOT NULL AND trang_thai_doi_ben IN ('NORMAL', 'NOT_VISUALIZED', 'SURGICALLY_ABSENT', 'SUSPECTED', 'UNKNOWN'))
 );
 
--- ============================================================================
--- Bảng: CAP_QUYEN_NGUOI_DUNG /* Codebase Table: user_role_grants */
--- ============================================================================
-CREATE TABLE CAP_QUYEN_NGUOI_DUNG (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: user_role_grants.id */,
-    ma_nguoi_dung VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: user_role_grants.user_id */,
-    vai_tro VARCHAR(20) NOT NULL                             /* Codebase: user_role_grants.role */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: user_role_grants.created_at */
+CREATE TABLE dot_danh_gia (
+	dot_danh_gia_id VARCHAR(36) NOT NULL,
+	ma_yeu_cau VARCHAR(36) NOT NULL,
+	nguoi_thao_tac_id VARCHAR(64) NOT NULL,
+	ca_kham_id VARCHAR(36) NOT NULL,
+	ma_bam_yeu_cau VARCHAR(64) NOT NULL,
+	du_lieu_phan_hoi_json JSON NOT NULL,
+	tao_luc DATETIME,
+	CONSTRAINT pk_dot_danh_gia PRIMARY KEY (dot_danh_gia_id),
+	UNIQUE (ma_yeu_cau),
+	CONSTRAINT ck_dot_danh_gia_json CHECK (json_valid(du_lieu_phan_hoi_json)),
+	CONSTRAINT fk_dot_danh_gia_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id)
 );
 
--- ============================================================================
--- Bảng: CA_KHAM_SIEU_AM /* Codebase Table: studies */
--- ============================================================================
-CREATE TABLE CA_KHAM_SIEU_AM (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: studies.id */,
-    ma_benh_nhan_an_danh VARCHAR(36) REFERENCES BENH_NHAN(ma_dinh_danh) /* Codebase: studies.patient_id */,
-    ma_danh_sach_benh_nhan VARCHAR(36) REFERENCES DANH_SACH_BENH_NHAN(ma_dinh_danh) /* Codebase: studies.patient_directory_id */,
-    tuoi_benh_nhan VARCHAR(20)                               /* Codebase: studies.patient_age */,
-    tinh_trang_man_kinh VARCHAR(10)                          /* Codebase: studies.menopausal_status */,
-    so_thu_tu_kham VARCHAR(6)                                /* Codebase: studies.visit_no */,
-    la_du_lieu_demo BOOLEAN NOT NULL                         /* Codebase: studies.is_demo */,
-    ma_bam_khoa_luy_thua VARCHAR(64)                         /* Codebase: studies.idempotency_key_digest */,
-    ma_bam_yeu_cau_luy_thua VARCHAR(64)                      /* Codebase: studies.idempotency_request_digest */,
-    ngay_kham VARCHAR(20) NOT NULL                           /* Codebase: studies.study_date */,
-    trang_thai VARCHAR(30) NOT NULL                          /* Codebase: studies.status */,
-    trang_thai_rao_soat VARCHAR(30) NOT NULL                  /* Codebase: studies.report_status */,
-    hang_may_sieu_am VARCHAR(50)                             /* Codebase: studies.device_vendor */,
-    loai_dau_do VARCHAR(50)                                  /* Codebase: studies.probe_type */,
-    ben_buong_trung VARCHAR(10) NOT NULL                     /* Codebase: studies.ovary_side */,
-    trang_thai_buong_trung_doi_ben VARCHAR(30) NOT NULL      /* Codebase: studies.contralateral_status */,
-    chi_dinh_lam_sang TEXT                                   /* Codebase: studies.clinical_indication */,
-    lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: studies.review_revision */,
-    dinh_danh_luot_cu VARCHAR(36)                            /* Codebase: studies.legacy_visit_id */,
-    ma_luot_cu VARCHAR(32)                                   /* Codebase: studies.legacy_visit_code */,
-    thoi_diem_tao_luot_cu DATETIME                           /* Codebase: studies.legacy_visit_created_at */,
-    thoi_diem_cap_nhat_luot DATETIME                         /* Codebase: studies.visit_updated_at */,
-    ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: studies.facility_id */,
-    ma_bac_si_phu_trach VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: studies.assignee_id */,
-    thoi_diem_tao DATETIME                                   /* Codebase: studies.created_at */
+CREATE TABLE hinh_anh (
+	hinh_anh_id VARCHAR(36) NOT NULL,
+	ca_kham_id VARCHAR(36) NOT NULL,
+	ten_tep VARCHAR(255) NOT NULL,
+	ben_ton_thuong VARCHAR(1),
+	duong_dan_goc VARCHAR(500) NOT NULL,
+	ma_bam_noi_dung_sha256 VARCHAR(64),
+	ma_bam_khoa_tai_len VARCHAR(64),
+	ma_bam_yeu_cau_tai_len VARCHAR(64),
+	trang_thai_chat_luong VARCHAR(24) DEFAULT 'PENDING_REVIEW' NOT NULL,
+	ly_do_chat_luong VARCHAR(240),
+	anh_thay_the_id VARCHAR(36),
+	chieu_rong INTEGER,
+	chieu_cao INTEGER,
+	khoang_cach_pixel_mm FLOAT,
+	nguon_hieu_chuan VARCHAR(16),
+	tao_luc DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	CONSTRAINT pk_hinh_anh PRIMARY KEY (hinh_anh_id),
+	CONSTRAINT fk_hinh_anh_anh_thay_the_id_hinh_anh FOREIGN KEY(anh_thay_the_id) REFERENCES hinh_anh (hinh_anh_id),
+	CONSTRAINT ck_hinh_anh_trang_thai_chat_luong CHECK (trang_thai_chat_luong IN ('PENDING_REVIEW', 'ACCEPTED', 'NEEDS_REUPLOAD', 'REJECTED')),
+	CONSTRAINT fk_hinh_anh_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
+	CONSTRAINT ck_hinh_anh_kich_thuoc CHECK ((chieu_rong IS NULL OR (typeof(chieu_rong) = 'integer' AND chieu_rong >= 1)) AND (chieu_cao IS NULL OR (typeof(chieu_cao) = 'integer' AND chieu_cao >= 1))),
+	CONSTRAINT ck_hinh_anh_nguon_hieu_chuan CHECK (nguon_hieu_chuan IS NULL OR upper(nguon_hieu_chuan) IN ('NONE', 'UNKNOWN', 'MANUAL', 'MANUAL_CALIPER', 'DICOM', 'ESTIMATED', 'OCR_DEVICE')),
+	CONSTRAINT ck_hinh_anh_ben_ton_thuong CHECK (ben_ton_thuong IS NULL OR ben_ton_thuong IN ('R', 'L')),
+	CONSTRAINT uq_hinh_anh_ca_kham_noi_dung_sha256 UNIQUE (ca_kham_id, ma_bam_noi_dung_sha256)
 );
 
--- ============================================================================
--- Bảng: KHOA_TRUY_CAP_CA /* Codebase Table: case_leases */
--- ============================================================================
-CREATE TABLE KHOA_TRUY_CAP_CA (
-    ma_ca_kham VARCHAR(36) PRIMARY KEY REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: case_leases.study_id */,
-    ma_nguoi_dung_chu_so_huu VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: case_leases.owner_user_id */,
-    ma_tab_trinh_duyet VARCHAR(128) NOT NULL                 /* Codebase: case_leases.tab_id */,
-    ma_phien_trang VARCHAR(128) NOT NULL                     /* Codebase: case_leases.page_instance_id */,
-    ma_bam_token VARCHAR(64) NOT NULL                        /* Codebase: case_leases.token_hash */,
-    thoi_gian_khoa DATETIME NOT NULL                         /* Codebase: case_leases.acquired_at */,
-    thoi_gian_het_han DATETIME NOT NULL                      /* Codebase: case_leases.expires_at */
+CREATE TABLE khoa_ca_kham (
+	ca_kham_id VARCHAR(36) NOT NULL,
+	nguoi_so_huu_id VARCHAR(36) NOT NULL,
+	the_id VARCHAR(128) NOT NULL,
+	phien_trang_id VARCHAR(128) NOT NULL,
+	ma_bam_token VARCHAR(64) NOT NULL,
+	khoa_luc DATETIME NOT NULL,
+	het_han_luc DATETIME NOT NULL,
+	CONSTRAINT pk_khoa_ca_kham PRIMARY KEY (ca_kham_id),
+	UNIQUE (ma_bam_token),
+	CONSTRAINT fk_khoa_ca_kham_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id) ON DELETE CASCADE,
+	CONSTRAINT fk_khoa_ca_kham_nguoi_so_huu_id_nguoi_dung FOREIGN KEY(nguoi_so_huu_id) REFERENCES nguoi_dung (nguoi_dung_id) ON DELETE CASCADE
 );
 
--- ============================================================================
--- Bảng: ANH_SIEU_AM /* Codebase Table: images */
--- ============================================================================
-CREATE TABLE ANH_SIEU_AM (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: images.id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: images.study_id */,
-    ten_tep_anh VARCHAR(255) NOT NULL                        /* Codebase: images.filename */,
-    ben_ton_thuong VARCHAR(1)                                /* Codebase: images.laterality */,
-    duong_dan_tep_goc VARCHAR(500) NOT NULL                  /* Codebase: images.raw_path */,
-    ma_bam_sha256_noi_dung_goc VARCHAR(64)                   /* Codebase: images.source_content_sha256 */,
-    ma_bam_khoa_upload_luy_thua VARCHAR(64)                  /* Codebase: images.upload_idempotency_key_digest */,
-    ma_bam_yeu_cau_upload_luy_thua VARCHAR(64)               /* Codebase: images.upload_idempotency_request_digest */,
-    trang_thai_chat_luong_anh VARCHAR(24) NOT NULL           /* Codebase: images.quality_status */,
-    ly_do_chat_luong VARCHAR(240)                            /* Codebase: images.quality_reason */,
-    ma_anh_thay_the VARCHAR(36) REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: images.replaces_image_id */,
-    chieu_rong_pixel INTEGER                                 /* Codebase: images.width */,
-    chieu_cao_pixel INTEGER                                  /* Codebase: images.height */,
-    khoang_cach_pixel_mm FLOAT                               /* Codebase: images.pixel_spacing_mm */,
-    nguon_thang_do_calibration VARCHAR(16)                   /* Codebase: images.calibration_source */,
-    la_mat_na_trong BOOLEAN                                  /* Codebase: images.is_empty_mask */,
-    tap_du_lieu_chia VARCHAR(20)                             /* Codebase: images.dataset_split */,
-    thoi_diem_tao DATETIME                                   /* Codebase: images.created_at */
+CREATE TABLE thong_bao (
+	thong_bao_id VARCHAR(36) NOT NULL,
+	nguoi_nhan_id VARCHAR(36) NOT NULL,
+	ca_kham_id VARCHAR(36),
+	loai_su_kien VARCHAR(64) NOT NULL,
+	tieu_de VARCHAR(255) NOT NULL,
+	noi_dung TEXT NOT NULL,
+	doc_luc DATETIME,
+	tao_luc DATETIME NOT NULL,
+	CONSTRAINT pk_thong_bao PRIMARY KEY (thong_bao_id),
+	CONSTRAINT fk_thong_bao_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
+	CONSTRAINT fk_thong_bao_nguoi_nhan_id_nguoi_dung FOREIGN KEY(nguoi_nhan_id) REFERENCES nguoi_dung (nguoi_dung_id)
 );
 
--- ============================================================================
--- Bảng: THONG_BAO_HE_THONG /* Codebase Table: notifications */
--- ============================================================================
-CREATE TABLE THONG_BAO_HE_THONG (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: notifications.id */,
-    ma_nguoi_nhan VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: notifications.recipient_id */,
-    ma_co_so VARCHAR(36) REFERENCES CO_SO_Y_TE(ma_dinh_danh) /* Codebase: notifications.facility_id */,
-    ma_ca_kham VARCHAR(36) REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: notifications.study_id */,
-    loai_su_kien VARCHAR(64) NOT NULL                        /* Codebase: notifications.event_type */,
-    tieu_de VARCHAR(255) NOT NULL                            /* Codebase: notifications.title */,
-    noi_dung_thong_bao TEXT NOT NULL                         /* Codebase: notifications.message */,
-    da_doc BOOLEAN NOT NULL                                  /* Codebase: notifications.is_read */,
-    thoi_gian_da_doc DATETIME                                /* Codebase: notifications.read_at */,
-    khoa_chong_trung_lap VARCHAR(128)                        /* Codebase: notifications.dedup_key */,
-    thoi_diem_tao DATETIME                                   /* Codebase: notifications.created_at */
+CREATE TABLE ket_qua_ai (
+	ket_qua_ai_id VARCHAR(36) NOT NULL,
+	hinh_anh_id VARCHAR(36) NOT NULL,
+	phien_ban_mo_hinh VARCHAR(100),
+	thoi_gian_suy_luan_ms INTEGER,
+	diem_tin_cay FLOAT,
+	diem_chat_luong_iqa FLOAT,
+	mat_na_rle_goc JSON NOT NULL,
+	thong_so_do_dac_json JSON NOT NULL,
+	nguon_goc_json JSON,
+	ma_bam_khoa_luy_thua VARCHAR(64),
+	ma_bam_yeu_cau_luy_thua VARCHAR(64),
+	du_lieu_bo_sung_json JSON,
+	tao_luc DATETIME,
+	CONSTRAINT pk_ket_qua_ai PRIMARY KEY (ket_qua_ai_id),
+	CONSTRAINT ck_ket_qua_ai_diem_so CHECK ((diem_tin_cay IS NULL OR (typeof(diem_tin_cay) IN ('integer', 'real') AND diem_tin_cay >= 0 AND diem_tin_cay <= 1)) AND (diem_chat_luong_iqa IS NULL OR (typeof(diem_chat_luong_iqa) IN ('integer', 'real') AND diem_chat_luong_iqa >= 0 AND diem_chat_luong_iqa <= 1))),
+	CONSTRAINT ck_ket_qua_ai_thoi_gian_suy_luan CHECK (thoi_gian_suy_luan_ms IS NULL OR (typeof(thoi_gian_suy_luan_ms) = 'integer' AND thoi_gian_suy_luan_ms >= 0)),
+	CONSTRAINT fk_ket_qua_ai_hinh_anh_id_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id),
+	CONSTRAINT uq_ket_qua_ai_hinh_anh UNIQUE (ket_qua_ai_id, hinh_anh_id)
 );
 
--- ============================================================================
--- Bảng: LO_XAC_NHAN_DANH_GIA /* Codebase Table: review_batches */
--- ============================================================================
-CREATE TABLE LO_XAC_NHAN_DANH_GIA (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: review_batches.id */,
-    ma_yeu_cau VARCHAR(36) NOT NULL                          /* Codebase: review_batches.request_id */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: review_batches.actor_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: review_batches.study_id */,
-    ma_bam_yeu_cau VARCHAR(64) NOT NULL                      /* Codebase: review_batches.request_hash */,
-    noi_dung_phan_hoi_json JSON NOT NULL                     /* Codebase: review_batches.response_json */,
-    thoi_diem_tao DATETIME                                   /* Codebase: review_batches.created_at */
+CREATE TABLE phien_tuong_tac (
+	phien_tuong_tac_id VARCHAR(36) NOT NULL,
+	ca_kham_id VARCHAR(36) NOT NULL,
+	nguoi_thao_tac_id VARCHAR(64) NOT NULL,
+	vai_tro_nguoi_tham_gia VARCHAR(30) NOT NULL,
+	nguon_goc_du_lieu VARCHAR(30) NOT NULL,
+	trang_thai VARCHAR(30) NOT NULL,
+	dot_danh_gia_id VARCHAR(36),
+	tao_luc DATETIME,
+	hoan_thanh_luc DATETIME,
+	CONSTRAINT pk_phien_tuong_tac PRIMARY KEY (phien_tuong_tac_id),
+	CONSTRAINT ck_phien_tuong_tac_trang_thai CHECK (trang_thai IS NOT NULL AND trang_thai IN ('ABORTED', 'ACTIVE', 'COMPLETED', 'INCOMPLETE', 'IN_PROGRESS')),
+	CONSTRAINT fk_phien_tuong_tac_ca_kham_id_ca_kham FOREIGN KEY(ca_kham_id) REFERENCES ca_kham (ca_kham_id),
+	CONSTRAINT fk_phien_tuong_tac_dot_danh_gia_id_dot_danh_gia FOREIGN KEY(dot_danh_gia_id) REFERENCES dot_danh_gia (dot_danh_gia_id),
+	CONSTRAINT ck_phien_tuong_tac_vai_tro CHECK (vai_tro_nguoi_tham_gia IN ('clinician', 'technical_tester')),
+	CONSTRAINT ck_phien_tuong_tac_nguon_goc CHECK (nguon_goc_du_lieu IN ('demo', 'live', 'technical_fixture'))
 );
 
--- ============================================================================
--- Bảng: SU_KIEN_GIAO_DIEN /* Codebase Table: ui_events */
--- ============================================================================
-CREATE TABLE SU_KIEN_GIAO_DIEN (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: ui_events.id */,
-    ma_ca_kham_giao_dien VARCHAR(36) REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: ui_events.case_id */,
-    ma_nguoi_dung VARCHAR(64) NOT NULL                       /* Codebase: ui_events.user_id */,
-    loai_su_kien VARCHAR(50) NOT NULL                        /* Codebase: ui_events.event_type */,
-    noi_dung_payload_json JSON                               /* Codebase: ui_events.payload_json */,
-    thoi_gian_t_ms FLOAT NOT NULL                            /* Codebase: ui_events.t_ms */,
-    thoi_diem_tao DATETIME                                   /* Codebase: ui_events.created_at */
+CREATE TABLE danh_gia (
+	danh_gia_id VARCHAR(36) NOT NULL,
+	hinh_anh_id VARCHAR(36) NOT NULL,
+	ket_qua_ai_id VARCHAR(36),
+	bac_si_id VARCHAR(36),
+	hanh_dong_bac_si VARCHAR(30),
+	mat_na_rle_xac_nhan JSON NOT NULL,
+	duong_kinh_lon_nhat_mm FLOAT,
+	duong_kinh_truc_giao_mm FLOAT,
+	tong_dien_tich_cm2 FLOAT,
+	loai_ton_thuong VARCHAR(100),
+	ghi_chu_lam_sang TEXT,
+	thoi_gian_danh_gia_giay INTEGER,
+	phan_hoi_hitl_json JSON,
+	nguoi_xac_nhan_ground_truth_id VARCHAR(36),
+	xac_nhan_ground_truth_luc DATETIME,
+	ma_bam_mat_na_ground_truth VARCHAR(64),
+	tao_luc DATETIME,
+	CONSTRAINT pk_danh_gia PRIMARY KEY (danh_gia_id),
+	CONSTRAINT ck_danh_gia_thong_so_do_dac CHECK ((duong_kinh_lon_nhat_mm IS NULL OR (typeof(duong_kinh_lon_nhat_mm) IN ('integer', 'real') AND duong_kinh_lon_nhat_mm >= 0 AND duong_kinh_lon_nhat_mm <= 1.7976931348623157e308)) AND (duong_kinh_truc_giao_mm IS NULL OR (typeof(duong_kinh_truc_giao_mm) IN ('integer', 'real') AND duong_kinh_truc_giao_mm >= 0 AND duong_kinh_truc_giao_mm <= 1.7976931348623157e308)) AND (tong_dien_tich_cm2 IS NULL OR (typeof(tong_dien_tich_cm2) IN ('integer', 'real') AND tong_dien_tich_cm2 >= 0 AND tong_dien_tich_cm2 <= 1.7976931348623157e308))),
+	CONSTRAINT ck_danh_gia_thoi_gian CHECK (thoi_gian_danh_gia_giay IS NULL OR (typeof(thoi_gian_danh_gia_giay) = 'integer' AND thoi_gian_danh_gia_giay >= 0)),
+	CONSTRAINT ck_danh_gia_nhan_chuan CHECK ((nguoi_xac_nhan_ground_truth_id IS NOT NULL AND julianday(xac_nhan_ground_truth_luc) IS NOT NULL AND ma_bam_mat_na_ground_truth IS NOT NULL AND length(ma_bam_mat_na_ground_truth) = 64 AND ma_bam_mat_na_ground_truth NOT GLOB '*[^0-9a-f]*') OR (nguoi_xac_nhan_ground_truth_id IS NULL AND xac_nhan_ground_truth_luc IS NULL AND ma_bam_mat_na_ground_truth IS NULL)),
+	CONSTRAINT fk_danh_gia_nguoi_xac_nhan_ground_truth_id_nguoi_dung FOREIGN KEY(nguoi_xac_nhan_ground_truth_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT fk_danh_gia_bac_si_id_nguoi_dung FOREIGN KEY(bac_si_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT fk_danh_gia_ket_qua_ai_hinh_anh FOREIGN KEY(ket_qua_ai_id, hinh_anh_id) REFERENCES ket_qua_ai (ket_qua_ai_id, hinh_anh_id),
+	CONSTRAINT ck_danh_gia_hanh_dong_bac_si CHECK (hanh_dong_bac_si IS NOT NULL AND hanh_dong_bac_si IN ('ACCEPTED_RAW', 'MODIFIED', 'REJECTED_ALL')),
+	CONSTRAINT fk_danh_gia_hinh_anh_id_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id)
 );
 
--- ============================================================================
--- Bảng: PHIEN_LAM_VIEC_HITL /* Codebase Table: hitl_sessions */
--- ============================================================================
-CREATE TABLE PHIEN_LAM_VIEC_HITL (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: hitl_sessions.id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: hitl_sessions.study_id */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: hitl_sessions.actor_id */,
-    ma_nguoi_tham_gia VARCHAR(64) NOT NULL                   /* Codebase: hitl_sessions.participant_code */,
-    vai_tro_nguoi_tham_gia VARCHAR(30) NOT NULL              /* Codebase: hitl_sessions.participant_role */,
-    nguon_goc_du_lieu VARCHAR(30) NOT NULL                   /* Codebase: hitl_sessions.data_origin */,
-    trang_thai VARCHAR(30) NOT NULL                          /* Codebase: hitl_sessions.status */,
-    ma_lo_danh_gia VARCHAR(36) REFERENCES LO_XAC_NHAN_DANH_GIA(ma_dinh_danh) /* Codebase: hitl_sessions.review_batch_id */,
-    thoi_diem_tao DATETIME                                   /* Codebase: hitl_sessions.created_at */,
-    thoi_gian_hoan_thanh DATETIME                            /* Codebase: hitl_sessions.completed_at */
+CREATE TABLE su_kien_tuong_tac (
+	su_kien_tuong_tac_id VARCHAR(36) NOT NULL,
+	phien_tuong_tac_id VARCHAR(36) NOT NULL,
+	nhiem_vu_id VARCHAR(36) NOT NULL,
+	hinh_anh_id VARCHAR(36) NOT NULL,
+	ket_qua_ai_id VARCHAR(36),
+	so_thu_tu INTEGER NOT NULL,
+	loai_su_kien VARCHAR(50) NOT NULL,
+	thoi_gian_client_utc VARCHAR(50) NOT NULL,
+	thoi_gian_troi_qua_ms FLOAT NOT NULL,
+	thoi_gian_phien_ms FLOAT NOT NULL,
+	ma_bam_payload VARCHAR(64) NOT NULL,
+	du_lieu_payload_json JSON,
+	nguoi_thao_tac_id VARCHAR(64),
+	tiep_nhan_luc DATETIME,
+	CONSTRAINT pk_su_kien_tuong_tac PRIMARY KEY (su_kien_tuong_tac_id),
+	CONSTRAINT ck_su_kien_tuong_tac_json CHECK (du_lieu_payload_json IS NULL OR json_valid(du_lieu_payload_json)),
+	CONSTRAINT fk_su_kien_tuong_tac_phien_tuong_tac_id_phien_tuong_tac FOREIGN KEY(phien_tuong_tac_id) REFERENCES phien_tuong_tac (phien_tuong_tac_id),
+	CONSTRAINT fk_su_kien_tuong_tac_hinh_anh FOREIGN KEY(hinh_anh_id) REFERENCES hinh_anh (hinh_anh_id),
+	CONSTRAINT ck_su_kien_tuong_tac_thu_tu CHECK (typeof(so_thu_tu) = 'integer' AND (so_thu_tu >= 0 OR loai_su_kien = 'CONFIRM_SUCCEEDED')),
+	CONSTRAINT fk_su_kien_tuong_tac_ket_qua_ai_hinh_anh FOREIGN KEY(ket_qua_ai_id, hinh_anh_id) REFERENCES ket_qua_ai (ket_qua_ai_id, hinh_anh_id),
+	CONSTRAINT ck_su_kien_tuong_tac_thoi_gian CHECK (typeof(thoi_gian_troi_qua_ms) IN ('integer', 'real') AND thoi_gian_troi_qua_ms >= 0 AND thoi_gian_troi_qua_ms <= 1.7976931348623157e308 AND typeof(thoi_gian_phien_ms) IN ('integer', 'real') AND thoi_gian_phien_ms >= 0 AND thoi_gian_phien_ms <= 1.7976931348623157e308),
+	CONSTRAINT uq_su_kien_tuong_tac_thu_tu UNIQUE (phien_tuong_tac_id, nhiem_vu_id, so_thu_tu),
+	CONSTRAINT ck_su_kien_tuong_tac_loai CHECK (loai_su_kien IN ('CLEAR_MASK', 'CONFIRM_ACK', 'CONFIRM_ATTEMPT', 'CONFIRM_SUCCEEDED', 'CORRECTION_START', 'EDIT_COMMITTED', 'EXPORT_FAILED', 'EXPORT_SUCCEEDED', 'INFERENCE_END', 'INFERENCE_FAILED', 'INFERENCE_START', 'PAUSE', 'PREDICTION_VIEWED', 'REDO', 'RESET_AI', 'RESUME', 'SAVE_FAILED', 'SESSION_ABORTED', 'SESSION_START', 'UNDO'))
 );
 
--- ============================================================================
--- Bảng: BAN_THAO_MAT_NA_THU_CONG /* Codebase Table: manual_mask_drafts */
--- ============================================================================
-CREATE TABLE BAN_THAO_MAT_NA_THU_CONG (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: manual_mask_drafts.id */,
-    ma_yeu_cau VARCHAR(36) NOT NULL                          /* Codebase: manual_mask_drafts.request_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: manual_mask_drafts.study_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: manual_mask_drafts.image_id */,
-    phien_ban_ban_thao INTEGER NOT NULL                      /* Codebase: manual_mask_drafts.revision */,
-    phien_ban_ky_vong INTEGER NOT NULL                       /* Codebase: manual_mask_drafts.expected_revision */,
-    ma_nguoi_thao_tac VARCHAR(36) NOT NULL REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: manual_mask_drafts.actor_user_id */,
-    nguon_goc_ban_thao VARCHAR(32) NOT NULL                  /* Codebase: manual_mask_drafts.provenance */,
-    mat_na_rle_json JSON NOT NULL                            /* Codebase: manual_mask_drafts.mask_rle */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: manual_mask_drafts.created_at */
+CREATE TABLE dot_gan_vung (
+	dot_gan_vung_id VARCHAR(36) NOT NULL,
+	danh_gia_id VARCHAR(36) NOT NULL,
+	nguoi_thao_tac_id VARCHAR(36) NOT NULL,
+	ma_bam_yeu_cau VARCHAR(64) NOT NULL,
+	phien_ban_danh_gia INTEGER NOT NULL,
+	du_lieu_phan_hoi_json JSON NOT NULL,
+	tao_luc DATETIME NOT NULL,
+	CONSTRAINT pk_dot_gan_vung PRIMARY KEY (dot_gan_vung_id),
+	CONSTRAINT fk_dot_gan_vung_danh_gia_id_danh_gia FOREIGN KEY(danh_gia_id) REFERENCES danh_gia (danh_gia_id),
+	CONSTRAINT fk_dot_gan_vung_nguoi_thao_tac_id_nguoi_dung FOREIGN KEY(nguoi_thao_tac_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT ck_dot_gan_vung_phien_ban CHECK (typeof(phien_ban_danh_gia) = 'integer' AND phien_ban_danh_gia >= 0),
+	CONSTRAINT ck_dot_gan_vung_json CHECK (json_valid(du_lieu_phan_hoi_json))
 );
 
--- ============================================================================
--- Bảng: DU_DOAN_AI /* Codebase Table: predictions */
--- ============================================================================
-CREATE TABLE DU_DOAN_AI (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: predictions.id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: predictions.image_id */,
-    phien_ban_mo_hinh VARCHAR(100)                           /* Codebase: predictions.model_version */,
-    thoi_gian_suy_luan_ms INTEGER                            /* Codebase: predictions.inference_time_ms */,
-    diem_tin_cay FLOAT                                       /* Codebase: predictions.confidence_score */,
-    diem_chat_luong_iqa FLOAT                                /* Codebase: predictions.iqa_score */,
-    mat_na_tho_rle_json JSON NOT NULL                        /* Codebase: predictions.raw_mask_rle */,
-    thong_so_do_dac_json JSON NOT NULL                       /* Codebase: predictions.measurements */,
-    nguon_goc_mo_hinh_json JSON                              /* Codebase: predictions.provenance_json */,
-    ban_do_khong_chac_chan_blob BLOB                         /* Codebase: predictions.uncertainty_map_png */,
-    ma_bam_khoa_luy_thua VARCHAR(64)                         /* Codebase: predictions.idempotency_key_digest */,
-    ma_bam_yeu_cau_luy_thua VARCHAR(64)                      /* Codebase: predictions.idempotency_request_digest */,
-    thong_tin_bo_sung_json JSON                              /* Codebase: predictions.response_extras_json */,
-    thoi_diem_tao DATETIME                                   /* Codebase: predictions.created_at */
+CREATE TABLE su_kien_do_vung (
+	su_kien_do_vung_id VARCHAR(36) NOT NULL,
+	dot_gan_vung_id VARCHAR(36) NOT NULL,
+	vung_id VARCHAR(36) NOT NULL,
+	ma_bam_mat_na_sha256 VARCHAR(64) NOT NULL,
+	nhan VARCHAR(2) NOT NULL,
+	phien_ban_do INTEGER NOT NULL,
+	toa_do_diem_json JSON NOT NULL,
+	duong_kinh_pixel FLOAT NOT NULL,
+	duong_kinh_mm FLOAT,
+	khoang_cach_pixel_mm FLOAT,
+	nguon_hieu_chuan VARCHAR(16) NOT NULL,
+	ma_bam_hieu_chuan VARCHAR(64) NOT NULL,
+	nguoi_thao_tac_id VARCHAR(36) NOT NULL,
+	ma_bam_yeu_cau VARCHAR(64) NOT NULL,
+	tao_luc DATETIME NOT NULL,
+	CONSTRAINT pk_su_kien_do_vung PRIMARY KEY (su_kien_do_vung_id),
+	CONSTRAINT fk_su_kien_do_vung_nguoi_thao_tac_id_nguoi_dung FOREIGN KEY(nguoi_thao_tac_id) REFERENCES nguoi_dung (nguoi_dung_id),
+	CONSTRAINT ck_su_kien_do_vung_khoang_cach CHECK ((khoang_cach_pixel_mm IS NULL OR (typeof(khoang_cach_pixel_mm) IN ('integer', 'real') AND khoang_cach_pixel_mm > 0 AND khoang_cach_pixel_mm <= 1.7976931348623157e308))),
+	CONSTRAINT fk_su_kien_do_vung_dot_gan_vung_id_dot_gan_vung FOREIGN KEY(dot_gan_vung_id) REFERENCES dot_gan_vung (dot_gan_vung_id),
+	CONSTRAINT ck_su_kien_do_vung_phien_ban CHECK (phien_ban_do >= 1),
+	CONSTRAINT ck_su_kien_do_vung_json CHECK (json_valid(toa_do_diem_json)),
+	CONSTRAINT ck_su_kien_do_vung_nguon_hieu_chuan CHECK (nguon_hieu_chuan IN ('NONE', 'UNKNOWN', 'MANUAL', 'DICOM')),
+	CONSTRAINT uq_su_kien_do_vung_phien_ban UNIQUE (dot_gan_vung_id, vung_id, nhan, phien_ban_do),
+	CONSTRAINT ck_su_kien_do_vung_nhan CHECK (nhan IN ('D1', 'D2')),
+	CONSTRAINT ck_su_kien_do_vung_duong_kinh CHECK (typeof(duong_kinh_pixel) IN ('integer', 'real') AND duong_kinh_pixel >= 0 AND duong_kinh_pixel <= 1.7976931348623157e308 AND (duong_kinh_mm IS NULL OR (typeof(duong_kinh_mm) IN ('integer', 'real') AND duong_kinh_mm >= 0 AND duong_kinh_mm <= 1.7976931348623157e308)))
 );
 
--- ============================================================================
--- Bảng: SU_KIEN_HITL /* Codebase Table: hitl_events */
--- ============================================================================
-CREATE TABLE SU_KIEN_HITL (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: hitl_events.id */,
-    ma_su_kien_hitl VARCHAR(36) NOT NULL                     /* Codebase: hitl_events.event_id */,
-    ma_phien_hitl VARCHAR(36) NOT NULL REFERENCES PHIEN_LAM_VIEC_HITL(ma_dinh_danh) /* Codebase: hitl_events.session_id */,
-    ma_nhiem_vu_hitl VARCHAR(36) NOT NULL                    /* Codebase: hitl_events.task_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: hitl_events.image_id */,
-    ma_du_doan VARCHAR(36) REFERENCES DU_DOAN_AI(ma_dinh_danh) /* Codebase: hitl_events.prediction_id */,
-    so_thu_tu_seq INTEGER NOT NULL                           /* Codebase: hitl_events.seq */,
-    loai_su_kien VARCHAR(50) NOT NULL                        /* Codebase: hitl_events.event_type */,
-    thoi_gian_client_utc VARCHAR(50) NOT NULL                /* Codebase: hitl_events.client_utc */,
-    thoi_gian_troi_qua_ms FLOAT NOT NULL                     /* Codebase: hitl_events.elapsed_ms */,
-    thoi_gian_phien_troi_qua_ms FLOAT NOT NULL               /* Codebase: hitl_events.session_elapsed_ms */,
-    ma_bam_payload VARCHAR(64) NOT NULL                      /* Codebase: hitl_events.payload_hash */,
-    du_lieu_payload_json JSON                                /* Codebase: hitl_events.payload */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: hitl_events.actor_id */,
-    thoi_gian_tiep_nhan DATETIME                             /* Codebase: hitl_events.received_at */
+CREATE TABLE gioi_han_xac_thuc (
+    khoa_dinh_danh VARCHAR(64) NOT NULL,
+    thoi_gian_bat_dau_so DATETIME NOT NULL,
+    so_lan_thu INTEGER NOT NULL,
+    CONSTRAINT pk_gioi_han_xac_thuc PRIMARY KEY (khoa_dinh_danh)
 );
+CREATE INDEX ix_gioi_han_xac_thuc_khoang_thoi_gian ON gioi_han_xac_thuc (thoi_gian_bat_dau_so);
 
--- ============================================================================
--- Bảng: DANH_GIA_BAC_SI /* Codebase Table: reviews */
--- ============================================================================
-CREATE TABLE DANH_GIA_BAC_SI (
-    ma_dinh_danh VARCHAR(36) PRIMARY KEY                     /* Codebase: reviews.id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: reviews.image_id */,
-    ma_du_doan VARCHAR(36) REFERENCES DU_DOAN_AI(ma_dinh_danh) /* Codebase: reviews.prediction_id */,
-    ma_bac_si VARCHAR(64)                                    /* Codebase: reviews.doctor_id */,
-    hanh_dong_bac_si VARCHAR(30)                             /* Codebase: reviews.doctor_action */,
-    mat_na_xac_thuc_rle_json JSON NOT NULL                   /* Codebase: reviews.verified_mask_rle */,
-    duong_kinh_lon_nhat_mm FLOAT                             /* Codebase: reviews.max_diameter_mm */,
-    duong_kinh_truc_giao_mm FLOAT                            /* Codebase: reviews.ortho_diameter_mm */,
-    tong_dien_tich_cm2 FLOAT                                 /* Codebase: reviews.total_area_cm2 */,
-    loai_ton_thuong VARCHAR(100)                             /* Codebase: reviews.lesion_type */,
-    ghi_chu_lam_sang TEXT                                    /* Codebase: reviews.clinical_notes */,
-    thoi_gian_danh_gia_giay INTEGER                          /* Codebase: reviews.time_spent_seconds */,
-    phan_hoi_hitl_json JSON                                  /* Codebase: reviews.hitl_feedback */,
-    la_ground_truth_chinh_thuc BOOLEAN                       /* Codebase: reviews.is_official_ground_truth */,
-    ma_nguoi_xac_nhan_ground_truth VARCHAR(36) REFERENCES NGUOI_DUNG(ma_dinh_danh) /* Codebase: reviews.ground_truth_confirmed_by */,
-    thoi_diem_xac_nhan_ground_truth DATETIME                 /* Codebase: reviews.ground_truth_confirmed_at */,
-    ma_bam_mat_na_ground_truth VARCHAR(64)                   /* Codebase: reviews.ground_truth_mask_sha256 */,
-    thoi_diem_tao DATETIME                                   /* Codebase: reviews.created_at */
-);
+CREATE INDEX ix_hang_doi_xoa_tep_duong_dan_tuong_doi ON hang_doi_xoa_tep (duong_dan_tuong_doi);
+CREATE INDEX ix_nhat_ky_kiem_toan_lich_su_thuc_the ON nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, tao_luc, nhat_ky_kiem_toan_id);
+CREATE INDEX ix_nguoi_dung_co_so_y_te_id ON nguoi_dung (co_so_y_te_id);
+CREATE INDEX ix_nguoi_dung_ho_va_ten ON nguoi_dung (ho_va_ten);
+CREATE INDEX ix_nguoi_dung_khoa_phong ON nguoi_dung (khoa_phong);
+CREATE INDEX ix_nguoi_dung_kich_hoat ON nguoi_dung (kich_hoat);
+CREATE INDEX ix_nguoi_dung_tao_luc ON nguoi_dung (tao_luc);
+CREATE UNIQUE INDEX uq_nguoi_dung_dinh_danh_google ON nguoi_dung (dinh_danh_google_subject) WHERE dinh_danh_google_subject IS NOT NULL;
+CREATE UNIQUE INDEX uq_nguoi_dung_email_thuong ON nguoi_dung (lower(email)) WHERE email IS NOT NULL;
+CREATE INDEX ix_benh_nhan_co_so_y_te_id ON benh_nhan (co_so_y_te_id);
+CREATE UNIQUE INDEX uq_phan_quyen_nguoi_dung_admin ON phan_quyen_nguoi_dung (vai_tro) WHERE vai_tro = 'ADMIN';
+CREATE INDEX ix_yeu_cau_lien_ket_google_nguoi_dung_trang_thai ON yeu_cau_lien_ket_google (nguoi_dung_id, trang_thai);
+CREATE INDEX ix_ca_kham_benh_nhan_id ON ca_kham (benh_nhan_id);
+CREATE INDEX ix_ca_kham_co_so_bac_si_trang_thai ON ca_kham (co_so_y_te_id, bac_si_phu_trach_id, trang_thai_kham);
+CREATE INDEX ix_ca_kham_co_so_trang_thai_tao ON ca_kham (co_so_y_te_id, trang_thai_kham, tao_luc);
+CREATE UNIQUE INDEX uq_ca_kham_ma_bam_khoa_luy_thua ON ca_kham (ma_bam_khoa_luy_thua);
+CREATE UNIQUE INDEX uq_ca_kham_ma_ca_kham ON ca_kham (ma_ca_kham);
+CREATE INDEX ix_dot_danh_gia_ca_kham_tao ON dot_danh_gia (ca_kham_id, tao_luc);
+CREATE INDEX ix_hinh_anh_ca_kham_id ON hinh_anh (ca_kham_id);
+CREATE UNIQUE INDEX uq_hinh_anh_anh_thay_the ON hinh_anh (anh_thay_the_id) WHERE anh_thay_the_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_hinh_anh_ma_bam_khoa_tai_len ON hinh_anh (ma_bam_khoa_tai_len);
+CREATE INDEX ix_khoa_ca_kham_het_han_luc ON khoa_ca_kham (het_han_luc);
+CREATE INDEX ix_thong_bao_ca_kham_id ON thong_bao (ca_kham_id);
+CREATE INDEX ix_thong_bao_nguoi_nhan_doc_luc ON thong_bao (nguoi_nhan_id, doc_luc);
+CREATE INDEX ix_ket_qua_ai_hinh_anh_tao ON ket_qua_ai (hinh_anh_id, tao_luc);
+CREATE UNIQUE INDEX uq_ket_qua_ai_ma_bam_khoa_luy_thua ON ket_qua_ai (ma_bam_khoa_luy_thua);
+CREATE INDEX ix_phien_tuong_tac_ca_kham_id ON phien_tuong_tac (ca_kham_id);
+CREATE INDEX ix_phien_tuong_tac_dot_danh_gia_id ON phien_tuong_tac (dot_danh_gia_id);
+CREATE INDEX ix_danh_gia_bac_si_id ON danh_gia (bac_si_id);
+CREATE INDEX ix_danh_gia_hinh_anh_tao ON danh_gia (hinh_anh_id, tao_luc);
+CREATE INDEX ix_su_kien_tuong_tac_nhiem_vu_id ON su_kien_tuong_tac (nhiem_vu_id);
+CREATE INDEX ix_dot_gan_vung_danh_gia_id ON dot_gan_vung (danh_gia_id);
+CREATE INDEX ix_su_kien_do_vung_dot_gan_vung_id ON su_kien_do_vung (dot_gan_vung_id);
+CREATE INDEX ix_su_kien_do_vung_ma_bam_mat_na_sha256 ON su_kien_do_vung (ma_bam_mat_na_sha256);
+CREATE INDEX ix_su_kien_do_vung_vung_id ON su_kien_do_vung (vung_id);
 
--- ============================================================================
--- Bảng: HANG_DOI_HOC_CHU_DONG /* Codebase Table: active_learning_queue */
--- ============================================================================
-CREATE TABLE HANG_DOI_HOC_CHU_DONG (
-    ma_danh_gia VARCHAR(36) PRIMARY KEY REFERENCES DANH_GIA_BAC_SI(ma_dinh_danh) /* Codebase: active_learning_queue.review_id */,
-    mau_du_lieu JSON NOT NULL                                /* Codebase: active_learning_queue.sample */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: active_learning_queue.created_at */
-);
+CREATE TRIGGER IF NOT EXISTS trg_nhat_ky_kiem_toan_khong_cap_nhat
+    BEFORE UPDATE ON nhat_ky_kiem_toan
+    BEGIN
+        SELECT RAISE(ABORT, 'Audit log entries are immutable and cannot be updated.');
+    END;
 
--- ============================================================================
--- Bảng: LO_PHAN_VUNG_TON_THUONG /* Codebase Table: region_assignment_batches */
--- ============================================================================
-CREATE TABLE LO_PHAN_VUNG_TON_THUONG (
-    ma_yeu_cau VARCHAR(36) PRIMARY KEY                       /* Codebase: region_assignment_batches.request_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: region_assignment_batches.study_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: region_assignment_batches.image_id */,
-    ma_danh_gia VARCHAR(36) NOT NULL REFERENCES DANH_GIA_BAC_SI(ma_dinh_danh) /* Codebase: region_assignment_batches.review_id */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: region_assignment_batches.actor_id */,
-    ma_bam_yeu_cau VARCHAR(64) NOT NULL                      /* Codebase: region_assignment_batches.request_hash */,
-    lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: region_assignment_batches.review_revision */,
-    noi_dung_phan_hoi_json JSON NOT NULL                     /* Codebase: region_assignment_batches.response_json */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: region_assignment_batches.created_at */
-);
+CREATE TRIGGER IF NOT EXISTS trg_nhat_ky_kiem_toan_khong_xoa
+    BEFORE DELETE ON nhat_ky_kiem_toan
+    BEGIN
+        SELECT RAISE(ABORT, 'Audit log entries are append-only and cannot be deleted.');
+    END;
 
--- ============================================================================
--- Bảng: SU_KIEN_CALIPER_VUNG /* Codebase Table: region_caliper_events */
--- ============================================================================
-CREATE TABLE SU_KIEN_CALIPER_VUNG (
-    ma_yeu_cau VARCHAR(36) PRIMARY KEY                       /* Codebase: region_caliper_events.request_id */,
-    ma_yeu_cau_phan_vung VARCHAR(36) NOT NULL REFERENCES LO_PHAN_VUNG_TON_THUONG(ma_yeu_cau) /* Codebase: region_caliper_events.assignment_request_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: region_caliper_events.study_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: region_caliper_events.image_id */,
-    ma_danh_gia VARCHAR(36) NOT NULL REFERENCES DANH_GIA_BAC_SI(ma_dinh_danh) /* Codebase: region_caliper_events.review_id */,
-    ma_vung_ton_thuong VARCHAR(36) NOT NULL                  /* Codebase: region_caliper_events.region_id */,
-    lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: region_caliper_events.review_revision */,
-    ma_bam_sha256_mask VARCHAR(64) NOT NULL                  /* Codebase: region_caliper_events.mask_sha256 */,
-    nhan_caliper VARCHAR(2) NOT NULL                         /* Codebase: region_caliper_events.label */,
-    phien_ban_so_do INTEGER NOT NULL                         /* Codebase: region_caliper_events.measurement_revision */,
-    khong_gian_toa_do VARCHAR(40) NOT NULL                   /* Codebase: region_caliper_events.coordinate_space */,
-    toa_do_diem_caliper_json JSON NOT NULL                   /* Codebase: region_caliper_events.points_json */,
-    chieu_rong_goc INTEGER NOT NULL                          /* Codebase: region_caliper_events.source_width */,
-    chieu_cao_goc INTEGER NOT NULL                           /* Codebase: region_caliper_events.source_height */,
-    duong_kinh_pixel FLOAT NOT NULL                          /* Codebase: region_caliper_events.diameter_px */,
-    duong_kinh_mm FLOAT                                      /* Codebase: region_caliper_events.diameter_mm */,
-    khoang_cach_pixel_mm FLOAT                               /* Codebase: region_caliper_events.pixel_spacing_mm */,
-    nguon_thang_do_calibration VARCHAR(16) NOT NULL          /* Codebase: region_caliper_events.calibration_source */,
-    ma_bam_calibration VARCHAR(64) NOT NULL                  /* Codebase: region_caliper_events.calibration_hash */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: region_caliper_events.actor_id */,
-    ma_bam_yeu_cau VARCHAR(64) NOT NULL                      /* Codebase: region_caliper_events.request_hash */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: region_caliper_events.created_at */
-);
+CREATE TRIGGER IF NOT EXISTS trg_nhat_ky_kiem_toan_khong_thay_the
+    BEFORE INSERT ON nhat_ky_kiem_toan
+    WHEN EXISTS (SELECT 1 FROM nhat_ky_kiem_toan WHERE nhat_ky_kiem_toan_id = NEW.nhat_ky_kiem_toan_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'Audit log entries cannot be replaced.');
+    END;
 
--- ============================================================================
--- Bảng: DANH_GIA_CDSS_VUNG /* Codebase Table: region_cdss_assessments */
--- ============================================================================
-CREATE TABLE DANH_GIA_CDSS_VUNG (
-    ma_yeu_cau VARCHAR(36) PRIMARY KEY                       /* Codebase: region_cdss_assessments.request_id */,
-    ma_yeu_cau_phan_vung VARCHAR(36) NOT NULL REFERENCES LO_PHAN_VUNG_TON_THUONG(ma_yeu_cau) /* Codebase: region_cdss_assessments.assignment_request_id */,
-    ma_ca_kham VARCHAR(36) NOT NULL REFERENCES CA_KHAM_SIEU_AM(ma_dinh_danh) /* Codebase: region_cdss_assessments.study_id */,
-    ma_anh VARCHAR(36) NOT NULL REFERENCES ANH_SIEU_AM(ma_dinh_danh) /* Codebase: region_cdss_assessments.image_id */,
-    ma_danh_gia VARCHAR(36) NOT NULL REFERENCES DANH_GIA_BAC_SI(ma_dinh_danh) /* Codebase: region_cdss_assessments.review_id */,
-    ma_vung_ton_thuong VARCHAR(36) NOT NULL                  /* Codebase: region_cdss_assessments.region_id */,
-    lan_hieu_chinh_duyet INTEGER NOT NULL                    /* Codebase: region_cdss_assessments.review_revision */,
-    ma_bam_sha256_mask VARCHAR(64) NOT NULL                  /* Codebase: region_cdss_assessments.mask_sha256 */,
-    phien_ban_danh_gia INTEGER NOT NULL                      /* Codebase: region_cdss_assessments.assessment_revision */,
-    dau_hieu_hinh_anh_json JSON NOT NULL                     /* Codebase: region_cdss_assessments.vision_findings_json */,
-    boi_canh_benh_nhan_json JSON NOT NULL                    /* Codebase: region_cdss_assessments.patient_context_json */,
-    ma_su_kien_caliper_nguon VARCHAR(36) REFERENCES SU_KIEN_CALIPER_VUNG(ma_yeu_cau) /* Codebase: region_cdss_assessments.source_caliper_event_id */,
-    phien_ban_caliper_nguon INTEGER                          /* Codebase: region_cdss_assessments.source_caliper_revision */,
-    ket_qua_cdss_orads_iota_json JSON NOT NULL               /* Codebase: region_cdss_assessments.result_json */,
-    ma_nguoi_thao_tac VARCHAR(64) NOT NULL                   /* Codebase: region_cdss_assessments.actor_id */,
-    ma_bam_yeu_cau VARCHAR(64) NOT NULL                      /* Codebase: region_cdss_assessments.request_hash */,
-    thoi_diem_tao DATETIME NOT NULL                          /* Codebase: region_cdss_assessments.created_at */
-);
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_bac_si_phu_trach_them BEFORE INSERT ON ca_kham
+    WHEN (NEW.bac_si_phu_trach_id IS NULL OR EXISTS (
+        SELECT 1 FROM nguoi_dung u WHERE u.nguoi_dung_id = NEW.bac_si_phu_trach_id
+        AND (u.co_so_y_te_id IS NEW.co_so_y_te_id) AND u.kich_hoat = 1
+        AND EXISTS (SELECT 1 FROM phan_quyen_nguoi_dung g WHERE g.nguoi_dung_id = u.nguoi_dung_id AND g.vai_tro = 'DOCTOR')
+    )) IS NOT TRUE
+    BEGIN SELECT RAISE(ABORT, 'Clinical integrity: ca_kham.bac_si_phu_trach'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_bac_si_phu_trach_sua BEFORE UPDATE OF bac_si_phu_trach_id, co_so_y_te_id ON ca_kham
+    WHEN (OLD.bac_si_phu_trach_id IS NOT NEW.bac_si_phu_trach_id OR OLD.co_so_y_te_id IS NOT NEW.co_so_y_te_id)
+    AND (NEW.bac_si_phu_trach_id IS NULL OR EXISTS (
+        SELECT 1 FROM nguoi_dung u WHERE u.nguoi_dung_id = NEW.bac_si_phu_trach_id
+        AND (u.co_so_y_te_id IS NEW.co_so_y_te_id) AND u.kich_hoat = 1
+        AND EXISTS (SELECT 1 FROM phan_quyen_nguoi_dung g WHERE g.nguoi_dung_id = u.nguoi_dung_id AND g.vai_tro = 'DOCTOR')
+    )) IS NOT TRUE
+    BEGIN SELECT RAISE(ABORT, 'Clinical integrity: ca_kham.bac_si_phu_trach'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_benh_nhan_nguoi_tiep_nhan_them BEFORE INSERT ON benh_nhan
+    WHEN (NEW.nguoi_tiep_nhan_id IS NULL OR EXISTS (
+        SELECT 1 FROM nguoi_dung u WHERE u.nguoi_dung_id = NEW.nguoi_tiep_nhan_id
+        AND (u.co_so_y_te_id IS NEW.co_so_y_te_id) AND u.kich_hoat = 1
+        AND EXISTS (SELECT 1 FROM phan_quyen_nguoi_dung g WHERE g.nguoi_dung_id = u.nguoi_dung_id AND g.vai_tro = 'DOCTOR')
+    )) IS NOT TRUE
+    BEGIN SELECT RAISE(ABORT, 'Clinical integrity: benh_nhan.nguoi_tiep_nhan'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_benh_nhan_nguoi_tiep_nhan_sua BEFORE UPDATE OF nguoi_tiep_nhan_id, co_so_y_te_id ON benh_nhan
+    WHEN (OLD.nguoi_tiep_nhan_id IS NOT NEW.nguoi_tiep_nhan_id OR OLD.co_so_y_te_id IS NOT NEW.co_so_y_te_id)
+    AND (NEW.nguoi_tiep_nhan_id IS NULL OR EXISTS (
+        SELECT 1 FROM nguoi_dung u WHERE u.nguoi_dung_id = NEW.nguoi_tiep_nhan_id
+        AND (u.co_so_y_te_id IS NEW.co_so_y_te_id) AND u.kich_hoat = 1
+        AND EXISTS (SELECT 1 FROM phan_quyen_nguoi_dung g WHERE g.nguoi_dung_id = u.nguoi_dung_id AND g.vai_tro = 'DOCTOR')
+    )) IS NOT TRUE
+    BEGIN SELECT RAISE(ABORT, 'Clinical integrity: benh_nhan.nguoi_tiep_nhan'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_bac_si_them BEFORE INSERT ON danh_gia
+    WHEN (EXISTS (
+        SELECT 1 FROM nguoi_dung u WHERE u.nguoi_dung_id = NEW.bac_si_id
+        AND (u.co_so_y_te_id IS (SELECT v.co_so_y_te_id FROM ca_kham v JOIN hinh_anh i ON i.ca_kham_id = v.ca_kham_id WHERE i.hinh_anh_id = NEW.hinh_anh_id))
+        AND u.kich_hoat = 1
+        AND EXISTS (SELECT 1 FROM phan_quyen_nguoi_dung g WHERE g.nguoi_dung_id = u.nguoi_dung_id AND g.vai_tro = 'DOCTOR')
+    )) IS NOT TRUE
+    BEGIN SELECT RAISE(ABORT, 'Clinical integrity: danh_gia.bac_si'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_da_khoa_hinh_anh_them BEFORE INSERT ON hinh_anh
+    WHEN EXISTS (SELECT 1 FROM ca_kham v WHERE v.ca_kham_id = NEW.ca_kham_id AND (v.trang_thai_kham = 'COMPLETED' OR v.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED')))
+    BEGIN SELECT RAISE(ABORT, 'Finalized cases cannot receive new images.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_da_khoa_hinh_anh_xoa BEFORE DELETE ON hinh_anh
+    WHEN EXISTS (SELECT 1 FROM ca_kham v WHERE v.ca_kham_id = OLD.ca_kham_id AND (v.trang_thai_kham = 'COMPLETED' OR v.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED')))
+    BEGIN SELECT RAISE(ABORT, 'Images from finalized cases cannot be deleted.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ca_kham_da_khoa_danh_gia_them BEFORE INSERT ON danh_gia
+    WHEN EXISTS (SELECT 1 FROM ca_kham v JOIN hinh_anh i ON i.ca_kham_id = v.ca_kham_id WHERE i.hinh_anh_id = NEW.hinh_anh_id AND (v.trang_thai_kham = 'COMPLETED' OR v.trang_thai_bao_cao IN ('SIGNED_PRELIM', 'APPROVED', 'LOCKED')))
+    BEGIN SELECT RAISE(ABORT, 'Finalized cases cannot receive new reviews.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_dot_gan_vung_ban_chup_bat_bien BEFORE UPDATE ON dot_gan_vung
+    BEGIN SELECT RAISE(ABORT, 'Region assignment snapshots are immutable.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_dot_gan_vung_ban_chup_khong_thay_the BEFORE INSERT ON dot_gan_vung
+    WHEN EXISTS (SELECT 1 FROM dot_gan_vung WHERE dot_gan_vung_id = NEW.dot_gan_vung_id)
+    BEGIN SELECT RAISE(ABORT, 'Existing region assignment snapshots cannot be replaced.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_danh_gia_hinh_anh_bat_bien BEFORE UPDATE OF hinh_anh_id ON danh_gia
+    WHEN OLD.hinh_anh_id IS NOT NEW.hinh_anh_id
+    AND EXISTS (SELECT 1 FROM dot_gan_vung b WHERE b.danh_gia_id = OLD.danh_gia_id)
+    BEGIN SELECT RAISE(ABORT, 'A review with a region assignment cannot change images.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hinh_anh_toi_da_hai_anh_them BEFORE INSERT ON hinh_anh
+    WHEN NEW.anh_thay_the_id IS NULL AND (
+        SELECT COUNT(*) FROM hinh_anh AS current_image
+        WHERE current_image.ca_kham_id = NEW.ca_kham_id
+        AND NOT EXISTS (
+            SELECT 1 FROM hinh_anh AS replacement
+            WHERE replacement.anh_thay_the_id = current_image.hinh_anh_id
+        )
+    ) >= 2
+    BEGIN SELECT RAISE(ABORT, 'A visit may contain at most two active images.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hinh_anh_thay_the_hop_le_them BEFORE INSERT ON hinh_anh
+    WHEN NEW.anh_thay_the_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM hinh_anh AS replaced
+        WHERE replaced.hinh_anh_id = NEW.anh_thay_the_id
+          AND replaced.ca_kham_id = NEW.ca_kham_id
+          AND replaced.trang_thai_chat_luong = 'NEEDS_REUPLOAD'
+          AND NOT EXISTS (
+              SELECT 1 FROM hinh_anh AS prior_replacement
+              WHERE prior_replacement.anh_thay_the_id = replaced.hinh_anh_id
+          )
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'Replacement must target an unreplaced NEEDS_REUPLOAD image in the same visit.');
+    END;
+
+CREATE TRIGGER IF NOT EXISTS trg_hinh_anh_quan_he_bat_bien_sua
+    BEFORE UPDATE OF ca_kham_id, anh_thay_the_id ON hinh_anh
+    WHEN NEW.ca_kham_id IS NOT OLD.ca_kham_id
+      OR NEW.anh_thay_the_id IS NOT OLD.anh_thay_the_id
+    BEGIN
+        SELECT RAISE(ABORT, 'Image visit and replacement lineage are immutable.');
+    END;
+
+CREATE TRIGGER IF NOT EXISTS trg_su_kien_tuong_tac_ca_kham_khop_them
+    BEFORE INSERT ON su_kien_tuong_tac
+    WHEN NOT EXISTS (
+        SELECT 1 FROM phien_tuong_tac AS phien
+        JOIN hinh_anh AS anh ON anh.ca_kham_id = phien.ca_kham_id
+        WHERE phien.phien_tuong_tac_id = NEW.phien_tuong_tac_id
+          AND anh.hinh_anh_id = NEW.hinh_anh_id
+    )
+    BEGIN SELECT RAISE(ABORT, 'HITL image must belong to the session visit.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_su_kien_tuong_tac_ca_kham_khop_sua
+    BEFORE UPDATE OF phien_tuong_tac_id, hinh_anh_id ON su_kien_tuong_tac
+    WHEN NOT EXISTS (
+        SELECT 1 FROM phien_tuong_tac AS phien
+        JOIN hinh_anh AS anh ON anh.ca_kham_id = phien.ca_kham_id
+        WHERE phien.phien_tuong_tac_id = NEW.phien_tuong_tac_id
+          AND anh.hinh_anh_id = NEW.hinh_anh_id
+    )
+    BEGIN SELECT RAISE(ABORT, 'HITL image must belong to the session visit.'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_phien_tuong_tac_ca_kham_bat_bien_sua
+    BEFORE UPDATE OF ca_kham_id ON phien_tuong_tac
+    WHEN EXISTS (
+        SELECT 1 FROM su_kien_tuong_tac AS su_kien
+        JOIN hinh_anh AS anh ON anh.hinh_anh_id = su_kien.hinh_anh_id
+        WHERE su_kien.phien_tuong_tac_id = OLD.phien_tuong_tac_id
+          AND anh.ca_kham_id <> NEW.ca_kham_id
+    )
+    BEGIN SELECT RAISE(ABORT, 'HITL session visit is referenced by events.'); END;

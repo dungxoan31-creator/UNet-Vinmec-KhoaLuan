@@ -165,6 +165,7 @@ async function main() {
     const loginLogo = page.locator('.auth-aside .vinmec-logo');
     await loginLogo.waitFor();
     assert.equal(await loginLogo.getAttribute('alt'), 'Vinmec International Hospital');
+    await loginLogo.evaluate(anh => anh.decode());
     assert.deepEqual(await loginLogo.evaluate(anh => ({
       complete: anh.complete,
       width: anh.naturalWidth,
@@ -210,6 +211,7 @@ async function main() {
     assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
     assert.equal(await page.locator('[name=reason]').count(), 0,
       'Synthetic-only intake must not accept free-text clinical indication.');
+    await page.locator('[data-action=start-reserved-exam]').waitFor({ state: 'hidden' });
 
     const firstInferenceResponsePromise = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
@@ -499,6 +501,7 @@ async function main() {
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch',
     );
     await saveButton.click();
+    await page.locator('#modal button[type=submit]').click();
     const saveResponse = await saveResponsePromise;
     assert.equal(saveResponse.status(), 200, await saveResponse.text());
     await waitForAppState(page, snapshot => !snapshot.busy &&
@@ -509,7 +512,7 @@ async function main() {
     await page.waitForFunction(() => location.hash.startsWith('#report/'));
     await page.locator('#reportData .report').waitFor({ timeout: 20000 });
     const reportText = await page.locator('#reportData .report').innerText();
-    assert.match(reportText, /CHẾ ĐỘ DEMO · DỮ LIỆU TỔNG HỢP/);
+    assert.match(reportText, /DỮ LIỆU TỔNG HỢP — KHÔNG PHẢI HỒ SƠ BỆNH NHÂN THẬT/);
     assert.match(reportText, /THÔNG TIN NGHIÊN CỨU RUO/);
     assert.match(reportText, /Chỉ dùng cho nghiên cứu kỹ thuật/);
     assert.match(reportText, /Không phải kết quả chẩn đoán/);
@@ -523,11 +526,27 @@ async function main() {
 
     await page.locator('[data-action=print]').click();
     await page.waitForFunction(() => window.__printCalls === 1);
+    // Synthetic/RUO cases print the paginated research report (report-preview.js prints ".report", not
+    // #vinmecPage): summary, one evidence page per image, support page, each footed "Trang i/N".
+    // No content may overflow: the PDF must have exactly the declared pages, none clipped or shrunk.
+    const printed = await page.evaluate(() => {
+      const root = document.querySelector('#printRoot');
+      return {
+        vinmecForm: Boolean(root?.querySelector('#vinmecPage')),
+        pages: root?.querySelectorAll('.report-page').length || 0,
+        footers: [...(root?.querySelectorAll('.report-page .report-footer') || [])].map(f => f.textContent),
+        banners: root?.querySelectorAll('.report-synthetic-demo-banner').length || 0,
+      };
+    });
+    assert.equal(printed.vinmecForm, false, 'A synthetic case must not print the patient-facing Vinmec form.');
+    assert.equal(printed.banners, 3, 'Every printed RUO page group keeps the synthetic-data disclosure.');
+    assert.ok(printed.pages >= 3, JSON.stringify(printed));
+    const declaredTotals = new Set(printed.footers.map(text => text.match(/Trang \d+\/(\d+)/)?.[1]).filter(Boolean));
+    assert.deepEqual([...declaredTotals], [String(printed.pages)], 'Footers must declare the same page count.');
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
     const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
-    // Print uses the Vinmec form (#vinmecPage), styled as a one-page A4 report in report-preview.css.
-    assert.equal(pdfPages, 1,
-      `The Vinmec report must print on one A4 page; got ${pdfPages} (conclusion overflows to the next page).`);
+    assert.equal(pdfPages, printed.pages,
+      `The RUO report declares ${printed.pages} pages but printed ${pdfPages} (content overflowed a page).`);
 
     const doctorPages = ['cases', `case/${initialCase.studyId}`, 'profile', 'preferences', 'notifications', 'help'];
     for (const route of doctorPages) {
@@ -540,6 +559,14 @@ async function main() {
     await page.locator('[data-action=logout]').click();
     await page.locator('#googleSignInMount').waitFor();
     await signInWithGoogle(page, server.base, 'admin');
+    // A global admin without a working facility opens in the doctor context and must pick a facility
+    // before any clinical route (clinical-facility.js needsClinicalFacility); then the dashboard loads.
+    // Logout keeps the previous hash (#help), so open the dashboard route explicitly.
+    await page.evaluate(() => { location.hash = '#dashboard'; });
+    await page.locator('#clinicalFacilityForm').waitFor();
+    assert.equal(await page.locator('#page h1').first().innerText(), 'Chọn cơ sở công tác');
+    await page.locator('#clinicalFacility').selectOption({ index: 1 });
+    await page.locator('#clinicalFacilityForm button[type=submit]').click();
     await page.locator('#dashData .metrics').waitFor();
     await captureResponsive(page, evidenceDir, 'admin-dashboard', { shell: true });
     for (const route of ['admin', 'notifications', 'preferences', 'profile', 'help']) {

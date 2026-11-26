@@ -108,8 +108,9 @@ test("patient directory fits its container and retains all fields and actions", 
     await page.locator('#modal[open]').waitFor();
     await page.keyboard.press("Escape");
     await page.locator('[data-select="0"]').click();
-    await page.locator('[data-action="change-patient"]').waitFor();
-    await page.locator('[data-action="change-patient"]').click();
+    await page.locator('#modal[open]').waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator('#modal').waitFor({ state: "hidden" });
     await page.locator("#patientSearch").fill(name);
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-list tbody tr").length === 1);
     await page.locator('[data-action="clear-patient-filters"]').click();

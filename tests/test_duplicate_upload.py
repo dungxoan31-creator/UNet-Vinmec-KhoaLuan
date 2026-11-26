@@ -41,8 +41,8 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(tmp
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="PID-UPLOAD-IDEMPOTENCY"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="PID-UPLOAD-IDEMPOTENCY", patient_code="PID-UPLOAD-IDEMPOTENCY"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-29", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
@@ -115,17 +115,17 @@ def test_upload_replay_after_commit_returns_existing_image_without_duplicate(tmp
 def test_legacy_images_table_migrates_upload_idempotency_fields_and_index():
     connection = sqlite3.connect(":memory:")
     try:
-        connection.execute("CREATE TABLE images (id VARCHAR(36) PRIMARY KEY)")
+        connection.execute("CREATE TABLE images (image_id VARCHAR(36) PRIMARY KEY)")
         _migrate_idempotency_tai_len_anh_tren_ket_noi(connection.cursor())
         columns = {row[1] for row in connection.execute("PRAGMA table_info(images)")}
         assert {"upload_idempotency_key_digest", "upload_idempotency_request_digest"} <= columns
 
         digest = "b" * 64
-        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("one", digest))
+        connection.execute("INSERT INTO images (image_id, upload_idempotency_key_digest) VALUES (?, ?)", ("one", digest))
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, ?)", ("two", digest))
-        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",))
-        connection.execute("INSERT INTO images (id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",))
+            connection.execute("INSERT INTO images (image_id, upload_idempotency_key_digest) VALUES (?, ?)", ("two", digest))
+        connection.execute("INSERT INTO images (image_id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-one",))
+        connection.execute("INSERT INTO images (image_id, upload_idempotency_key_digest) VALUES (?, NULL)", ("legacy-two",))
     finally:
         connection.close()
 
@@ -142,8 +142,8 @@ def test_concurrent_uploads_with_same_idempotency_key_replay_one_committed_image
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="PID-UPLOAD-IDEMPOTENCY-RACE"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="PID-UPLOAD-IDEMPOTENCY-RACE", patient_code="PID-UPLOAD-IDEMPOTENCY-RACE"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-29", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
@@ -224,8 +224,8 @@ def test_identical_image_rejected_within_study(
     engine = create_engine(f"sqlite:///{tmp_path / 'upload.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="TEST-DUPLICATE"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="TEST-DUPLICATE", patient_code="TEST-DUPLICATE"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-08", ovary_side="BOTH"))
         db.commit()
     monkeypatch.setattr(inference, "UPLOAD_DIR", str(tmp_path))
@@ -294,7 +294,7 @@ def test_hash_constraint_blocks_two_sessions_after_both_see_no_image(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'race.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(PatientModel(id="patient", anonymized_pid="PID-RACE"))
+        db.add(PatientModel(id="patient", display_name="PID-RACE", patient_code="PID-RACE"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-11"))
         db.commit()
     with Session(engine) as first, Session(engine) as second:
@@ -324,8 +324,8 @@ def test_unilateral_case_accepts_multiple_frames_for_its_active_side(tmp_path, m
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="PID-UNILATERAL-MULTIVIEW"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="PID-UNILATERAL-MULTIVIEW", patient_code="PID-UNILATERAL-MULTIVIEW"))
         db.add(
             StudyModel(
                 id="study",
@@ -406,8 +406,8 @@ def test_laterality_race_commits_expected_bilateral_or_conflict_state(
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="PID-LATERALITY-RACE"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="PID-LATERALITY-RACE", patient_code="PID-LATERALITY-RACE"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-21", ovary_side="BOTH"))
         db.commit()
 
@@ -576,7 +576,7 @@ def test_upload_commit_acknowledgement_failure_preserves_committed_file(tmp_path
     engine = create_engine(f"sqlite:///{tmp_path / 'upload-commit-ack-failure.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as seed_db:
-        seed_db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        seed_db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
         seed_db.commit()
 
     def temporary_db():
@@ -750,8 +750,8 @@ def test_upload_rejects_lease_expired_during_decode_and_cleans_staged_file(tmp_p
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
-        db.add(PatientModel(id="patient", anonymized_pid="PID-LEASE-EXPIRY-UPLOAD"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(PatientModel(id="patient", display_name="PID-LEASE-EXPIRY-UPLOAD", patient_code="PID-LEASE-EXPIRY-UPLOAD"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-10-21", ovary_side="BOTH"))
         db.commit()
 
@@ -808,9 +808,9 @@ def test_legacy_images_without_hashes_are_kept_and_no_file_hash_is_added(tmp_pat
     first.write_bytes(b"same image bytes")
     second.write_bytes(first.read_bytes())
     with sqlite3.connect(duong_dan) as db:
-        db.execute("CREATE TABLE images(id TEXT PRIMARY KEY, study_id TEXT, raw_path TEXT)")
+        db.execute("CREATE TABLE hinh_anh(hinh_anh_id TEXT PRIMARY KEY, ca_kham_id TEXT, ten_tep TEXT DEFAULT 'legacy.png', duong_dan_goc TEXT, ma_bam_noi_dung_sha256 TEXT, nguon_hieu_chuan TEXT)")
         db.executemany(
-            "INSERT INTO images(id, study_id, raw_path) VALUES (?, 'study', ?)",
+            "INSERT INTO hinh_anh(hinh_anh_id, ca_kham_id, duong_dan_goc) VALUES (?, 'study', ?)",
             [("first", str(first)), ("second", str(second))],
         )
     engine = create_engine(f"sqlite:///{duong_dan}")
@@ -821,12 +821,12 @@ def test_legacy_images_without_hashes_are_kept_and_no_file_hash_is_added(tmp_pat
         database.init_db()
         database.init_db()
         with sqlite3.connect(duong_dan) as db:
-            rows = db.execute("SELECT id FROM images ORDER BY id").fetchall()
+            rows = db.execute("SELECT hinh_anh_id FROM hinh_anh ORDER BY hinh_anh_id").fetchall()
             # A stored (possibly sanitized) legacy file cannot recover the original upload hash.
-            assert db.execute("SELECT source_content_sha256 FROM images ORDER BY id").fetchall() == [(None,), (None,)]
-            assert db.execute("SELECT calibration_source FROM images ORDER BY id").fetchall() == [(None,), (None,)]
+            assert db.execute("SELECT ma_bam_noi_dung_sha256 FROM hinh_anh ORDER BY hinh_anh_id").fetchall() == [(None,), (None,)]
+            assert db.execute("SELECT nguon_hieu_chuan FROM hinh_anh ORDER BY hinh_anh_id").fetchall() == [(None,), (None,)]
             assert rows == [("first",), ("second",)]
-            assert "file_hash" not in {row[1] for row in db.execute("PRAGMA table_info(images)")}
+            assert "file_hash" not in {row[1] for row in db.execute("PRAGMA table_info(hinh_anh)")}
     finally:
         engine.dispose()
 
@@ -846,7 +846,7 @@ def test_duplicate_detected_for_legacy_row_without_source_sha(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'legacy-dup.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(PatientModel(id="patient", anonymized_pid="PID-LEGACY-DUP"))
+        db.add(PatientModel(id="patient", display_name="PID-LEGACY-DUP", patient_code="PID-LEGACY-DUP"))
         db.add(StudyModel(id="study", patient_id="patient", study_date="2026-11-15"))
         db.add(ImageModel(id="legacy", study_id="study", filename="legacy.png", raw_path=str(stored)))
         db.commit()

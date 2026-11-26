@@ -14,7 +14,7 @@ export function clinicianDiagnosisOverrides(anh) {
   const previousFeedback = previous.hitl_feedback || {};
   const currentValues = {
     lesion_type: anh?.morphology,
-    orads: anh?.orads,
+    orads: physicianOrads(anh),
     morphology_description: anh?.morphologyDesc,
   };
   const previousValues = {
@@ -42,7 +42,7 @@ export function matchesSubmittedReview(anh, body) {
     JSON.stringify(anh.manualFollicles ?? null) === JSON.stringify(body.manual_follicles ?? null) &&
     (body.review_status === "DRAFT" || body.disposition === "EXCLUDED" ||
       Boolean(anh.confirmFollicles) === Boolean(body.confirm_follicles)) &&
-    (anh.orads || "") === (body.orads || "") &&
+    physicianOrads(anh) === (body.orads || "") &&
     (anh.morphology || "Chưa đánh giá") === (body.lesion_type || "Chưa đánh giá") &&
     (anh.morphologyDesc || "") === (body.morphology_description || "") &&
     (anh.notes || "") === (body.clinical_notes || "");
@@ -63,6 +63,20 @@ export function isCompleteReviewAck(result, studyId, expectedRevision, bodies) {
       banXemXet.doctor_action === body.doctor_action));
 }
 
+export const AI_ORADS_UNCONFIRMED_WARNING =
+  "O-RADS đang là gợi ý AI suy ra từ nhãn phân loại ảnh, chưa được bác sĩ xác nhận theo mô tả ACR O-RADS.";
+
+function aiOradsPending(anh) {
+  return Boolean(anh?.orads && anh._autoFilledOrads && !anh.oradsEdited);
+}
+
+// The physician's O-RADS: an auto-filled AI value counts only after the physician changes it or
+// acknowledges it; until then it is never saved, compared or reported as the physician's choice.
+export function physicianOrads(anh) {
+  if (aiOradsPending(anh) && anh.consistencyAcknowledgement !== consistencyKey(anh)) return "";
+  return anh?.orads || "";
+}
+
 export function reviewWarnings(anh) {
   const text = `${anh?.morphologyDesc || ""}\n${anh?.notes || ""}`;
   const notesCategories = [...text.matchAll(/O[\s-]*RADS\s*([0-5])\b/giu)].map(match => match[1]);
@@ -70,6 +84,7 @@ export function reviewWarnings(anh) {
   const warnings = [];
   if (notesCategories.some(category => !selected || category !== selected))
     warnings.push("Ghi chú/mô tả có O-RADS khác hoặc chưa có lựa chọn tương ứng. Kiểm tra nhận định và bối cảnh trước khi lưu.");
+  if (aiOradsPending(anh)) warnings.push(AI_ORADS_UNCONFIRMED_WARNING);
   if (/\[(?:cần|bác sĩ)[^\]]*\]/iu.test(text))
     warnings.push("Mẫu mô tả còn chỗ trống cần bác sĩ điền hoặc xóa trước khi lưu.");
   return warnings;
@@ -84,24 +99,4 @@ export function hasUnresolvedReviewWarning(anh) {
   // Placeholders must be resolved, not acknowledged as complete observations.
   return warnings.length > 0 && (warnings.some(text => text.includes("chỗ trống")) ||
     anh.consistencyAcknowledgement !== consistencyKey(anh));
-}
-
-// Editable sign-off draft built only from what the physician saved in the completed review:
-// their O-RADS choice and their morphology text, minus sentences still marked as unconfirmed AI
-// suggestions. Excluded images are left out. Returns "" when nothing confirmed exists.
-export function draftSignoffConclusion(images) {
-  const sideName = { L: "trái", R: "phải" };
-  return (images || []).flatMap(image => {
-    const review = image?.review;
-    if (!review?.review_id || review.disposition === "EXCLUDED" ||
-        (review.review_status || "COMPLETED") !== "COMPLETED") return [];
-    const morphology = String(review.morphology_description || "")
-      .split(/(?<=\.)\s+/u)
-      .filter(sentence => sentence.trim() && !/chưa xác nhận/iu.test(sentence))
-      .join(" ").trim();
-    const orads = String(review.orads || review.orads_score || "").trim();
-    if (!morphology && !orads) return [];
-    const side = sideName[image.laterality] ? `Buồng trứng ${sideName[image.laterality]}` : "Ảnh";
-    return [`${side}: ${[morphology, orads && `Phân loại ${orads} (bác sĩ chọn).`].filter(Boolean).join(" ")}`];
-  }).join("\n");
 }

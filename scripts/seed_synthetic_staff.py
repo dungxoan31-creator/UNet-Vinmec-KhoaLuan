@@ -59,7 +59,12 @@ try:
 
     if target_db_path.exists():
         with sqlite3.connect(str(target_db_path)) as conn:
-            row = conn.execute("SELECT email FROM users WHERE role = 'ADMIN' LIMIT 1").fetchone()
+            u_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+            u_pk = "user_id" if "user_id" in u_cols else "id"
+            row = conn.execute(
+                f"SELECT u.email FROM users u JOIN user_role_grants g ON g.user_id = u.{u_pk} "
+                "WHERE g.role = 'ADMIN' LIMIT 1"
+            ).fetchone()
             if row and row[0]:
                 os.environ["APP_ADMIN_EMAIL"] = str(row[0]).strip().lower()
 except Exception:
@@ -140,7 +145,7 @@ def main():
             print(f"[Seeder Verify] Synthetic staff count in DB: {existing_count}")
             print(f"[Seeder Verify] Authentic accounts preserved: {len(authentic)}")
             for acc in authentic:
-                print(f"  - {acc['username']} ({acc['email']}) [role: {acc['role']}]")
+                print(f"  - {acc['id']} ({acc['email']}) [role: {acc['role']}]")
             return
 
         if args.per_facility is not None:

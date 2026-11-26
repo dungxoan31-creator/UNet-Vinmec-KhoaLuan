@@ -18,7 +18,7 @@ def is_port_in_use(port: int = 8000, host: str = "127.0.0.1") -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def wait_for_server(url: str = "http://127.0.0.1:8000/api/system/capabilities", max_wait: float | None = None) -> bool:
+def wait_for_server(url: str = "http://127.0.0.1:8000/api/health/live", max_wait: float | None = None) -> bool:
     if max_wait is None:
         try:
             max_wait = float(os.environ.get("APP_SERVER_STARTUP_TIMEOUT", "90.0"))
@@ -56,7 +56,7 @@ def main():
             close_fds=True,
         )
 
-        ready = wait_for_server(f"{target_url}/api/system/capabilities")
+        ready = wait_for_server(f"{target_url}/api/health/live")
         if not ready:
             print("[Launcher] May chu can them thoi gian khoi dong...")
 

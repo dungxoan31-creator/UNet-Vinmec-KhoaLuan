@@ -19,7 +19,7 @@ pytestmark = pytest.mark.usefixtures("doctor_access")
 def _seed_dicom_uploader(engine):
     # These endpoints use an isolated write database with the mocked doctor's identity.
     with Session(engine) as db:
-        db.add(UserModel(id="test-doctor", username="doctor", full_name="Test Doctor", role="DOCTOR"))
+        db.add(UserModel(id="test-doctor", full_name="Test Doctor", role="DOCTOR"))
         db.commit()
 
 
@@ -1061,3 +1061,33 @@ def test_upload_keeps_unverified_dicom_calibration_unset(tmp_path, monkeypatch, 
     finally:
         app.dependency_overrides.pop(lay_db, None)
         engine.dispose()
+
+
+@pytest.mark.parametrize("burned_in_annotation", ["NO", "YES"])
+def test_intake_metadata_does_not_disclose_dicom_patient_id(monkeypatch, burned_in_annotation):
+    import pydicom
+
+    from backend.app.main import app
+    from backend.app.routers import inference
+
+    monkeypatch.setattr(inference, "SYNTHETIC_DEMO_MODE", False)
+    dicom = pydicom.dcmread(BytesIO(tao_dicom("US")))
+    dicom.PatientID = "SYNTHETIC-RAW-ID"
+    dicom.PatientAge = "045Y"
+    dicom.ImageLaterality = "L"
+    dicom.StudyDate = "20261123"
+    dicom.BurnedInAnnotation = burned_in_annotation
+    raw = BytesIO()
+    dicom.save_as(raw)
+    response = TestClient(app).post(
+        "/api/intake/extract-metadata",
+        files={"file": ("VNMC_12345.dcm", raw.getvalue(), "application/dicom")},
+    )
+    assert response.status_code == 200, response.text
+    assert "SYNTHETIC-RAW-ID" not in response.text
+    assert response.json()["filename"] == "VNMC_12345.dcm"
+    metadata = response.json()["metadata"]
+    assert metadata["pid"]["value"] == ""
+    assert metadata["patient_age"]["value"] == "45"
+    assert metadata["laterality"]["value"] == "L"
+    assert metadata["study_date"]["value"].startswith("2026-11-23")

@@ -26,42 +26,50 @@ logger = logging.getLogger("migration.sqlite2pg")
 
 # Strict topological insertion order respecting foreign key constraints
 TABLE_ORDER = [
-    # Level 0: Root independent entities
+    # Canonical physical Vietnamese tables (topological FK order)
+    "bo_dem_ca_kham",
+    "co_so_y_te",
+    "hang_doi_xoa_tep",
+    "nhat_ky_kiem_toan",
+    "nguoi_dung",
+    "benh_nhan",
+    "phan_quyen_nguoi_dung",
+    "yeu_cau_lien_ket_google",
+    "ca_kham",
+    "dot_danh_gia",
+    "hinh_anh",
+    "khoa_ca_kham",
+    "thong_bao",
+    "ket_qua_ai",
+    "phien_tuong_tac",
+    "danh_gia",
+    "su_kien_tuong_tac",
+    "dot_gan_vung",
+    "su_kien_do_vung",
+    # Legacy English table names (retained for pre-2026-11-26 migration verification)
     "facilities",
-    # Level 1: Facility-scoped intake identities and other facility roots
-    "patient_directory",
     "patients",
     "visit_number_sequences",
     "pending_file_deletions",
     "audit_logs",
-    "auth_rate_limits",
     "pending_google_identity_links",
-    # Level 2: Users (facility_id)
     "users",
     "user_role_grants",
-    # Level 3: Studies (patient_id, patient_directory_id, facility_id, assignee_id)
+    "visits",
     "studies",
-    # Level 4: Images & case lifecycle dependent on studies / users
     "images",
-    "manual_mask_drafts",
     "case_leases",
     "review_batches",
-    "ui_events",
     "notifications",
-    # Level 5: Predictions & reviews dependent on images
     "predictions",
     "reviews",
-    # Level 6: Active learning queue & confirmed region batches
-    "active_learning_queue",
     "region_assignment_batches",
-    # Level 7: Caliper measurement events
     "region_caliper_events",
-    # Level 8: CDSS rule assessments (tied to calipers & region assignments)
-    "region_cdss_assessments",
-    # Level 9: HITL sessions & fine-grained UX telemetry
     "hitl_sessions",
     "hitl_events",
 ]
+
+RETIRED_EMPTY_TABLES = frozenset({"ui_events", "region_cdss_assessments", "active_learning_queue"})
 
 
 def ma_bam_hang_chuan_tac(row: dict[str, Any]) -> str:
@@ -103,6 +111,15 @@ def tinh_thong_ke_bang_sqlite(conn: sqlite3.Connection, table: str) -> tuple[int
     rows = cursor.fetchall()
     count = len(rows)
     return count, tinh_ma_kiem_tra_hang(rows)
+
+
+def nonempty_retired_tables(conn: sqlite3.Connection, existing_tables: set[str]) -> list[str]:
+    """Refuse to silently omit data from a retired table during export."""
+    nonempty = []
+    for table in sorted(RETIRED_EMPTY_TABLES & existing_tables):
+        if conn.execute(f'SELECT EXISTS(SELECT 1 FROM "{table}" LIMIT 1)').fetchone()[0]:
+            nonempty.append(table)
+    return nonempty
 
 
 def setup_postgresql_schema(pg_url: str) -> bool:
@@ -171,12 +188,6 @@ def verify_postgresql_constraints_and_indexes(pg_conn) -> list[str]:
                 WHERE s.facility_id IS NOT NULL
                   AND p.facility_id IS NOT NULL
                   AND s.facility_id <> p.facility_id
-                UNION ALL
-                SELECT s.id
-                FROM studies s
-                JOIN patient_directory pd ON pd.id = s.patient_directory_id
-                WHERE s.facility_id IS NOT NULL
-                  AND s.facility_id <> pd.facility_id
             ) AS cross_facility_references;
             """
         )
@@ -252,22 +263,22 @@ def migrate(
     cursor = sqlite_conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
     existing_tables = {row[0] for row in cursor.fetchall()}
+    nonempty_retired = nonempty_retired_tables(sqlite_conn, existing_tables)
+    if nonempty_retired:
+        sqlite_conn.close()
+        logger.error(
+            "Refusing export because retired table(s) still contain data: %s. Preserve and review this data before migration.",
+            ", ".join(nonempty_retired),
+        )
+        return False
     if "visits" in existing_tables:
         sqlite_conn.close()
         logger.error("The source still uses the legacy visits schema. Upgrade a SQLite backup before exporting.")
         return False
-    if "active_learning_queue" in existing_tables:
-        queue_columns = {row[1] for row in cursor.execute("PRAGMA table_info(active_learning_queue)")}
-        if {"study_id", "image_id", "prediction_id"} & queue_columns:
-            sqlite_conn.close()
-            logger.error(
-                "The source still uses the legacy active learning queue. Upgrade a SQLite backup before exporting."
-            )
-            return False
 
     tables_to_migrate = [t for t in TABLE_ORDER if t in existing_tables]
     for t in existing_tables:
-        if t not in tables_to_migrate and not t.startswith("alembic_"):
+        if t not in tables_to_migrate and t not in RETIRED_EMPTY_TABLES and not t.startswith("alembic_"):
             tables_to_migrate.append(t)
 
     logger.info("Found %d tables to migrate: %s", len(tables_to_migrate), tables_to_migrate)

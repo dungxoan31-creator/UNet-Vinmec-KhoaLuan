@@ -24,7 +24,7 @@ def test_source_png_has_one_canonical_handler():
 
 def test_startup_does_not_duplicate_the_image_content_unique_constraint():
     with database.engine.connect() as connection:
-        indexes = connection.exec_driver_sql("PRAGMA index_list(images)").fetchall()
+        indexes = connection.exec_driver_sql("PRAGMA index_list(hinh_anh)").fetchall()
         matching = [
             index[1]
             for index in indexes
@@ -34,7 +34,7 @@ def test_startup_does_not_duplicate_the_image_content_unique_constraint():
                 "SELECT name, coll FROM pragma_index_xinfo(?) WHERE key = 1 ORDER BY seqno",
                 (index[1],),
             ).fetchall()
-            == [("study_id", "BINARY"), ("source_content_sha256", "BINARY")]
+            == [("ca_kham_id", "BINARY"), ("ma_bam_noi_dung_sha256", "BINARY")]
         ]
     assert len(matching) == 1
 

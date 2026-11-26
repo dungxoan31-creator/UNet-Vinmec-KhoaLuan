@@ -196,7 +196,6 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
       "L",
       () => {},
       controller.signal,
-      null,
       { "X-Case-Lease-Token": "synthetic-lease" },
       "b8ee983e-ccea-4f8c-9065-42b1183f37b6",
     );
@@ -218,7 +217,6 @@ test("upload sends a stable idempotency key and surfaces an abortable retryable 
       "L",
       () => {},
       new AbortController().signal,
-      null,
       {},
       "b8ee983e-ccea-4f8c-9065-42b1183f37b6",
     );

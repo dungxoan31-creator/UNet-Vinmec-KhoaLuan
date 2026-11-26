@@ -1,9 +1,9 @@
-"""
-Unit and integration tests for research ZIP export bundle (Task 11).
-"""
+"""Version-pinned mask bundles in source coordinates."""
 
+import io
 import os
 import uuid
+import zipfile
 
 import cv2
 import numpy as np
@@ -18,8 +18,8 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 def auth_tokens():
     from backend.app.routers.auth import create_access_token
 
-    doc_token = create_access_token({"sub": "doctor"})
-    admin_token = create_access_token({"sub": "admin"})
+    doc_token = create_access_token({"sub": "test-doctor", "uid": "test-doctor"})
+    admin_token = create_access_token({"sub": "test-admin", "uid": "test-admin"})
     return {
         "doctor": {"Authorization": f"Bearer {doc_token}"},
         "admin": {"Authorization": f"Bearer {admin_token}"},
@@ -62,7 +62,8 @@ def case_with_multiple_predictions(tmp_path):
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
-            anonymized_pid=f"TEST_PATIENT_SECRET_PHI_{uuid.uuid4().hex[:8]}",
+            display_name=f"TEST_PATIENT_SECRET_PHI_{uuid.uuid4().hex[:8]}",
+            patient_code=f"TEST_PATIENT_SECRET_PHI_{uuid.uuid4().hex[:8]}",
         )
         db.add(benh_nhan)
         study = database.StudyModel(
@@ -108,7 +109,7 @@ def case_with_multiple_predictions(tmp_path):
             id=str(uuid.uuid4()),
             image_id=img.id,
             prediction_id=pred1.id,
-            doctor_id="doctor",
+            doctor_id="test-doctor",
             doctor_action="MODIFIED",
             verified_mask_rle=rle_rev,
             max_diameter_mm=None,
@@ -116,7 +117,6 @@ def case_with_multiple_predictions(tmp_path):
             total_area_cm2=None,
             lesion_type="U nang đơn thùy",
             clinical_notes="Ghi chú nghiên cứu",
-            is_official_ground_truth=False,
         )
         db.add(ban_xem_xet)
 
@@ -151,122 +151,6 @@ def case_with_multiple_predictions(tmp_path):
         db.close()
 
 
-def test_research_export_is_disabled_even_for_self_attested_request(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-    payload = {
-        "review_ids": [c["review_id"]],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-    assert "disabled" in resp.json()["detail"]
-
-
-def test_disabled_export_does_not_query_review_ids(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-    payload = {
-        "review_ids": [str(uuid.uuid4())],  # non-existent review
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-
-
-def test_disabled_export_ignores_caller_supplied_case_ids(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-    from backend.db import database
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-
-    # Create another study
-    db = next(database.lay_db())
-    try:
-        other_patient = database.PatientModel(id=str(uuid.uuid4()), anonymized_pid=f"OTHER_PID_{uuid.uuid4().hex[:8]}")
-        db.add(other_patient)
-        other_study = database.StudyModel(
-            id=str(uuid.uuid4()), patient_id=other_patient.id, study_date="2026-10-16", review_revision=1
-        )
-        db.add(other_study)
-        db.commit()
-        other_study_id = other_study.id
-    finally:
-        db.close()
-
-    # Export remains unavailable regardless of caller-supplied study and review identifiers.
-    payload = {
-        "review_ids": [c["review_id"]],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{other_study_id}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-
-
-def test_export_requires_authentication_and_remains_disabled(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-    payload = {
-        "review_ids": [c["review_id"]],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    # Unauthenticated -> 401
-    resp_unauth = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload)
-    assert resp_unauth.status_code == 401
-
-    # An authenticated doctor still cannot export without trusted authorization records.
-    resp = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-    assert resp.headers["content-type"].startswith("application/json")
-
-
-def test_disabled_export_returns_no_bundle(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-    payload = {
-        "review_ids": [c["review_id"]],
-        "expected_revision": 1,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-    assert not resp.content.startswith(b"PK")
-
-
-def test_disabled_export_does_not_disclose_revision_state(auth_tokens, case_with_multiple_predictions):
-    from backend.app.main import app
-
-    client = TestClient(app)
-    c = case_with_multiple_predictions
-    # The disabled service responds before looking up study or review state.
-    payload = {
-        "review_ids": [c["review_id"]],
-        "expected_revision": 5,
-        "ethics_approval_code": "UNVERIFIED-USER-INPUT",
-        "patient_consent_confirmed": True,
-    }
-    resp = client.post(f"/api/cases/{c['study_id']}/research-export", json=payload, headers=auth_tokens["doctor"])
-    assert resp.status_code == 501
-
-
 def test_export_mask_explicit_pinned_ids(auth_tokens, case_with_multiple_predictions):
     from backend.app.main import app
 
@@ -275,26 +159,29 @@ def test_export_mask_explicit_pinned_ids(auth_tokens, case_with_multiple_predict
 
     # 1. Export AI mask pinning P1
     resp_p1 = client.get(
-        f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred1_id']}", headers=auth_tokens["doctor"]
+        f"/api/images/{c['image_id']}/follicles.zip?kind=ai&prediction_id={c['pred1_id']}", headers=auth_tokens["doctor"]
     )
     assert resp_p1.status_code == 200
-    p1_mask = cv2.imdecode(np.frombuffer(resp_p1.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    with zipfile.ZipFile(io.BytesIO(resp_p1.content)) as bundle:
+        p1_mask = cv2.imdecode(np.frombuffer(bundle.read("ai_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert p1_mask[90, 90] == 255 and p1_mask[185, 185] == 0
 
     # 2. Export AI mask pinning P2
     resp_p2 = client.get(
-        f"/api/images/{c['image_id']}/mask.png?kind=ai&prediction_id={c['pred2_id']}", headers=auth_tokens["doctor"]
+        f"/api/images/{c['image_id']}/follicles.zip?kind=ai&prediction_id={c['pred2_id']}", headers=auth_tokens["doctor"]
     )
     assert resp_p2.status_code == 200
-    p2_mask = cv2.imdecode(np.frombuffer(resp_p2.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    with zipfile.ZipFile(io.BytesIO(resp_p2.content)) as bundle:
+        p2_mask = cv2.imdecode(np.frombuffer(bundle.read("ai_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert p2_mask[185, 185] == 255 and p2_mask[90, 90] == 0
 
     # 3. Export reviewed mask pinning review_id
     resp_rev = client.get(
-        f"/api/images/{c['image_id']}/mask.png?kind=reviewed&review_id={c['review_id']}", headers=auth_tokens["doctor"]
+        f"/api/images/{c['image_id']}/follicles.zip?kind=reviewed&review_id={c['review_id']}", headers=auth_tokens["doctor"]
     )
     assert resp_rev.status_code == 200
-    rev_mask = cv2.imdecode(np.frombuffer(resp_rev.content, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    with zipfile.ZipFile(io.BytesIO(resp_rev.content)) as bundle:
+        rev_mask = cv2.imdecode(np.frombuffer(bundle.read("reviewed_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
     assert rev_mask[90, 90] == 255 and rev_mask[185, 185] == 0
 
 
@@ -306,13 +193,13 @@ def test_export_mask_mismatched_kind_or_id_422(auth_tokens, case_with_multiple_p
 
     # passing review_id when kind=ai -> 422
     resp1 = client.get(
-        f"/api/images/{c['image_id']}/mask.png?kind=ai&review_id={c['review_id']}", headers=auth_tokens["doctor"]
+        f"/api/images/{c['image_id']}/follicles.zip?kind=ai&review_id={c['review_id']}", headers=auth_tokens["doctor"]
     )
     assert resp1.status_code == 422
 
     # passing prediction_id when kind=reviewed -> 422
     resp2 = client.get(
-        f"/api/images/{c['image_id']}/mask.png?kind=reviewed&prediction_id={c['pred1_id']}",
+        f"/api/images/{c['image_id']}/follicles.zip?kind=reviewed&prediction_id={c['pred1_id']}",
         headers=auth_tokens["doctor"],
     )
     assert resp2.status_code == 422

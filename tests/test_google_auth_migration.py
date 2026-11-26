@@ -33,7 +33,6 @@ def auth_engine():
 def _user(role: str, *, email: str | None = None, google_subject: str | None = None):
     return database.UserModel(
         id=str(uuid.uuid4()),
-        username=f"user-{uuid.uuid4().hex}",
         email=email,
         email_verified=bool(email),
         google_subject=google_subject,
@@ -43,77 +42,8 @@ def _user(role: str, *, email: str | None = None, google_subject: str | None = N
     )
 
 
-def test_migration_backfills_canonical_roles_idempotently(auth_engine):
-    roles = _auth_api()
-    doctor = _user("DOCTOR")
-    admin = _user("ADMIN")
-    doctor_id, admin_id = doctor.id, admin.id
-    with Session(auth_engine) as db:
-        db.add_all([doctor, admin])
-        db.commit()
-
-    roles.migrate_auth_roles(auth_engine)
-    roles.migrate_auth_roles(auth_engine)
-
-    with Session(auth_engine) as db:
-        assert roles.roles_for(db.get(database.UserModel, doctor_id)) == ("DOCTOR",)
-        assert roles.roles_for(db.get(database.UserModel, admin_id)) == ("ADMIN",)
-        assert db.query(database.UserRoleGrantModel).count() == 2
-
-
-def test_migration_does_not_promote_display_role(auth_engine):
-    roles = _auth_api()
-    display_role_user = _user("BS")
-    display_role_user_id = display_role_user.id
-    with Session(auth_engine) as db:
-        db.add(display_role_user)
-        db.commit()
-
-    report = roles.migrate_auth_roles(auth_engine)
-
-    with Session(auth_engine) as db:
-        assert roles.roles_for(db.get(database.UserModel, display_role_user_id)) == ()
-        assert report.unmapped_users == (display_role_user_id,)
-
-
-def test_migration_fails_closed_on_conflicting_identity_data(auth_engine):
-    roles = _auth_api()
-    first_admin = _user("ADMIN")
-    second_admin = _user("ADMIN")
-    with Session(auth_engine) as db:
-        db.add_all([first_admin, second_admin])
-        db.commit()
-
-    with pytest.raises(RuntimeError, match="multiple legacy ADMIN"):
-        roles.migrate_auth_roles(auth_engine)
-
-    with Session(auth_engine) as db:
-        assert db.query(database.UserRoleGrantModel).count() == 0
-        assert db.query(database.UserModel).count() == 2
-
-
-def test_duplicate_google_subject_aborts_role_migration_atomically(auth_engine):
-    roles = _auth_api()
-    first = _user("DOCTOR", google_subject="first-sub")
-    second = _user("DOCTOR", google_subject="second-sub")
-    first_id, second_id = first.id, second.id
-    with Session(auth_engine) as db:
-        db.add_all([first, second])
-        db.commit()
-
-    with auth_engine.begin() as connection:
-        connection.execute(text("DROP INDEX uq_users_google_subject"))
-        connection.execute(
-            text("UPDATE users SET google_subject = 'duplicate-sub' WHERE id IN (:first, :second)"),
-            {"first": first_id, "second": second_id},
-        )
-
-    with pytest.raises(RuntimeError, match="duplicate Google subject"):
-        roles.migrate_auth_roles(auth_engine)
-
-    with Session(auth_engine) as db:
-        assert db.query(database.UserRoleGrantModel).count() == 0
-        assert db.query(database.UserModel).count() == 2
+# Backfilling user_role_grants from the retired users.role column is part of the 2026-11-24
+# schema normalization; see tests/test_schema_normalization_20261124.py.
 
 
 def test_admin_role_grant_is_unique(auth_engine):
@@ -152,8 +82,8 @@ def test_pending_google_link_does_not_store_credential(auth_engine):
         db.add(link)
         db.commit()
         stored_columns = {
-            row[1] for row in db.execute(text("PRAGMA table_info(pending_google_identity_links)")).all()
+            row[1] for row in db.execute(text("PRAGMA table_info(yeu_cau_lien_ket_google)")).all()
         }
         assert link.google_subject == "google-pending-1"
         assert link.email == user.email
-        assert {"user_id", "google_subject", "email", "status"} <= stored_columns
+        assert {"nguoi_dung_id", "dinh_danh_google_subject", "email", "trang_thai"} <= stored_columns

@@ -1,0 +1,22 @@
+{
+ "follicle": {
+  "n": 460,
+  "d1_mae_px_old": 2.416,
+  "d1_mae_px_new": 0.0,
+  "d1_max_rel_underestimate_old_pct": 25.4,
+  "d1_max_rel_underestimate_new_pct": -0.0,
+  "endpoints_outside_rate_old": 0.974,
+  "endpoints_outside_rate_new": 0.0
+ },
+ "ellipse": {
+  "n": 200,
+  "d1_mae_px_old": 0.594,
+  "d1_mae_px_new": 0.578,
+  "d1_max_rel_underestimate_old_pct": 4.65,
+  "d1_max_rel_underestimate_new_pct": 0.13,
+  "endpoints_outside_rate_old": 0.52,
+  "endpoints_outside_rate_new": 0.0,
+  "d2_mae_px_old": 0.794,
+  "d2_mae_px_new": 0.409
+ }
+}

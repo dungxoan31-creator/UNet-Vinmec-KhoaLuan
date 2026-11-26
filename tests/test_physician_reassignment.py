@@ -2,11 +2,95 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 import pytest
 from test_case_assignment import assignment_env as assignment_env
 
-from backend.db.database import AuditLogModel, CaseLeaseModel, StudyModel
+from backend.db.database import AuditLogModel, CaseLeaseModel, ImageModel, NotificationModel, PatientModel, ReviewModel, StudyModel
+
+
+def _prepare_completed_case(env, study, state):
+    db = env["db"]
+    if not study.patient_id:
+        patient = PatientModel(
+            id=f"pat-{study.id}",
+            facility_id=study.facility_id,
+            display_name="Synthetic Reassign Patient",
+            patient_code=f"PC-{study.id[:12]}",
+        )
+        db.add(patient)
+        db.flush()
+        study.patient_id = patient.id
+    if not env["doc_a1"].title:
+        env["doc_a1"].title = "BS"
+    image = ImageModel(
+        id=f"img-{study.id}",
+        visit_id=study.id,
+        filename="synthetic.png",
+        raw_path="synthetic.png",
+        laterality="L",
+        quality_status="ACCEPTED",
+    )
+    db.add(image)
+    db.flush()
+    db.add(
+        ReviewModel(
+            id=f"rev-{study.id}",
+            image_id=image.id,
+            doctor_user_id=study.assignee_id,
+            doctor_action="ACCEPTED_RAW",
+            verified_mask_rle={"shape": [1, 1], "counts": [1], "first_val": 0},
+        )
+    )
+    study.exam_status = "COMPLETED" if state in {"SIGNED_PRELIM", "APPROVED", "LOCKED"} else "IN_PROGRESS"
+    study.report_status = "REVIEWED"
+    db.commit()
+    if state in {"SIGNED_PRELIM", "APPROVED", "LOCKED"}:
+        final_status = "SIGNED_PRELIM" if state == "SIGNED_PRELIM" else "APPROVED"
+        signoff_res = env["client"].post(
+            f"/api/cases/{study.id}/sign-off",
+            headers=headers(env, "doc_a1"),
+            json={
+                "conclusion": "Kết luận kiểm thử",
+                "recommendations": "Theo dõi",
+                "orads_category": "O-RADS 2",
+                "final_status": final_status,
+                "expected_revision": study.review_revision,
+            },
+        )
+        assert signoff_res.status_code == 200, signoff_res.text
+        if state == "LOCKED":
+            lock_res = env["client"].post(f"/api/cases/{study.id}/lock", headers=headers(env, "doc_a1"))
+            assert lock_res.status_code == 200, lock_res.text
+        db.refresh(study)
+
+
+@pytest.mark.parametrize("state", ["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"])
+def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state):
+    env, study = encounter
+    _prepare_completed_case(env, study, state)
+    assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a2")).status_code == 404
+    assert assign(env, study, who="doc_a2", revision=study.review_revision).status_code == 409
+    response = assign(env, study, who="admin_a", target=env["doc_a2"].id, revision=study.review_revision)
+    if state == "REVIEWED":
+        assert response.status_code == 200, response.text
+        env["db"].refresh(study)
+        assert study.status == state
+        lease_res = env["client"].post(
+            f"/api/workspace/cases/{study.id}/lease",
+            headers=headers(env, "doc_a2"),
+            json={"tab_id": "completed-tab-00001", "page_instance_id": "completed-page-00001"},
+        )
+        assert lease_res.status_code == 200, lease_res.text
+    else:
+        assert response.status_code == 409, response.text
+        lease_res = env["client"].post(
+            f"/api/workspace/cases/{study.id}/lease",
+            headers=headers(env, "doc_a1"),
+            json={"tab_id": "completed-tab-00001", "page_instance_id": "completed-page-00001"},
+        )
+        assert lease_res.status_code == 409, lease_res.text
 
 
 @pytest.fixture
@@ -72,25 +156,6 @@ def test_stale_reassignment_cannot_overwrite_new_assignment(encounter):
     assert env["db"].query(AuditLogModel).filter_by(entity_id=study.id, action_type="CASE_REASSIGNED").count() == 1
 
 
-@pytest.mark.parametrize("state", ["REVIEWED", "SIGNED_PRELIM", "APPROVED", "LOCKED"])
-def test_completed_encounters_readonly_but_admin_can_reassign(encounter, state):
-    env, study = encounter
-    study.status = state
-    env["db"].commit()
-    assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a2")).status_code == 404
-    assert assign(env, study, who="doc_a2").status_code == 409
-    response = assign(env, study, who="admin_a", target=env["doc_a2"].id)
-    assert response.status_code == 200, response.text
-    env["db"].refresh(study)
-    assert study.status == state
-    response = env["client"].post(
-        f"/api/workspace/cases/{study.id}/lease",
-        headers=headers(env, "doc_a2"),
-        json={"tab_id": "completed-tab-00001", "page_instance_id": "completed-page-00001"},
-    )
-    assert response.status_code == (200 if state == "REVIEWED" else 409), response.text
-
-
 def test_reassignment_rejects_arbitrary_target_scope_and_anonymous(encounter):
     env, study = encounter
     assert assign(env, study, who="doc_a2", target=env["doc_a1"].id).status_code == 403
@@ -145,7 +210,6 @@ def test_simultaneous_takeovers_commit_exactly_once(encounter):
     env, study = encounter
     third = UserModel(
         id=f"doc-a3-{env['prefix']}",
-        username=f"doc_a3_{env['prefix']}",
         full_name="Synthetic Third Physician",
         facility_id=study.facility_id,
         role="DOCTOR",
@@ -154,18 +218,33 @@ def test_simultaneous_takeovers_commit_exactly_once(encounter):
     env["db"].add(third)
     env["db"].commit()
     env["doc_a3"] = third
-    env["token_doc_a3"] = create_access_token({"sub": third.username, "uid": third.id})
+    env["token_doc_a3"] = create_access_token({"sub": third.id, "uid": third.id})
 
-    # Both requests carry the same version; the second must not overwrite it.
-    def attempt(who):
-        return assign(env, study, target=env[who].id, revision=0).status_code
+    # Capture scalar data on the fixture Session's thread before launching HTTP calls.
+    url = f"/api/cases/{study.id}/assign"
+    headers = {"Authorization": f"Bearer {env['token_admin_a']}"}
+    targets = [env["doc_a2"].id, third.id]
+    ready = Barrier(2)
+
+    def attempt(target_id):
+        ready.wait(timeout=10)
+        return env["client"].post(
+            url, headers=headers, json={"assignee_id": target_id, "expected_revision": 0}
+        ).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        statuses = list(pool.map(attempt, ["doc_a2", "doc_a3"]))
+        statuses = list(pool.map(attempt, targets))
     assert sorted(statuses) == [200, 409]
     env["db"].refresh(study)
     assert study.assignee_id in (env["doc_a2"].id, third.id)
+    assert study.review_revision == 1
+    assert assign(env, study, target=study.assignee_id, revision=0).status_code == 409
+    replay = assign(env, study, target=study.assignee_id, revision=1)
+    assert replay.status_code == 200
+    assert replay.json()["review_revision"] == 1
     assert env["db"].query(AuditLogModel).filter_by(entity_id=study.id, action_type="CASE_REASSIGNED").count() == 1
+    notification = env["db"].query(NotificationModel).filter_by(study_id=study.id, event_type="CASE_ASSIGNED").one()
+    assert notification.recipient_id == study.assignee_id
 
 
 @pytest.mark.parametrize("target", ["missing", "admin", "inactive", "foreign"])
@@ -199,6 +278,7 @@ def test_previous_owner_cannot_use_expired_token_or_upload(encounter):
         .json()
     )
     lease = env["db"].get(CaseLeaseModel, study.id)
+    lease.acquired_at = datetime(1999, 12, 31)
     lease.expires_at = datetime(2000, 1, 1)
     env["db"].commit()
     assert assign(env, study).status_code == 200
@@ -225,10 +305,10 @@ def test_previous_owner_cannot_use_expired_token_or_upload(encounter):
 
 
 def test_separate_visits_and_legacy_reception_are_preserved(encounter):
-    from backend.db.database import PatientDirectoryModel
+    from backend.db.database import PatientModel
 
     env, study = encounter
-    patient = PatientDirectoryModel(
+    patient = PatientModel(
         id=f"patient-{env['prefix']}",
         facility_id=study.facility_id,
         display_name="Synthetic ownership patient",
@@ -236,17 +316,18 @@ def test_separate_visits_and_legacy_reception_are_preserved(encounter):
     )
     env["db"].add(patient)
     env["db"].flush()
-    study.patient_directory_id = patient.id
+    study.patient_id = patient.id
     other = StudyModel(
         id=f"history-{env['prefix']}",
-        patient_directory_id=patient.id,
+        patient_id=patient.id,
         facility_id=study.facility_id,
         study_date="2026-01-01",
-        status="LOCKED",
+        status="PENDING",
         assignee_id=env["doc_a1"].id,
     )
     env["db"].add(other)
     env["db"].commit()
+    _prepare_completed_case(env, other, "LOCKED")
     assert assign(env, study).status_code == 200
     env["db"].refresh(patient)
     env["db"].refresh(other)
@@ -258,7 +339,9 @@ def test_account_deactivation_and_scope_changes_revoke_next_request(encounter):
     env["doc_a1"].is_active = False
     env["db"].commit()
     assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a1")).status_code == 401
+    study.assignee_id = env["doc_a2"].id
     env["doc_a1"].is_active = True
+    env["db"].flush()
     env["doc_a1"].facility_id = env["fac_b"].id
     env["db"].commit()
     assert env["client"].get(f"/api/cases/{study.id}", headers=headers(env, "doc_a1")).status_code == 404

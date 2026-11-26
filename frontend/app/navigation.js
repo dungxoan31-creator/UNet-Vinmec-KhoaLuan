@@ -18,10 +18,8 @@ import {
   renderCaseDetail,
   getCasesPage,
 } from "./cases.js";
-import { renderIntake } from "./intake.js?v=20261121-intake";
-import { hienThiDanhSachBenhNhan } from "./patients.js";
-import { renderViewer } from "./viewer.js";
-import { renderEvaluation } from "./evaluation.js";
+import { renderIntake } from "./intake.js?v=20261123-retired-workflows";
+import { renderViewer } from "./viewer.js?v=20261123-retired-workflows";
 import { hienThiQuanTriVien } from "./admin.js";
 import { renderAdminNavigation } from "./admin-navigation.js";
 import { renderNotifications } from "./notifications.js";
@@ -29,7 +27,6 @@ import { hienThiBaoCao } from "./report-preview.js";
 import { renderPersonal } from "./personal.js";
 import { showOnboardingPrompt } from "./onboarding.js";
 import { nhanBanGhiBenhNhan } from "./patient-labels.js";
-import { showCapabilitiesModal } from "./capabilities-modal.js";
 import { needsClinicalFacility, renderClinicalFacility, clinicalFacilityHeader, bindClinicalFacilityHeader } from "./clinical-facility.js";
 const routes = {
   dashboard: "grid",
@@ -152,7 +149,7 @@ function shell(route, section) {
       ${clinicalFacilityHeader()}
       <button class="icon-btn" id="themeToggle" type="button" aria-label="Chuyển giao diện sáng tối">${icon("sun")}</button>
       ${can("notifications") ? `<a class="icon-btn" href="#notifications" aria-label="Thông báo">${icon("bell")}</a>` : ""}
-      <button class="btn quiet account-menu" id="accountMenu" type="button" aria-label="Mở tài khoản của ${esc(state.user.full_name || state.user.email || state.user.username)}" aria-haspopup="dialog"><span class="avatar" aria-hidden="true">${esc((state.user.full_name || state.user.email || state.user.username).slice(0, 1))}</span><span class="account-name">${esc(state.user.full_name || state.user.email || state.user.username)}</span></button>
+      <button class="btn quiet account-menu" id="accountMenu" type="button" aria-label="Mở tài khoản của ${esc(state.user.full_name || state.user.email || state.user.id)}" aria-haspopup="dialog"><span class="avatar" aria-hidden="true">${esc((state.user.full_name || state.user.email || state.user.id).slice(0, 1))}</span><span class="account-name">${esc(state.user.full_name || state.user.email || state.user.id)}</span></button>
     </header>
     <button class="nav-scrim" id="navScrim" type="button" aria-label="Đóng điều hướng" hidden></button>
     <nav class="sidebar" id="primaryNav" aria-label="Điều hướng chính">
@@ -243,7 +240,7 @@ function shell(route, section) {
   $("#accountMenu").onclick = () => {
     const d = modal(
       "Tài khoản",
-      `<p>${esc(state.user.email || state.user.username)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
+      `<p>${esc(state.user.email || state.user.id)} · ${role()}</p><div class="actions"><a class="btn" href="#profile" id="profileLink">Hồ sơ cá nhân</a>${button("Đăng xuất", "logout")}</div>`,
     );
     $("#profileLink").onclick = () => d.close();
     $("[data-action=logout]").onclick = () => {
@@ -360,16 +357,6 @@ export async function navigate() {
     history.replaceState(null, "", "#admin");
     route = "admin";
   }
-  let triggerCapabilities = false;
-  if (route === "capabilities") {
-    route = context === "admin" ? "admin" : "dashboard";
-    triggerCapabilities = true;
-    history.replaceState(null, "", route === "admin" ? "#admin" : "#dashboard");
-  }
-  if (route === "evaluation" && !can("evaluation")) {
-    location.hash = context === "admin" ? "#admin" : "#dashboard";
-    return;
-  }
   state.route = route;
   window.scrollTo(0, 0);
   document.body.classList.toggle("viewer-mode", route === "viewer");
@@ -407,13 +394,13 @@ export async function navigate() {
     if (needsClinicalFacility(route)) cleanup = await renderClinicalFacility(root, () => void navigate());
     else if (route === "dashboard") cleanup = await renderDashboard(root);
     else if (route === "cases") cleanup = await hienThiDanhSachCaBenh(root);
-    else if (route === "intake") cleanup = id
-      ? await hienThiDanhSachBenhNhan(root, null, { directoryId: decodeURIComponent(id) })
-      : renderIntake(root);
+    else if (route === "intake") {
+      if (id) history.replaceState(null, "", "#intake");
+      cleanup = renderIntake(root);
+    }
     else if (route === "viewer") cleanup = await renderViewer(root, id);
     else if (route === "case") cleanup = await renderCaseDetail(root, id);
     else if (route === "report") cleanup = await hienThiBaoCao(root, id);
-    else if (route === "evaluation") cleanup = await renderEvaluation(root);
     else if (route === "admin") cleanup = await hienThiQuanTriVien(root, id);
     else if (route === "notifications")
       cleanup = await renderNotifications(root);
@@ -422,9 +409,6 @@ export async function navigate() {
       bindContextSwitcher();
     }
     if (gen === generation && route === "dashboard" && !needsClinicalFacility(route)) showOnboardingPrompt();
-    if (gen === generation && triggerCapabilities) {
-      setTimeout(() => showCapabilitiesModal(), 50);
-    }
     if (gen === generation)
       state.cleanup = typeof cleanup === "function" ? cleanup : () => {};
     else cleanup?.();
@@ -496,8 +480,3 @@ export function bindGlobal() {
     }
   });
 }
-
-export const apDungGiaoDien = applyTheme;
-export const timKiemNhanh = quickSearch;
-export const dieuHuong = navigate;
-export const ganSuKienToanCuc = bindGlobal;

@@ -28,14 +28,13 @@ def test_admin_case_metadata_api_returns_only_operational_fields(tmp_path, monke
             [
                 UserModel(
                     id="admin-id",
-                    username="admin",
                     full_name="Admin",
                     role="ADMIN",
                     is_global_admin=True,
                 ),
                 UserRoleGrantModel(user_id="admin-id", role="ADMIN"),
                 UserRoleGrantModel(user_id="admin-id", role="DOCTOR"),
-                PatientModel(id="patient-1", anonymized_pid="SENSITIVE-PID"),
+                PatientModel(id="patient-1", display_name="SENSITIVE-PID", patient_code="SENSITIVE-PID"),
                 StudyModel(
                     id="study-1",
                     patient_id="patient-1",
@@ -94,7 +93,6 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
             [
                 UserModel(
                     id="admin-audit-id",
-                    username="admin-audit",
                     full_name="Admin Audit",
                     role="ADMIN",
                     is_global_admin=True,
@@ -155,7 +153,6 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
     try:
         with TestClient(app) as client:
             for duong_dan in (
-                "/api/admin/audit-logs",
                 "/api/admin/audit-events",
                 "/api/admin/audit-events/export",
             ):
@@ -188,79 +185,12 @@ def test_admin_audit_apis_redact_details_and_do_not_search_them(tmp_path, monkey
             assert feedback_filtered.json()["total"] == 0
 
             for duong_dan in (
-                "/api/admin/audit-logs?limit=-1",
                 "/api/admin/audit-events?page=0",
                 "/api/admin/audit-events?page_size=101",
                 "/api/admin/audit-events?limit=1&offset=10000001",
                 "/api/admin/audit-events/export?limit=10001",
             ):
                 assert client.get(duong_dan, headers=headers).status_code == 422
-    finally:
-        app.dependency_overrides.pop(lay_db, None)
-        engine.dispose()
-
-
-def test_admin_backup_api_never_includes_media_or_exposes_server_paths(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_JWT_SECRET", "test-only-secret-for-admin-backup-123456")
-    from backend.app.main import app
-    from backend.services import backup_service
-
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'admin-backup-privacy.db'}",
-        connect_args={"check_same_thread": False},
-    )
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        db.add_all(
-            [
-                UserModel(
-                    id="admin-backup-id",
-                    username="admin-backup",
-                    full_name="Admin Backup",
-                    role="ADMIN",
-                    is_global_admin=True,
-                    is_active=True,
-                ),
-                UserRoleGrantModel(user_id="admin-backup-id", role="ADMIN"),
-                UserRoleGrantModel(user_id="admin-backup-id", role="DOCTOR"),
-            ]
-        )
-        db.commit()
-
-    def temporary_db():
-        with Session(engine) as db:
-            yield db
-
-    included_images = []
-
-    class StubBackupService:
-        def tao_sao_luu(self, include_images=True):
-            included_images.append(include_images)
-            return {
-                "status": "SUCCESS",
-                "backup_filename": "metadata.tar.gz",
-                "backup_path": "C:/private/metadata.tar.gz",
-                "included_images": include_images,
-            }
-
-        def list_backups(self):
-            return [{"filename": "metadata.tar.gz", "path": "C:/private/metadata.tar.gz", "size_mb": 1.0}]
-
-    monkeypatch.setattr(backup_service, "BackupService", StubBackupService)
-    app.dependency_overrides[lay_db] = temporary_db
-    headers = {"Authorization": f"Bearer {create_access_token({'sub': 'admin-backup', 'uid': 'admin-backup-id'})}"}
-    try:
-        with TestClient(app) as client:
-            created = client.post("/api/admin/backups/create?include_images=true", headers=headers)
-            assert created.status_code == 200
-            assert included_images == [False]
-            assert created.json()["included_images"] is False
-            assert "backup_path" not in created.json()
-
-            listed = client.get("/api/admin/backups/list", headers=headers)
-            assert listed.status_code == 200
-            assert "path" not in listed.json()[0]
-            assert "C:/private" not in listed.text
     finally:
         app.dependency_overrides.pop(lay_db, None)
         engine.dispose()

@@ -29,12 +29,17 @@ export function taoPhienTiepNhan(currentIdentity) {
 
 export const createIntakeSession = taoPhienTiepNhan;
 
-export function keHoachThaHaiBen(danhSachTep, suggest) {
-  const hints = danhSachTep.map(tep => suggest(tep.name));
+export function keHoachThaHaiBen(danhSachTep, suggest, { preserveSingleHint = false } = {}) {
+  const hints = danhSachTep.map(tep => {
+    const side = suggest(tep.name, tep);
+    return side === "L" || side === "R" ? side : null;
+  });
   const distinct = hints.length === 2 && hints.includes("L") && hints.includes("R");
+  const known = hints.filter(side => side === "L" || side === "R");
+  const inferred = preserveSingleHint && hints.length === 2 && known.length === 1;
   return danhSachTep.map((tep, index) => ({
     file: tep,
-    side: distinct ? hints[index] : index === 0 ? "L" : "R",
+    side: distinct ? hints[index] : inferred ? (hints[index] || (known[0] === "L" ? "R" : "L")) : index === 0 ? "L" : "R",
     needsConfirmation: !distinct,
   }));
 }

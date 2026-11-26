@@ -6,7 +6,7 @@ import path from "node:path";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
 import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
 
-test("intake defaults to my FIFO queue, then sorts the full queue before pagination", { timeout: 120000 }, async () => {
+test("intake defaults to my newest-first queue, then sorts the full queue before pagination", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
@@ -14,27 +14,39 @@ test("intake defaults to my FIFO queue, then sorts the full queue before paginat
     const python = process.env.PYTHON || path.resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
     execFileSync(python, ["-c", `
 from datetime import datetime, timedelta
-from backend.db.database import SessionLocal, UserModel, PatientDirectoryModel, StudyModel
+from backend.db.database import ImageModel, PatientModel, ReviewModel, SessionLocal, StudyModel, UserModel
 with SessionLocal() as db:
     doctor = db.get(UserModel, 'e2e-doctor-user')
-    db.add(UserModel(id='priority-colleague', username='priority-colleague',
-        full_name=doctor.full_name, role='DOCTOR', facility_id=doctor.facility_id, is_active=True))
-    db.flush()
+    colleague = UserModel(id='priority-colleague', email='priority-colleague@example.test',
+        full_name=doctor.full_name, facility_id=doctor.facility_id, is_active=True)
+    colleague.role = 'DOCTOR'
+    db.add(colleague)
+    db.commit()
     for i in range(24):
         mine = 11 <= i < 22 or i == 22
         owner = doctor.id if mine else 'priority-colleague'
         patient_id = f'priority-{i:02}'
         name = f'Priority {i:02}'
         admitted = datetime(2026, 11, 14) + timedelta(minutes=i)
-        db.add(PatientDirectoryModel(id=patient_id, display_name=name,
+        db.add(PatientModel(id=patient_id, display_name=name,
             facility_id=doctor.facility_id, received_by_id=None if i >= 22 else owner,
-            birth_year=1990, birth_date='1990-01-01', phone='0900000000',
-            gender='female', national_id_hmac='synthetic-hmac', created_at=admitted, updated_at=admitted))
+            birth_date='1990-01-01', phone='0900000000',
+            gender='female', national_id_hmac=f'synthetic-hmac-{i}', created_at=admitted, updated_at=admitted))
         db.flush()
-        db.add(StudyModel(id=f'visit-{patient_id}', patient_directory_id=patient_id,
+        visit = StudyModel(id=f'visit-{patient_id}', patient_id=patient_id,
             facility_id=doctor.facility_id, assignee_id=owner, study_date='2026-11-14', created_at=admitted,
-            report_status='REVIEWED' if i >= 22 else 'ANALYZED',
-            exam_status='COMPLETED' if i >= 22 else 'WAITING'))
+            report_status='REVIEWED' if i >= 22 else 'ANALYZED')
+        db.add(visit)
+        if i >= 22:
+            db.flush()
+            image_id = f'image-{patient_id}'
+            db.add(ImageModel(id=image_id, visit_id=visit.id, filename='synthetic.png', raw_path='test-only',
+                              laterality='L', quality_status='ACCEPTED'))
+            db.flush()
+            db.add(ReviewModel(id=f'review-{patient_id}', image_id=image_id, doctor_user_id=owner,
+                               doctor_action='REJECTED_ALL', verified_mask_rle={'shape':[1,1], 'counts':[1], 'first_val':0}))
+            db.flush()
+            visit.exam_status = 'COMPLETED'
     db.commit()
 `], { env: { ...process.env, DATABASE_URL: "", APP_DATA_DIR: server.runtime,
       APP_DB_PATH: path.join(server.runtime, "safety.sqlite3") } });
@@ -43,16 +55,16 @@ with SessionLocal() as db:
     await names.first().waitFor();
     const label = i => `Priority ${String(i).padStart(2, "0")}`;
     assert.equal(await page.locator("#intakeDoctorScope").inputValue(), "mine");
-    assert.deepEqual(await names.allTextContents(), Array.from({ length: 12 }, (_, i) => label(i + 11)));
+    assert.deepEqual(await names.allTextContents(), [...Array.from({ length: 11 }, (_, i) => label(21 - i)), label(22)]);
     await page.locator("#intakeDoctorScope").selectOption("all");
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-name").length === 20);
     assert.deepEqual(await names.allTextContents(), [
-      ...Array.from({ length: 11 }, (_, i) => label(i + 11)),
-      ...Array.from({ length: 9 }, (_, i) => label(i)),
+      ...Array.from({ length: 11 }, (_, i) => label(21 - i)),
+      ...Array.from({ length: 9 }, (_, i) => label(10 - i)),
     ]);
     await page.locator("#patientNext").click();
     await page.waitForFunction(() => document.querySelectorAll(".intake-patient-name").length === 4);
-    assert.deepEqual(await names.allTextContents(), [9, 10, 23, 22].map(label));
+    assert.deepEqual(await names.allTextContents(), [1, 0, 23, 22].map(label));
     assert.deepEqual(await page.locator(".intake-status-pill").allTextContents(),
       ["Chờ khám", "Chờ khám", "Đã khám", "Đã khám"]);
     assert.equal(await page.getByText("Chờ trên 24 giờ").count(), 2);
@@ -86,37 +98,34 @@ with SessionLocal() as db:
     assert.equal(await page.locator('[data-patient-filter="examination_status"]').inputValue(), "COMPLETED");
     assert.equal(await nameSort.locator("..").getAttribute("aria-sort"), "ascending");
 
-    await page.locator('[data-patient-filter="examination_status"]').selectOption("");
-    await page.locator("#patientSearch").fill("Priority 11");
-    const pendingPatient = page.locator("tr").filter({ hasText: label(11) });
-    await pendingPatient.getByRole("button", { name: "Bắt đầu khám" }).click();
+    const selectPatient = async term => {
+      await page.locator('[data-action="start-exam"]').click();
+      await page.locator('#modal [data-action="existing-patient"]').click();
+      await page.getByRole("searchbox", { name: "Tìm theo họ tên, CCCD hoặc PID" }).fill(term);
+      await page.locator("#modal [data-select-patient]").click();
+      await page.locator("#modal [data-intake-step]").getByText("Chọn ca khám").waitFor();
+    };
+    await selectPatient("Priority 11");
+    await page.locator('#modal [data-action="continue-exam"]').click();
     await page.locator("[data-visit-no]").waitFor();
+    await page.locator(".dropzone").first().getByText(/20 MiB.*24 MiB/).waitFor();
+    await page.locator(".dropzone input[type=file]").first().setInputFiles({
+      name: "too-large.png", mimeType: "image/png", buffer: Buffer.alloc(20 * 1024 * 1024 + 1),
+    });
+    await page.getByText(/không vượt quá 20 MiB/i).waitFor();
 
     await page.locator('[data-action="change-patient"]').click();
-    await pendingPatient.getByText("Chờ khám", { exact: true }).waitFor();
-    await page.locator("#patientSearch").fill("Priority 23");
-    const otherPatient = page.locator("tr").filter({ hasText: label(23) });
-    await otherPatient.waitFor();
-    assert.equal(await otherPatient.locator("[data-create-visit]").count(), 0);
-    const denied = await page.evaluate(async () => {
-      const { request } = await import("/static/app/api.js");
-      try {
-        await request("/api/cases", {
-          method: "POST",
-          headers: { "Idempotency-Key": crypto.randomUUID() },
-          body: { patient_directory_id: "priority-23", study_date: "2026-11-21" },
-        });
-        return 200;
-      } catch (error) { return error.status; }
-    });
-    assert.equal(denied, 403);
+    assert.equal(await page.locator("#patientSearch").inputValue(), "Priority 22");
+    await selectPatient("Priority 23");
+    await page.locator("#modal").getByText("Khách hàng chưa có ca khám đang thực hiện.").waitFor();
+    assert.equal(await page.locator("#modal").getByText("Cần được phân công hồ sơ").count(), 0);
+    assert.equal(await page.locator('#modal [data-action="create-exam"]').textContent(), "Tạo ca khám mới");
+    await page.keyboard.press("Escape");
 
-    await page.locator("#patientSearch").fill("Priority 22");
-    const myPatient = page.locator("tr").filter({ hasText: label(22) });
+    await selectPatient("Priority 22");
     const newVisit = page.waitForResponse(response => response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/cases");
-    await myPatient.locator("[data-create-visit]").click();
-    await page.getByRole("button", { name: "Xác nhận tạo ca khám" }).click();
+    await page.locator('#modal [data-action="create-exam"]').click();
     const response = await newVisit;
     assert.equal(response.status(), 200, await response.text());
     const visit = await response.json();
@@ -134,7 +143,7 @@ with SessionLocal() as db:
   }
 });
 
-test("startAndOpen only calls changeExamStatus when the current user is the assignee", () => {
-  const code = fs.readFileSync(path.resolve("frontend/app/intake.js"), "utf8");
-  assert.match(code, /assignee_id === state\.user\??\.id[\s\S]{0,200}changeExamStatus\(/);
+test("unified intake only starts a waiting case for the assigned physician", () => {
+  const code = fs.readFileSync(path.resolve("frontend/app/intake-window.js"), "utf8");
+  assert.match(code, /if \(study\.exam_status === "WAITING" && study\.assignee_id === state\.user\.id\) await changeExamStatus\(/);
 });

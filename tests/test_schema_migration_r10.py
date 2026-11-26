@@ -2,7 +2,6 @@ import os
 
 os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-chars-long-12345")
 
-from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -15,9 +14,7 @@ from backend.db.database import (
 from backend.schemas.schemas import (
     CaseAssignRequest,
     CaseClaimResponse,
-    NotificationListResponse,
     NotificationReadRequest,
-    NotificationResponseItem,
 )
 
 
@@ -35,31 +32,31 @@ def test_schema_models_and_migration(tmp_path, monkeypatch):
 
     inspector = inspect(local_engine)
 
-    # 1. Check studies table has assignee_id
-    study_cols = {col["name"]: col for col in inspector.get_columns("studies")}
-    assert "assignee_id" in study_cols, "studies table must have assignee_id column"
-    assert study_cols["assignee_id"]["nullable"] is True
+    # 1. Check the canonical ca_kham table has bac_si_phu_trach_id.
+    study_cols = {col["name"]: col for col in inspector.get_columns("ca_kham")}
+    assert "bac_si_phu_trach_id" in study_cols, "ca_kham table must have bac_si_phu_trach_id column"
+    assert study_cols["bac_si_phu_trach_id"]["nullable"] is True
 
     # 2. The retired technician correction workflow leaves no table behind
     assert "correction_requests" not in inspector.get_table_names()
 
-    # 3. Check notifications table exists and has proper columns
-    assert "notifications" in inspector.get_table_names()
-    notif_cols = {col["name"]: col for col in inspector.get_columns("notifications")}
+    # 3. Check thong_bao table exists and has proper columns
+    assert "thong_bao" in inspector.get_table_names()
+    notif_cols = {col["name"]: col for col in inspector.get_columns("thong_bao")}
     for required_col in [
-        "id",
-        "recipient_id",
-        "facility_id",
-        "study_id",
-        "event_type",
-        "title",
-        "message",
-        "is_read",
-        "read_at",
-        "created_at",
-        "dedup_key",
+        "thong_bao_id",
+        "nguoi_nhan_id",
+        "ca_kham_id",
+        "loai_su_kien",
+        "tieu_de",
+        "noi_dung",
+        "doc_luc",  # the read flag is derived from doc_luc
+        "tao_luc",
     ]:
-        assert required_col in notif_cols, f"notifications missing {required_col}"
+        assert required_col in notif_cols, f"thong_bao missing {required_col}"
+    assert "is_read" not in notif_cols
+    assert "facility_id" not in notif_cols
+    assert "dedup_key" not in notif_cols
 
     # 4. Idempotency of init_db
     init_db()
@@ -78,27 +75,6 @@ def test_pydantic_schemas_validation():
     # CaseClaimResponse
     claim_resp = CaseClaimResponse(status="CLAIMED", study_id="study-1", assignee_id="doc-123")
     assert claim_resp.status == "CLAIMED"
-
-    # NotificationResponseItem & NotificationListResponse
-    now_iso = datetime.now(UTC).isoformat()
-    notif_item = NotificationResponseItem(
-        id="notif-1",
-        recipient_id="doc-123",
-        facility_id="FAC-001",
-        study_id="study-1",
-        case_id="study-1",
-        event_type="CASE_ASSIGNED",
-        title="New Case Assigned",
-        message="You have been assigned study-1",
-        is_read=False,
-        read_at=None,
-        created_at=now_iso,
-    )
-    assert notif_item.id == "notif-1"
-
-    notif_list = NotificationListResponse(items=[notif_item], total=1)
-    assert notif_list.total == 1
-    assert len(notif_list.items) == 1
 
     # NotificationReadRequest
     read_req = NotificationReadRequest(ids=["notif-1", "notif-2"])

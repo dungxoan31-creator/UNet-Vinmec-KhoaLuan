@@ -40,11 +40,11 @@ def lease_api(tmp_path):
     with test_session() as db:
         db.add_all(
             [
-                UserModel(id="lease-doctor", username="lease-doctor", full_name="Doctor", role="DOCTOR"),
-                UserModel(id="lease-admin", username="lease-admin", full_name="Admin", role="ADMIN"),
+                UserModel(id="lease-doctor", full_name="Doctor", role="DOCTOR"),
+                UserModel(id="lease-admin", full_name="Admin", role="ADMIN"),
             ]
         )
-        db.add(PatientModel(id="lease-patient", anonymized_pid="SYN-LEASE", age_bucket="40-49"))
+        db.add(PatientModel(id="lease-patient", display_name="SYN-LEASE", patient_code="SYN-LEASE"))
         db.add(
             StudyModel(
                 id="lease-study",
@@ -57,7 +57,7 @@ def lease_api(tmp_path):
         db.commit()
 
     nguoi_dung_dang_hoat_dong = {
-        "value": UserModel(id="lease-doctor", username="lease-doctor", full_name="Doctor", role="DOCTOR")
+        "value": UserModel(id="lease-doctor", full_name="Doctor", role="DOCTOR")
     }
 
     def get_test_db():
@@ -234,7 +234,7 @@ def test_case_lease_is_exclusive_token_bound_and_releasable(lease_api):
 def test_case_lease_owner_is_self_distinguishes_other_users(lease_api):
     client, current_user_holder, test_session = lease_api
     with test_session() as db:
-        db.add(UserModel(id="other-doctor", username="other-doctor", full_name="Other Doctor", role="DOCTOR"))
+        db.add(UserModel(id="other-doctor", full_name="Other Doctor", role="DOCTOR"))
         db.commit()
     duong_dan = duong_dan_quyen_giu()
     first = client.post(duong_dan, json=OWNER).json()
@@ -248,7 +248,7 @@ def test_case_lease_owner_is_self_distinguishes_other_users(lease_api):
 
     # Switch current doctor to other-doctor
     current_user_holder["value"] = UserModel(
-        id="other-doctor", username="other-doctor", full_name="Other Doctor", role="DOCTOR"
+        id="other-doctor", full_name="Other Doctor", role="DOCTOR"
     )
     # Give other-doctor permission on case
     with test_session() as db:
@@ -275,7 +275,7 @@ def test_expired_heartbeat_cannot_renew_without_reacquiring(lease_api):
     client, _, test_session = lease_api
     owner = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     with test_session() as db:
-        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
+        db.execute(text("UPDATE khoa_ca_kham SET khoa_luc = '1999-12-31 23:59:00', het_han_luc = '2000-01-01 00:00:00' WHERE ca_kham_id = 'lease-study'"))
         db.commit()
     late = client.post(duong_dan_quyen_giu(), json={**OWNER, "lease_token": owner["lease_token"]}).json()
     assert late["granted"] is False
@@ -361,7 +361,7 @@ def test_case_lease_validates_identity_case_state_and_role(lease_api):
     assert client.post(duong_dan, json=OWNER).status_code == 409
 
     nguoi_dung_dang_hoat_dong["value"] = UserModel(
-        id="lease-admin", username="lease-admin", full_name="Admin", role="ADMIN"
+        id="lease-admin", full_name="Admin", role="ADMIN"
     )
     assert client.post(duong_dan, json=OWNER).status_code == 403
 
@@ -371,9 +371,9 @@ def test_expired_lease_can_be_taken_over_atomically(lease_api):
     duong_dan = duong_dan_quyen_giu()
     first = client.post(duong_dan, json=OWNER).json()
     with test_session() as db:
-        lease = db.execute(text("SELECT study_id FROM case_leases WHERE study_id = 'lease-study'")).first()
+        lease = db.execute(text("SELECT ca_kham_id FROM khoa_ca_kham WHERE ca_kham_id = 'lease-study'")).first()
         assert lease is not None
-        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
+        db.execute(text("UPDATE khoa_ca_kham SET khoa_luc = '1999-12-31 23:59:00', het_han_luc = '2000-01-01 00:00:00' WHERE ca_kham_id = 'lease-study'"))
         db.commit()
 
     contenders = [
@@ -435,7 +435,7 @@ def test_review_writes_require_a_lease_after_expiry_or_release(lease_api):
     assert lease["granted"] is True
 
     with test_session() as db:
-        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
+        db.execute(text("UPDATE khoa_ca_kham SET khoa_luc = '1999-12-31 23:59:00', het_han_luc = '2000-01-01 00:00:00' WHERE ca_kham_id = 'lease-study'"))
         db.commit()
 
     expired_attempt = {
@@ -483,7 +483,7 @@ def test_image_calibration_requires_the_active_case_lease(lease_api):
     headers["X-Case-Expected-Revision"] = "1"
 
     with test_session() as db:
-        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00' WHERE study_id = 'lease-study'"))
+        db.execute(text("UPDATE khoa_ca_kham SET khoa_luc = '1999-12-31 23:59:00', het_han_luc = '2000-01-01 00:00:00' WHERE ca_kham_id = 'lease-study'"))
         db.commit()
     assert client.post(calibration_url, headers=headers).status_code == 423
     with test_session() as db:
@@ -496,7 +496,6 @@ def test_image_calibration_requires_the_active_case_lease(lease_api):
 
 
 def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, monkeypatch, tmp_path):
-    import base64
     from types import SimpleNamespace
 
     import cv2
@@ -690,11 +689,11 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
     assert predicted.json()["ai_diagnosis"]["status"] in {"PREDICTED", "ABSTAIN", "UNAVAILABLE"}
     assert predicted.json()["ai_diagnosis"]["research_use_only"] is True
     assert predicted.json()["unified_findings"] is None
-    expected_map_data_uri = "data:image/png;base64," + base64.b64encode(uncertainty_map_png).decode("ascii")
-    assert predicted.json()["uncertainty_map_base64"] == expected_map_data_uri
+    assert "uncertainty_map_base64" not in predicted.json()
     with test_session() as db:
         du_doan = db.query(PredictionModel).filter_by(image_id=ma_anh).one()
-        assert du_doan.uncertainty_map_png == uncertainty_map_png
+        assert du_doan.id == predicted.json()["prediction_id"]
+        assert "uncertainty_map_png" not in PredictionModel.__table__.columns
         assert db.get(StudyModel, "lease-study").status == "ANALYZED"
         assert db.get(StudyModel, "lease-study").review_revision == 2
 
@@ -736,7 +735,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
 
     case_detail = client.get("/api/cases/lease-study")
     assert case_detail.status_code == 200, case_detail.text
-    assert case_detail.json()["images"][0]["prediction"]["uncertainty_map_base64"] == expected_map_data_uri
+    assert "uncertainty_map_base64" not in case_detail.json()["images"][0]["prediction"]
 
 
 def test_prediction_is_rejected_for_reviewed_study_before_model_or_lease_checks(lease_api, monkeypatch):
@@ -788,23 +787,24 @@ def test_clinical_correction_lease_respects_case_status(lease_api, status, expec
             assert db.query(CaseLeaseModel).filter_by(study_id="lease-study").count() == 0
 
 
-def test_deleting_case_requires_lease_to_expire(lease_api):
+def test_retired_case_delete_preserves_study_and_lease(lease_api):
     client, nguoi_dung_dang_hoat_dong, test_session = lease_api
     lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     assert lease["granted"] is True
 
     nguoi_dung_dang_hoat_dong["value"] = UserModel(
-        id="lease-admin", username="lease-admin", full_name="Admin", role="ADMIN"
+        id="lease-admin", full_name="Admin", role="ADMIN"
     )
     phan_hoi = client.delete("/api/cases/lease-study")
-    assert phan_hoi.status_code == 409
+    assert phan_hoi.status_code == 405
 
     with test_session() as db:
-        db.execute(text("UPDATE case_leases SET expires_at = '2000-01-01 00:00:00'"))
+        db.execute(text("UPDATE khoa_ca_kham SET khoa_luc = '1999-12-31 23:59:00', het_han_luc = '2000-01-01 00:00:00'"))
         db.commit()
-    assert client.delete("/api/cases/lease-study").status_code == 200
+    assert client.delete("/api/cases/lease-study").status_code == 405
     with test_session() as db:
-        assert db.query(CaseLeaseModel).count() == 0
+        assert db.get(StudyModel, "lease-study") is not None
+        assert db.get(CaseLeaseModel, "lease-study") is not None
 
 
 def test_hitl_session_and_event_writes_require_the_active_lease(lease_api):

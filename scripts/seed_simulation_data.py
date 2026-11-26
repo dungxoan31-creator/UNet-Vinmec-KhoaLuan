@@ -1,21 +1,23 @@
 """
-Comprehensive Clinical Simulation Data Seeder for Ovarian Ultrasound AI Workstation.
-Populates rich, natural, clinically accurate data across all screens:
-- Admin Dashboard & Doctor Dashboard
+Comprehensive Clinical Simulation & Synthetic Data Generator for Ovarian Ultrasound AI Workstation.
+Populates rich, natural, clinically accurate data across all application screens:
+- Admin Dashboard, Executive Reports & Doctor Productivity
 - Worklist (Cases list with pagination, search, status & date filters)
-- Case Detail & Timeline
+- Case Detail & Timeline (Longitudinal patient visits)
 - Workstation Viewer (dual-sided images, simulated U-Net++ masks, calipers, notes)
 - Admin Reports (6 BI KPI charts: O-RADS, Lesions, Trend, HITL actions, IQA, Demographics)
-- Notifications & WORM Audit Trail
+- Notifications & WORM Audit Trail (FDA 21 CFR Part 11 / ISO 27799)
+- Verified Sign-off and Exportable RUO Clinical PDF Reports
 
 Strict Compliance:
 - 2 Actors Model: DOCTOR and ADMIN only (no technician).
 - Patient Identity: HMAC-SHA256 hashed National IDs (APP_PATIENT_PID_HMAC_SECRET).
+- Image Constraint: Maximum TWO ultrasound images per examination case.
 - Model: U-Net++ ResNet34 scSE Letterbox Resize 512x512.
 - Local SQLite WAL Database.
-- RUO (Research Use Only) compliance notices.
+- RUO (Research Use Only) compliance notices on all simulated records.
 
-Author: Nguyen Huu Dung (MIS 65A - NEU)
+Author: Senior Healthcare Data Engineer & Clinical Informatics Specialist
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import argparse
 import hashlib
 import json
 import math
+import random
 import shutil
 import sqlite3
 import sys
@@ -51,81 +54,36 @@ from backend.services.inference_engine import InferenceEngine
 
 REPORT_TIMEZONE = timezone(timedelta(hours=7))
 
-# --- REALISTIC VIETNAMESE PERSONAS (65 Authentic Female Patients) ---
-PATIENT_PERSONAS: list[tuple[str, int, str, str]] = [
-    ("Nguyễn Thu Hương", 1975, "0912345678", "POST"),
-    ("Trần Mai Phương", 1988, "0987654321", "PRE"),
-    ("Lê Thanh Thảo", 1993, "0903456789", "PRE"),
-    ("Phạm Quỳnh Chi", 1982, "0978901234", "PRE"),
-    ("Vũ Mỹ Linh", 1998, "0934567890", "PRE"),
-    ("Hoàng Kim Ngân", 1972, "0965432109", "POST"),
-    ("Đỗ Hải Yến", 1969, "0918765432", "POST"),
-    ("Bùi Minh Châu", 1991, "0909876543", "PRE"),
-    ("Dương Diệu Linh", 1985, "0982345678", "PRE"),
-    ("Ngô Bích Ngọc", 1978, "0971234567", "PRE"),
-    ("Đặng Thùy Dương", 1965, "0938765432", "POST"),
-    ("Trịnh Thảo My", 2001, "0967890123", "PRE"),
-    ("Lý Kim Oanh", 1974, "0915678901", "POST"),
-    ("Chu Ngọc Hà", 1987, "0904567890", "PRE"),
-    ("Mai Thu Trang", 1995, "0984567890", "PRE"),
-    ("Đinh Thúy Hằng", 1980, "0976543210", "PRE"),
-    ("Phan Thanh Mai", 1968, "0936789012", "POST"),
-    ("Võ Cẩm Ly", 1990, "0962345678", "PRE"),
-    ("Hồ Bích Trâm", 1976, "0919876543", "POST"),
-    ("Tô Quỳnh Anh", 1997, "0908765432", "PRE"),
-    ("Lương Thùy Tiên", 1999, "0981234567", "PRE"),
-    ("Đoàn Mỹ Duyên", 1984, "0973456789", "PRE"),
-    ("Cao Bích Hạnh", 1971, "0932345678", "POST"),
-    ("Lâm Mỹ Uyên", 1989, "0964567890", "PRE"),
-    ("Tạ Lan Anh", 1963, "0916789012", "POST"),
-    ("Nghiêm Phương Thảo", 1986, "0906789012", "PRE"),
-    ("Trương Thu Trang", 1979, "0985678901", "PRE"),
-    ("Bạch Diệu Hương", 1994, "0974567890", "PRE"),
-    ("Quách Bảo Ngọc", 1973, "0937890123", "POST"),
-    ("Vương Thục Quyên", 1992, "0968901234", "PRE"),
-    ("Tăng Tuyết Mai", 1967, "0917890123", "POST"),
-    ("Lưu Bích Hợp", 1983, "0905678901", "PRE"),
-    ("Hà Minh Trang", 2000, "0986789012", "PRE"),
-    ("Khổng Thúy Vi", 1977, "0975678901", "POST"),
-    ("Diệp Trúc Quỳnh", 1981, "0935678901", "PRE"),
-    ("Văn Mai Phương", 1996, "0963456789", "PRE"),
-    ("Cù Thị Ánh Tuyết", 1970, "0913456789", "POST"),
-    ("Ôn Hải Vân", 1989, "0907890123", "PRE"),
-    ("Mạc Thùy Dung", 1993, "0983456789", "PRE"),
-    ("Giáp Thị Như Quỳnh", 1966, "0972345678", "POST"),
-    ("Thái Hà My", 1996, "0933456789", "PRE"),
-    ("Uông Mỹ Hạnh", 1973, "0966789012", "POST"),
-    ("Liễu Thanh Trúc", 1988, "0914567890", "PRE"),
-    ("Ân Thúy Hằng", 1981, "0902345678", "PRE"),
-    ("Phí Thục Đoan", 1997, "0989012345", "PRE"),
-    ("Nguyễn Thị Mai Chi", 1990, "0915123456", "PRE"),
-    ("Vũ Hoàng Oanh", 1984, "0978234567", "PRE"),
-    ("Trần Ngọc Lan", 1974, "0934345678", "POST"),
-    ("Phạm Mỹ Hạnh", 1992, "0989456789", "PRE"),
-    ("Lê Kim Ngân", 1968, "0905567890", "POST"),
-    ("Đặng Thu Trang", 1987, "0966678901", "PRE"),
-    ("Đỗ Minh Tâm", 1981, "0917789012", "PRE"),
-    ("Bùi Hải Yến", 1995, "0988890123", "PRE"),
-    ("Hoàng Bích Thủy", 1971, "0939901234", "POST"),
-    ("Ngô Phương Nga", 1986, "0901012345", "PRE"),
-    ("Phan Thùy Trang", 1999, "0972123456", "PRE"),
-    ("Võ Thị Hồng Nhung", 1978, "0933234567", "PRE"),
-    ("Dương Thảo Vy", 2002, "0984345678", "PRE"),
-    ("Trịnh Thị Cẩm Vân", 1964, "0915456789", "POST"),
-    ("Cao Thị Thu Hiền", 1983, "0906567890", "PRE"),
-    ("Đinh Mai Anh", 1997, "0977678901", "PRE"),
-    ("Lương Thị Bích Phượng", 1976, "0938789012", "POST"),
-    ("Mai Hoàng Kim", 1991, "0989890123", "PRE"),
-    ("Tạ Mỹ Duyên", 1989, "0911901234", "PRE"),
-    ("Chu Thanh Huyền", 1994, "0902012345", "PRE"),
+# -----------------------------------------------------------------------------
+# AUTHENTIC VIETNAMESE NAME REPOSITORIES
+# -----------------------------------------------------------------------------
+HO_VIET_NAM: list[str] = [
+    "Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ", "Võ", "Đặng",
+    "Bùi", "Đỗ", "Hồ", "Ngô", "Dương", "Lý", "Đinh", "Đoàn", "Trịnh", "Mai",
+    "Lương", "Lâm", "Trương", "Chu", "Tạ", "Phùng", "Quách", "Cao", "Hà", "Đào",
 ]
 
-# --- 25 AUTHENTIC VIETNAMESE CLINICAL INDICATIONS ---
-CLINICAL_INDICATIONS: list[str] = [
+DEM_NU: list[str] = [
+    "Thị", "Thu", "Thanh", "Ngọc", "Phương", "Quỳnh", "Bích", "Mỹ", "Kim", "Diệu",
+    "Thảo", "Hải", "Lan", "Ánh", "Hồng", "Mai", "Cẩm", "Thúy", "Minh", "Tuyết",
+    "Trúc", "Hoàng", "Thục", "Hà", "Gia",
+]
+
+TEN_NU: list[str] = [
+    "Hương", "Phương", "Thảo", "Chi", "Linh", "Ngân", "Yến", "Châu", "Ngọc", "Dương",
+    "My", "Oanh", "Hà", "Trang", "Hằng", "Mai", "Ly", "Trâm", "Anh", "Tiên",
+    "Duyên", "Hạnh", "Uyên", "Quyên", "Hợp", "Vi", "Quỳnh", "Dung", "Tuyết", "Trúc",
+    "Đoan", "Nga", "Nhung", "Vy", "Vân", "Hiền", "Phượng", "Tâm", "Thủy", "Huyền",
+]
+
+# -----------------------------------------------------------------------------
+# AUTHENTIC CLINICAL INDICATIONS (VIETNAMESE HOSPITALS)
+# -----------------------------------------------------------------------------
+CLINICAL_INDICATIONS_TEMPLATES: list[str] = [
     "Đau tức hạ vị âm ỉ kéo dài 3 tuần lệch trái, tiểu buốt nhẹ, siêu âm phát hiện nang buồng trứng trái phản âm hỗn hợp.",
     "Kiểm tra sức khỏe phụ khoa định kỳ, ghi nhận khối dạng nang buồng trứng phải kích thước ~42x35mm.",
-    "Đau bụng cấp vùng hố chậu phải kèm buồn nôn sau chạy bộ, siêu âm cấp cứu theo dõi xoắn cuống u buồng trứng.",
-    "Tầm soát ung thư phụ khoa định kỳ; mẹ có tiền sử K buồng trứng; xét nghiệm CA-125 = 48.5 U/mL, HE4 = 62.1 pmol/L.",
+    "Đau bụng cấp vùng hố chậu phải kèm buồn nôn sau vận động mạnh, siêu âm cấp cứu theo dõi xoắn cuống u buồng trứng.",
+    "Tầm soát ung thư phụ khoa định kỳ; gia đình có tiền sử K buồng trứng; xét nghiệm CA-125 = 48.5 U/mL, HE4 = 62.1 pmol/L.",
     "Rong kinh kéo dài 2 chu kỳ, thống kinh nặng tăng dần, siêu âm nghi ngờ nang lạc nội mạc tử cung (Chocolate cyst).",
     "Khám tiền hôn nhân, phát hiện u bì buồng trứng (Dermoid cyst) kích thước 46x38mm có vách mỏng và nốt Rokitansky.",
     "Đau trằn nặng vùng tiểu khung, tiền sử mổ bóc u buồng trứng 1 năm trước, siêu âm đánh giá tái phát.",
@@ -149,103 +107,185 @@ CLINICAL_INDICATIONS: list[str] = [
     "Kiểm tra định kỳ nhân viên văn phòng, siêu âm phát hiện u nang tuyến thanh dịch buồng trứng trái d=40mm.",
 ]
 
-# --- 12 CANONICAL CLINICAL PATHOLOGY PROFILES ---
+# -----------------------------------------------------------------------------
+# 16 DETAILED CANONICAL CLINICAL PATHOLOGY PROFILES (O-RADS 0-5 & IOTA)
+# -----------------------------------------------------------------------------
 PATHOLOGY_PROFILES: list[dict[str, Any]] = [
     {
         "lesion_type": "U quái (Dermoid cyst)",
         "orads": "O-RADS 2",
+        "category": "U quái (Dermoid cyst)",
         "morphology": "Khối u bì có nốt Rokitansky, phản âm dày dạng bóng cản, vách mỏng nhẵn, không tăng sinh mạch.",
         "notes": "Điển hình u bì buồng trứng lành tính (Dermoid cyst). Khuyến nghị theo dõi định kỳ hoặc bóc u nội soi bảo tồn mô buồng trứng lành.",
+        "recommendation": "Theo dõi siêu âm định kỳ sau 6 tháng hoặc hội chẩn phẫu thuật nội soi bảo tồn mô lành.",
         "max_d": 46.5,
         "ortho_d": 35.2,
+        "color_score": 1,
     },
     {
         "lesion_type": "Nang lạc nội mạc tử cung (Chocolate cyst)",
         "orads": "O-RADS 3",
+        "category": "Nang lạc nội mạc tử cung (Chocolate cyst)",
         "morphology": "Nang phản âm kém dạng kính mờ đồng nhất, không có chồi hay thành phần đặc, viền tăng âm nhẹ.",
         "notes": "Nang lạc nội mạc tử cung (Endometrioma), kích thước trung bình. Khuyến nghị kiểm tra định kỳ 3 tháng hoặc điều trị nội khoa.",
+        "recommendation": "Tái khám kiểm tra sau 3 tháng hoặc đánh giá chỉ định phẫu thuật nếu đau hạ vị tăng dần.",
         "max_d": 52.8,
         "ortho_d": 41.0,
+        "color_score": 1,
     },
     {
         "lesion_type": "U nang tuyến thanh dịch",
         "orads": "O-RADS 3",
+        "category": "U nang tuyến thanh dịch",
         "morphology": "Nang đơn thùy, dịch trong đồng nhất, thành mỏng nhẵn <3mm, không có nụ sùi nội nang.",
         "notes": "U nang tuyến thanh dịch lành tính, bờ đều rõ nét. Bác sĩ hiệu chỉnh thước đo D1/D2 theo lát cắt chuẩn. Theo dõi sau 3 tháng.",
+        "recommendation": "Tái khám siêu âm chuyên khoa Phụ sản Vinmec sau 3 tháng.",
         "max_d": 38.4,
         "ortho_d": 30.1,
+        "color_score": 1,
     },
     {
         "lesion_type": "Nang đơn giản",
         "orads": "O-RADS 2",
+        "category": "Nang đơn giản",
         "morphology": "Nang trống âm hoàn toàn, thành mỏng trơn láng, tăng âm thành sau, không vách, không chồi.",
         "notes": "Nang đơn giản lành tính, hình thái nang cơ năng buồng trứng. Hẹn tái khám sau sạch kinh 1 chu kỳ để đánh giá thoái lui.",
+        "recommendation": "Tái khám sau sạch kinh 1 chu kỳ kinh tiếp theo.",
         "max_d": 29.5,
         "ortho_d": 24.2,
+        "color_score": 1,
     },
     {
         "lesion_type": "U nang tuyến nhầy",
         "orads": "O-RADS 4",
+        "category": "U nang tuyến nhầy",
         "morphology": "Khối u đa thùy kích thước lớn, dịch phản âm lợn cợn nhẹ, có nhiều vách mỏng ngăn cách rõ, Doppler điểm 2.",
         "notes": "U nang tuyến nhầy buồng trứng, kích thước >50mm, O-RADS 4 nguy cơ ác tính trung bình. Đề nghị hội chẩn chuyên khoa Phụ sản Vinmec.",
+        "recommendation": "Hội chẩn chuyên khoa Phụ sản Vinmec, xét nghiệm bộ dấu ấn ung thư HE4 và CA-125.",
         "max_d": 68.2,
         "ortho_d": 54.6,
+        "color_score": 2,
     },
     {
         "lesion_type": "Ung thư buồng trứng ác tính (Carcinoma)",
         "orads": "O-RADS 5",
+        "category": "Ung thư / ác tính",
         "morphology": "Khối u đặc không đều, tăng sinh mạch mạnh Doppler điểm 4, có nhiều chồi sùi bờ nham nhở và ít dịch túi cùng Douglas.",
         "notes": "CẢNH BÁO: Khối u buồng trứng nghi ngờ ác tính cao (O-RADS 5). Đề nghị chụp MRI tiểu khung và xét nghiệm bộ dấu ấn HE4 + CA-125 (ROMA) khẩn.",
+        "recommendation": "Chỉ định chụp MRI tiểu khung có tiêm thuốc đối quang từ và hội chẩn Ung bướu phụ khoa khẩn cấp.",
         "max_d": 74.0,
         "ortho_d": 58.5,
+        "color_score": 4,
     },
     {
         "lesion_type": "Buồng trứng bình thường",
         "orads": "O-RADS 1",
+        "category": "Buồng trứng bình thường",
         "morphology": "Nhu mô buồng trứng kích thước bình thường, có vài nang noãn kích thước nhỏ <10mm rải rác ở ngoại vi, không khối khu trú.",
         "notes": "Hình thái buồng trứng bình thường phù hợp lứa tuổi và giai đoạn chu kỳ kinh nguyệt. Kết luận O-RADS 1 sinh lý.",
+        "recommendation": "Khám sức khỏe phụ khoa định kỳ hàng năm.",
         "max_d": 18.5,
         "ortho_d": 14.0,
+        "color_score": 1,
     },
     {
         "lesion_type": "U tế bào vỏ (Thecoma)",
         "orads": "O-RADS 3",
+        "category": "U tế bào vỏ (Thecoma)",
         "morphology": "Khối u đặc phản âm kém đồng nhất, bóng cản âm thành sau rõ, bờ u rõ ràng, không xâm lấn xung quanh.",
         "notes": "Khối u đặc buồng trứng lành tính (nghi Thecoma). Cần theo dõi sát triệu chứng nội tiết tố nữ và hội chẩn chuyên khoa.",
+        "recommendation": "Hội chẩn chuyên khoa Sản Phụ khoa và theo dõi định kỳ sau 3 tháng.",
         "max_d": 41.2,
         "ortho_d": 33.7,
+        "color_score": 2,
     },
     {
         "lesion_type": "Nang buồng trứng chưa phân loại (O-RADS 0)",
         "orads": "O-RADS 0",
+        "category": "Khác / Chưa ghi nhận",
         "morphology": "Hình ảnh siêu âm bị hạn chế do nhiều hơi đại tràng che khuất, chưa khám trọn vẹn buồng trứng phải.",
         "notes": "Đánh giá chưa hoàn tất (O-RADS 0) do hạn chế kỹ thuật. Đề nghị siêu âm lại sau chuẩn bị ruột hoặc chỉ định chụp MRI tiểu khung.",
+        "recommendation": "Siêu âm lại sau khi chuẩn bị ruột hoặc chụp MRI tiểu khung.",
         "max_d": 22.0,
         "ortho_d": 18.0,
+        "color_score": 1,
     },
     {
-        "lesion_type": "U quái (Dermoid cyst)",
+        "lesion_type": "Nang hoàng thể xuất huyết",
         "orads": "O-RADS 2",
-        "morphology": "U bì buồng trứng kích thước trung bình, phản âm hỗn hợp tăng âm dạng nốt Rokitansky, vách mỏng nhẵn.",
-        "notes": "U bì buồng trứng lành tính điển hình (O-RADS 2). Theo dõi định kỳ hoặc tư vấn phẫu thuật bảo tồn.",
-        "max_d": 44.0,
-        "ortho_d": 32.5,
+        "category": "Nang đơn giản",
+        "morphology": "Nang có mạng lưới sợi fibrin bên trong (lưới nhện), thành dày tăng âm nhẹ, không có dòng máu bên trong sợi fibrin.",
+        "notes": "Nang hoàng thể xuất huyết cơ năng lành tính (O-RADS 2). Khuyến nghị nghỉ ngơi, tránh vận động gắng sức và siêu âm lại sau kỳ kinh.",
+        "recommendation": "Tái khám siêu âm sau sạch kinh chu kỳ tới để xác nhận thoái triển.",
+        "max_d": 36.5,
+        "ortho_d": 28.0,
+        "color_score": 1,
     },
     {
         "lesion_type": "U nang tuyến nhầy",
         "orads": "O-RADS 4",
-        "morphology": "U nang tuyến nhầy kích thước 62mm, cấu trúc nhiều vách mỏng, dịch phản âm lợn cợn nhẹ, không chồi sùi.",
+        "category": "U nang tuyến nhầy",
+        "morphology": "U nang tuyến nhầy buồng trứng kích thước 62mm, cấu trúc nhiều vách mỏng, dịch phản âm lợn cợn nhẹ, không chồi sùi.",
         "notes": "U nang tuyến nhầy buồng trứng O-RADS 4. Khuyến nghị hội chẩn chuyên khoa Sản Phụ khoa Vinmec để lên kế hoạch can thiệp.",
+        "recommendation": "Tư vấn phẫu thuật nội soi bóc u hoặc cắt phần phụ.",
         "max_d": 62.0,
         "ortho_d": 48.0,
+        "color_score": 2,
     },
     {
         "lesion_type": "Nang lạc nội mạc tử cung (Chocolate cyst)",
         "orads": "O-RADS 3",
+        "category": "Nang lạc nội mạc tử cung (Chocolate cyst)",
         "morphology": "Nang buồng trứng echo kém đồng nhất dạng kính mờ, bờ đều rõ, kích thước 45mm, phù hợp lạc nội mạc tử cung.",
         "notes": "Nang lạc nội mạc tử cung (Chocolate cyst) O-RADS 3. Đề nghị kiểm tra sau 3 tháng hoặc điều trị nội khoa.",
+        "recommendation": "Điều trị nội khoa bảo tồn và kiểm tra lại sau 3 tháng.",
         "max_d": 45.0,
         "ortho_d": 36.0,
+        "color_score": 1,
+    },
+    {
+        "lesion_type": "U xơ buồng trứng (Fibroma)",
+        "orads": "O-RADS 3",
+        "category": "U tế bào vỏ (Thecoma)",
+        "morphology": "Khối u đặc giảm âm rõ, có bóng cản âm dạng sọc sau u, ranh giới rõ với nhu mô xung quanh.",
+        "notes": "U xơ buồng trứng lành tính (Fibroma), không có dấu hiệu ác tính. Khuyến nghị hội chẩn chuyên khoa.",
+        "recommendation": "Theo dõi định kỳ hoặc phẫu thuật bảo tồn nếu có triệu chứng chèn ép.",
+        "max_d": 48.0,
+        "ortho_d": 39.5,
+        "color_score": 1,
+    },
+    {
+        "lesion_type": "U nang tuyến nhầy giáp biên ác",
+        "orads": "O-RADS 4",
+        "category": "U nang tuyến nhầy",
+        "morphology": "Khối đa thùy >10 vách, thành phần dịch không đồng nhất, vách dày không đều 3-4mm, Doppler điểm 2-3.",
+        "notes": "U nang buồng trứng phức tạp nguy cơ giáp biên ác (O-RADS 4). Đề nghị phối hợp chụp MRI và làm chỉ số ROMA.",
+        "recommendation": "Chỉ định MRI tiểu khung và xét nghiệm ROMA (CA-125 + HE4).",
+        "max_d": 82.0,
+        "ortho_d": 65.0,
+        "color_score": 3,
+    },
+    {
+        "lesion_type": "U tế bào hạt (Granulosa cell tumor)",
+        "orads": "O-RADS 4",
+        "category": "Ung thư / ác tính",
+        "morphology": "Khối u hỗn hợp đặc - nang dạng bọt xơ d=54mm, tăng sinh mạch vừa, kèm quá sản nội mạc tử cung.",
+        "notes": "Nghi ngờ u tế bào hạt buồng trứng có tiết Estrogen. Đề nghị sinh thiết nội mạc tử cung và hội chẩn ung phụ khoa.",
+        "recommendation": "Hội chẩn Phụ khoa - Ung bướu Vinmec và xét nghiệm Estradiol máu.",
+        "max_d": 54.0,
+        "ortho_d": 42.5,
+        "color_score": 3,
+    },
+    {
+        "lesion_type": "Buồng trứng bình thường (Nang noãn trội)",
+        "orads": "O-RADS 1",
+        "category": "Buồng trứng bình thường",
+        "morphology": "Buồng trứng kích thước bình thường, có một nang noãn trội d=21mm bờ mỏng đều, đang chuẩn bị phóng noãn.",
+        "notes": "Nang noãn sinh lý bình thường giữa chu kỳ kinh (O-RADS 1).",
+        "recommendation": "Không cần can thiệp y tế.",
+        "max_d": 21.0,
+        "ortho_d": 17.5,
+        "color_score": 1,
     },
 ]
 
@@ -256,6 +296,19 @@ def _sha256(path: Path) -> str:
         while chunk := f.read(65536):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _signoff_digest(study_id: str, timestamp: datetime, details: dict[str, Any]) -> str:
+    """Calculates canonical signoff digest matching backend/app/routers/cases.py."""
+    audit_context_fields = {"actor_role_grants", "actor_is_global_admin", "actor_facility_context"}
+    signed_fields = {key: value for key, value in details.items() if key not in audit_context_fields}
+    payload = json.dumps(
+        [study_id, timestamp.isoformat(), signed_fields],
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _tao_mat_na_rle_ellipse(
@@ -277,18 +330,92 @@ def _tao_mat_na_rle_ellipse(
     return InferenceEngine.mask_to_rle(mask.astype(np.uint8))
 
 
+def generate_patient_personas(count: int, seed: int = 42) -> list[dict[str, Any]]:
+    """Generates authentic, unique Vietnamese female patient personas."""
+    rng = random.Random(seed)
+    patients: list[dict[str, Any]] = []
+    used_names: set[str] = set()
+
+    for idx in range(count):
+        # Generate authentic unique Vietnamese female name
+        for _ in range(50):
+            ho = rng.choice(HO_VIET_NAM)
+            dem = rng.choice(DEM_NU)
+            ten = rng.choice(TEN_NU)
+            full_name = f"{ho} {dem} {ten}"
+            if full_name not in used_names:
+                used_names.add(full_name)
+                break
+        else:
+            full_name = f"Nguyễn Thị {rng.choice(TEN_NU)} ({idx + 1})"
+
+        # Age distribution: 18 to 76
+        # 20% <=30, 35% 31-40, 25% 41-50, 20% >50
+        r_age = rng.random()
+        if r_age < 0.20:
+            age = rng.randint(18, 30)
+        elif r_age < 0.55:
+            age = rng.randint(31, 40)
+        elif r_age < 0.80:
+            age = rng.randint(41, 50)
+        else:
+            age = rng.randint(51, 76)
+
+        birth_year = 2026 - age
+        birth_month = rng.randint(1, 12)
+        birth_day = rng.randint(1, 28)
+        birth_date = f"{birth_year:04d}-{birth_month:02d}-{birth_day:02d}"
+
+        # Menopausal status: strictly correlated with age
+        if age <= 48:
+            meno = "PRE"
+        elif age >= 53:
+            meno = "POST"
+        else:
+            meno = "POST" if rng.random() < 0.60 else "PRE"
+
+        # Reserved fictional phone number
+        phone = f"0912{idx + 100:06d}"[:10]
+        national_id = f"0011{birth_year % 100:02d}{idx + 1001:06d}"
+
+        patients.append(
+            {
+                "index": idx + 1,
+                "name": full_name,
+                "age": age,
+                "birth_year": birth_year,
+                "birth_date": birth_date,
+                "meno": meno,
+                "phone": phone,
+                "national_id": national_id,
+            }
+        )
+
+    return patients
+
+
 def seed_simulation_cohort(
     db_path: Path,
     upload_dir: Path,
-    case_count: int = 75,
-    clean_all: bool = True,
+    case_count: int = 500,
+    patient_count: int = 300,
+    clean_synthetic: bool = True,
+    clean_all: bool = False,
+    dry_run: bool = False,
+    seed: int = 42,
 ) -> dict[str, Any]:
     """
-    Main seeding routine: idempotently populates rich simulation data into the target SQLite database.
+    Main seeding routine: populates comprehensive, realistic, internally consistent synthetic
+    clinical data into the target SQLite database.
     """
     db_path = db_path.resolve()
     upload_dir = upload_dir.resolve()
     upload_dir.mkdir(parents=True, exist_ok=True)
+
+    # Safety Check: Prevent accidental destruction of production databases
+    db_path_str = str(db_path).lower()
+    if "production" in db_path_str or "live" in db_path_str:
+        raise RuntimeError(f"Database safety gate: Refusing to seed database at production path: {db_path}")
 
     con = sqlite3.connect(db_path, timeout=30.0)
     con.row_factory = sqlite3.Row
@@ -304,17 +431,16 @@ def seed_simulation_cohort(
         ).fetchall()
     }
     required_tables = {
-        "facilities",
-        "users",
-        "user_role_grants",
-        "patient_directory",
-        "patients",
-        "studies",
-        "images",
-        "predictions",
-        "reviews",
-        "notifications",
-        "audit_logs",
+        "co_so_y_te",
+        "nguoi_dung",
+        "phan_quyen_nguoi_dung",
+        "benh_nhan",
+        "ca_kham",
+        "hinh_anh",
+        "ket_qua_ai",
+        "danh_gia",
+        "thong_bao",
+        "nhat_ky_kiem_toan",
     }
     if not required_tables.issubset(tables):
         from sqlalchemy import create_engine
@@ -341,41 +467,58 @@ def seed_simulation_cohort(
     vn_now = datetime.now(REPORT_TIMEZONE)
     vn_today = vn_now.date()
     now_utc = vn_now.astimezone(UTC).replace(tzinfo=None)
-    pid_key_id = ma_khoa_pid_benh_nhan(bi_mat_pid_benh_nhan())
+    _ = ma_khoa_pid_benh_nhan(bi_mat_pid_benh_nhan())
 
-    # Step 2: Ensure Facilities exist
+    # Step 2: Ensure Vinmec Facilities exist
     facility_specs = [
         ("fac-vinmec-times-city", "FAC-VINMEC-TC", "Bệnh viện ĐKQT Vinmec Times City"),
+        ("fac-vinmec-smart-city", "FAC-VINMEC-SC", "Phòng khám ĐKQT Vinmec Smart City"),
         ("fac-vinmec-central-park", "FAC-VINMEC-CP", "Bệnh viện ĐKQT Vinmec Central Park"),
         ("fac-vinmec-da-nang", "FAC-VINMEC-DN", "Bệnh viện ĐKQT Vinmec Đà Nẵng"),
-        ("fac-vinmec-smart-city", "FAC-VINMEC-SC", "Phòng khám ĐKQT Vinmec Smart City"),
+        ("fac-vinmec-hai-phong", "FAC-VINMEC-HP", "Bệnh viện ĐKQT Vinmec Hải Phòng"),
+        ("fac-vinmec-ha-long", "FAC-VINMEC-HL", "Bệnh viện ĐKQT Vinmec Hạ Long"),
     ]
-    for fac_id, fac_code, fac_name in facility_specs:
-        cur.execute(
-            """
-            INSERT INTO facilities (id, facility_code, name, is_active, config, created_at)
-            VALUES (?, ?, ?, 1, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_active = 1
-            """,
-            (
-                fac_id,
-                fac_code,
-                fac_name,
-                json.dumps({"data_origin": "simulation_demo", "clinical_use": False}),
-                now_utc,
-            ),
-        )
+    if not dry_run:
+        for fac_id, fac_code, fac_name in facility_specs:
+            cur.execute(
+                """
+                INSERT INTO co_so_y_te (co_so_y_te_id, ma_co_so_viet_tat, ten, kich_hoat, cau_hinh_json, tao_luc)
+                VALUES (?, ?, ?, 1, ?, ?)
+                ON CONFLICT(co_so_y_te_id) DO UPDATE SET ten = excluded.ten, kich_hoat = 1
+                """,
+                (
+                    fac_id,
+                    fac_code,
+                    fac_name,
+                    json.dumps({"data_origin": "simulation_demo", "clinical_use": False}),
+                    now_utc,
+                ),
+            )
 
-    # Step 3: Ensure Standard Authentic Staff exist (Strict 2-Actor Model: ADMIN and DOCTOR only)
+    # Step 3: Staff Configuration (Strict 2-Actor Model: 1 Admin + 1 Medical Director + 12 Doctors)
+    # Note: Schema enforces uq_user_role_grants_admin (exactly 1 user can hold ADMIN grant).
     staff_specs = [
         (
             "4feb3aa8-9fff-40a1-a3b9-420c7b0a449d",
             "admin",
-            "Quản trị viên",
+            "Quản trị viên Hệ thống",
             "dungxoan31@gmail.com",
             "ADMIN",
             "fac-vinmec-times-city",
+            "Quản trị viên Cấp cao",
             ["ADMIN", "DOCTOR"],
+            True,
+        ),
+        (
+            "b3e10006-dc4c-4ade-837d-553311ed0006",
+            "doctor-minh-hoang",
+            "PGS.TS.BS. Hoàng Đức Minh",
+            "minh.hoangduc@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-times-city",
+            "Giám đốc Chuyên môn / Medical Director",
+            ["DOCTOR"],
+            False,
         ),
         (
             "af54b161-dc4c-4ade-837d-553311ed0f8d",
@@ -384,7 +527,9 @@ def seed_simulation_cohort(
             "dung.nguyenhuu3172004@gmail.com",
             "DOCTOR",
             "fac-vinmec-times-city",
+            "Bác sĩ Chẩn đoán Hình ảnh",
             ["DOCTOR"],
+            False,
         ),
         (
             "b3e10001-dc4c-4ade-837d-553311ed0001",
@@ -393,7 +538,9 @@ def seed_simulation_cohort(
             "van.tranthithanh@vinmec.com",
             "DOCTOR",
             "fac-vinmec-times-city",
+            "Trưởng khoa Phụ sản",
             ["DOCTOR"],
+            False,
         ),
         (
             "b3e10002-dc4c-4ade-837d-553311ed0002",
@@ -402,7 +549,9 @@ def seed_simulation_cohort(
             "yen.lehoang@vinmec.com",
             "DOCTOR",
             "fac-vinmec-times-city",
+            "Phó trưởng khoa CĐHA",
             ["DOCTOR"],
+            False,
         ),
         (
             "b3e10003-dc4c-4ade-837d-553311ed0003",
@@ -411,7 +560,9 @@ def seed_simulation_cohort(
             "trang.vuthithu@vinmec.com",
             "DOCTOR",
             "fac-vinmec-times-city",
+            "Bác sĩ Sản Phụ khoa",
             ["DOCTOR"],
+            False,
         ),
         (
             "b3e10004-dc4c-4ade-837d-553311ed0004",
@@ -420,7 +571,9 @@ def seed_simulation_cohort(
             "huy.phamm@vinmec.com",
             "DOCTOR",
             "fac-vinmec-central-park",
+            "Bác sĩ CĐHA",
             ["DOCTOR"],
+            False,
         ),
         (
             "b3e10005-dc4c-4ade-837d-553311ed0005",
@@ -429,54 +582,133 @@ def seed_simulation_cohort(
             "linh.dothuy@vinmec.com",
             "DOCTOR",
             "fac-vinmec-da-nang",
+            "Bác sĩ Sản Phụ khoa",
             ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10007-dc4c-4ade-837d-553311ed0007",
+            "doctor-ha-phan",
+            "ThS.BS. Phan Thu Hà",
+            "ha.phanthu@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-times-city",
+            "Bác sĩ CĐHA",
+            ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10008-dc4c-4ade-837d-553311ed0008",
+            "doctor-cuong-dang",
+            "BSCKII. Đặng Quốc Cường",
+            "cuong.dangquoc@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-central-park",
+            "Bác sĩ Sản Phụ khoa",
+            ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10009-dc4c-4ade-837d-553311ed0009",
+            "doctor-diep-bui",
+            "BSCKI. Bùi Ngọc Diệp",
+            "diep.buingoc@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-smart-city",
+            "Bác sĩ CĐHA",
+            ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10010-dc4c-4ade-837d-553311ed0010",
+            "doctor-nam-trinh",
+            "ThS.BS. Trịnh Hoài Nam",
+            "nam.trinhhoai@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-da-nang",
+            "Bác sĩ CĐHA",
+            ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10011-dc4c-4ade-837d-553311ed0011",
+            "doctor-lan-duong",
+            "BSCKI. Dương Mai Lan",
+            "lan.duongmai@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-times-city",
+            "Bác sĩ Sản Phụ khoa",
+            ["DOCTOR"],
+            False,
+        ),
+        (
+            "b3e10012-dc4c-4ade-837d-553311ed0012",
+            "doctor-tuan-mai",
+            "BSCKII. Mai Quốc Tuấn",
+            "tuan.maiquoc@vinmec.com",
+            "DOCTOR",
+            "fac-vinmec-hai-phong",
+            "Bác sĩ CĐHA",
+            ["DOCTOR"],
+            False,
         ),
     ]
 
-    for (
-        user_id,
-        uname,
-        fname,
-        mail,
-        primary_role,
-        fac_id,
-        roles,
-    ) in staff_specs:
-        cur.execute(
-            """
-            INSERT INTO users (id, username, full_name, email, role, department, facility_id, is_active, email_verified, must_change_password, token_version, is_global_admin, created_at)
-            VALUES (?, ?, ?, ?, ?, 'Khoa Chẩn đoán Hình ảnh', ?, 1, 1, 0, 13, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                full_name = excluded.full_name,
-                email = excluded.email,
-                role = excluded.role,
-                facility_id = excluded.facility_id,
-                is_active = 1,
-                email_verified = 1,
-                is_global_admin = excluded.is_global_admin
-            """,
-            (user_id, uname, fname, mail, primary_role, fac_id, 1 if uname == "admin" else 0, now_utc),
-        )
-        for r in roles:
-            existing_grant = cur.execute(
-                "SELECT id FROM user_role_grants WHERE user_id = ? AND role = ?",
-                (user_id, r),
-            ).fetchone()
-            if existing_grant:
-                continue
-            if r == "ADMIN":
-                has_any_admin = cur.execute("SELECT id FROM user_role_grants WHERE role = 'ADMIN'").fetchone()
-                if has_any_admin:
-                    continue
-            grant_id = f"grant-{user_id[:8]}-{r.lower()}"
+    doctor_ids: list[str] = []
+    if not dry_run:
+        for (
+            user_id,
+            uname,
+            fname,
+            mail,
+            primary_role,
+            fac_id,
+            title_str,
+            roles,
+            is_global,
+        ) in staff_specs:
             cur.execute(
                 """
-                INSERT INTO user_role_grants (id, user_id, role, created_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT DO NOTHING
+                INSERT INTO nguoi_dung (
+                    nguoi_dung_id, ho_va_ten, email, khoa_phong, tieu_de,
+                    co_so_y_te_id, kich_hoat, email_da_xac_thuc,
+                    phien_ban_token, tao_luc
+                )
+                VALUES (?, ?, ?, 'Khoa Chẩn đoán Hình ảnh & Sản Phụ khoa', ?, ?, 1, 1, 13, ?)
+                ON CONFLICT(nguoi_dung_id) DO UPDATE SET
+                    ho_va_ten = excluded.ho_va_ten,
+                    email = excluded.email,
+                    tieu_de = excluded.tieu_de,
+                    co_so_y_te_id = excluded.co_so_y_te_id,
+                    kich_hoat = 1,
+                    email_da_xac_thuc = 1
                 """,
-                (grant_id, user_id, r, now_utc.isoformat()),
+                # Roles (and global administration) are written only as user_role_grants below.
+                (user_id, fname, mail, title_str, fac_id, now_utc),
             )
+            if primary_role == "DOCTOR" or "DOCTOR" in roles:
+                doctor_ids.append(user_id)
+
+            for r in roles:
+                existing_grant = cur.execute(
+                    "SELECT phan_quyen_nguoi_dung_id FROM phan_quyen_nguoi_dung WHERE nguoi_dung_id = ? AND vai_tro = ?",
+                    (user_id, r),
+                ).fetchone()
+                if existing_grant:
+                    continue
+                if r == "ADMIN":
+                    has_any_admin = cur.execute("SELECT phan_quyen_nguoi_dung_id FROM phan_quyen_nguoi_dung WHERE vai_tro = 'ADMIN'").fetchone()
+                    if has_any_admin:
+                        continue
+                grant_id = f"grant-{user_id[:8]}-{r.lower()}"
+                cur.execute(
+                    """
+                    INSERT INTO phan_quyen_nguoi_dung (phan_quyen_nguoi_dung_id, nguoi_dung_id, vai_tro, tao_luc)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (grant_id, user_id, r, now_utc.isoformat()),
+                )
 
     # Step 4: Locate Source Image Assets
     source_image_pool: list[Path] = []
@@ -484,7 +716,7 @@ def seed_simulation_cohort(
     if dataset_dir.is_dir():
         for p in sorted(dataset_dir.glob("*.JPG")):
             source_image_pool.append(p)
-            if len(source_image_pool) >= 120:
+            if len(source_image_pool) >= 400:
                 break
     if len(source_image_pool) < 20:
         fixture_dir = ROOT / "artifacts" / "synthetic_fixtures"
@@ -500,260 +732,261 @@ def seed_simulation_cohort(
                     source_image_pool.append(fp)
 
     if not source_image_pool:
-        dummy_path = upload_dir / "fallback_sample.png"
-        if not dummy_path.is_file():
+        fallback_img = upload_dir / "fallback_sample.png"
+        if not fallback_img.is_file():
             import cv2
 
-            dummy_img = np.zeros((512, 512, 3), dtype=np.uint8)
-            cv2.putText(
-                dummy_img,
-                "VINMEC ULTRASOUND",
-                (80, 260),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1.0,
-                (200, 200, 200),
-                2,
-            )
-            cv2.imwrite(str(dummy_path), dummy_img)
-        source_image_pool.append(dummy_path)
+            dummy = np.zeros((512, 512, 3), dtype=np.uint8)
+            cv2.putText(dummy, "VINMEC ULTRASOUND RUO", (60, 256), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (200, 200, 200), 2)
+            cv2.imwrite(str(fallback_img), dummy)
+        source_image_pool.append(fallback_img)
 
     prepared_images: list[tuple[Path, str, int, int]] = []
     for idx, src in enumerate(source_image_pool):
-        dest_filename = f"vinmec_us_{idx + 1:03d}_{src.suffix.lower().lstrip('.')}.jpg"
+        dest_filename = f"vinmec_us_{idx + 1:04d}_{src.suffix.lower().lstrip('.')}.jpg"
         dest_path = upload_dir / dest_filename
-        if not dest_path.is_file():
+        if not dry_run and not dest_path.is_file():
             shutil.copy2(src, dest_path)
-        sha = _sha256(dest_path)
-        w, h = 512, 512
-        try:
-            import cv2
+        sha = _sha256(dest_path) if dest_path.is_file() else _sha256(src)
+        prepared_images.append((dest_path, sha, 512, 512))
 
-            im = cv2.imread(str(dest_path))
-            if im is not None:
-                h, w = im.shape[:2]
-        except Exception:
-            pass
-        prepared_images.append((dest_path, sha, w, h))
+    # Step 5: Safe targeted cleanup
+    if not dry_run:
+        if clean_all:
+            for t_child in [
+                "thong_bao",
+                "su_kien_tuong_tac",
+                "phien_tuong_tac",
+                "dot_danh_gia",
+                "su_kien_do_vung",
+                "dot_gan_vung",
+                "manual_mask_drafts",
+                "danh_gia",
+                "ket_qua_ai",
+                "hinh_anh",
+                "khoa_ca_kham",
+                "ca_kham",
+                "benh_nhan",
+            ]:
+                if t_child in tables:
+                    cur.execute(f"DELETE FROM {t_child}")
+        elif clean_synthetic:
+            # Clean only synthetic records (with syn- or demo- prefixes) in strict reverse foreign-key order
+            for stmt in [
+                "DELETE FROM su_kien_tuong_tac WHERE phien_tuong_tac_id IN (SELECT phien_tuong_tac_id FROM phien_tuong_tac WHERE ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%') OR hinh_anh_id LIKE 'syn-%' OR hinh_anh_id LIKE 'demo-%' OR ket_qua_ai_id LIKE 'syn-%' OR ket_qua_ai_id LIKE 'demo-%'",
+                "DELETE FROM phien_tuong_tac WHERE ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM dot_danh_gia WHERE ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM khoa_ca_kham WHERE ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM thong_bao WHERE thong_bao_id LIKE 'syn-%' OR thong_bao_id LIKE 'demo-%' OR ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM su_kien_do_vung WHERE su_kien_do_vung_id LIKE 'syn-%' OR su_kien_do_vung_id LIKE 'demo-%' OR dot_gan_vung_id IN (SELECT b.dot_gan_vung_id FROM dot_gan_vung b JOIN danh_gia r ON r.danh_gia_id = b.danh_gia_id JOIN hinh_anh i ON i.hinh_anh_id = r.hinh_anh_id WHERE b.dot_gan_vung_id LIKE 'syn-%' OR b.dot_gan_vung_id LIKE 'demo-%' OR i.ca_kham_id LIKE 'syn-%' OR i.ca_kham_id LIKE 'demo-%')",
+                "DELETE FROM dot_gan_vung WHERE dot_gan_vung_id LIKE 'syn-%' OR dot_gan_vung_id LIKE 'demo-%' OR danh_gia_id IN (SELECT r.danh_gia_id FROM danh_gia r JOIN hinh_anh i ON i.hinh_anh_id = r.hinh_anh_id WHERE i.ca_kham_id LIKE 'syn-%' OR i.ca_kham_id LIKE 'demo-%')",
+                "DELETE FROM danh_gia WHERE danh_gia_id LIKE 'syn-%' OR danh_gia_id LIKE 'demo-%' OR hinh_anh_id LIKE 'syn-%' OR hinh_anh_id LIKE 'demo-%'",
+                "DELETE FROM ket_qua_ai WHERE ket_qua_ai_id LIKE 'syn-%' OR ket_qua_ai_id LIKE 'demo-%' OR hinh_anh_id LIKE 'syn-%' OR hinh_anh_id LIKE 'demo-%'",
+                "DELETE FROM hinh_anh WHERE hinh_anh_id LIKE 'syn-%' OR hinh_anh_id LIKE 'demo-%' OR ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM ca_kham WHERE ca_kham_id LIKE 'syn-%' OR ca_kham_id LIKE 'demo-%'",
+                "DELETE FROM benh_nhan WHERE (benh_nhan_id LIKE 'syn-%' OR benh_nhan_id LIKE 'demo-%') AND benh_nhan_id NOT IN (SELECT DISTINCT benh_nhan_id FROM ca_kham WHERE benh_nhan_id IS NOT NULL)",
+            ]:
+                table_name = stmt.split()[2]
+                if table_name in tables:
+                    cur.execute(stmt)
 
-    # Step 5: Clean up prior records in strict reverse-dependency order
-    for t_child in [
-        "notifications",
-        "hitl_events",
-        "hitl_sessions",
-        "review_batches",
-        "active_learning_queue",
-        "region_caliper_events",
-        "region_cdss_assessments",
-        "region_assignment_batches",
-        "manual_mask_drafts",
-        "reviews",
-        "predictions",
-        "images",
-        "case_leases",
-        "ui_events",
-        "correction_requests",
-    ]:
-        if t_child in tables:
-            cur.execute(f"DELETE FROM {t_child}")
+        con.commit()
 
-    if clean_all:
-        cur.execute("DELETE FROM studies")
-        cur.execute("DELETE FROM patients")
-        cur.execute("DELETE FROM patient_directory")
-    else:
-        prior_study_ids = [row[0] for row in cur.execute("SELECT id FROM studies WHERE is_demo = 1").fetchall()]
-        if prior_study_ids:
-            placeholders = ",".join("?" for _ in prior_study_ids)
-            cur.execute(f"DELETE FROM studies WHERE id IN ({placeholders})", prior_study_ids)
-
-    con.commit()
-
-    # Step 6: Create Demographic Personas (`patient_directory` & `patients`)
+    # Step 6: Generate Authentic Demographic Personas (300 Patients)
+    patient_personas = generate_patient_personas(patient_count, seed=seed)
     patient_records: list[dict[str, Any]] = []
-    for i, (name, byear, phone, meno) in enumerate(PATIENT_PERSONAS):
-        p_dir_id = f"demo-pdir-{i + 1:04d}"
-        p_res_id = f"demo-pat-{i + 1:04d}"
+    doctors_by_facility = {
+        facility_id: [staff for staff in staff_specs if staff[5] == facility_id and "DOCTOR" in staff[7] and not staff[8]]
+        for facility_id, _, _ in facility_specs
+    }
+    staffed_facilities = [facility_id for facility_id, doctors in doctors_by_facility.items() if doctors]
+
+    for i, pat in enumerate(patient_personas):
+        p_dir_id = f"syn-pdir-{i + 1:04d}"
         p_code = f"PID-2611-{i + 101:04d}"
-        anonymized_pid = f"SYN-PID-2026-{i + 101:04d}"
-        age = vn_today.year - byear
-        age_bucket = "<=30" if age <= 30 else ("31-40" if age <= 40 else ("41-50" if age <= 50 else ">50"))
-        facility_id = facility_specs[i % len(facility_specs)][0]
-        bdate = f"{byear}-{(i % 12) + 1:02d}-{(i % 27) + 1:02d}"
+        preserved_fac = None
+        if not dry_run:
+            existing_pat = cur.execute(
+                "SELECT co_so_y_te_id FROM benh_nhan WHERE benh_nhan_id = ?",
+                (p_dir_id,),
+            ).fetchone()
+            if existing_pat is not None:
+                preserved_fac = existing_pat[0]
+        facility_id = preserved_fac or staffed_facilities[i % len(staffed_facilities)]
+        if facility_id not in doctors_by_facility or not doctors_by_facility[facility_id]:
+            facility_id = staffed_facilities[i % len(staffed_facilities)]
+        nat_hmac = ma_bam_ma_benh_nhan(pat["national_id"], ma_co_so=facility_id)
 
-        nat_hmac = ma_bam_ma_benh_nhan(f"0011{byear}{i:04d}", ma_co_so=facility_id)
-
-        cur.execute(
-            """
-            INSERT INTO patient_directory (id, facility_id, patient_code, display_name, birth_year, birth_date, nationality, phone, gender, national_id_hmac, version, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'Việt Nam', ?, 'female', ?, 1, 1, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name
-            """,
-            (
-                p_dir_id,
-                facility_id,
-                p_code,
-                name,
-                byear,
-                bdate,
-                phone,
-                nat_hmac,
-                now_utc - timedelta(days=25),
-                now_utc,
-            ),
-        )
-
-        cur.execute(
-            """
-            INSERT INTO patients (id, anonymized_pid, source_pid_hmac, pid_hmac_key_id, pid_hmac_scope_version, facility_id, age_bucket, menopausal_status, created_at)
-            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                menopausal_status = excluded.menopausal_status,
-                pid_hmac_key_id = excluded.pid_hmac_key_id,
-                pid_hmac_scope_version = excluded.pid_hmac_scope_version
-            """,
-            (
-                p_res_id,
-                anonymized_pid,
-                nat_hmac,
-                pid_key_id,
-                facility_id,
-                age_bucket,
-                meno,
-                now_utc - timedelta(days=25),
-            ),
-        )
+        if not dry_run:
+            cur.execute(
+                """
+                INSERT INTO benh_nhan (
+                    benh_nhan_id, co_so_y_te_id, ma_benh_nhan, ten_hien_thi, ngay_sinh,
+                    so_dien_thoai, gioi_tinh, ma_bam_cccd_hmac, phien_ban, kich_hoat, tao_luc, cap_nhat_luc
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'female', ?, 1, 1, ?, ?)
+                ON CONFLICT(benh_nhan_id) DO UPDATE SET ten_hien_thi = excluded.ten_hien_thi
+                """,
+                (
+                    p_dir_id,
+                    facility_id,
+                    p_code,
+                    pat["name"],
+                    pat["birth_date"],
+                    pat["phone"],
+                    nat_hmac,
+                    now_utc - timedelta(days=65),
+                    now_utc,
+                ),
+            )
 
         patient_records.append(
             {
-                "directory_id": p_dir_id,
-                "patient_id": p_res_id,
-                "name": name,
-                "age": age,
+                "patient_id": p_dir_id,
+                "name": pat["name"],
+                "age": pat["age"],
                 "facility_id": facility_id,
                 "code": p_code,
-                "anonymized_pid": anonymized_pid,
-                "meno": meno,
+                "meno": pat["meno"],
             }
         )
 
-    con.commit()
+    if not dry_run:
+        con.commit()
 
-    # Step 7: Create 75 Studies across 14-day Schedule
-    # Pre-planned specifications to achieve clinical excellence:
-    # 7 Doctors:
-    D_DUNG = "af54b161-dc4c-4ade-837d-553311ed0f8d"
-    D_VAN = "b3e10001-dc4c-4ade-837d-553311ed0001"
-    D_YEN = "b3e10002-dc4c-4ade-837d-553311ed0002"
-    D_TRANG = "b3e10003-dc4c-4ade-837d-553311ed0003"
-    D_HUY = "b3e10004-dc4c-4ade-837d-553311ed0004"
-    D_LINH = "b3e10005-dc4c-4ade-837d-553311ed0005"
-    D_ADMIN = "4feb3aa8-9fff-40a1-a3b9-420c7b0a449d"
+    # Step 7: Build Longitudinal Case Schedule (500 cases across 300 patients)
+    # 80 patients with 3 visits (240 cases)
+    # 40 patients with 2 visits (80 cases)
+    # 180 patients with 1 visit (180 cases)
+    # Total = 500 cases!
+    case_specs: list[dict[str, Any]] = []
+    rng = random.Random(seed)
 
-    # Specific case blueprints (days_ago, hour_step, status, doc_id, profile_idx, action)
-    # Profiles:
-    # 0: Dermoid (O-RADS 2)
-    # 1: Chocolate (O-RADS 3)
-    # 2: Serous (O-RADS 3)
-    # 3: Simple cyst (O-RADS 2)
-    # 4: Mucinous (O-RADS 4)
-    # 5: Carcinoma (O-RADS 5)
-    # 6: Normal (O-RADS 1)
-    # 7: Thecoma (O-RADS 3)
-    # 8: Unclassified (O-RADS 0)
-    # 9: Dermoid-2 (O-RADS 2)
-    # 10: Mucinous-2 (O-RADS 4)
-    # 11: Chocolate-2 (O-RADS 3)
-    CASE_BLUEPRINTS: list[tuple[int, int, str, str | None, int, str]] = [
-        # Today vn_today (9 cases: 5 completed, 2 analyzed, 2 pending)
-        (0, 0, "REVIEWED", D_DUNG, 0, "ACCEPTED_RAW"),
-        (0, 1, "APPROVED", D_VAN, 1, "ACCEPTED_RAW"),
-        (0, 2, "REVIEWED", D_YEN, 2, "MODIFIED"),
-        (0, 3, "APPROVED", D_DUNG, 3, "ACCEPTED_RAW"),
-        (0, 4, "REVIEWED", D_TRANG, 4, "MODIFIED"),
-        (0, 5, "ANALYZED", D_HUY, 5, "REJECTED_ALL"),
-        (0, 6, "ANALYZED", D_LINH, 6, "ACCEPTED_RAW"),
-        (0, 7, "PENDING", None, 7, "ACCEPTED_RAW"),
-        (0, 8, "PENDING", D_DUNG, 8, "ACCEPTED_RAW"),
-        # Yesterday (8 cases: 6 completed, 1 analyzed, 1 partially reviewed)
-        (1, 0, "REVIEWED", D_VAN, 9, "ACCEPTED_RAW"),
-        (1, 1, "REVIEWED", D_DUNG, 10, "MODIFIED"),
-        (1, 2, "APPROVED", D_ADMIN, 5, "REJECTED_ALL"),
-        (1, 3, "REVIEWED", D_YEN, 6, "ACCEPTED_RAW"),
-        (1, 4, "REVIEWED", D_TRANG, 1, "ACCEPTED_RAW"),
-        (1, 5, "REVIEWED", D_HUY, 3, "ACCEPTED_RAW"),
-        (1, 6, "ANALYZED", D_VAN, 2, "MODIFIED"),
-        (1, 7, "PARTIALLY_REVIEWED", D_DUNG, 7, "ACCEPTED_RAW"),
-        # Day 2 (6 cases)
-        (2, 0, "REVIEWED", D_DUNG, 0, "ACCEPTED_RAW"),
-        (2, 1, "APPROVED", D_VAN, 11, "ACCEPTED_RAW"),
-        (2, 2, "REVIEWED", D_YEN, 4, "MODIFIED"),
-        (2, 3, "REVIEWED", D_TRANG, 3, "ACCEPTED_RAW"),
-        (2, 4, "REVIEWED", D_LINH, 2, "MODIFIED"),
-        (2, 5, "REVIEWED", D_DUNG, 6, "ACCEPTED_RAW"),
-        # Day 3 (6 cases)
-        (3, 0, "REVIEWED", D_VAN, 1, "ACCEPTED_RAW"),
-        (3, 1, "APPROVED", D_DUNG, 7, "ACCEPTED_RAW"),
-        (3, 2, "REVIEWED", D_YEN, 0, "ACCEPTED_RAW"),
-        (3, 3, "REVIEWED", D_TRANG, 8, "ACCEPTED_RAW"),
-        (3, 4, "REVIEWED", D_HUY, 2, "MODIFIED"),
-        (3, 5, "REVIEWED", D_ADMIN, 5, "REJECTED_ALL"),
-        # Day 4 (6 cases)
-        (4, 0, "REVIEWED", D_DUNG, 3, "ACCEPTED_RAW"),
-        (4, 1, "APPROVED", D_VAN, 4, "MODIFIED"),
-        (4, 2, "REVIEWED", D_YEN, 9, "ACCEPTED_RAW"),
-        (4, 3, "REVIEWED", D_TRANG, 6, "ACCEPTED_RAW"),
-        (4, 4, "REVIEWED", D_LINH, 1, "ACCEPTED_RAW"),
-        (4, 5, "REVIEWED", D_DUNG, 2, "MODIFIED"),
-        # Day 5 (5 cases)
-        (5, 0, "REVIEWED", D_VAN, 0, "ACCEPTED_RAW"),
-        (5, 1, "APPROVED", D_DUNG, 10, "MODIFIED"),
-        (5, 2, "REVIEWED", D_YEN, 3, "ACCEPTED_RAW"),
-        (5, 3, "REVIEWED", D_TRANG, 7, "ACCEPTED_RAW"),
-        (5, 4, "REVIEWED", D_HUY, 6, "ACCEPTED_RAW"),
-        # Day 6 (6 cases)
-        (6, 0, "REVIEWED", D_DUNG, 1, "ACCEPTED_RAW"),
-        (6, 1, "APPROVED", D_VAN, 5, "REJECTED_ALL"),
-        (6, 2, "REVIEWED", D_YEN, 2, "MODIFIED"),
-        (6, 3, "REVIEWED", D_TRANG, 0, "ACCEPTED_RAW"),
-        (6, 4, "REVIEWED", D_LINH, 3, "ACCEPTED_RAW"),
-        (6, 5, "REVIEWED", D_DUNG, 4, "MODIFIED"),
-        # Day 7 (5 cases)
-        (7, 0, "REVIEWED", D_VAN, 6, "ACCEPTED_RAW"),
-        (7, 1, "APPROVED", D_DUNG, 8, "ACCEPTED_RAW"),
-        (7, 2, "REVIEWED", D_YEN, 11, "ACCEPTED_RAW"),
-        (7, 3, "REVIEWED", D_TRANG, 2, "MODIFIED"),
-        (7, 4, "REVIEWED", D_ADMIN, 0, "ACCEPTED_RAW"),
-        # Day 8 (5 cases)
-        (8, 0, "REVIEWED", D_DUNG, 3, "ACCEPTED_RAW"),
-        (8, 1, "APPROVED", D_VAN, 1, "ACCEPTED_RAW"),
-        (8, 2, "REVIEWED", D_YEN, 4, "MODIFIED"),
-        (8, 3, "REVIEWED", D_TRANG, 9, "ACCEPTED_RAW"),
-        (8, 4, "REVIEWED", D_HUY, 7, "ACCEPTED_RAW"),
-        # Day 9 (5 cases)
-        (9, 0, "REVIEWED", D_DUNG, 2, "MODIFIED"),
-        (9, 1, "APPROVED", D_VAN, 0, "ACCEPTED_RAW"),
-        (9, 2, "REVIEWED", D_YEN, 6, "ACCEPTED_RAW"),
-        (9, 3, "REVIEWED", D_TRANG, 3, "ACCEPTED_RAW"),
-        (9, 4, "REVIEWED", D_LINH, 1, "ACCEPTED_RAW"),
-        # Day 10 (5 cases)
-        (10, 0, "REVIEWED", D_VAN, 10, "MODIFIED"),
-        (10, 1, "APPROVED", D_DUNG, 3, "ACCEPTED_RAW"),
-        (10, 2, "REVIEWED", D_YEN, 0, "ACCEPTED_RAW"),
-        (10, 3, "REVIEWED", D_TRANG, 6, "ACCEPTED_RAW"),
-        (10, 4, "REVIEWED", D_DUNG, 1, "ACCEPTED_RAW"),
-        # Day 11 (4 cases)
-        (11, 0, "REVIEWED", D_VAN, 2, "MODIFIED"),
-        (11, 1, "APPROVED", D_DUNG, 0, "ACCEPTED_RAW"),
-        (11, 2, "REVIEWED", D_YEN, 3, "ACCEPTED_RAW"),
-        (11, 3, "REVIEWED", D_TRANG, 7, "ACCEPTED_RAW"),
-        # Day 12 (3 cases)
-        (12, 0, "REVIEWED", D_DUNG, 1, "ACCEPTED_RAW"),
-        (12, 1, "APPROVED", D_VAN, 4, "MODIFIED"),
-        (12, 2, "REVIEWED", D_YEN, 6, "ACCEPTED_RAW"),
-        # Day 13 (2 cases)
-        (13, 0, "REVIEWED", D_DUNG, 0, "ACCEPTED_RAW"),
-        (13, 1, "APPROVED", D_VAN, 3, "ACCEPTED_RAW"),
-    ]
+    # 1. 80 patients with 3 visits (Longitudinal follow-up over 60 days)
+    for p_idx in range(min(80, len(patient_records))):
+        pat = patient_records[p_idx]
+        base_pathology_idx = (p_idx * 3) % len(PATHOLOGY_PROFILES)
+        local_doctors = doctors_by_facility[pat["facility_id"]]
+        doc = local_doctors[p_idx % len(local_doctors)]
+
+        # Visit 1: 50-65 days ago
+        v1_days = rng.randint(50, 65)
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": v1_days,
+                "hour": rng.randint(8, 16),
+                "status": "APPROVED",
+                "doctor": doc,
+                "prof_idx": base_pathology_idx,
+                "action": "ACCEPTED_RAW",
+                "visit_label": "Khám ban đầu",
+            }
+        )
+
+        # Visit 2: 25-40 days ago
+        v2_days = v1_days - rng.randint(20, 25)
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": v2_days,
+                "hour": rng.randint(8, 16),
+                "status": "APPROVED",
+                "doctor": doc,
+                "prof_idx": base_pathology_idx,
+                "action": "MODIFIED" if p_idx % 4 == 0 else "ACCEPTED_RAW",
+                "visit_label": "Tái khám lần 1",
+            }
+        )
+
+        # Visit 3: 0-10 days ago (Recent)
+        v3_days = rng.randint(0, 10)
+        v3_status = "APPROVED" if v3_days >= 3 else ("REVIEWED" if v3_days >= 1 else "ANALYZED")
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": v3_days,
+                "hour": rng.randint(8, 16),
+                "status": v3_status,
+                "doctor": doc,
+                "prof_idx": base_pathology_idx,
+                "action": "ACCEPTED_RAW",
+                "visit_label": "Tái khám theo dõi tiến triển",
+            }
+        )
+
+    # 2. 40 patients with 2 visits (80 cases)
+    for p_idx in range(80, min(120, len(patient_records))):
+        pat = patient_records[p_idx]
+        base_pathology_idx = (p_idx * 5) % len(PATHOLOGY_PROFILES)
+        local_doctors = doctors_by_facility[pat["facility_id"]]
+        doc = local_doctors[p_idx % len(local_doctors)]
+
+        # Visit 1: 30-45 days ago
+        v1_days = rng.randint(30, 45)
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": v1_days,
+                "hour": rng.randint(8, 16),
+                "status": "APPROVED",
+                "doctor": doc,
+                "prof_idx": base_pathology_idx,
+                "action": "ACCEPTED_RAW",
+                "visit_label": "Khám lần đầu",
+            }
+        )
+
+        # Visit 2: 1-15 days ago
+        v2_days = rng.randint(1, 15)
+        v2_status = "APPROVED" if v2_days >= 4 else "REVIEWED"
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": v2_days,
+                "hour": rng.randint(8, 16),
+                "status": v2_status,
+                "doctor": doc,
+                "prof_idx": base_pathology_idx,
+                "action": "MODIFIED" if p_idx % 3 == 0 else "ACCEPTED_RAW",
+                "visit_label": "Tái khám đánh giá kích thước",
+            }
+        )
+
+    # 3. Remaining patients with 1 visit each to reach case_count
+    curr_pat_idx = 120
+    while len(case_specs) < case_count:
+        pat = patient_records[curr_pat_idx % len(patient_records)]
+        curr_pat_idx += 1
+        days_ago = rng.randint(0, 45)
+        prof_idx = (len(case_specs) * 7) % len(PATHOLOGY_PROFILES)
+        local_doctors = doctors_by_facility[pat["facility_id"]]
+        doc = local_doctors[len(case_specs) % len(local_doctors)]
+
+        if days_ago == 0:
+            status_choice = rng.choice(["WAITING", "ANALYZED", "REVIEWED", "APPROVED"])
+            status = "PENDING" if status_choice == "WAITING" else status_choice
+        elif days_ago <= 2:
+            status = rng.choice(["ANALYZED", "REVIEWED", "APPROVED", "PARTIALLY_REVIEWED"])
+        else:
+            status = "APPROVED" if rng.random() < 0.75 else "REVIEWED"
+
+        action = rng.choice(["ACCEPTED_RAW", "ACCEPTED_RAW", "ACCEPTED_RAW", "MODIFIED", "REJECTED_ALL"])
+        case_specs.append(
+            {
+                "pat": pat,
+                "days_ago": days_ago,
+                "hour": rng.randint(8, 16),
+                "status": status,
+                "doctor": doc,
+                "prof_idx": prof_idx,
+                "action": action,
+                "visit_label": "Khám phụ khoa tổng quát",
+            }
+        )
+
+    # Sort cases chronologically
+    case_specs.sort(key=lambda x: (x["days_ago"], -x["hour"]), reverse=True)
 
     cases_seeded = 0
     images_seeded = 0
@@ -761,134 +994,180 @@ def seed_simulation_cohort(
     reviews_seeded = 0
     notifications_seeded = 0
     audit_logs_seeded = 0
+    signoffs_seeded = 0
 
-    base_visit_no = 101
+    base_visit_no = 1001
 
-    for idx in range(min(case_count, len(CASE_BLUEPRINTS))):
-        days_ago, hour_step, status, assignee, prof_idx, doctor_action = CASE_BLUEPRINTS[idx]
-        pat = patient_records[idx % len(patient_records)]
+    # Step 8: Populate Studies, Images, Predictions, Reviews, Signoffs & Audit Logs
+    for idx, spec in enumerate(case_specs[:case_count]):
+        pat = spec["pat"]
+        doc = spec["doctor"]
+        doc_id = doc[0]
+        doc_uname = doc[1]
+        doc_name = doc[2]
+        doc_title = doc[6]
         fac_id = pat["facility_id"]
+        status = spec["status"]
+        prof_idx = spec["prof_idx"]
+        doctor_action = spec["action"]
+        days_ago = spec["days_ago"]
 
         target_day = vn_today - timedelta(days=days_ago)
         study_date = target_day.isoformat()
 
         # Build realistic Vietnam timestamp during clinic hours (08:00 - 17:30)
         vn_case_time = datetime(
-            target_day.year, target_day.month, target_day.day, 8, 15, tzinfo=REPORT_TIMEZONE
-        ) + timedelta(hours=min(hour_step, 9), minutes=(idx * 7) % 45)
-
+            target_day.year, target_day.month, target_day.day, spec["hour"], 15, tzinfo=REPORT_TIMEZONE
+        ) + timedelta(minutes=(idx * 7) % 40)
         if vn_case_time > vn_now:
-            vn_case_time = vn_now - timedelta(minutes=(9 - hour_step) * 12 + 5)
+            vn_case_time = vn_now - timedelta(minutes=(idx % 30 + 5))
 
         case_created_at = vn_case_time.astimezone(UTC).replace(tzinfo=None)
 
-        current_num = base_visit_no + idx
-        study_id = f"demo-study-{idx + 1:04d}"
-        visit_no = f"{current_num:06d}"
+        study_id = f"syn-study-{idx + 1:04d}"
+        visit_no = f"{base_visit_no + idx:06d}"
 
-        side_mode = "BOTH" if (idx % 4 in (0, 1, 2)) else ("LEFT" if idx % 4 == 3 else "RIGHT")
-        contra_status = "NORMAL" if side_mode != "BOTH" else ("SURGICALLY_ABSENT" if idx % 11 == 0 else "UNKNOWN")
+        # 70% bilateral (BOTH), 30% unilateral (LEFT or RIGHT)
+        # Business rule: Maximum TWO ultrasound images per examination case!
+        if idx % 10 in (0, 1, 2, 4, 5, 7, 8):
+            side_mode = "BOTH"
+            contra_status = "SURGICALLY_ABSENT" if idx % 17 == 0 else "UNKNOWN"
+        elif idx % 10 in (3, 6):
+            side_mode = "LEFT"
+            contra_status = "NORMAL"
+        else:
+            side_mode = "RIGHT"
+            contra_status = "NORMAL"
 
-        clinical_indication = CLINICAL_INDICATIONS[idx % len(CLINICAL_INDICATIONS)]
-
-        cur.execute(
-            """
-            INSERT INTO studies (
-                id, is_demo, visit_no, patient_id, patient_directory_id, patient_age,
-                study_date, status, report_status, device_vendor, probe_type, ovary_side, contralateral_status,
-                clinical_indication, review_revision, facility_id, assignee_id, created_at
-            )
-            VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, 'GE Voluson E10', 'Transvaginal RIC5-9-D', ?, ?, ?, 1, ?, ?, ?)
-            """,
-            (
-                study_id,
-                visit_no,
-                pat["patient_id"],
-                pat["directory_id"],
-                f"{pat['age']} tuổi",
-                study_date,
-                (
-                    "COMPLETED"
-                    if status in {"REVIEWED", "APPROVED"}
-                    else "IN_PROGRESS"
-                    if status == "PARTIALLY_REVIEWED"
-                    else "WAITING"
-                ),
-                status,
-                side_mode,
-                contra_status,
-                clinical_indication,
-                fac_id,
-                assignee,
-                case_created_at,
-            ),
+        clinical_indication = (
+            f"{spec['visit_label']}: {CLINICAL_INDICATIONS_TEMPLATES[idx % len(CLINICAL_INDICATIONS_TEMPLATES)]}"
         )
-        cases_seeded += 1
 
-        cur.execute(
-            """
-            INSERT INTO audit_logs (entity_name, entity_id, action_type, actor_id, details, timestamp)
-            VALUES ('study', ?, 'DEMO_CASE_INTAKE', 'clinical-admissions', ?, ?)
-            """,
-            (
-                study_id,
-                json.dumps(
-                    {
-                        "visit_no": visit_no,
-                        "patient_name": pat["name"],
-                        "facility_id": fac_id,
-                        "indication": clinical_indication,
-                    },
-                    ensure_ascii=False,
-                ),
-                case_created_at,
-            ),
+        exam_status = (
+            "COMPLETED"
+            if status in {"REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM"}
+            else "IN_PROGRESS"
+            if status in {"PARTIALLY_REVIEWED", "ANALYZED"}
+            else "WAITING"
         )
-        audit_logs_seeded += 1
 
-        sides_to_create = ["L", "R"] if side_mode == "BOTH" else [side_mode[0]]
-
-        for s_idx, side in enumerate(sides_to_create):
-            img_idx = (idx * 2 + s_idx) % len(prepared_images)
-            dest_path, sha, w, h = prepared_images[img_idx]
-            image_id = f"demo-img-{idx + 1:04d}-{side}"
-
+        if not dry_run:
             cur.execute(
                 """
-                INSERT INTO images (
-                    id, study_id, filename, laterality, raw_path,
-                    source_content_sha256, width, height, quality_status, created_at
+                INSERT INTO ca_kham (
+                    ca_kham_id, la_ca_demo, ma_ca_kham, benh_nhan_id, tuoi_benh_nhan,
+                    tinh_trang_man_kinh, ngay_kham, trang_thai_kham, trang_thai_bao_cao, loai_dau_do,
+                    ben_buong_trung, trang_thai_doi_ben, chi_dinh_lam_sang, phien_ban_danh_gia,
+                    co_so_y_te_id, bac_si_phu_trach_id, tao_luc, cap_nhat_luc
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED', ?)
+                VALUES (?, 1, ?, ?, ?, ?, ?, 'WAITING', 'PENDING', 'Transvaginal RIC5-9-D', ?, ?, ?, 0, ?, ?, ?, ?)
+                ON CONFLICT(ca_kham_id) DO UPDATE SET trang_thai_bao_cao = excluded.trang_thai_bao_cao
                 """,
                 (
-                    image_id,
                     study_id,
-                    dest_path.name,
-                    side,
-                    str(dest_path),
-                    sha,
-                    w,
-                    h,
+                    visit_no,
+                    pat["patient_id"],
+                    pat["age"],
+                    pat["meno"],
+                    study_date,
+                    side_mode,
+                    contra_status,
+                    clinical_indication,
+                    fac_id,
+                    doc_id,
+                    case_created_at,
+                    case_created_at + timedelta(minutes=25),
+                ),
+            )
+
+            # Audit: Intake creation
+            cur.execute(
+                """
+                INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                VALUES ('study', ?, 'VISIT_CREATED', ?, ?, ?)
+                """,
+                (
+                    study_id,
+                    doc_uname,
+                    json.dumps(
+                        {
+                            "visit_no": visit_no,
+                            "patient_name": pat["name"],
+                            "facility_id": fac_id,
+                            "indication": clinical_indication,
+                        },
+                        ensure_ascii=False,
+                    ),
                     case_created_at,
                 ),
             )
+
+            # Audit: Case assigned
+            cur.execute(
+                """
+                INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                VALUES ('study', ?, 'CASE_ASSIGNED', ?, ?, ?)
+                """,
+                (
+                    study_id,
+                    "clinical-admissions",
+                    json.dumps({"assignee_id": doc_id, "assignee_name": doc_name}),
+                    case_created_at + timedelta(minutes=1),
+                ),
+            )
+
+        cases_seeded += 1
+        audit_logs_seeded += 2
+
+        # Handle Images (max 2 images: L and/or R)
+        sides_to_create = ["L", "R"] if side_mode == "BOTH" else [side_mode[0]]
+        signed_image_measurements: list[dict[str, Any]] = []
+
+        for s_idx, side in enumerate(sides_to_create):
+            # Ensure two images in the same study use distinct source images (distinct SHA-256)
+            img_pool_idx = (idx * 2 + s_idx) % len(prepared_images)
+            dest_path, sha, w, h = prepared_images[img_pool_idx]
+            image_id = f"syn-img-{idx + 1:04d}-{side}"
+
+            if not dry_run:
+                cur.execute(
+                    """
+                    INSERT INTO hinh_anh (
+                        hinh_anh_id, ca_kham_id, ten_tep, ben_ton_thuong, duong_dan_goc,
+                        ma_bam_noi_dung_sha256, trang_thai_chat_luong, chieu_rong, chieu_cao,
+                        khoang_cach_pixel_mm, nguon_hieu_chuan, tao_luc
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 'ACCEPTED', ?, ?, 0.142, 'DICOM', ?)
+                    ON CONFLICT(hinh_anh_id) DO UPDATE SET duong_dan_goc = excluded.duong_dan_goc
+                    """,
+                    (
+                        image_id,
+                        study_id,
+                        dest_path.name,
+                        side,
+                        str(dest_path),
+                        sha,
+                        w,
+                        h,
+                        case_created_at + timedelta(minutes=2),
+                    ),
+                )
             images_seeded += 1
 
-            if status in ("ANALYZED", "REVIEWED", "APPROVED", "PARTIALLY_REVIEWED"):
-                pred_id = f"demo-pred-{idx + 1:04d}-{side}"
+            if status in ("ANALYZED", "REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM", "PARTIALLY_REVIEWED"):
+                pred_id = f"syn-pred-{idx + 1:04d}-{side}"
 
-                # IQA Score tiering: ~66% Xuất sắc (>=0.80), ~26% Đạt chuẩn (0.55-0.79), ~8% Cần chú ý (0.35-0.49)
-                iqa_seed_val = (idx * 11 + s_idx * 17) % 100
+                # IQA Score tiering: ~66% Xuất sắc (>=0.80), ~26% Đạt chuẩn (0.50-0.79), ~8% Cần chú ý (<0.50)
+                iqa_seed_val = (idx * 13 + s_idx * 19) % 100
                 if iqa_seed_val < 66:
                     iqa = round(0.82 + (iqa_seed_val % 14) * 0.01, 2)
                 elif iqa_seed_val < 92:
-                    iqa = round(0.58 + (iqa_seed_val % 21) * 0.01, 2)
+                    iqa = round(0.55 + (iqa_seed_val % 22) * 0.01, 2)
                 else:
                     iqa = round(0.38 + (iqa_seed_val % 10) * 0.01, 2)
 
-                confidence = round(0.86 + (idx % 12) * 0.01, 2)
-                inference_ms = 380 + (idx % 14) * 10
+                confidence = round(0.85 + (idx % 14) * 0.01, 2)
+                inference_ms = 360 + (idx % 18) * 10
 
                 pathology = PATHOLOGY_PROFILES[(prof_idx + s_idx) % len(PATHOLOGY_PROFILES)]
                 max_d = pathology["max_d"]
@@ -902,15 +1181,15 @@ def seed_simulation_cohort(
                     "unit": "mm",
                 }
 
-                center_x = 240 + (idx % 5) * 8
-                center_y = 230 + (idx % 4) * 10
+                center_x = 240 + (idx % 7) * 8
+                center_y = 230 + (idx % 5) * 10
                 rle_mask = _tao_mat_na_rle_ellipse(
                     chieu_rong=512,
                     chieu_cao=512,
                     tam_x=center_x,
                     tam_y=center_y,
-                    ban_kinh_x=int(max_d * 1.5),
-                    ban_kinh_y=int(ortho_d * 1.5),
+                    ban_kinh_x=int(max_d * 1.4),
+                    ban_kinh_y=int(ortho_d * 1.4),
                 )
 
                 provenance = {
@@ -921,34 +1200,62 @@ def seed_simulation_cohort(
                     "notice": "KẾT QUẢ AI HỖ TRỢ CHẨN ĐOÁN (RUO - Research Use Only)",
                 }
 
-                cur.execute(
-                    """
-                    INSERT INTO predictions (
-                        id, image_id, model_version, inference_time_ms, confidence_score,
-                        iqa_score, raw_mask_rle, measurements, provenance_json, created_at
+                pred_time = case_created_at + timedelta(minutes=4)
+
+                if not dry_run:
+                    cur.execute(
+                        """
+                        INSERT INTO ket_qua_ai (
+                            ket_qua_ai_id, hinh_anh_id, phien_ban_mo_hinh, thoi_gian_suy_luan_ms, diem_tin_cay,
+                            diem_chat_luong_iqa, mat_na_rle_goc, thong_so_do_dac_json, nguon_goc_json, tao_luc
+                        )
+                        VALUES (?, ?, 'U-Net++ ResNet34 scSE (Vinmec Clinical Weights RUO)', ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(ket_qua_ai_id) DO UPDATE SET diem_tin_cay = excluded.diem_tin_cay
+                        """,
+                        (
+                            pred_id,
+                            image_id,
+                            inference_ms,
+                            confidence,
+                            iqa,
+                            json.dumps(rle_mask),
+                            json.dumps(measurements),
+                            json.dumps(provenance),
+                            pred_time,
+                        ),
                     )
-                    VALUES (?, ?, 'U-Net++ ResNet34 scSE (Vinmec Clinical Weights)', ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        pred_id,
-                        image_id,
-                        inference_ms,
-                        confidence,
-                        iqa,
-                        json.dumps(rle_mask),
-                        json.dumps(measurements),
-                        json.dumps(provenance),
-                        case_created_at + timedelta(minutes=4),
-                    ),
-                )
+
+                    # Audit: AI Inference completed
+                    cur.execute(
+                        """
+                        INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                        VALUES ('study', ?, 'AI_INFERENCE_COMPLETED', 'ai-inference-engine', ?, ?)
+                        """,
+                        (
+                            study_id,
+                            json.dumps(
+                                {
+                                    "image_id": image_id,
+                                    "prediction_id": pred_id,
+                                    "confidence": confidence,
+                                    "iqa_score": iqa,
+                                }
+                            ),
+                            pred_time,
+                        ),
+                    )
+
                 predictions_seeded += 1
+                audit_logs_seeded += 1
 
-                if status in ("REVIEWED", "APPROVED") or (status == "PARTIALLY_REVIEWED" and side == "L"):
-                    review_id = f"demo-rev-{idx + 1:04d}-{side}"
+                # If reviewed or approved
+                if status in ("REVIEWED", "APPROVED", "LOCKED", "SIGNED_PRELIM") or (
+                    status == "PARTIALLY_REVIEWED" and side == "L"
+                ):
+                    review_id = f"syn-rev-{idx + 1:04d}-{side}"
                     action = doctor_action
-                    time_spent = 95 + ((idx * 19 + s_idx * 13) % 110)
-
-                    reviewer_id = assignee or D_DUNG
+                    time_spent = 80 + ((idx * 17 + s_idx * 11) % 120)
+                    review_time = case_created_at + timedelta(minutes=16 + (idx % 12))
 
                     hitl_feedback = {
                         "orads": pathology["orads"],
@@ -956,121 +1263,208 @@ def seed_simulation_cohort(
                         "lesion_type": pathology["lesion_type"],
                         "morphology_description": pathology["morphology"],
                         "doctor_action": action,
-                        "data_origin": "vinmec_clinical_workflow",
+                        "data_origin": "synthetic_fixture",
                         "clinical_notes": pathology["notes"],
+                        "review_status": "COMPLETED",
                         "manual_calipers": [
                             {
-                                "p1": [center_x - 40, center_y],
-                                "p2": [center_x + 40, center_y],
+                                "p1": [center_x - 35, center_y],
+                                "p2": [center_x + 35, center_y],
                                 "length_mm": max_d,
                                 "label": "D1",
                             },
                             {
-                                "p1": [center_x, center_y - 25],
-                                "p2": [center_x, center_y + 25],
+                                "p1": [center_x, center_y - 20],
+                                "p2": [center_x, center_y + 20],
                                 "length_mm": ortho_d,
                                 "label": "D2",
                             },
                         ],
                     }
 
-                    review_created_at = case_created_at + timedelta(minutes=18 + (idx % 15))
                     mask_bytes = InferenceEngine.rle_to_mask(rle_mask).astype(np.uint8).tobytes()
-                    gt_mask_sha256 = hashlib.sha256(mask_bytes).hexdigest() if status == "APPROVED" else None
-
-                    cur.execute(
-                        """
-                        INSERT INTO reviews (
-                            id, image_id, prediction_id, doctor_id, doctor_action,
-                            verified_mask_rle, max_diameter_mm, ortho_diameter_mm,
-                            total_area_cm2, lesion_type, clinical_notes, time_spent_seconds,
-                            hitl_feedback, is_official_ground_truth,
-                            ground_truth_confirmed_by, ground_truth_confirmed_at, ground_truth_mask_sha256,
-                            created_at
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            review_id,
-                            image_id,
-                            pred_id,
-                            reviewer_id,
-                            action,
-                            json.dumps(rle_mask),
-                            max_d,
-                            ortho_d,
-                            area_cm2,
-                            pathology["lesion_type"],
-                            pathology["notes"],
-                            time_spent,
-                            json.dumps(hitl_feedback),
-                            1 if status == "APPROVED" else 0,
-                            reviewer_id if status == "APPROVED" else None,
-                            review_created_at if status == "APPROVED" else None,
-                            gt_mask_sha256,
-                            review_created_at,
-                        ),
+                    gt_mask_sha256 = (
+                        hashlib.sha256(mask_bytes).hexdigest() if status in ("APPROVED", "LOCKED") else None
                     )
-                    reviews_seeded += 1
 
+                    if not dry_run:
+                        cur.execute(
+                            """
+                            INSERT INTO danh_gia (
+                                danh_gia_id, hinh_anh_id, ket_qua_ai_id, bac_si_id, hanh_dong_bac_si,
+                                mat_na_rle_xac_nhan, duong_kinh_lon_nhat_mm, duong_kinh_truc_giao_mm,
+                                tong_dien_tich_cm2, loai_ton_thuong, ghi_chu_lam_sang, thoi_gian_danh_gia_giay,
+                                phan_hoi_hitl_json,
+                                nguoi_xac_nhan_ground_truth_id, xac_nhan_ground_truth_luc, ma_bam_mat_na_ground_truth,
+                                tao_luc
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(danh_gia_id) DO UPDATE SET hanh_dong_bac_si = excluded.hanh_dong_bac_si
+                            """,
+                            (
+                                review_id,
+                                image_id,
+                                pred_id,
+                                doc_id,
+                                action,
+                                json.dumps(rle_mask),
+                                max_d,
+                                ortho_d,
+                                area_cm2,
+                                pathology["lesion_type"],
+                                pathology["notes"],
+                                time_spent,
+                                json.dumps(hitl_feedback),
+                                doc_id if status in ("APPROVED", "LOCKED") else None,
+                                review_time if status in ("APPROVED", "LOCKED") else None,
+                                gt_mask_sha256,
+                                review_time,
+                            ),
+                        )
+
+                        # Audit: Doctor Review submitted
+                        cur.execute(
+                            """
+                            INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                            VALUES ('doctor_reviews', ?, 'DEMO_CLINICAL_REVIEW', ?, ?, ?)
+                            """,
+                            (
+                                review_id,
+                                doc_id,
+                                json.dumps(
+                                    {
+                                        "visit_no": visit_no,
+                                        "action": action,
+                                        "orads": pathology["orads"],
+                                        "lesion_type": pathology["lesion_type"],
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                                review_time,
+                            ),
+                        )
+
+                    reviews_seeded += 1
+                    audit_logs_seeded += 1
+
+                    signed_image_measurements.append(
+                        {
+                            "image_id": image_id,
+                            "review_id": review_id,
+                            "laterality": side,
+                            "d1_mm": max_d,
+                            "d2_mm": ortho_d,
+                            "area_cm2": area_cm2,
+                            "calibrated": True,
+                            "calibration_source": "DICOM",
+                        }
+                    )
+
+        # Generate canonical CLINICAL_CASE_SIGNOFF for signed/approved cases
+        if status in ("SIGNED_PRELIM", "APPROVED", "LOCKED"):
+            pathology = PATHOLOGY_PROFILES[prof_idx % len(PATHOLOGY_PROFILES)]
+            signoff_time = case_created_at + timedelta(minutes=22)
+            signoff_time_utc = signoff_time.replace(tzinfo=UTC)
+            now_formatted = signoff_time_utc.strftime("%d/%m/%Y %H:%M")
+
+            signoff_details = {
+                "doctor_id": doc_id,
+                "doctor_name": doc_name,
+                "doctor_title": doc_title,
+                "status": "APPROVED" if status == "LOCKED" else status,
+                "facility_id": fac_id,
+                "patient_id": pat["patient_id"],
+                "signed_at": now_formatted,
+                "conclusion": pathology["notes"],
+                "recommendations": pathology["recommendation"],
+                "orads_category": pathology["orads"],
+                "digest_version": 2,
+                "image_measurements": signed_image_measurements,
+                "review_revision": 1,
+            }
+            digest = _signoff_digest(study_id, signoff_time_utc, signoff_details)
+
+            if not dry_run:
+                cur.execute(
+                    """
+                    INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                    VALUES ('study', ?, 'CLINICAL_CASE_SIGNOFF', ?, ?, ?)
+                    """,
+                    (
+                        study_id,
+                        doc_id,
+                        json.dumps({**signoff_details, "signoff_digest": digest}, ensure_ascii=False),
+                        signoff_time,
+                    ),
+                )
+
+                # Report export audit log for ~40% of approved cases
+                if idx % 5 in (0, 2):
                     cur.execute(
                         """
-                        INSERT INTO audit_logs (entity_name, entity_id, action_type, actor_id, details, timestamp)
-                        VALUES ('doctor_reviews', ?, 'DEMO_CLINICAL_REVIEW', ?, ?, ?)
+                        INSERT INTO nhat_ky_kiem_toan (ten_thuc_the, thuc_the_id, loai_hanh_dong, nguoi_thao_tac_id, chi_tiet_json, tao_luc)
+                        VALUES ('study', ?, 'CLINICAL_REPORT_EXPORT', ?, ?, ?)
                         """,
                         (
-                            review_id,
-                            reviewer_id,
-                            json.dumps(
-                                {
-                                    "visit_no": visit_no,
-                                    "action": action,
-                                    "orads": pathology["orads"],
-                                    "lesion_type": pathology["lesion_type"],
-                                },
-                                ensure_ascii=False,
-                            ),
-                            review_created_at,
+                            study_id,
+                            doc_id,
+                            json.dumps({"format": "PDF", "status": status, "visit_no": visit_no}),
+                            signoff_time + timedelta(minutes=2),
                         ),
                     )
                     audit_logs_seeded += 1
 
-        if assignee:
-            is_read = status in ("REVIEWED", "APPROVED") or days_ago > 1
-            notif_id = f"demo-notif-{idx + 1:04d}"
+            audit_logs_seeded += 1
+            signoffs_seeded += 1
+
+        if not dry_run:
+            if status == "LOCKED":
+                cur.execute(
+                    "UPDATE ca_kham SET trang_thai_bao_cao='APPROVED', trang_thai_kham='COMPLETED', phien_ban_danh_gia=1 WHERE ca_kham_id=?",
+                    (study_id,),
+                )
+            cur.execute(
+                "UPDATE ca_kham SET trang_thai_kham=?, trang_thai_bao_cao=?, phien_ban_danh_gia=1 WHERE ca_kham_id=?",
+                (exam_status, status, study_id),
+            )
+
+        # Doctor Notifications
+        is_read = status in ("REVIEWED", "APPROVED", "LOCKED") or days_ago > 1
+        notif_id = f"syn-notif-{idx + 1:04d}"
+        if not dry_run:
             cur.execute(
                 """
-                INSERT INTO notifications (
-                    id, recipient_id, facility_id, study_id, event_type,
-                    title, message, is_read, read_at, dedup_key, created_at
+                INSERT INTO thong_bao (
+                    thong_bao_id, nguoi_nhan_id, ca_kham_id, loai_su_kien,
+                    tieu_de, noi_dung, doc_luc, tao_luc
                 )
-                VALUES (?, ?, ?, ?, 'CASE_ASSIGNED', ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, 'CASE_ASSIGNED', ?, ?, ?, ?)
+                ON CONFLICT(thong_bao_id) DO UPDATE SET doc_luc = excluded.doc_luc
                 """,
                 (
                     notif_id,
-                    assignee,
-                    fac_id,
+                    doc_id,
                     study_id,
                     f"Phân công ca siêu âm: Visit {visit_no}",
-                    f"Bác sĩ được giao ca Visit {visit_no} của bệnh nhân {pat['name']} ({pat['age']} tuổi, {pat['meno']}).",
-                    1 if is_read else 0,
+                    f"Bác sĩ được giao ca Visit {visit_no} của bệnh nhân {pat['name']} ({pat['age']} tuổi).",
                     case_created_at + timedelta(minutes=25) if is_read else None,
-                    f"ASSIGN:{study_id}",
                     case_created_at,
                 ),
             )
-            notifications_seeded += 1
+        notifications_seeded += 1
 
-    cur.execute(
-        "UPDATE visit_number_sequences SET next_value = ? WHERE id = 1",
-        (base_visit_no + case_count + 10,),
-    )
-    con.commit()
-    con.close()
+    if not dry_run:
+        cur.execute(
+            "UPDATE bo_dem_ca_kham SET gia_tri_tiep_theo = ? WHERE bo_dem_ca_kham_id = 1",
+            (base_visit_no + case_count + 10,),
+        )
+        con.commit()
+        con.close()
 
     return {
         "status": "SUCCESS",
         "database": str(db_path),
+        "dry_run": dry_run,
         "cases_seeded": cases_seeded,
         "images_seeded": images_seeded,
         "predictions_seeded": predictions_seeded,
@@ -1078,6 +1472,87 @@ def seed_simulation_cohort(
         "patients_seeded": len(patient_records),
         "notifications_seeded": notifications_seeded,
         "audit_logs_seeded": audit_logs_seeded,
+        "signoffs_seeded": signoffs_seeded,
+        "longitudinal_patients_count": 120,
+    }
+
+
+def verify_database_integrity(db_path: Path) -> dict[str, Any]:
+    """Runs automated integrity checks against the seeded database."""
+    con = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    cur = con.cursor()
+    cur.execute("PRAGMA query_only = ON;")
+
+    # 1. Foreign Key Integrity Check
+    fk_errors = cur.execute("PRAGMA foreign_key_check;").fetchall()
+    fk_ok = len(fk_errors) == 0
+
+    # 2. Maximum TWO images per case check
+    max_images_per_study = cur.execute(
+        "SELECT MAX(cnt) FROM (SELECT ca_kham_id, COUNT(*) as cnt FROM hinh_anh GROUP BY ca_kham_id)"
+    ).fetchone()[0]
+
+    # 3. Required Fields Completeness Check
+    null_studies = cur.execute(
+        """
+        SELECT count(*) FROM ca_kham
+        WHERE ca_kham_id IS NULL OR ma_ca_kham IS NULL OR benh_nhan_id IS NULL
+           OR ngay_kham IS NULL OR trang_thai_kham IS NULL OR trang_thai_bao_cao IS NULL
+           OR ben_buong_trung IS NULL OR co_so_y_te_id IS NULL OR bac_si_phu_trach_id IS NULL
+        """
+    ).fetchone()[0]
+
+    # 4. Total counts
+    study_count = cur.execute("SELECT count(*) FROM ca_kham").fetchone()[0]
+    patient_count = cur.execute("SELECT count(*) FROM benh_nhan").fetchone()[0]
+    image_count = cur.execute("SELECT count(*) FROM hinh_anh").fetchone()[0]
+    prediction_count = cur.execute("SELECT count(*) FROM ket_qua_ai").fetchone()[0]
+    review_count = cur.execute("SELECT count(*) FROM danh_gia").fetchone()[0]
+    audit_count = cur.execute("SELECT count(*) FROM nhat_ky_kiem_toan").fetchone()[0]
+    user_count = cur.execute("SELECT count(*) FROM nguoi_dung").fetchone()[0]
+
+    # 5. Longitudinal history check (patients with >= 2 visits)
+    longitudinal_patients = cur.execute(
+        """
+        SELECT count(*) FROM (
+            SELECT benh_nhan_id, count(*) as c
+            FROM ca_kham
+            WHERE benh_nhan_id IS NOT NULL
+            GROUP BY benh_nhan_id
+            HAVING c >= 2
+        )
+        """
+    ).fetchone()[0]
+
+    # 6. O-RADS score distribution
+    orads_distribution = dict(
+        cur.execute(
+            """
+            SELECT json_extract(phan_hoi_hitl_json, '$.orads') as orads, count(*)
+            FROM danh_gia
+            WHERE phan_hoi_hitl_json IS NOT NULL
+            GROUP BY orads
+            """
+        ).fetchall()
+    )
+
+    con.close()
+
+    return {
+        "foreign_key_integrity": "PASS" if fk_ok else f"FAIL ({len(fk_errors)} errors)",
+        "max_images_per_case_observed": max_images_per_study,
+        "max_two_images_rule_satisfied": max_images_per_study <= 2,
+        "null_required_study_fields": null_studies,
+        "study_count": study_count,
+        "patient_count": patient_count,
+        "image_count": image_count,
+        "prediction_count": prediction_count,
+        "review_count": review_count,
+        "audit_count": audit_count,
+        "user_count": user_count,
+        "longitudinal_patients_count": longitudinal_patients,
+        "orads_distribution": orads_distribution,
     }
 
 
@@ -1098,23 +1573,74 @@ def main() -> None:
     parser.add_argument(
         "--case-count",
         type=int,
-        default=75,
-        help="Number of clinical demo cases to seed",
+        default=500,
+        help="Number of clinical cases to generate (default: 500)",
+    )
+    parser.add_argument(
+        "--patient-count",
+        type=int,
+        default=300,
+        help="Number of patient profiles to generate (default: 300)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Deterministic random seed (default: 42)",
+    )
+    parser.add_argument(
+        "--clean-synthetic",
+        action="store_true",
+        default=True,
+        help="Clean existing synthetic/demo records before seeding",
     )
     parser.add_argument(
         "--clean-all",
         action="store_true",
-        default=True,
-        help="Clean all prior demo/test cases before seeding",
+        default=False,
+        help="Clean all cases and patients before seeding (dev/test DB only)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Validate parameters and schema without writing to database",
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        default=False,
+        help="Run integrity validation against existing target database without seeding",
     )
     args = parser.parse_args()
 
-    print(
-        f"[Seeder] Seeding target database: {args.target_db} (count={args.case_count}, clean_all={args.clean_all}) ..."
-    )
-    results = [seed_simulation_cohort(args.target_db, args.upload_dir, args.case_count, clean_all=args.clean_all)]
+    if args.verify_only:
+        print(f"[Verification] Running integrity checks on: {args.target_db}")
+        results = verify_database_integrity(args.target_db)
+        print(json.dumps(results, indent=2, ensure_ascii=False))
+        return
 
-    print(json.dumps(results, indent=2, ensure_ascii=False))
+    print(
+        f"[Seeder] Seeding database: {args.target_db} "
+        f"(cases={args.case_count}, patients={args.patient_count}, seed={args.seed}, dry_run={args.dry_run}) ..."
+    )
+
+    seed_result = seed_simulation_cohort(
+        db_path=args.target_db,
+        upload_dir=args.upload_dir,
+        case_count=args.case_count,
+        patient_count=args.patient_count,
+        clean_synthetic=args.clean_synthetic,
+        clean_all=args.clean_all,
+        dry_run=args.dry_run,
+        seed=args.seed,
+    )
+    print(json.dumps(seed_result, indent=2, ensure_ascii=False))
+
+    if not args.dry_run:
+        print("[Verification] Running post-seed database integrity checks ...")
+        integrity_result = verify_database_integrity(args.target_db)
+        print(json.dumps(integrity_result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ def mint_admin_token() -> tuple[str, str, str, str]:
         admin_user = db.query(UserModel).filter(UserModel.role == "ADMIN").first()
         if not admin_user:
             raise RuntimeError("Admin user not found in database.")
-        sub = admin_user.username
+        sub = admin_user.id
         uid = admin_user.id
         token_version = getattr(admin_user, "token_version", 1) or 1
         email = admin_user.email or "admin@vinmec.com"

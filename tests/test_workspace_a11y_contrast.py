@@ -68,7 +68,6 @@ def test_laterality_letters_have_aa_contrast_on_solid_side_colors():
 def test_small_accent_text_uses_theme_aware_high_contrast_token():
     for selector in (
         ".brand-product",
-        ".auth-card .text-link",
         ".side-letter",
         ".stepper .current",
         ".chip.selected",

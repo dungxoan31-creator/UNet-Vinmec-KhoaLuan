@@ -75,13 +75,11 @@ def test_extract_intake_metadata_api(monkeypatch):
 
     init_db()
     with SessionLocal() as db:
-        nguoi_dung = db.query(UserModel).filter(UserModel.username == "doctor_intake_test").first()
+        nguoi_dung = db.query(UserModel).filter(UserModel.id == "user-intake-test").first()
         if not nguoi_dung:
             nguoi_dung = UserModel(
                 id="user-intake-test",
-                username="doctor_intake_test",
                 full_name="Dr. Test Intake",
-                password_hash=None,
                 role="DOCTOR",
                 is_active=True,
             )
@@ -89,7 +87,7 @@ def test_extract_intake_metadata_api(monkeypatch):
             db.commit()
 
     token = create_access_token(
-        data={"sub": "doctor_intake_test", "role": "DOCTOR", "user_id": "user-intake-test"},
+        data={"sub": "user-intake-test", "uid": "user-intake-test", "role": "DOCTOR"},
         expires_delta=timedelta(hours=1),
     )
     client = TestClient(app)

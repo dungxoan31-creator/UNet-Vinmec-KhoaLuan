@@ -19,7 +19,6 @@ def test_case_create_replay_returns_same_study_and_rejects_changed_payload(docto
     key = uuid4()
     headers = {"Idempotency-Key": str(key)}
     payload = {
-        "patient_id": f"{uuid4().int % 1_000_000_000:09d}",
         "study_date": "2026-10-29T10:15",
         "active_ovary_side": "LEFT",
         "contralateral_status": "NOT_VISUALIZED",
@@ -54,25 +53,26 @@ def test_case_create_replay_returns_same_study_and_rejects_changed_payload(docto
 def test_same_client_key_is_scoped_to_the_authenticated_doctor(doctor_access):
     key = uuid4()
     headers = {"Idempotency-Key": str(key)}
-    payload = {"patient_id": f"{uuid4().int % 1_000_000_000:09d}", "study_date": "2026-10-29"}
+    payload = {"study_date": "2026-10-29"}
 
     with TestClient(app) as client:
         first = client.post("/api/cases", json=payload, headers=headers)
         with SessionLocal() as db:
-            db.merge(
-                UserModel(
-                    id="another-test-doctor",
-                    username="other-doctor",
-                    full_name="Other Doctor",
-                    role="DOCTOR",
-                    facility_id="FAC-DEFAULT-TEST",
-                    is_active=True,
+            if db.get(UserModel, "another-test-doctor") is None:
+                db.add(
+                    UserModel(
+                        id="another-test-doctor",
+                        full_name="Other Doctor",
+                        role="DOCTOR",
+                        facility_id="FAC-DEFAULT-TEST",
+                        is_active=True,
+                    )
                 )
-            )
+            elif not db.query(UserRoleGrantModel).filter_by(user_id="another-test-doctor", role="DOCTOR").first():
+                db.add(UserRoleGrantModel(user_id="another-test-doctor", role="DOCTOR"))
             db.commit()
         app.dependency_overrides[get_current_user] = lambda: UserModel(
             id="another-test-doctor",
-            username="other-doctor",
             full_name="Other Doctor",
             role="DOCTOR",
             facility_id="FAC-DEFAULT-TEST",

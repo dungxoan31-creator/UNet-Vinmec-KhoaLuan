@@ -428,12 +428,12 @@ export async function hienThiDanhSachNguoiDung(target) {
     const canChangeFacility = isGlobalAdmin;
     const facilities = danhSachCoSo.filter((facility) => facility.is_active !== false);
     const facilityField = canChangeFacility
-      ? `<label class="field">Cơ sở<select name="facility_id" ${user.is_global_admin ? "" : "required"}><option value="">${user.is_global_admin ? "Toàn hệ thống" : "Chọn cơ sở"}</option>${facilities.map((facility) => `<option value="${esc(facility.id)}" ${facility.id === user.facility_id ? "selected" : ""}>${esc(facility.name)}</option>`).join("")}</select></label><p class="small muted">${user.is_global_admin ? "Chọn cơ sở công tác. Tài khoản vẫn giữ quyền quản trị toàn hệ thống." : "Khi chuyển cơ sở, người dùng cần đăng nhập lại. Dữ liệu ca khám vẫn thuộc cơ sở ban đầu."}</p>`
-      : `<label class="field">Cơ sở<input value="${esc(facilityNames.get(user.facility_id) || user.facility_id || "Toàn hệ thống")}" readonly></label><p class="small muted">${user.is_global_admin ? "Quản trị viên toàn cục giữ phạm vi toàn hệ thống." : "Chỉ quản trị viên toàn cục được thay đổi cơ sở."}</p>`;
+      ? `<label class="field"><span>Cơ sở${user.is_global_admin ? "" : ' <span class="required-mark" aria-hidden="true">*</span>'}</span><select name="facility_id" ${user.is_global_admin ? "" : "required"}><option value="">${user.is_global_admin ? "Toàn hệ thống" : "Chọn cơ sở"}</option>${facilities.map((facility) => `<option value="${esc(facility.id)}" ${facility.id === user.facility_id ? "selected" : ""}>${esc(facility.name)}</option>`).join("")}</select></label><p class="small muted">${user.is_global_admin ? "Chọn cơ sở công tác. Tài khoản vẫn giữ quyền quản trị toàn hệ thống." : "Khi chuyển cơ sở, người dùng cần đăng nhập lại. Dữ liệu ca khám vẫn thuộc cơ sở ban đầu."}</p>`
+      : `<label class="field"><span>Cơ sở</span><input value="${esc(facilityNames.get(user.facility_id) || user.facility_id || "Toàn hệ thống")}" readonly></label><p class="small muted">${user.is_global_admin ? "Quản trị viên toàn cục giữ phạm vi toàn hệ thống." : "Chỉ quản trị viên toàn cục được thay đổi cơ sở."}</p>`;
 
     const dialog = modal(
       "Sửa thông tin người dùng",
-      `<p class="small muted">${esc(user.email || user.username)}</p><label class="field">Họ và tên<input name="full_name" value="${esc(user.full_name || "")}" required maxlength="100" autocomplete="name"></label>${facilityField}${departmentField}<div class="actions"><button class="btn" type="button" value="cancel">Hủy</button><button class="btn primary" type="submit">Lưu thay đổi</button></div>`,
+      `<p class="small muted">${esc(user.email || user.id)}</p><label class="field"><span>Họ và tên <span class="required-mark" aria-hidden="true">*</span></span><input name="full_name" value="${esc(user.full_name || "")}" required maxlength="100" autocomplete="name"></label>${facilityField}${departmentField}<div class="actions"><button class="btn" type="button" value="cancel">Hủy</button><button class="btn primary" type="submit">Lưu thay đổi</button></div>`,
       async (event, dialog) => {
         const submit = event.submitter;
         if (submit.disabled) return;
@@ -464,12 +464,12 @@ export async function hienThiDanhSachNguoiDung(target) {
 
   function addUser() {
     const facilityField = isGlobalAdmin
-      ? `<label class="field">Cơ sở<select name="facility_id" required>${danhSachCoSo.map((coSo) => `<option value="${esc(coSo.id)}">${esc(coSo.name)} · ${esc(coSo.facility_code)}</option>`).join("")}</select></label>`
+      ? `<label class="field"><span>Cơ sở <span class="required-mark" aria-hidden="true">*</span></span><select name="facility_id" required>${danhSachCoSo.map((coSo) => `<option value="${esc(coSo.id)}">${esc(coSo.name)} · ${esc(coSo.facility_code)}</option>`).join("")}</select></label>`
       : `<input type="hidden" name="facility_id" value="${esc(state.user?.facility_id || "")}"><p class="small muted">Tài khoản sẽ thuộc cơ sở hiện tại.</p>`;
 
     const dialog = modal(
       "Cấp tài khoản bác sĩ",
-      `<label class="field">Email công tác<input name="email" type="email" autocomplete="email" required maxlength="255"></label><label class="field">Họ và tên<input name="full_name" autocomplete="name" required maxlength="100"></label>${facilityField}${departmentField}<p class="small muted">Bác sĩ đăng nhập bằng Google với email đã được cấp. Tài khoản không có mật khẩu.</p><button class="btn primary" type="submit" ${isGlobalAdmin && !danhSachCoSo.length ? "disabled" : ""}>Cấp tài khoản</button>`,
+      `<label class="field"><span>Email công tác <span class="required-mark" aria-hidden="true">*</span></span><input name="email" type="email" autocomplete="email" required maxlength="255"></label><label class="field"><span>Họ và tên <span class="required-mark" aria-hidden="true">*</span></span><input name="full_name" autocomplete="name" required maxlength="100"></label>${facilityField}${departmentField}<p class="small muted">Bác sĩ đăng nhập bằng Google với email đã được cấp. Tài khoản không có mật khẩu.</p><button class="btn primary" type="submit" ${isGlobalAdmin && !danhSachCoSo.length ? "disabled" : ""}>Cấp tài khoản</button>`,
       async (event, currentDialog) => {
         const submit = event.submitter;
         if (submit.disabled) return;

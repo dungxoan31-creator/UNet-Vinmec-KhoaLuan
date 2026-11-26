@@ -29,7 +29,7 @@ def ghi_nhan_truy_cap_lam_sang(
             entity_name=ten_thuc_the,
             entity_id=ma_thuc_the,
             action_type=loai_hanh_dong,
-            actor_id=user.username,
+            actor_id=user.id,
             details=details,
             timestamp=datetime.now(UTC),
         )

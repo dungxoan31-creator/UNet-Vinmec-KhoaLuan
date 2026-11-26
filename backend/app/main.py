@@ -34,7 +34,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -53,7 +53,6 @@ from backend.app.middleware import RequestBodyLimitMiddleware
 from backend.app.routers import (
     admin_router,
     auth_router,
-    capabilities_router,
     cases_router,
     evaluation_router,
     health_router,
@@ -62,7 +61,6 @@ from backend.app.routers import (
     reviews_router,
     v1_router,
 )
-from backend.app.routers.corrections import router as corrections_router
 from backend.app.routers.patient_directory import router as patient_directory_router
 from backend.app.routers.visits import router as visits_router
 from backend.app.security import get_current_user, require_clinical
@@ -78,7 +76,7 @@ from backend.db.database import (
     lay_db,
 )
 from backend.schemas.schemas import NotificationReadRequest, UserFeedbackRequest
-from backend.services.correction_access import require_clinical_facility_scope
+from backend.services.correction_access import require_clinical_facility_scope, scope_clinical_cases
 from backend.services.file_deletion_service import retry_pending_file_deletions
 from backend.services.model_service import InferenceBusyError
 
@@ -148,7 +146,10 @@ app.add_middleware(
     allow_origins=[origin.strip() for origin in os.getenv("APP_CORS_ORIGINS", "").split(",") if origin.strip()],
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Auth-Mode", "X-CSRF-Token"],
+    allow_headers=[
+        "Authorization", "Content-Type", "Idempotency-Key", "X-Auth-Mode", "X-CSRF-Token",
+        "X-Intake-Confirmation",
+    ],
 )
 
 
@@ -195,7 +196,6 @@ async def unhandled_error_security_headers(request: Request, exc: Exception):
 
 # Register API Routers
 clinical_access = [Depends(get_current_user)]
-app.include_router(capabilities_router)
 app.include_router(v1_router, dependencies=clinical_access)
 app.include_router(visits_router)
 app.include_router(health_router)
@@ -203,7 +203,6 @@ app.include_router(cases_router, dependencies=clinical_access)
 app.include_router(inference_router, dependencies=clinical_access)
 app.include_router(reviews_router, dependencies=clinical_access)
 app.include_router(hitl_router, dependencies=clinical_access)
-app.include_router(corrections_router)
 app.include_router(patient_directory_router, dependencies=clinical_access)
 app.include_router(auth_router)
 app.include_router(admin_router)
@@ -249,17 +248,6 @@ def serve_admin_ui():
     return HTMLResponse("<h1>Ovarian Ultrasound RUO Research Workstation API is running.</h1>")
 
 
-@app.get("/slides", tags=["Web UI"])
-def serve_slides_ui():
-    """
-    Direct route for Thesis Presentation Slides.
-    """
-    slides_file = os.path.join(FRONTEND_DIR, "slides.html")
-    if os.path.exists(slides_file):
-        return RedirectResponse(url="/static/slides.html")
-    return HTMLResponse("<h1>Presentation slides not found.</h1>")
-
-
 @app.get("/api/notifications")
 def get_notifications(
     user: UserModel = Depends(require_clinical),
@@ -267,8 +255,7 @@ def get_notifications(
 ):
     """Return clinical workstation notifications for the current user."""
     ma_co_so = require_clinical_facility_scope(user)
-    accessible_study_ids = db.query(StudyModel.id).filter(
-        StudyModel.facility_id == ma_co_so,
+    accessible_study_ids = scope_clinical_cases(db.query(StudyModel.id), user).filter(
         or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
     )
     notifications = (
@@ -301,6 +288,7 @@ def get_notifications(
             legacy_code = r"\b(?:STD-\d{6}-[0-9A-F]{4}|STD-DEMO-\d+|DEMO-[A-Z0-9_-]+)\b"
             title = re.sub(legacy_code, visit_label, title, flags=re.IGNORECASE)
             message = re.sub(legacy_code, visit_label, message, flags=re.IGNORECASE)
+        message = re.sub(r",\s*(?:POST|PRE)\)", ")", message)
 
         result.append(
             {
@@ -337,8 +325,7 @@ def read_notifications(
         raise HTTPException(status_code=501, detail="Notification persistence is not implemented")
 
     now_utc = datetime.now(UTC)
-    accessible_study_ids = db.query(StudyModel.id).filter(
-        StudyModel.facility_id == ma_co_so,
+    accessible_study_ids = scope_clinical_cases(db.query(StudyModel.id), user).filter(
         or_(StudyModel.assignee_id == user.id, StudyModel.assignee_id.is_(None)),
     )
     rows_updated = (
@@ -351,10 +338,10 @@ def read_notifications(
                 NotificationModel.study_id.is_(None),
                 NotificationModel.study_id.in_(accessible_study_ids),
             ),
-            NotificationModel.is_read.is_(False),
+            NotificationModel.read_at.is_(None),
         )
         .update(
-            {NotificationModel.is_read: True, NotificationModel.read_at: now_utc},
+            {NotificationModel.read_at: now_utc},
             synchronize_session=False,
         )
     )
@@ -373,7 +360,7 @@ def submit_feedback(
         entity_name="user_feedback",
         entity_id=str(uuid.uuid4()),
         action_type="USER_FEEDBACK",
-        actor_id=user.username,
+        actor_id=user.id,
         details={
             "title": payload.title,
             "message": payload.message,

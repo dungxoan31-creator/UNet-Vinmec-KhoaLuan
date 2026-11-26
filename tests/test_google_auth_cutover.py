@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from backend.db.database import Base, FacilityModel, UserModel, UserRoleGrantModel
@@ -24,6 +24,9 @@ def _tao_co_so_du_lieu(tmp_path: Path) -> Path:
     path = tmp_path / "google-cutover.sqlite3"
     engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE nguoi_dung ADD COLUMN username VARCHAR(100)")
+        conn.exec_driver_sql("ALTER TABLE nguoi_dung ADD COLUMN password_hash VARCHAR(255)")
     with Session(engine) as db:
         db.add(FacilityModel(id="facility-test", facility_code="TEST", name="Test facility"))
         db.commit()
@@ -48,19 +51,21 @@ def _them_nguoi_dung(
     db.add(
         UserModel(
             id=ma_nguoi_dung,
-            username=username,
             email=email,
             email_verified=email_da_xac_minh,
             google_subject=doi_tuong_google,
             full_name=username,
-            role=role,
+            role=role if role in {"ADMIN", "DOCTOR"} else None,
             is_active=active,
             is_global_admin=quan_tri_vien_toan_cuc,
             facility_id=None if quan_tri_vien_toan_cuc else "facility-test",
-            password_hash=password_hash,
         )
     )
     db.flush()
+    db.execute(
+        text("UPDATE nguoi_dung SET username = :username, password_hash = :password_hash WHERE nguoi_dung_id = :id"),
+        {"id": ma_nguoi_dung, "username": username, "password_hash": password_hash},
+    )
     db.add_all(UserRoleGrantModel(user_id=ma_nguoi_dung, role=grant) for grant in grants)
 
 
@@ -121,8 +126,11 @@ def _chay_kich_ban(script: Path, duong_dan_db: Path, *args: str) -> tuple[subpro
 
 def _hashes(path: Path) -> dict[str, str | None]:
     engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
-    with Session(engine) as db:
-        values = {user.id: user.password_hash for user in db.query(UserModel).order_by(UserModel.id)}
+    with engine.connect() as conn:
+        values = {
+            row[0]: row[1]
+            for row in conn.execute(text("SELECT nguoi_dung_id, password_hash FROM nguoi_dung ORDER BY nguoi_dung_id"))
+        }
     engine.dispose()
     return values
 
@@ -146,8 +154,8 @@ def test_preflight_reports_ambiguous_accounts_roles_and_domains(tmp_path):
     db_path = _tao_co_so_du_lieu(tmp_path)
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
     with engine.begin() as connection:
-        connection.exec_driver_sql("DROP INDEX uq_users_email_lower")
-        connection.exec_driver_sql("DROP INDEX uq_user_role_grants_admin")
+        connection.exec_driver_sql("DROP INDEX uq_nguoi_dung_email_thuong")
+        connection.exec_driver_sql("DROP INDEX uq_phan_quyen_nguoi_dung_admin")
     with Session(engine) as db:
         _them_nguoi_dung(
             db,
@@ -207,7 +215,7 @@ def test_preflight_reports_ambiguous_accounts_roles_and_domains(tmp_path):
     assert {
         "missing_email",
         "duplicate_email",
-        "noncanonical_role",
+        "missing_login_role_grant",
         "identity_link_required",
         "identity_domain_review_required",
         "conflicting_admin",
@@ -278,7 +286,7 @@ def test_apply_aborts_atomically_when_admin_invariant_is_conflicted(tmp_path):
     db_path = _tao_co_so_du_lieu(tmp_path)
     engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
     with engine.begin() as connection:
-        connection.exec_driver_sql("DROP INDEX uq_user_role_grants_admin")
+        connection.exec_driver_sql("DROP INDEX uq_phan_quyen_nguoi_dung_admin")
     with Session(engine) as db:
         _them_nguoi_dung(
             db,

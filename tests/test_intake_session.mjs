@@ -50,6 +50,10 @@ test('only a distinct L/R pair can propose automatic bilateral allocation', () =
     assert.equal(plan.every(row => row.needsConfirmation), true, names.join(','));
     assert.deepEqual(plan.map(row => row.file.name), names, 'neither file is discarded');
   }
+  const partial = planBilateralDrop([{ name: 'scan-right.png' }, { name: 'unknown.png' }],
+    suggestLaterality, { preserveSingleHint: true });
+  assert.deepEqual(partial.map(row => row.side), ['R', 'L']);
+  assert.equal(partial.every(row => row.needsConfirmation), true);
 });
 
 test('single-sided intake requires one confirmed image and an explicit contralateral status', () => {

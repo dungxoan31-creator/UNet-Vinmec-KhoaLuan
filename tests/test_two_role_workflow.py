@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.main import app
@@ -39,11 +40,9 @@ def two_role_env(tmp_path, monkeypatch):
         db.add(
             UserModel(
                 id=admin_id,
-                username="two-role-admin",
                 full_name="Two Role Admin",
                 role="ADMIN",
                 role_grants=[UserRoleGrantModel(role="ADMIN")],
-                password_hash=None,
                 is_active=True,
                 token_version=1,
                 is_global_admin=True,
@@ -143,16 +142,18 @@ def test_existing_noncanonical_accounts_cannot_login_or_reuse_access_tokens(two_
         db.add(
             UserModel(
                 id=user_id,
-                username=username,
                 full_name="Retired role test account",
-                role=role,
-                password_hash=None,
                 facility_id=two_role_env["facility_id"],
                 is_active=True,
                 token_version=1,
             )
         )
         db.commit()
+        # A retired role label cannot be stored as authority: the grant domain is ADMIN/DOCTOR only.
+        db.add(UserRoleGrantModel(user_id=user_id, role=role))
+        with pytest.raises(IntegrityError, match="ck_user_role_grants_canonical_role|CHECK"):
+            db.commit()
+        db.rollback()
 
     client = two_role_env["client"]
     login = client.post(
@@ -196,7 +197,8 @@ def test_client_role_and_navigation_contract_has_only_the_two_target_actors():
     doctor_permissions = re.search(r"DOCTOR:\s*\[(.*?)\]", permission_body, re.S)
     admin_permissions = re.search(r"ADMIN:\s*\[(.*?)\]", permission_body, re.S)
     assert doctor_permissions and '"evaluation"' not in doctor_permissions.group(1)
-    assert admin_permissions and '"evaluation"' in admin_permissions.group(1)
+    # The evaluation UI is retired for both roles (see tests/test_evaluation_ui_permissions.mjs).
+    assert admin_permissions and '"evaluation"' not in admin_permissions.group(1)
     assert doctor_permissions and '"dashboard"' in doctor_permissions.group(1)
     assert admin_permissions and '"dashboard"' not in admin_permissions.group(1)
 

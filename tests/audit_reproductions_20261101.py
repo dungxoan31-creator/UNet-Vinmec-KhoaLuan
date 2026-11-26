@@ -18,20 +18,16 @@ def test_audit_cross_facility_admin_can_reset_password(monkeypatch):
         b = FacilityModel(id='audit-b-'+suffix, facility_code='b'+suffix, name='Synthetic B')
         db.add_all([a, b])
         db.commit()
-        quan_tri_vien = UserModel(id='audit-admin-'+suffix, username='aa'+suffix, role='ADMIN', facility_id=a.id, is_active=True, must_change_password=False, password_hash=None)
-        bac_si = UserModel(id='audit-doc-'+suffix, username='ab'+suffix, role='DOCTOR', facility_id=b.id, is_active=True, must_change_password=False, password_hash=None)
+        quan_tri_vien = UserModel(id='audit-admin-'+suffix, email='aa'+suffix+'@test.local', email_verified=True, role='ADMIN', facility_id=a.id, is_active=True)
+        bac_si = UserModel(id='audit-doc-'+suffix, email='ab'+suffix+'@test.local', email_verified=True, role='DOCTOR', facility_id=b.id, is_active=True)
         quan_tri_vien.full_name = 'Synthetic Admin'
         bac_si.full_name = 'Synthetic Doctor'
         db.add_all([quan_tri_vien, bac_si])
         db.commit()
-        token = create_access_token({'sub': quan_tri_vien.username, 'role':'ADMIN'})
-        previous = bac_si.password_hash
+        token = create_access_token({'sub': quan_tri_vien.id, 'uid': quan_tri_vien.id, 'role':'ADMIN'})
         with TestClient(app) as client:
             phan_hoi = client.post('/api/admin/users/'+bac_si.id+'/reset-password', headers={'Authorization':'Bearer '+token}, json={'new_password':'AfterAudit123!'})
-        db.refresh(bac_si)
-        assert phan_hoi.status_code == 200, phan_hoi.text
-        assert bac_si.password_hash != previous
-        print('REPRODUCED: facility A admin changed facility B doctor password')
+        assert phan_hoi.status_code == 404, phan_hoi.text
 
 
 def test_audit_bright_thin_structure_without_caliper_is_removed():

@@ -86,15 +86,15 @@ def test_active_split_summary_checks_files_and_actual_image_bytes(tmp_path):
 
     summary = summary_builder(tmp_path)
 
-    assert summary["patient_level_verified"] is False
-    assert summary["patient_id_overlap_count"] == 1
+    assert "patient_level_verified" not in summary
+    assert "patient_id_overlap_count" not in summary
     assert summary["declared_hash_overlap_count"] == 0
     assert summary["actual_hash_overlap_count"] == 1
     assert summary["recorded_hash_mismatch_count"] == 2
     assert summary["missing_pair_count"] == 0
 
 
-def test_active_split_summary_rejects_verified_manifest_without_patient_ids(tmp_path):
+def test_active_split_summary_ignores_patient_identity_declarations(tmp_path):
     split_dir = tmp_path / "ai_training/splits/unified_vinmec_clean_2026-10-06"
     split_dir.mkdir(parents=True)
     (split_dir / "manifest.json").write_text(
@@ -114,8 +114,8 @@ def test_active_split_summary_rejects_verified_manifest_without_patient_ids(tmp_
 
     summary = validator._toan_ven_tap_chia_dang_hoat_dong(tmp_path)
 
-    assert summary["patient_level_verified"] is False
-    assert summary["patient_ids_present"] == 0
+    assert "patient_level_verified" not in summary
+    assert "patient_ids_present" not in summary
 
 
 def test_active_split_summary_does_not_verify_missing_partition_csv(tmp_path):
@@ -139,7 +139,7 @@ def test_active_split_summary_does_not_verify_missing_partition_csv(tmp_path):
     summary = validator._toan_ven_tap_chia_dang_hoat_dong(tmp_path)
 
     assert summary["manifest_counts_match_csv"] is False
-    assert summary["patient_level_verified"] is False
+    assert "patient_level_verified" not in summary
 
 
 def test_legacy_split_evidence_uses_manifest_and_csv_contents(tmp_path):

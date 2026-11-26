@@ -39,7 +39,7 @@ export async function renderNotifications(root) {
     if (rows.length === 0) {
       target.innerHTML = empty(
         "Chưa có thông báo",
-        "Thông báo về ca được phân công hoặc yêu cầu hiệu chỉnh sẽ xuất hiện ở đây.",
+        "Thông báo về ca được phân công sẽ xuất hiện ở đây.",
       );
       return;
     }
@@ -80,7 +80,7 @@ export async function renderNotifications(root) {
             .join("")
         : empty(
             "Không có thông báo mới",
-            "Thông báo về bản rà soát cần chỉnh sửa hoặc chờ đối chiếu sẽ xuất hiện ở đây.",
+            "Thông báo về ca được phân công sẽ xuất hiện ở đây.",
           );
       $$("[data-read]", root).forEach(
         (b) =>

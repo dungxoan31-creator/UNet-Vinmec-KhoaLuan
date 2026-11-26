@@ -1,7 +1,7 @@
 """
 Standard U-Net Baseline Training Pipeline with Combo Loss (BCE + Soft Dice).
-Exploratory training requires valid, aligned, image-disjoint pairs. Patient-level
-identity is not required for training and is never implied by image-level separation.
+Exploratory training requires valid, aligned, image-disjoint pairs. Evaluation
+outputs remain image-level and do not establish patient-independent performance.
 """
 
 import csv
@@ -102,103 +102,6 @@ def _xac_dinh_tep_huan_luyen(splits_dir, recorded, field, duong_dan_csv, so_hang
     raise ValueError(f"{field} file does not exist at {duong_dan_csv}:{so_hang}: {value}")
 
 
-def _resolve_source_artifact(splits_dir, recorded, field, duong_dan_manifest):
-    value = str(recorded or "").strip()
-    if not value:
-        raise ValueError(f"Missing {field} in source identity evidence: {duong_dan_manifest}")
-    duong_dan = Path(value)
-    if duong_dan.is_absolute():
-        candidates = (duong_dan,)
-    else:
-        split_dir = Path(splits_dir)
-        candidates = (
-            split_dir / duong_dan,
-            *(parent / duong_dan for parent in split_dir.parents),
-            Path(__file__).resolve().parents[1] / duong_dan,
-        )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
-    raise ValueError(f"{field} file does not exist: {value}")
-
-
-def _tai_du_lieu_mo_ta_nguon_da_xac_minh(splits_dir, manifest, duong_dan_manifest):
-    required_fields = (
-        "source_metadata_path",
-        "input_metadata_sha256",
-        "identity_manifest_path",
-        "identity_manifest_sha256",
-    )
-    if any(not str(manifest.get(field) or "").strip() for field in required_fields):
-        raise ValueError(f"Patient-level split source identity evidence is missing: {duong_dan_manifest}")
-
-    metadata_path = _resolve_source_artifact(
-        splits_dir, manifest["source_metadata_path"], "source_metadata_path", duong_dan_manifest
-    )
-    identity_path = _resolve_source_artifact(
-        splits_dir, manifest["identity_manifest_path"], "identity_manifest_path", duong_dan_manifest
-    )
-    metadata_hash = str(manifest["input_metadata_sha256"]).strip().lower()
-    identity_hash = str(manifest["identity_manifest_sha256"]).strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", metadata_hash) or _sha256_tep(metadata_path) != metadata_hash:
-        raise ValueError(f"Source metadata SHA-256 does not match the split manifest: {metadata_path}")
-    if not re.fullmatch(r"[0-9a-f]{64}", identity_hash) or _sha256_tep(identity_path) != identity_hash:
-        raise ValueError(f"Identity manifest SHA-256 does not match the split manifest: {identity_path}")
-
-    try:
-        identity_manifest = json.loads(identity_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Source identity evidence is unreadable: {identity_path}") from exc
-    if not isinstance(identity_manifest, dict):
-        raise ValueError(f"Source identity evidence must be an object: {identity_path}")
-    if (
-        identity_manifest.get("source_patient_identity_verified") is not True
-        or identity_manifest.get("patient_ids_verified") is not True
-        or identity_manifest.get("identity_level") != "patient_verified"
-        or identity_manifest.get("synthetic_patient_metadata") is True
-        or identity_manifest.get("clinical_metadata_is_synthetic") is True
-        or identity_manifest.get("metadata_sha256") != metadata_hash
-        or not str(identity_manifest.get("identity_source") or "").strip()
-        or not str(identity_manifest.get("identity_evidence_reference") or "").strip()
-    ):
-        raise ValueError(f"Identity manifest does not verify this source metadata: {identity_path}")
-
-    required_columns = {"case_id", "patient_id", "split", "image_path", "mask_path"}
-    with metadata_path.open(newline="", encoding="utf-8-sig") as stream:
-        reader = csv.DictReader(stream)
-        fields = set(reader.fieldnames or [])
-        if not required_columns.issubset(fields):
-            raise ValueError(
-                f"Source metadata is missing columns: {sorted(required_columns - fields)} at {metadata_path}"
-            )
-        source_rows = {}
-        patient_splits = {}
-        for row_number, row in enumerate(reader, start=2):
-            ma_ca_benh = str(row.get("case_id") or "").strip()
-            ma_benh_nhan = str(row.get("patient_id") or "").strip()
-            split = str(row.get("split") or "").strip().upper()
-            duong_dan_anh = str(row.get("image_path") or "").strip().replace("\\", "/")
-            duong_dan_mat_na = str(row.get("mask_path") or "").strip().replace("\\", "/")
-            if not ma_benh_nhan:
-                raise ValueError(f"Source metadata contains empty patient_id at {metadata_path}:{row_number}")
-            if not ma_ca_benh or ma_ca_benh in source_rows:
-                raise ValueError(f"Source metadata case_id is empty or duplicated at {metadata_path}:{row_number}")
-            if split not in {"TRAIN", "VAL", "TEST"} or not duong_dan_anh or not duong_dan_mat_na:
-                raise ValueError(f"Source metadata row is incomplete at {metadata_path}:{row_number}")
-            prior_split = patient_splits.setdefault(ma_benh_nhan, split)
-            if prior_split != split:
-                raise ValueError(f"Patient ID overlap in source metadata: {ma_benh_nhan}")
-            source_rows[ma_ca_benh] = {
-                "patient_id": ma_benh_nhan,
-                "split": split,
-                "image_path": duong_dan_anh,
-                "mask_path": duong_dan_mat_na,
-            }
-    if not source_rows or {row["split"] for row in source_rows.values()} != {"TRAIN", "VAL", "TEST"}:
-        raise ValueError(f"Source metadata must include non-empty TRAIN, VAL and TEST partitions: {metadata_path}")
-    return source_rows
-
-
 def load_initial_checkpoint(model, duong_dan_checkpoint, device):
     """Load a compatible model state for fine-tuning and return its SHA-256."""
     duong_dan_checkpoint = Path(duong_dan_checkpoint)
@@ -224,8 +127,7 @@ def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint, manifest_sha256_t
     split_hash = provenance.get("split_manifest_sha256")
     checkpoint_hash = _sha256_tep(duong_dan_checkpoint)
     if (
-        provenance.get("identity_status") not in {"patient_level_verified", "image_level_verified"}
-        or provenance.get("test_split_image_data_used") is not False
+        provenance.get("test_split_image_data_used") is not False
         or provenance.get("checkpoint_sha256") != checkpoint_hash
         or not isinstance(recorded_path, str)
         or not Path(recorded_path).is_absolute()
@@ -242,127 +144,8 @@ def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint, manifest_sha256_t
 
 
 def kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(splits_dir):
-    """Require source-verified patient separation for patient-independent evaluation."""
-    splits_dir = Path(splits_dir)
-    manifest_path = splits_dir / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
-    if not isinstance(manifest, dict):
-        raise ValueError(f"Split manifest must be a JSON object: {manifest_path}")
-    verified = manifest.get("source_patient_identity_verified") is True and (
-        manifest.get("patient_ids_verified") is True or manifest.get("identity_level") == "patient_verified"
-    )
-
-    if not verified:
-        raise ValueError(
-            f"Patient-level independence is not verified for {splits_dir}. "
-            "Patient-independent evaluation requires source-verified patient IDs and disjoint patient splits."
-        )
-
-    patient_sets = {}
-    seen_hashes = {}
-    expected_counts = manifest.get("split_counts", {})
-    if not isinstance(expected_counts, dict):
-        raise ValueError(f"split_counts must be an object: {manifest_path}")
-    if verified and any(split not in expected_counts for split in ("train", "val", "test")):
-        raise ValueError(f"Verified split manifest requires train/val/test split_counts: {manifest_path}")
-    source_rows = _tai_du_lieu_mo_ta_nguon_da_xac_minh(splits_dir, manifest, manifest_path)
-    seen_case_ids = set()
-    for split in ("train", "val", "test"):
-        if split in expected_counts and (type(expected_counts[split]) is not int or expected_counts[split] < 1):
-            raise ValueError(f"Invalid {split} split_counts value: {manifest_path}")
-        duong_dan = splits_dir / f"{split}.csv"
-        with duong_dan.open(newline="", encoding="utf-8-sig") as stream:
-            reader = csv.DictReader(stream)
-            fields = set(reader.fieldnames or [])
-            if "image_sha256" not in fields:
-                raise ValueError(f"Split is missing image_sha256 column: {duong_dan}")
-            if "mask_sha256" not in fields:
-                raise ValueError(f"Split is missing mask_sha256 column: {duong_dan}")
-            if "image_path" not in fields:
-                raise ValueError(f"Split is missing image_path column: {duong_dan}")
-            if "mask_path" not in fields:
-                raise ValueError(f"Split is missing mask_path column: {duong_dan}")
-            if verified and "case_id" not in fields:
-                raise ValueError(f"Verified patient split is missing case_id column: {duong_dan}")
-            if verified and "patient_id" not in fields:
-                raise ValueError(f"Verified patient split is missing patient_id column: {duong_dan}")
-            rows = list(reader)
-
-        if not rows:
-            raise ValueError(f"Split contains no samples: {duong_dan}")
-        if split in expected_counts and len(rows) != expected_counts[split]:
-            raise ValueError(f"{split} sample count does not match split manifest: {duong_dan}")
-
-        danh_sach_ma = set()
-        for row_number, row in enumerate(rows, start=2):
-            ma_benh_nhan = str(row.get("patient_id") or "").strip()
-            if verified and not ma_benh_nhan:
-                raise ValueError(f"Verified patient split contains empty patient_id at {duong_dan}:{row_number}")
-            if ma_benh_nhan:
-                danh_sach_ma.add(ma_benh_nhan)
-
-            ma_ca_benh = str(row.get("case_id") or "").strip()
-            if not ma_ca_benh or ma_ca_benh in seen_case_ids:
-                raise ValueError(f"Verified patient split contains an empty or duplicate case_id at {duong_dan}:{row_number}")
-            seen_case_ids.add(ma_ca_benh)
-            source_row = source_rows.get(ma_ca_benh)
-            if source_row is None:
-                raise ValueError(f"case_id does not exist in source metadata at {duong_dan}:{row_number}")
-            if (
-                ma_benh_nhan != source_row["patient_id"]
-                or source_row["split"] != split.upper()
-            ):
-                raise ValueError(f"patient_id or split does not match source metadata at {duong_dan}:{row_number}")
-            if (
-                str(row.get("image_path") or "").strip().replace("\\", "/") != source_row["image_path"]
-                or str(row.get("mask_path") or "").strip().replace("\\", "/") != source_row["mask_path"]
-            ):
-                raise ValueError(f"Image/mask path does not match source metadata at {duong_dan}:{row_number}")
-
-            ma_bam_anh = str(row.get("image_sha256") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_anh):
-                raise ValueError(f"Invalid or missing image SHA-256 at {duong_dan}:{row_number}")
-            ma_bam_mat_na = str(row.get("mask_sha256") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{64}", ma_bam_mat_na):
-                raise ValueError(f"Invalid or missing mask SHA-256 at {duong_dan}:{row_number}")
-            duong_dan_anh = _xac_dinh_tep_huan_luyen(splits_dir, row.get("image_path"), "image_path", duong_dan, row_number)
-            duong_dan_mat_na = _xac_dinh_tep_huan_luyen(splits_dir, row.get("mask_path"), "mask_path", duong_dan, row_number)
-            actual_hash = _sha256_tep(duong_dan_anh)
-            if actual_hash != ma_bam_anh:
-                raise ValueError(f"Image SHA-256 does not match the source file at {duong_dan}:{row_number}")
-            actual_mask_hash = _sha256_tep(duong_dan_mat_na)
-            if actual_mask_hash != ma_bam_mat_na:
-                raise ValueError(f"Mask SHA-256 does not match the source file at {duong_dan}:{row_number}")
-            anh = cv2_imread_unicode(str(duong_dan_anh))
-            mat_na = cv2_imread_unicode(str(duong_dan_mat_na))
-            if anh is None:
-                raise ValueError(f"Source image is unreadable at {duong_dan}:{row_number}: {duong_dan_anh}")
-            if mat_na is None:
-                raise ValueError(f"Source mask is unreadable at {duong_dan}:{row_number}: {duong_dan_mat_na}")
-            if anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
-                raise ValueError(
-                    f"Image/mask dimensions differ for case {row.get('case_id') or row_number}: "
-                    f"image {anh.shape}, mask {mat_na.shape} at {duong_dan}:{row_number}"
-                )
-            if not np.isin(np.unique(mat_na), (0, 1, 255)).all():
-                raise ValueError(f"Source mask contains non-binary pixel values at {duong_dan}:{row_number}")
-            prior_split = seen_hashes.get(ma_bam_anh)
-            if prior_split is not None:
-                raise ValueError(f"Image SHA-256 overlap between {prior_split} and {split}")
-            seen_hashes[ma_bam_anh] = split
-        patient_sets[split] = danh_sach_ma
-
-    if seen_case_ids != set(source_rows):
-        raise ValueError(f"Split case IDs do not exactly match source metadata: {manifest_path}")
-
-    if not verified:
-        return "image_level_only"
-
-    for left, right in (("train", "val"), ("train", "test"), ("val", "test")):
-        overlap = patient_sets[left] & patient_sets[right]
-        if overlap:
-            raise ValueError(f"Patient ID overlap between {left} and {right}: {len(overlap)} patient(s)")
-    return "patient_level_verified"
+    """Backward-compatible image-level validation entry point."""
+    return kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir)["status"]
 
 
 def kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir):
@@ -386,7 +169,7 @@ def kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir):
 
     expected_counts = manifest.get("split_counts", manifest.get("counts", {}))
     if expected_counts is None:
-        expected_counts = {}
+        raise ValueError(f"split_counts must be an object: {manifest_path}")
     if not isinstance(expected_counts, dict):
         raise ValueError(f"Split counts must be an object: {manifest_path}")
 
@@ -400,7 +183,7 @@ def kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir):
         with csv_path.open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
             fields = set(reader.fieldnames or [])
-            required = {"image_path", "mask_path"}
+            required = {"case_id", "image_path", "mask_path", "image_sha256", "mask_sha256"}
             if not required.issubset(fields):
                 raise ValueError(f"Split is missing required columns {sorted(required - fields)}: {csv_path}")
             rows = list(reader)
@@ -444,8 +227,10 @@ def kiem_tra_hop_le_toan_ven_tap_chia_huan_luyen(splits_dir):
 
             anh = cv2_imread_unicode(str(duong_dan_anh), cv2.IMREAD_GRAYSCALE)
             mat_na = cv2_imread_unicode(str(duong_dan_mat_na), cv2.IMREAD_GRAYSCALE)
-            if anh is None or mat_na is None:
-                raise ValueError(f"Unreadable image/mask pair at {csv_path}:{row_number}")
+            if anh is None:
+                raise ValueError(f"Source image is unreadable at {csv_path}:{row_number}")
+            if mat_na is None:
+                raise ValueError(f"Source mask is unreadable at {csv_path}:{row_number}")
             if anh.ndim != 2 or mat_na.ndim != 2 or anh.shape != mat_na.shape:
                 raise ValueError(
                     f"Image/mask dimensions differ at {csv_path}:{row_number}: "

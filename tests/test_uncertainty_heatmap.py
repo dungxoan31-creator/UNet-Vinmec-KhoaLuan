@@ -1,46 +1,7 @@
-import cv2
 import numpy as np
 
 
-def test_heatmap_encodes_entropy_as_alpha_on_512_canvas():
-    from backend.services.inference_engine import InferenceEngine
-
-    probabilities = np.zeros((512, 512), dtype=np.float32)
-    probabilities[:, 256:] = 0.5
-
-    encoded = InferenceEngine.encode_uncertainty_heatmap_png(probabilities)
-
-    assert isinstance(encoded, bytes)
-    anh = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
-    assert anh.shape == (512, 512, 4)
-    assert anh[100, 100, 3] == 0
-    assert anh[100, 300, 3] == 255
-    blue, green, red, _alpha = anh[100, 300]
-    assert red > green > blue
-
-
-def test_heatmap_omits_wrong_shape_and_non_finite_probability_maps():
-    from backend.services.inference_engine import InferenceEngine
-
-    wrong_shape = np.zeros((256, 256), dtype=np.float32)
-    non_finite = np.zeros((512, 512), dtype=np.float32)
-    non_finite[0, 0] = np.nan
-
-    assert InferenceEngine.encode_uncertainty_heatmap_png(wrong_shape) is None
-    assert InferenceEngine.encode_uncertainty_heatmap_png(non_finite) is None
-
-
-def test_heatmap_omits_png_when_opencv_encoding_fails(monkeypatch):
-    from backend.services import inference_engine
-
-    monkeypatch.setattr(inference_engine.cv2, "imencode", lambda *_args, **_kwargs: (False, None))
-
-    assert inference_engine.InferenceEngine.encode_uncertainty_heatmap_png(
-        np.full((512, 512), 0.5, dtype=np.float32)
-    ) is None
-
-
-def test_run_inference_returns_the_uncertainty_heatmap(monkeypatch):
+def test_run_inference_keeps_uncertainty_metadata_without_heatmap(monkeypatch):
     from backend.services.inference_engine import InferenceEngine
 
     engine = object.__new__(InferenceEngine)
@@ -72,4 +33,5 @@ def test_run_inference_returns_the_uncertainty_heatmap(monkeypatch):
 
     result = engine.run_inference(None, np.zeros((512, 512), dtype=np.uint8))
 
-    assert isinstance(result["uncertainty_map_png"], bytes)
+    assert result["uncertainty"]["uncertainty_level"] == "LOW"
+    assert "uncertainty_map_png" not in result

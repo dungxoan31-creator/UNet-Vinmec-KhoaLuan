@@ -1,4 +1,4 @@
-"""Fine-tune Standard U-Net using Train and Validation from a verified patient split."""
+"""Fine-tune Standard U-Net using the image-level Train and Validation splits."""
 
 import argparse
 import hashlib

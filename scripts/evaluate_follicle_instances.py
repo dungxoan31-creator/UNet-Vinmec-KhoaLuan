@@ -38,11 +38,7 @@ def count_instance_matches(pred: np.ndarray, ref: np.ndarray) -> tuple[int, int,
     return int(eligible[rows, cols].sum()), pred_count, ref_count
 
 
-def evaluate(split_csv: Path, model_manifest: Path, contact_sheet: Path | None = None) -> dict:
-    with split_csv.open(newline="", encoding="utf-8-sig") as stream:
-        rows = list(csv.DictReader(stream))
-    if not rows:
-        raise ValueError("The evaluation split contains no reference rows.")
+def load_engine(model_manifest: Path) -> InferenceEngine:
     selection = json.loads(model_manifest.read_text(encoding="utf-8"))
     engine = InferenceEngine(
         duong_dan_trong_so_mo_hinh=ROOT / selection["checkpoint"],
@@ -54,7 +50,15 @@ def evaluate(split_csv: Path, model_manifest: Path, contact_sheet: Path | None =
     )
     if not engine.la_mo_hinh_san_sang:
         raise RuntimeError("The hash-verified checkpoint could not be loaded.")
+    return engine
 
+
+def evaluate(split_csv: Path, model_manifest: Path, contact_sheet: Path | None = None) -> dict:
+    with split_csv.open(newline="", encoding="utf-8-sig") as stream:
+        rows = list(csv.DictReader(stream))
+    if not rows:
+        raise ValueError("The evaluation split contains no reference rows.")
+    engine = load_engine(model_manifest)
     prep = UltrasoundPreprocessor()
     mask_scores = []
     measurements = {"distance": [], "gradient": [], "gradient_on_reference_mask": []}

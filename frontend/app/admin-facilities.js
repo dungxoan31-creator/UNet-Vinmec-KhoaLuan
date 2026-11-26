@@ -62,7 +62,7 @@ function openFacilityForm(onCreated) {
   modal(
     "Thêm cơ sở y tế",
     field("Mã cơ sở", "facility_code", "text", "", "required minlength=\"2\" maxlength=\"32\"") +
-      field("Tên cơ sở", "name", "text", "", "required minlength=\"2\" maxlength=\"128\"") +
+      field("Tên cơ sở", "name", "text", "", "required minlength=\"2\" maxlength=\"128\"", true) +
       `<label class="field">Loại cơ sở<select name="facility_type" required>
         <option value="">Chọn loại cơ sở</option>
         ${facilityGroups.map(({ type, title }) => `<option value="${type}">${title}</option>`).join("")}

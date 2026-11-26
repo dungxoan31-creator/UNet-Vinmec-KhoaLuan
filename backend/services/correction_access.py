@@ -1,15 +1,39 @@
 """Narrow access rules for clinical case corrections."""
 
+from hashlib import sha256
+
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from backend.core.study_domains import REPORT_FINAL_STATUSES, ExamStatus
-from backend.db.database import PatientDirectoryModel, StudyModel, UserModel
+from backend.db.database import FacilityModel, PatientModel, StudyModel, UserModel
 from backend.services.audit_service import record_clinical_access
 from backend.services.user_roles import co_vai_tro
 
 FINAL_CASE_STATUSES = REPORT_FINAL_STATUSES
+
+
+def lock_patient_directory(db: Session, facility_id: str) -> None:
+    """Serialize intake checks and writes at the facility on SQLite and PostgreSQL."""
+    db.execute(update(FacilityModel).where(FacilityModel.id == facility_id).values(name=FacilityModel.name))
+
+
+def unfinished_exam_filter():
+    return and_(
+        StudyModel.exam_status.in_((ExamStatus.WAITING, ExamStatus.IN_PROGRESS)),
+        StudyModel.report_status.not_in(REPORT_FINAL_STATUSES),
+    )
+
+
+def unfinished_directory_case_confirmation(db: Session, patient: PatientModel) -> str | None:
+    """Bind confirmation to the current open cases without exposing other assignments."""
+    rows = db.query(StudyModel.id).filter(
+        StudyModel.patient_id == patient.id,
+        StudyModel.facility_id == patient.facility_id,
+        unfinished_exam_filter(),
+    ).order_by(StudyModel.id).all()
+    return sha256("\n".join(study_id for (study_id,) in rows).encode()).hexdigest() if rows else None
 
 
 def directory_exam_doctor():
@@ -17,15 +41,15 @@ def directory_exam_doctor():
     latest_doctor = (
         select(StudyModel.assignee_id)
         .where(
-            StudyModel.patient_directory_id == PatientDirectoryModel.id,
-            StudyModel.facility_id == PatientDirectoryModel.facility_id,
+            StudyModel.patient_id == PatientModel.id,
+            StudyModel.facility_id == PatientModel.facility_id,
         )
         .order_by(StudyModel.created_at.desc().nulls_last(), StudyModel.id.desc())
         .limit(1)
-        .correlate(PatientDirectoryModel)
+        .correlate(PatientModel)
         .scalar_subquery()
     )
-    return func.coalesce(PatientDirectoryModel.received_by_id, latest_doctor)
+    return func.coalesce(PatientModel.received_by_id, latest_doctor)
 
 
 def yeu_cau_pham_vi_co_so_lam_sang(user: UserModel) -> str:

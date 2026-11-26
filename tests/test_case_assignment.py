@@ -14,7 +14,10 @@ from backend.db.database import (
     AuditLogModel,
     CaseLeaseModel,
     FacilityModel,
+    ImageModel,
     NotificationModel,
+    PatientModel,
+    ReviewModel,
     SessionLocal,
     StudyModel,
     UserModel,
@@ -46,58 +49,43 @@ def assignment_env():
 
     doc_a1 = UserModel(
         id=f"doc-a1-{prefix}",
-        username=f"doctor_a1_{prefix}",
         full_name="Dr. Alpha One",
         role="DOCTOR",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     doc_a2 = UserModel(
         id=f"doc-a2-{prefix}",
-        username=f"doctor_a2_{prefix}",
         full_name="Dr. Alpha Two",
         role="DOCTOR",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     doc_b = UserModel(
         id=f"doc-b-{prefix}",
-        username=f"doctor_b_{prefix}",
         full_name="Dr. Beta",
         role="DOCTOR",
         facility_id=fac_b.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     admin_fac_a = UserModel(
         id=f"admin-a-{prefix}",
-        username=f"admin_a_{prefix}",
         full_name="Admin Alpha",
         role="ADMIN",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
-    admin_global = UserModel(
-        id=f"admin-global-{prefix}",
-        username=f"admin_global_{prefix}",
-        full_name="Global Administrator",
-        role="ADMIN",
-        facility_id=None,
-        is_global_admin=True,
-        password_hash=pwd_hash,
-        is_active=True,
-    )
-    test_db.add_all([doc_a1, doc_a2, doc_b, admin_fac_a, admin_global])
+    # The system has a single ADMIN grant and it is global; the administrator may still have a
+    # workplace facility. Both fixture names refer to that one account.
+    admin_global = admin_fac_a
+    test_db.add_all([doc_a1, doc_a2, doc_b, admin_fac_a])
     test_db.commit()
 
-    token_doc_a1 = create_access_token({"sub": doc_a1.username, "role": "DOCTOR", "facility_id": fac_a.id})
-    token_doc_a2 = create_access_token({"sub": doc_a2.username, "role": "DOCTOR", "facility_id": fac_a.id})
-    token_doc_b = create_access_token({"sub": doc_b.username, "role": "DOCTOR", "facility_id": fac_b.id})
-    token_admin_a = create_access_token({"sub": admin_fac_a.username, "role": "ADMIN", "facility_id": fac_a.id})
-    token_admin_global = create_access_token({"sub": admin_global.username, "role": "ADMIN", "facility_id": None})
+    token_doc_a1 = create_access_token({"sub": doc_a1.id, "uid": doc_a1.id, "role": "DOCTOR", "facility_id": fac_a.id})
+    token_doc_a2 = create_access_token({"sub": doc_a2.id, "uid": doc_a2.id, "role": "DOCTOR", "facility_id": fac_a.id})
+    token_doc_b = create_access_token({"sub": doc_b.id, "uid": doc_b.id, "role": "DOCTOR", "facility_id": fac_b.id})
+    token_admin_a = create_access_token({"sub": admin_fac_a.id, "uid": admin_fac_a.id, "role": "ADMIN", "facility_id": fac_a.id})
+    token_admin_global = create_access_token({"sub": admin_global.id, "uid": admin_global.id, "role": "ADMIN", "facility_id": None})
 
     client = TestClient(app)
     try:
@@ -183,7 +171,6 @@ def test_assignment_rejects_inactive_or_non_doctor_and_deduplicates_noop(assignm
     )
     inactive = UserModel(
         id=f"inactive-doctor-{prefix}",
-        username=f"inactive_doctor_{prefix}",
         full_name="Inactive Doctor",
         role="DOCTOR",
         facility_id=fac.id,
@@ -191,9 +178,7 @@ def test_assignment_rejects_inactive_or_non_doctor_and_deduplicates_noop(assignm
     )
     technician = UserModel(
         id=f"technician-{prefix}",
-        username=f"technician_{prefix}",
         full_name="Technician",
-        role="SENIOR",
         facility_id=fac.id,
         is_active=True,
     )
@@ -478,12 +463,14 @@ def test_clinical_read_requires_assignment_or_clinical_supervisor(assignment_env
     old_ev = clinical_admin.email_verified
     clinical_admin.facility_id = fac_a.id
     clinical_admin.email_verified = True
+    if not db.query(UserRoleGrantModel).filter_by(user_id=clinical_admin.id, role="DOCTOR").first():
+        db.add(UserRoleGrantModel(user_id=clinical_admin.id, role="DOCTOR"))
     db.commit()
 
     try:
         token_clinical_admin = create_access_token(
             {
-                "sub": clinical_admin.username,
+                "sub": clinical_admin.id,
                 "uid": clinical_admin.id,
                 "role": "ADMIN",
                 "facility_id": fac_a.id,
@@ -513,11 +500,11 @@ def test_clinical_read_requires_assignment_or_clinical_supervisor(assignment_env
 
 @pytest.fixture
 def worklist_env(assignment_env):
-    from backend.db.database import PatientDirectoryModel
+    from backend.db.database import PatientModel
 
     env = assignment_env
     db = env["db"]
-    patient = PatientDirectoryModel(
+    patient = PatientModel(
         id=f"worklist-patient-{env['prefix']}",
         facility_id=env["fac_a"].id,
         display_name="Nguyễn Thị Minh Ngọc",
@@ -528,11 +515,12 @@ def worklist_env(assignment_env):
             StudyModel(
                 id=f"worklist-{env['prefix']}-{index:02}",
                 facility_id=env["fac_a"].id,
-                patient_directory_id=patient.id if index else None,
+                patient_id=patient.id if index else None,
                 assignee_id=env["doc_a2"].id if index else None,
                 study_date=f"2026-11-{index + 1:02} 09:15",
                 status="ANALYZED" if index % 2 else "PENDING",
                 exam_status="IN_PROGRESS" if index % 2 else "WAITING",
+                images=[ImageModel(id=f"worklist-image-{env['prefix']}-{index}", filename="test.png", raw_path="test.png")] if index % 2 else [],
                 clinical_indication=f"worklist-{env['prefix']}",
             )
         )
@@ -557,11 +545,18 @@ def clinical_admin_access(assignment_env):
     old_facility, old_verified = admin.facility_id, admin.email_verified
     admin.facility_id = assignment_env["fac_a"].id
     admin.email_verified = True
+    # A clinical supervisor is the administrator who also holds the DOCTOR grant.
+    added = db.query(UserRoleGrantModel).filter_by(user_id=admin.id, role="DOCTOR").first() is None
+    if added:
+        db.add(UserRoleGrantModel(user_id=admin.id, role="DOCTOR"))
     db.commit()
+    db.expire(admin, ["role_grants"])
     try:
-        yield admin, {"Authorization": f"Bearer {create_access_token({'sub': admin.username, 'uid': admin.id})}"}
+        yield admin, {"Authorization": f"Bearer {create_access_token({'sub': admin.id, 'uid': admin.id})}"}
     finally:
         admin.facility_id, admin.email_verified = old_facility, old_verified
+        if added:
+            db.query(UserRoleGrantModel).filter_by(user_id=admin.id, role="DOCTOR").delete()
         db.commit()
 
 
@@ -573,7 +568,7 @@ def test_worklist_and_dashboard_scope_excludes_unassigned_for_doctor(assignment_
         ("own", env["fac_a"].id, env["doc_a1"].id),
         ("other", env["fac_a"].id, env["doc_a2"].id),
         ("unassigned", env["fac_a"].id, None),
-        ("foreign", env["fac_b"].id, env["doc_a1"].id),
+        ("foreign", env["fac_b"].id, env["doc_b"].id),
     ]
     for name, facility_id, assignee_id in cases:
         db.add(
@@ -612,6 +607,81 @@ def test_worklist_and_dashboard_scope_excludes_unassigned_for_doctor(assignment_
         "completed": 0,
     }
     assert {row["study_id"] for row in response.json()["items"]} == expected
+
+
+def test_dashboard_counts_exam_status_independently_of_selected_date(assignment_env):
+    env = assignment_env
+    headers = {"Authorization": f"Bearer {env['token_doc_a1']}"}
+    db = env["db"]
+    route = "/api/workspace/dashboard/summary?date=2026-11-15"
+    assert env["client"].get(route, headers=headers).json()["counts"] == dict.fromkeys(
+        ("today", "pending", "waiting", "in_progress", "completed"), 0
+    )
+    dash_pat = PatientModel(
+        id=f"pat-dash-{env['prefix']}",
+        facility_id=env["fac_a"].id,
+        patient_code=f"PID-DASH-{env['prefix']}",
+        display_name="Dashboard Patient",
+    )
+    db.add(dash_pat)
+    db.flush()
+
+    # 1. WAITING
+    db.add(StudyModel(
+        id=f"dashboard-{env['prefix']}-WAITING",
+        facility_id=env["fac_a"].id,
+        assignee_id=env["doc_a1"].id,
+        study_date="2026-11-15",
+        exam_status="WAITING",
+    ))
+    # 2. IN_PROGRESS
+    db.add(StudyModel(
+        id=f"dashboard-{env['prefix']}-IN_PROGRESS",
+        facility_id=env["fac_a"].id,
+        assignee_id=env["doc_a1"].id,
+        study_date="2026-11-14 09:15",
+        exam_status="IN_PROGRESS",
+        images=[ImageModel(id=f"dashboard-image-{env['prefix']}", filename="test.png", raw_path="test.png")],
+    ))
+    # 3. COMPLETED (created compliant with clinical integrity trigger)
+    comp_img = ImageModel(
+        id=f"dashboard-comp-img-{env['prefix']}",
+        filename="comp.png",
+        raw_path="comp.png",
+        laterality="L",
+        quality_status="ACCEPTED",
+    )
+    comp_study = StudyModel(
+        id=f"dashboard-{env['prefix']}-COMPLETED",
+        facility_id=env["fac_a"].id,
+        assignee_id=env["doc_a1"].id,
+        patient_id=dash_pat.id,
+        ovary_side="LEFT",
+        study_date="2026-11-15 12:00",
+        exam_status="IN_PROGRESS",
+        images=[comp_img],
+    )
+    db.add(comp_study)
+    db.flush()
+    db.add(ReviewModel(
+        id=f"dashboard-comp-rev-{env['prefix']}",
+        image_id=comp_img.id,
+        doctor_id=env["doc_a1"].id,
+        verified_mask_rle={"counts": [1], "size": [1, 1]},
+    ))
+    comp_study.report_status = "REVIEWED"
+    comp_study.exam_status = "COMPLETED"
+    db.commit()
+    response = env["client"].get(route, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["counts"] == {
+        "today": 2,
+        "pending": 2,
+        "waiting": 1,
+        "in_progress": 1,
+        "completed": 1,
+    }
+    assert len(response.json()["items"]) == 2
 
 
 def test_worklist_names_follow_patient_and_assignment_with_server_pagination(worklist_env, clinical_admin_access):
@@ -685,11 +755,11 @@ def test_patient_history_filters_by_directory_identity_and_facility(worklist_env
 
 
 def test_worklist_physician_matches_intake_responsible_doctor(worklist_env, clinical_admin_access):
-    from backend.db.database import PatientDirectoryModel
+    from backend.db.database import PatientModel
 
     env = worklist_env
     db = env["db"]
-    patient = db.get(PatientDirectoryModel, f"worklist-patient-{env['prefix']}")
+    patient = db.get(PatientModel, f"worklist-patient-{env['prefix']}")
     patient.received_by_id = env["doc_a1"].id
     study = db.get(StudyModel, f"worklist-{env['prefix']}-01")
     study.assignee_id = None
@@ -728,17 +798,19 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
     playwright = pytest.importorskip("playwright.sync_api")
     expect, sync_playwright = playwright.expect, playwright.sync_playwright
 
-    from backend.db.database import ImageModel, PatientDirectoryModel
+    from backend.db.database import ImageModel, PatientModel
 
     env = worklist_env
     db = env["db"]
-    patient = db.get(PatientDirectoryModel, f"worklist-patient-{env['prefix']}")
+    patient = db.get(PatientModel, f"worklist-patient-{env['prefix']}")
     patient.display_name = "Nguyễn Thị Minh Ngọc Phương Anh Hoàng Bảo Châu"
     patient.received_by_id = env["doc_a1"].id
     env["doc_a1"].full_name = "Trần Nguyễn Hoàng Minh Phương Thanh Bảo Ngọc"
     db.get(StudyModel, f"worklist-{env['prefix']}-01").assignee_id = None
     image_path = tmp_path / "ultrasound.png"
     cv2.imwrite(str(image_path), np.full((64, 64), 128, dtype=np.uint8))
+    db.delete(db.get(ImageModel, f"worklist-image-{env['prefix']}-1"))
+    db.flush()  # the database allows at most two active images per study at every statement
     for side in ("L", "R"):
         db.add(
             ImageModel(
@@ -894,7 +966,7 @@ def test_worklist_browser_with_real_api_and_database(worklist_env, clinical_admi
             page.locator("#caseStatus").select_option("OPEN")
             waiting_cards = page.locator(".worklist-grid-card")
             expect(waiting_cards).to_have_count(10)
-            select_images = waiting_cards.get_by_role("link", name="Chọn ảnh khám").first
+            select_images = waiting_cards.get_by_role("link", name="Mở ca khám").first
             target = select_images.get_attribute("href")
             assert target and target.startswith("#viewer/")
             await_start_count = sum(count for url, count in api_calls.items() if url.endswith("/exam-status"))

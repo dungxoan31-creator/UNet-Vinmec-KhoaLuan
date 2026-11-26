@@ -15,7 +15,7 @@ def _may_khach_voi_bac_si(tmp_path, monkeypatch):
     )
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(UserModel(id="feedback-doctor", username="feedback-doctor", full_name="Doctor", role="DOCTOR"))
+        db.add(UserModel(id="feedback-doctor", full_name="Doctor", role="DOCTOR"))
         db.commit()
 
     def temporary_db():

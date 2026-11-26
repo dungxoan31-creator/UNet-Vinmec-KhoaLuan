@@ -4,6 +4,8 @@ import numpy as np
 from fastapi import HTTPException
 
 from backend.core.study_domains import REPORT_REVIEWED_STATUSES, has_completed_review
+from backend.db.database import UserModel
+from backend.services.user_roles import co_vai_tro
 
 
 def validate_review_mask(action: str, mat_na_cuoi_cung: np.ndarray, predicted_mask: np.ndarray) -> None:
@@ -18,10 +20,15 @@ def validate_review_mask(action: str, mat_na_cuoi_cung: np.ndarray, predicted_ma
         raise HTTPException(status_code=422, detail="REJECTED_ALL requires an empty mask")
 
 
-def validate_exam_completion(study) -> None:
+def validate_exam_completion(study, db) -> None:
     superseded = {image.replaces_image_id for image in study.images if image.replaces_image_id}
     images = [image for image in study.images if image.id not in superseded]
     missing = []
+    if not study.patient:
+        missing.append("liên kết hồ sơ bệnh nhân")
+    assignee = db.get(UserModel, study.assignee_id) if study.assignee_id else None
+    if not assignee or assignee.facility_id != study.facility_id or not assignee.is_active or not co_vai_tro(assignee, "DOCTOR"):
+        missing.append("phân công bác sĩ phụ trách")
     if not images:
         missing.append("tải ít nhất một ảnh siêu âm")
     elif len(images) > 2:
@@ -32,8 +39,21 @@ def validate_exam_completion(study) -> None:
         side = {"L": "bên trái", "R": "bên phải"}.get(image.laterality, f"số {index}")
         if image.quality_status in {"NEEDS_REUPLOAD", "REJECTED"}:
             missing.append(f"tải lại ảnh {side}")
-        review = max(image.reviews, key=lambda row: (row.created_at is not None, row.created_at, row.id), default=None)
-        if review is None or not has_completed_review(review.doctor_id, review.hitl_feedback):
+        review = max(
+            image.reviews,
+            key=lambda row: (
+                row.created_at is not None,
+                row.created_at.replace(tzinfo=None) if hasattr(row.created_at, "replace") else row.created_at,
+                row.id,
+            ),
+            default=None,
+        )
+        reviewer = db.get(UserModel, review.doctor_user_id) if review and review.doctor_user_id else None
+        if (
+            not reviewer or reviewer.facility_id != study.facility_id
+            or not has_completed_review(review.doctor_user_id, review.hitl_feedback)
+            or not isinstance(review.verified_mask_rle, (dict, list))
+        ):
             missing.append(f"lưu rà soát hoàn chỉnh cho ảnh {side}")
     if images and not missing and study.report_status not in REPORT_REVIEWED_STATUSES:
         missing.append("lưu xác nhận rà soát toàn bộ ca khám")

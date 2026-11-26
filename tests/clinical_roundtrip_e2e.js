@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ensureSyntheticFixtures } = require('./helpers/synthetic_fixtures.cjs');
-const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
+const { linkSyntheticPatient, startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { waitForAppState } = require('./helpers/app_state_wait.cjs');
 const { fixtureBearerToken, installGoogleIdentityStub, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
 
@@ -87,8 +87,8 @@ async function main() {
     const demoEvaluation = await demoEvaluationResponse.json();
     assert.equal(demoEvaluation.current_run, null);
     assert.equal(demoEvaluation.current_run_status.status, 'SYNTHETIC_DEMO_BLOCKED');
-    assert.equal(demoEvaluation.validation.dice_mean, null);
-    assert.equal(demoEvaluation.test.dice_mean, null);
+    assert.equal(demoEvaluation.schema_version, 3);
+    assert.equal('archived_split_status' in demoEvaluation, false);
 
     for (const duongDan of [
       '/api/evaluation/samples',
@@ -99,8 +99,7 @@ async function main() {
         headers: { Authorization: 'Bearer ' + adminToken },
       });
       const body = await phanHoi.text();
-      assert.equal(phanHoi.status(), 403, `${duongDan}: ${body}`);
-      assert.match(body, /synthetic-only demo mode/i);
+      assert.equal(phanHoi.status(), 404, `${duongDan}: ${body}`);
     }
     const ordinaryCase = await page.request.post(server.base + '/api/cases', {
       headers: { Authorization: 'Bearer ' + authToken, 'Idempotency-Key': 'ed1c7c2c-28f6-48e5-a6ec-2a4d2712875c' },
@@ -136,15 +135,8 @@ async function main() {
       'Intake must not collect clinical indication text.');
     // Exercise the real browser→API→database path with a non-square source image.
     // This fixture is synthetic and its SHA-256 is already pinned by the RUO demo allowlist.
-    const startExam = page.waitForResponse(r => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname.endsWith('/exam-status'));
-    await page.locator('[data-action="start-reserved-exam"]').click();
-    const started = await startExam;
-    assert.equal(started.status(), 200, await started.text());
-    assert.equal((await started.json()).exam_status, 'IN_PROGRESS');
-    await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
-    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
-    await page.waitForFunction(() => !document.querySelector('#startSegmentationBtn').disabled, null, { timeout: 30000 });
+    assert.equal(await page.locator('[data-visit-no]').textContent(), 'Chưa cấp');
+    await page.locator('[data-action="start-reserved-exam"]').waitFor({ state: 'hidden' });
     const committedPredictions = [];
     let notifyFirstPredictionCommit;
     const firstPredictionCommitted = new Promise(resolve => { notifyFirstPredictionCommit = resolve; });
@@ -173,10 +165,13 @@ async function main() {
     });
     const caseCreateResponse = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/intake/cases');
-    await page.locator('#startSegmentationBtn').click();
+    await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
+    await page.locator('[data-file=R]').setInputFiles(fixtures.right);
     const createdCase = await caseCreateResponse;
     assert.equal(createdCase.status(), 200, await createdCase.text());
     const committed = await createdCase.json();
+    assert.ok(committed.study_id, 'Synthetic intake must issue the case with its images.');
+    assert.equal(committed.exam_status, 'IN_PROGRESS', 'Persisting the first images starts the examination.');
     assert.equal(committed.images.length, 2);
     const committedDetail = await page.request.get(server.base + '/api/cases/' + committed.study_id);
     assert.equal(committedDetail.status(), 200, await committedDetail.text());
@@ -336,11 +331,9 @@ async function main() {
     }
     assert.equal(JSON.parse(forcedDemoSessionBody).participant_role, 'technical_tester');
     assert.equal(JSON.parse(forcedDemoSessionBody).data_origin, 'demo');
-    await page.waitForFunction(() => {
-      const side = document.querySelector('#sideLabel')?.textContent || '';
-      const summary = document.querySelector('#viewerImageSummary')?.textContent || '';
-      return side.includes('trái') && summary.includes('Mask');
-    }, null, { timeout: 30000 }).catch(async error => {
+    await waitForAppState(page, state => state.side === 'L' && state.case?.images.some(image =>
+      image.laterality === 'L' && image.image_id === state.dom.selected_image_id && image.seen && image.prediction_id),
+    { timeout: 30000, message: 'initial image rendered with a prediction' }).catch(async error => {
       const debug = await page.evaluate(async () => {
         const { state } = await import('/static/app/state.js').catch(() => ({ state: {} }));
         return {
@@ -365,7 +358,6 @@ async function main() {
     assert.notEqual(maAnhDangHoatDong, rightImageId);
     const caseState = (p) => p.evaluate(async () => (await import('/static/app/state.js')).state);
     assert.notEqual(await page.locator('#imageStatusBadge').innerText(), 'Bác sĩ đã chỉnh sửa');
-    assert.equal(await page.locator('#localReviewDraftNotice').isVisible(), false);
     assert.equal((await caseState(page)).dirty, false);
     const bitmapProbeInstalled = await page.evaluate(() => {
       const bitmapPrototype = window.ImageBitmap?.prototype;
@@ -504,17 +496,14 @@ async function main() {
     await page.locator('#viewerImageSelect').selectOption(maAnhDangHoatDong);
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.locator('#secondPane').waitFor({ state: 'visible' });
-    await page.evaluate(() => {
-      const details = document.querySelector('.view-more');
-      if (details && !details.open) details.querySelector('summary')?.click();
-    });
-    await page.locator('[data-action="compare"]').click();
+    const compareMenu = page.locator('details.view-more');
+    const toggleOriginalComparison = async () => {
+      if (!(await compareMenu.evaluate(menu => menu.open))) await compareMenu.locator('summary').click();
+      await compareMenu.locator('[data-action="compare"]').click();
+    };
+    await toggleOriginalComparison();
     await page.waitForFunction(() => document.querySelector('#secondPane .canvas-label')?.textContent === 'Ảnh gốc');
-    await page.evaluate(() => {
-      const details = document.querySelector('.view-more');
-      if (details && !details.open) details.querySelector('summary')?.click();
-    });
-    await page.locator('[data-action="compare"]').click();
+    await toggleOriginalComparison();
     await page.waitForFunction(() => document.querySelector('#secondPane')?.hidden);
     await page.locator('#notes').fill('Rà soát kỹ thuật ảnh tổng hợp bên trái.');
     console.log('PASS: failed viewer bitmap draw closes the resource, hides stale bilateral comparison and leaves retry safe');
@@ -618,9 +607,10 @@ async function main() {
     await clickSourcePoint(100, 256);
     await page.waitForFunction(() => document.querySelector('#viewerImageSummary')?.textContent.includes('Caliper D1: chọn điểm thứ hai.'));
     await clickSourcePoint(400, 256);
-    await page.waitForFunction(() => document.querySelector('#viewerImageSummary')?.textContent.includes('Caliper bác sĩ đã đặt: D1'));
-    const leftD1Text = await page.locator('#d1').textContent();
-    const leftD1 = Number.parseFloat(leftD1Text);
+    const leftCaliper = page.locator('#assessmentSummaryList dd').filter({ hasText: /D1 \d+ px.*caliper bác sĩ/ });
+    await leftCaliper.waitFor();
+    const leftD1Text = await leftCaliper.textContent();
+    const leftD1 = Number.parseFloat(leftD1Text.match(/D1 (\d+) px/)?.[1]);
     assert.ok(leftD1 > 374 && leftD1 < 376,
       `The clinician D1 caliper should be 375 decoded-source px after 640×480 letterboxing, got ${leftD1Text}.`);
     await page.locator('[data-action=side-R]').click();
@@ -639,19 +629,16 @@ async function main() {
       window.addEventListener('ova:busy-changed', () => banGhi('busy'));
       window.addEventListener('hashchange', () => banGhi('hashchange'));
     });
-    const clickFinishReview = async () => {
-      await page.locator('[data-action=save-review]').click();
-      const modalConfirm = page.locator('#modal[open] button[type=submit]');
-      if (await modalConfirm.isVisible({ timeout: 1000 }).catch(() => false)) {
-        await modalConfirm.click();
-      }
+    const saveWithoutCompleting = async () => {
+      await page.locator('#viewport').focus();
+      await page.keyboard.press('Control+s');
     };
     const failedReviewResponse = page.waitForResponse(phanHoi =>
       phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname === '/api/reviews/batch');
     await page.route('**/api/reviews/batch', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Synthetic review service unavailable' }) })
       : route.continue());
-    await clickFinishReview();
+    await saveWithoutCompleting();
     const failedReview = await failedReviewResponse;
     assert.equal(failedReview.status(), 503, await failedReview.text());
     // Wait on the visible UI state, then inspect the app model from the page context.
@@ -935,7 +922,7 @@ async function main() {
     await page.context().setOffline(true);
     await waitForAppState(page, snapshot => snapshot.dom.navigator_online === false &&
       snapshot.online === false, { message: 'offline state propagated to app' });
-    await clickFinishReview();
+    await saveWithoutCompleting();
     await page.locator('#toasts .toast').filter({ hasText: 'Chưa đồng bộ. Bản rà soát sẽ gửi lại khi có mạng trong phiên này.' })
       .waitFor({ state: 'visible', timeout: 5000 });
     const offlineSaveState = await page.evaluate(async studyId => {
@@ -1035,9 +1022,8 @@ async function main() {
       rightNotes: draftBeforeNavigation.rightNotes,
       leftMaskPixels: draftBeforeNavigation.leftMaskPixels,
     }, 'the same user must recover the offline review draft from local storage after a confirmed reload and receive a fresh lease');
-    assert.equal(await page.locator('#localReviewDraftNotice').isVisible(), true,
-      'A restored but uncommitted review must remain visibly marked after the transient recovery toast disappears.');
-    assert.match(await page.locator('#localReviewDraftNotice').innerText(), /chưa được lưu lên máy chủ/i);
+    assert.equal(await page.locator('#assessmentSaveStatus').innerText(), 'Chưa lưu',
+      'A restored but uncommitted review must remain marked unsaved after the transient recovery toast disappears.');
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
@@ -1057,13 +1043,11 @@ async function main() {
       const { state } = await import('/static/app/state.js');
       window.__reviewDraftAckSnapshots = [];
       window.addEventListener('ova:review-draft-state-changed', () => {
-        const notice = document.querySelector('#localReviewDraftNotice');
         window.__reviewDraftAckSnapshots.push({
           busy: state.busy,
           dirty: state.dirty,
           status: state.case?.report_status,
           reviewRevision: state.case?.review_revision,
-          noticeHidden: notice?.hidden,
         });
       });
     });
@@ -1078,7 +1062,7 @@ async function main() {
       }
       await route.continue();
     });
-    await page.keyboard.press("Control+s");
+    await saveWithoutCompleting();
     const reviewRequestStarted = await Promise.race([
       reviewBatchBlocked.then(() => true),
       new Promise(resolve => setTimeout(() => resolve(false), 5000)),
@@ -1147,8 +1131,7 @@ async function main() {
       dirty: false,
       status: 'REVIEWED',
       reviewRevision: currentReviewRevision + 1,
-      noticeHidden: true,
-    }, 'The persistent notice clears at server ACK before the primary save operation unlocks.');
+    }, 'The state clears at server ACK before the primary save operation unlocks.');
     await page.waitForFunction(() => document.querySelector('[data-action="save-review"]')?.disabled === false);
     const savedReviewState = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
@@ -1205,31 +1188,11 @@ async function main() {
     assert.equal(pendingTelemetryAckAfterReplay, null,
       'A successful same-case replay must clear the pending telemetry retry marker.');
     await page.unroute('**/api/hitl/sessions/*/events');
-    const draftNoticeHiddenAfterSave = await page.locator('#localReviewDraftNotice').isHidden();
-    if (!draftNoticeHiddenAfterSave) {
-      const draftNoticeDebug = await page.evaluate(async () => {
-        const { state } = await import('/static/app/state.js');
-        const notice = document.querySelector('#localReviewDraftNotice');
-        return {
-          dirty: state.dirty,
-          busy: state.busy,
-          caseStatus: state.case?.report_status,
-          reviewRevision: state.case?.review_revision,
-          hiddenAttribute: notice?.hidden,
-          computedDisplay: notice ? getComputedStyle(notice).display : null,
-          noticeText: notice?.innerText,
-          images: state.case?.images?.map(anh => ({
-            side: anh.laterality,
-            manualCalipers: anh.manualCalipers,
-            notes: anh.notes,
-            morphology: anh.morphology,
-            morphologyDesc: anh.morphologyDesc,
-            orads: anh.orads,
-          })),
-        };
-      });
-      assert.fail(`Persistent unsaved-draft warning did not clear after server ACK: ${JSON.stringify(draftNoticeDebug)}`);
-    }
+    // The label is recomputed once the reloaded viewer selects an image; it must settle on the saved state.
+    await page.waitForFunction(() =>
+      document.querySelector('#assessmentSaveStatus')?.textContent === 'Đã hoàn tất rà soát', null, { timeout: 10000 });
+    const assessmentSaveStatusText = await page.locator('#assessmentSaveStatus').innerText();
+    assert.notEqual(assessmentSaveStatusText, 'Chưa lưu', 'Save status must not indicate unsaved after server ACK');
     const token = authToken;
     const detail = await page.request.get(server.base + '/api/cases/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(detail.status(), 200);
@@ -1238,7 +1201,7 @@ async function main() {
     assert.equal(persisted.review_revision, currentReviewRevision + 1);
     for (const anh of persisted.images) {
       assert.ok(anh.review.review_id);
-      assert.equal(anh.review.doctor_id, 'doctor');
+      assert.equal(anh.review.doctor_id, 'e2e-doctor-user');
       assert.equal(anh.review.clinical_notes, `Rà soát kỹ thuật ảnh tổng hợp bên ${anh.laterality === 'L' ? 'trái' : 'phải'}.`);
       assert.equal(anh.review.max_diameter_mm, null, 'no invented physical calibration');
       if (anh.laterality === 'L') {
@@ -1273,6 +1236,7 @@ async function main() {
     console.log('PASS: region workflow and manual ADNEX/CDSS/PCOM forms are absent from the UI');
     await page.locator('[data-action=side-R]').click();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Rà soát kỹ thuật ảnh tổng hợp bên phải.');
+    linkSyntheticPatient(server, id);
     const examCompleted = page.waitForResponse(response => response.request().method() === 'POST' &&
       new URL(response.url()).pathname === `/api/cases/${id}/exam-status`);
     await page.locator('[data-action=exam-complete]').click();
@@ -1343,7 +1307,7 @@ async function main() {
     assert.match(baoCao, /Mask đã được bác sĩ rà soát/);
     assert.ok(supportIndex > 0, 'Technical metadata belongs in the lower support block.');
     assert.doesNotMatch(baoCao.slice(0, supportIndex), /doctor|Reviewer ID|Người rà soát:/i);
-    assert.match(baoCao.slice(supportIndex), /Reviewer ID\s+doctor/);
+    assert.match(baoCao.slice(supportIndex), /Reviewer ID\s+e2e-doctor-user/);
     assert.match(baoCao, /KẾT QUẢ GHI NHẬN/);
     assert.match(baoCao, /BÊN TRÁI/);
     assert.match(baoCao, /BÊN PHẢI/);

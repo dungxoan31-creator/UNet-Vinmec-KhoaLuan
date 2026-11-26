@@ -1,5 +1,7 @@
 // Worker geometry uses a different method from the server's minAreaRect.
 // Keep manual caliper calibration but never substitute worker proxy values.
+
+export const hasTrustedCalibrationSource = source => ["MANUAL", "manual_caliper", "MANUAL_CALIPER", "DICOM"].includes(source);
 export function unavailableMeasurements(danhSachPhepDo, imageSpacing) {
   const spacing = danhSachPhepDo?.pixel_spacing_mm ?? imageSpacing;
   const calibrated = Boolean(danhSachPhepDo?.calibrated) && Number.isFinite(spacing) && spacing > 0;
@@ -27,12 +29,13 @@ export function manualCaliperLength(caliper, physical, spacing) {
 
 export function applyCalibrationAck(anh, phanHoi) {
   if (!anh || phanHoi?.image_id !== anh.image_id ||
+      !hasTrustedCalibrationSource(phanHoi.calibration_source) ||
       !Number.isFinite(phanHoi.pixel_spacing_mm) || phanHoi.pixel_spacing_mm <= 0) {
     throw new Error("Máy chủ chưa xác nhận hiệu chuẩn hợp lệ cho ảnh này.");
   }
   const dicomChosen = phanHoi.calibration_source === "DICOM";
   anh.pixel_spacing_mm = phanHoi.pixel_spacing_mm;
-  anh.calibration_source = dicomChosen ? "DICOM" : "MANUAL";
+  anh.calibration_source = phanHoi.calibration_source;
   const conflict = phanHoi.calibration_conflict ?? null;
   if (conflict) anh.dicom_pixel_spacing_mm = conflict.dicom_pixel_spacing_mm;
   anh.calibration_conflict = dicomChosen ? null : conflict;

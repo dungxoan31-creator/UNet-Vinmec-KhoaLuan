@@ -33,12 +33,27 @@ def _khong_co_ban_moi_hon(review=ReviewModel):
 def dieu_kien_ground_truth_chinh_thuc():
     """Boolean filter on ReviewModel for official statistics (no joins required)."""
     real_images = select(ImageModel.id).join(StudyModel, ImageModel.study_id == StudyModel.id).where(~la_ca_demo())
+    clinical_confirmer = exists(
+        select(1).select_from(ImageModel)
+        .join(StudyModel, StudyModel.id == ImageModel.visit_id)
+        .join(UserModel, UserModel.id == ReviewModel.ground_truth_confirmed_by)
+        .where(ImageModel.id == ReviewModel.image_id, UserModel.facility_id == StudyModel.facility_id)
+        .correlate(ReviewModel)
+    )
+    simulated_review = exists().where(
+        AuditLogModel.entity_name == "doctor_reviews",
+        AuditLogModel.entity_id == ReviewModel.id,
+        AuditLogModel.action_type == "DEMO_CLINICAL_REVIEW",
+    )
     return and_(
         ReviewModel.is_official_ground_truth.is_(True),
         ReviewModel.ground_truth_confirmed_by.isnot(None),
+        ReviewModel.ground_truth_confirmed_at.isnot(None),
         ReviewModel.ground_truth_mask_sha256.isnot(None),
         _khong_co_ban_moi_hon(),
         ReviewModel.image_id.in_(real_images),
+        clinical_confirmer,
+        ~simulated_review,
     )
 
 
@@ -105,7 +120,6 @@ def xac_nhan_ground_truth(
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail="Không thể đọc mask của bản rà soát.") from exc
 
-    review.is_official_ground_truth = True
     review.ground_truth_confirmed_by = user.id
     review.ground_truth_confirmed_at = datetime.now(UTC)
     review.ground_truth_mask_sha256 = mask_sha256
@@ -123,7 +137,7 @@ def xac_nhan_ground_truth(
             entity_name="review",
             entity_id=review.id,
             action_type="GROUND_TRUTH_CONFIRMED",
-            actor_id=user.username,
+            actor_id=user.id,
             details={"study_id": study.id, "image_id": image_id, "mask_sha256": mask_sha256, "overlay_qc": overlay_qc},
         )
     )

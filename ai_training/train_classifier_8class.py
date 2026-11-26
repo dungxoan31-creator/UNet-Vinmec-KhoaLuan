@@ -328,6 +328,39 @@ def _chay_epoch(
     return total_loss / len(loader.dataset), compute_multiclass_metrics(joined_logits, joined_targets), predictions_rows
 
 
+class MulticlassFocalLoss(nn.Module):
+    """Focal loss for multi-class classification to counter severe class imbalance.
+
+    Focuses learning on hard examples (such as rare malignant lesions) and prevents
+    frequent easy benign cases from dominating gradient updates.
+    """
+
+    def __init__(self, weight: torch.Tensor | None = None, gamma: float = 2.0, reduction: str = "mean"):
+        super().__init__()
+        self.weight = weight
+        self.gamma = gamma
+        self.reduction = reduction
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        log_pt = torch.log_softmax(logits, dim=-1)
+        pt = torch.exp(log_pt)
+        log_pt_target = log_pt.gather(1, targets.unsqueeze(1)).squeeze(1)
+        pt_target = pt.gather(1, targets.unsqueeze(1)).squeeze(1)
+        focal_weight = (1.0 - pt_target) ** self.gamma
+
+        if self.weight is not None:
+            class_w = self.weight.to(logits.device).gather(0, targets)
+            focal_loss = -class_w * focal_weight * log_pt_target
+        else:
+            focal_loss = -focal_weight * log_pt_target
+
+        if self.reduction == "mean":
+            return focal_loss.mean()
+        elif self.reduction == "sum":
+            return focal_loss.sum()
+        return focal_loss
+
+
 def _ghi_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     if not rows:
         raise ValueError(f"Refusing to write empty predictions file: {path}")
@@ -353,6 +386,9 @@ def huan_luyen_bo_phan_loai(
     balanced_sampling: bool = False,
     selection_metric: str = "macro_f1",
     freeze_encoder: bool = False,
+    loss_type: str = "cross_entropy",
+    focal_gamma: float = 2.0,
+    malignant_boost: float = 1.0,
 ) -> dict[str, Any]:
     if (
         min(epochs, batch_size, patience) < 1
@@ -362,6 +398,8 @@ def huan_luyen_bo_phan_loai(
         raise ValueError("epochs, batch_size, patience and learning rates must be positive")
     if selection_metric not in {"accuracy", "macro_f1"}:
         raise ValueError("selection_metric must be 'accuracy' or 'macro_f1'")
+    if loss_type not in {"cross_entropy", "focal"}:
+        raise ValueError("loss_type must be 'cross_entropy' or 'focal'")
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -379,13 +417,14 @@ def huan_luyen_bo_phan_loai(
         danh_sach_ban_ghi_kiem_dinh, kich_thuoc_anh=image_size, la_huan_luyen=False
     )
     train_counts = Counter(record["label"] for record in danh_sach_ban_ghi_huan_luyen)
-    class_weights = torch.tensor(
-        [
-            len(danh_sach_ban_ghi_huan_luyen) / (len(DANH_SACH_LOP_8) * train_counts[index])
-            for index in range(len(DANH_SACH_LOP_8))
-        ],
-        dtype=torch.float32,
-    )
+    raw_weights = [
+        len(danh_sach_ban_ghi_huan_luyen) / (len(DANH_SACH_LOP_8) * train_counts[index])
+        for index in range(len(DANH_SACH_LOP_8))
+    ]
+    if malignant_boost > 1.0 and "high_grade_serous_cystadenocarcinoma" in DANH_SACH_LOP_8:
+        m_idx = DANH_SACH_LOP_8.index("high_grade_serous_cystadenocarcinoma")
+        raw_weights[m_idx] *= malignant_boost
+    class_weights = torch.tensor(raw_weights, dtype=torch.float32)
 
     generator = torch.Generator().manual_seed(seed)
     sampler = None
@@ -420,7 +459,10 @@ def huan_luyen_bo_phan_loai(
     if freeze_encoder:
         for name, parameter in mo_hinh.named_parameters():
             parameter.requires_grad = name.startswith("fc.")
-    criterion = nn.CrossEntropyLoss(weight=None if balanced_sampling else class_weights.to(device))
+    if loss_type == "focal":
+        criterion = MulticlassFocalLoss(weight=class_weights.to(device), gamma=focal_gamma)
+    else:
+        criterion = nn.CrossEntropyLoss(weight=None if balanced_sampling else class_weights.to(device))
     if head_learning_rate is None:
         optimizer = torch.optim.AdamW(
             [parameter for parameter in mo_hinh.parameters() if parameter.requires_grad],
@@ -561,7 +603,12 @@ def huan_luyen_bo_phan_loai(
         ],
         "best_validation_metrics": json.loads((output_dir / "validation_metrics.json").read_text(encoding="utf-8")),
         "optimizer": "AdamW",
-        "loss": "CrossEntropyLoss" if balanced_sampling else "class-weighted CrossEntropyLoss",
+        "loss": f"MulticlassFocalLoss (gamma={focal_gamma}, malignant_boost={malignant_boost})"
+        if loss_type == "focal"
+        else ("CrossEntropyLoss" if balanced_sampling else f"class-weighted CrossEntropyLoss (malignant_boost={malignant_boost})"),
+        "loss_type": loss_type,
+        "focal_gamma": focal_gamma if loss_type == "focal" else None,
+        "malignant_boost": malignant_boost,
         "sampling_strategy": "weighted_random_sampler_with_replacement" if balanced_sampling else "shuffle",
         "encoder_learning_rate": learning_rate,
         "classifier_head_learning_rate": head_learning_rate or learning_rate,
@@ -584,8 +631,8 @@ def main() -> None:
         description="Train an image-level VINMEC 8-class research classifier using official global category labels."
     )
     parser.add_argument("--images-dir", type=Path, default=ROOT / "dataset/2d/images")
-    parser.add_argument("--train-labels", type=Path, default=ROOT / "metadata/vinmec_2d_train_cls.txt")
-    parser.add_argument("--val-labels", type=Path, default=ROOT / "metadata/vinmec_2d_val_cls.txt")
+    parser.add_argument("--train-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_train_cls.txt")
+    parser.add_argument("--val-labels", type=Path, default=ROOT / "dataset/metadata/vinmec_2d_val_cls.txt")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "checkpoints/vinmec_8class_classifier_2026-10-27")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -601,6 +648,15 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--no-pretrained", action="store_true", help="Initialize ResNet34 randomly instead of ImageNet weights"
+    )
+    parser.add_argument(
+        "--loss-type", choices=("cross_entropy", "focal"), default="cross_entropy", help="Loss function to use"
+    )
+    parser.add_argument(
+        "--focal-gamma", type=float, default=2.0, help="Gamma focusing parameter for Focal Loss"
+    )
+    parser.add_argument(
+        "--malignant-boost", type=float, default=1.0, help="Multiplicative weight boost for malignant class"
     )
     args = parser.parse_args()
     huan_luyen_bo_phan_loai(
@@ -619,6 +675,9 @@ def main() -> None:
         balanced_sampling=args.balanced_sampling,
         selection_metric=args.selection_metric,
         freeze_encoder=args.freeze_encoder,
+        loss_type=args.loss_type,
+        focal_gamma=args.focal_gamma,
+        malignant_boost=args.malignant_boost,
     )
 
 

@@ -23,13 +23,11 @@ def test_cross_facility_admin_cannot_reset_other_facility_password(monkeypatch):
         fac_a = create_test_facility(db, f"fac-a-{suffix}", f"Facility A {suffix}")
         fac_b = create_test_facility(db, f"fac-b-{suffix}", f"Facility B {suffix}")
 
-        admin_a = create_test_user(db, ma_co_so=fac_a.id, role="ADMIN", username=f"admin_{suffix}")
-        doc_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR", username=f"doc_{suffix}")
-        doc_b.password_hash = None
+        admin_a = create_test_user(db, ma_co_so=fac_a.id, role="ADMIN")
+        doc_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR")
         db.commit()
 
-        token = create_access_token({"sub": admin_a.username, "role": "ADMIN", "facility_id": fac_a.id})
-        previous_hash = doc_b.password_hash
+        token = create_access_token({"sub": admin_a.id, "uid": admin_a.id, "role": "ADMIN", "facility_id": fac_a.id})
 
         with TestClient(app) as client:
             resp = client.post(
@@ -39,9 +37,8 @@ def test_cross_facility_admin_cannot_reset_other_facility_password(monkeypatch):
             )
 
         db.refresh(doc_b)
-        # Expected: 404 (or 403) to prevent tenant leakage, and password MUST NOT change
+        # Expected: 404 (or 403) to prevent tenant leakage or retired password-reset routes.
         assert resp.status_code in (403, 404), resp.text
-        assert doc_b.password_hash == previous_hash, "Target password MUST NOT be modified by cross-facility admin"
 
 
 def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
@@ -50,10 +47,12 @@ def test_admin_cannot_self_deactivate_or_self_demote(monkeypatch):
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-f10-{suffix}", f"Facility F10 {suffix}")
-        quan_tri_vien = create_test_user(db, ma_co_so=fac.id, role="ADMIN", username=f"admin_f10_{suffix}")
+        quan_tri_vien = create_test_user(db, ma_co_so=fac.id, role="ADMIN")
         db.commit()
 
-        token = create_access_token({"sub": quan_tri_vien.username, "role": "ADMIN", "facility_id": fac.id})
+        token = create_access_token(
+            {"sub": quan_tri_vien.id, "uid": quan_tri_vien.id, "role": "ADMIN", "facility_id": fac.id}
+        )
 
         with TestClient(app) as client:
             # 1. Attempt self-deactivation
@@ -94,8 +93,8 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         fac_a = create_test_facility(db, f"fac-f11a-{suffix}", f"Facility A {suffix}")
         fac_b = create_test_facility(db, f"fac-f11b-{suffix}", f"Facility B {suffix}")
 
-        user_a = create_test_user(db, ma_co_so=fac_a.id, role="DOCTOR", username=f"doc_a_{suffix}")
-        user_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR", username=f"doc_b_{suffix}")
+        user_a = create_test_user(db, ma_co_so=fac_a.id, role="DOCTOR")
+        user_b = create_test_user(db, ma_co_so=fac_b.id, role="DOCTOR")
 
         # Seed 2 studies in Facility A
         pat_a = create_test_patient(db)
@@ -110,8 +109,8 @@ def test_dashboard_stats_scoped_by_facility(monkeypatch):
         create_test_image(db, ma_ca_chup=std_b1.id)
         db.commit()
 
-        token_a = create_access_token({"sub": user_a.username, "role": "DOCTOR", "facility_id": fac_a.id})
-        token_b = create_access_token({"sub": user_b.username, "role": "DOCTOR", "facility_id": fac_b.id})
+        token_a = create_access_token({"sub": user_a.id, "uid": user_a.id, "role": "DOCTOR", "facility_id": fac_a.id})
+        token_b = create_access_token({"sub": user_b.id, "uid": user_b.id, "role": "DOCTOR", "facility_id": fac_b.id})
 
         with TestClient(app) as client:
             resp_a = client.get("/api/stats", headers={"Authorization": f"Bearer {token_a}"})
@@ -276,8 +275,8 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
 
     with SessionLocal() as db:
         fac = create_test_facility(db, f"fac-f08-{suffix}")
-        doc = create_test_user(db, ma_co_so=fac.id, role="DOCTOR", username=f"doc_f08_{suffix}")
-        tech = create_test_user(db, ma_co_so=fac.id, role="SENIOR", username=f"tech_f08_{suffix}")
+        doc = create_test_user(db, ma_co_so=fac.id, role="DOCTOR")
+        tech = create_test_user(db, ma_co_so=fac.id, role=None)
 
         # Single-image study
         study = create_test_study(db, ma_co_so=fac.id, ma_nguoi_duoc_giao=doc.id)
@@ -286,7 +285,7 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
         db.commit()
         revision_before = study.review_revision
 
-        token_tech = create_access_token({"sub": tech.username, "role": "SENIOR", "facility_id": fac.id})
+        token_tech = create_access_token({"sub": tech.id, "uid": tech.id, "role": "SENIOR", "facility_id": fac.id})
 
         with TestClient(app) as client:
             # Legacy reviewers cannot acquire a case lease.
@@ -314,7 +313,7 @@ def test_legacy_correction_role_cannot_lease_or_submit_single_image_case(monkeyp
                     },
                 },
             )
-            assert draft_resp.status_code == 403, draft_resp.text
+            assert draft_resp.status_code == 404, draft_resp.text
 
         db.refresh(study)
         assert study.review_revision == revision_before
@@ -347,13 +346,13 @@ def test_audit_log_immutability_triggers():
 
         # 1. Attempt to UPDATE the audit record -> MUST fail
         with pytest.raises((DatabaseError, OperationalError), match="immutable"):
-            db.execute(text(f"UPDATE audit_logs SET action_type = 'TAMPERED' WHERE id = {entry_id}"))
+            db.execute(text(f"UPDATE nhat_ky_kiem_toan SET loai_hanh_dong = 'TAMPERED' WHERE nhat_ky_kiem_toan_id = {entry_id}"))
             db.commit()
         db.rollback()
 
         # 2. Attempt to DELETE the audit record -> MUST fail
-        with pytest.raises((DatabaseError, OperationalError), match="immutable"):
-            db.execute(text(f"DELETE FROM audit_logs WHERE id = {entry_id}"))
+        with pytest.raises((DatabaseError, OperationalError), match="immutable|append-only"):
+            db.execute(text(f"DELETE FROM nhat_ky_kiem_toan WHERE nhat_ky_kiem_toan_id = {entry_id}"))
             db.commit()
         db.rollback()
 
@@ -364,30 +363,31 @@ def test_audit_log_immutability_triggers():
 
 
 def test_facility_status_created_index_exists():
-    """F12 Remediation: Verify multi-tenant composite index ix_studies_facility_status_created exists."""
+    """F12 Remediation: Verify multi-tenant composite index ix_ca_kham_co_so_trang_thai_tao exists."""
     from sqlalchemy import text
 
     from backend.db.database import init_db
 
     init_db()
     with SessionLocal() as db:
-        indexes = db.execute(text("PRAGMA index_list(studies)")).fetchall()
+        indexes = db.execute(text("PRAGMA index_list(ca_kham)")).fetchall()
         index_names = {row[1] for row in indexes}
-        assert "ix_studies_facility_status_created" in index_names, (
-            f"Expected index ix_studies_facility_status_created in studies table, found: {index_names}"
+        assert "ix_ca_kham_co_so_trang_thai_tao" in index_names, (
+            f"Expected index ix_ca_kham_co_so_trang_thai_tao in ca_kham table, found: {index_names}"
         )
-        assert "ix_studies_facility_assignee_status" in index_names
+        assert "ix_ca_kham_co_so_bac_si_trang_thai" in index_names
 
 
 @pytest.mark.parametrize(
     ("table", "index_name"),
-    [("predictions", "ix_predictions_image_created"), ("reviews", "ix_reviews_image_created")],
+    [("ket_qua_ai", "ix_ket_qua_ai_hinh_anh_tao"), ("danh_gia", "ix_danh_gia_hinh_anh_tao")],
 )
 def test_latest_row_per_image_lookup_uses_index_on_existing_database(table, index_name):
     """Without this index each per-image lookup scans the whole table (69 ms at 50k rows vs 0.05 ms)."""
     from sqlalchemy import text
 
     from backend.db.database import init_db
+    primary_key = {"ket_qua_ai": "ket_qua_ai_id", "danh_gia": "danh_gia_id"}[table]
 
     with SessionLocal() as db:
         db.execute(text(f"DROP INDEX IF EXISTS {index_name}"))
@@ -397,7 +397,7 @@ def test_latest_row_per_image_lookup_uses_index_on_existing_database(table, inde
         plan = " ".join(
             row[3]
             for row in db.execute(
-                text(f"EXPLAIN QUERY PLAN SELECT id FROM {table} WHERE image_id = 'x' ORDER BY created_at DESC LIMIT 1")
+                text(f"EXPLAIN QUERY PLAN SELECT {primary_key} FROM {table} WHERE hinh_anh_id = 'x' ORDER BY tao_luc DESC LIMIT 1")
             )
         )
     assert f"USING INDEX {index_name}" in plan, plan
@@ -497,12 +497,10 @@ def test_viewer_source_denoise_method_validation_and_422():
 
         doc = UserModel(
             id=f"doc-vs-{suffix}",
-            username=f"doc_vs_{suffix}",
             full_name="Dr. Viewer Source",
             role="DOCTOR",
             facility_id=fac.id,
             is_active=True,
-            password_hash=None,
         )
         db.add(doc)
         db.commit()
@@ -527,7 +525,7 @@ def test_viewer_source_denoise_method_validation_and_422():
         db.add(img)
         db.commit()
 
-        token = create_access_token({"sub": doc.username, "role": "DOCTOR"})
+        token = create_access_token({"sub": doc.id, "uid": doc.id, "role": "DOCTOR"})
 
         with TestClient(app) as client:
             headers = {"Authorization": f"Bearer {token}"}

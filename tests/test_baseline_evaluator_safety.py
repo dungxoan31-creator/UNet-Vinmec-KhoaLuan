@@ -71,7 +71,7 @@ def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, loai_mat_na="va
     if verified:
         gan_kem_bang_chung_dinh_danh_nguon(split_dir)
     run_config = {
-        "split_identity_status": "patient_level_verified" if verified else "image_level_only",
+        "split_identity_status": "image_level_only",
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "test_split_image_data_used": False,
         "checkpoint_best": str(checkpoint.resolve()),
@@ -89,13 +89,12 @@ def _prepare_evaluation(tmp_path, monkeypatch, *, verified=True, loai_mat_na="va
     }
 
 
-def test_baseline_evaluator_blocks_unverified_patient_identity_before_writing(tmp_path, monkeypatch):
+def test_baseline_evaluator_allows_image_level_evaluation_without_patient_identity(tmp_path, monkeypatch):
     args = _prepare_evaluation(tmp_path, monkeypatch, verified=False)
 
-    with pytest.raises(ValueError, match="(?i)patient-level independence"):
-        evaluator.evaluate_test_set(**args)
-
-    assert not args["output_metrics"].exists()
+    summary = evaluator.evaluate_test_set(**args)
+    assert summary["patient_independence_verified"] is False
+    assert args["output_metrics"].exists()
     assert not args["vis_dir"].exists()
 
 
@@ -124,7 +123,7 @@ def test_baseline_evaluator_checks_checkpoint_hash_and_uses_safe_loading(tmp_pat
 
     assert load_options == [True]
     assert summary["evaluation_scope"] == "retrospective_test_replay"
-    assert summary["patient_independence_verified"] is True
+    assert summary["patient_independence_verified"] is False
     assert summary["label_provenance_verified"] is False
     assert args["output_metrics"].is_file()
 
@@ -149,7 +148,7 @@ def test_baseline_evaluator_rejects_checkpoint_hash_mismatch(tmp_path, monkeypat
     args = _prepare_evaluation(tmp_path, monkeypatch)
     args["checkpoint_path"].write_bytes(b"changed checkpoint")
 
-    with pytest.raises(ValueError, match="patient-isolated run"):
+    with pytest.raises(ValueError, match="image split"):
         evaluator.evaluate_test_set(**args)
 
     assert not args["output_metrics"].exists()

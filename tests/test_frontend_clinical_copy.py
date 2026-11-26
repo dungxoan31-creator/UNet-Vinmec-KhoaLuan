@@ -59,7 +59,6 @@ def test_orads_1_copy_requires_physiological_interpretation_not_size_alone():
     assert "const ORADS1_OPTION_LABEL =" in nguon
     assert "nang noãn/nang đơn giản ≤ 30 mm" in nguon.casefold()
     assert "nang noãn < 30 mm" not in nguon.casefold()
-    assert "sau mãn kinh → o-rads 2" in nguon.casefold()
     assert "orads1Option.textContent = ORADS1_OPTION_LABEL;" in nguon
 
     nguon_quan_tri_vien = Path("frontend/app/admin-reports.js").read_text(encoding="utf-8")
@@ -95,39 +94,41 @@ def test_dicom_notice_distinguishes_metadata_filter_from_unreviewed_pixels():
     intake_copy = Path("frontend/app/intake.js").read_text(encoding="utf-8").casefold()
     assert "intake-privacy" not in intake_copy
 
-    patient_copy = Path("frontend/app/patients.js").read_text(encoding="utf-8").casefold()
-    assert "dicom chưa được khử định danh đầy đủ" in patient_copy
-    assert "không lưu mã nguồn dạng văn bản" in patient_copy
-    assert "không làm sạch pixel ảnh" in patient_copy
+    help_copy = Path("frontend/app/personal.js").read_text(encoding="utf-8").casefold()
+    assert "lọc một số metadata dicom và thay uid nguồn" in help_copy
+    assert "nội dung hiển thị trong pixel ảnh cần được khử định danh" in help_copy
 
-
-def test_patient_history_explains_when_legacy_link_cannot_be_grouped_safely():
-    nguon = Path("frontend/app/patients.js").read_text(encoding="utf-8").casefold()
-
-    assert "mã định danh chưa thể hiển thị" in nguon
-    assert "lịch sử chưa được gộp tự động" in nguon
 
 
 def test_active_workstation_distinguishes_clinician_orads_from_ai_segmentation():
     nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
 
     assert "AI đề xuất phân đoạn" in nguon
+    # O-RADS is calculated from observed descriptors when possible and stays physician-overridable.
     assert re.search(
-        r'<label class="field">Phân tầng ACR O-RADS do bác sĩ chọn\s*'
-        r'<select id="oradsScore" aria-describedby="oradsHelp">',
+        r'<label class="field">(?:<span>)?ACR O-RADS(?:\s*<span class="required-mark"[^>]*>\*</span></span>)?\s*'
+        r'<select id="oradsScore" aria-describedby="oradsHelp oradsSelectedDetail">',
         nguon,
     )
     assert 'id="oradsHelp"' in nguon
-    assert "Lựa chọn này do bác sĩ nhập; hệ thống không tự suy luận O-RADS. Để trống khi chưa đủ thông tin." in nguon
+    assert "Tự tính khi đủ mô tả hình thái (ACR O-RADS US v2022); bác sĩ có thể chọn lại. Để trống khi chưa đủ thông tin." in nguon
+    assert "Gợi ý AI" not in nguon
 
 
-def test_signoff_summary_never_labels_a_manual_mask_as_ai():
-    nguon = Path("frontend/app/review.js").read_text(encoding="utf-8")
-    assert 'image.manualReview || !image.prediction?.prediction_id ? "Mask vẽ tay" : "Rà soát phân đoạn AI"' in nguon
+def test_workstation_labels_the_assessment_as_a_clinician_finding():
+    nguon = Path("frontend/app/viewer.js").read_text(encoding="utf-8")
+
+    # The generated paragraph lands in the physician-editable findings/impression field.
+    assert re.search(
+        r'<label class="field"><span>Mô tả và nhận định lâm sàng\s*<span class="required-mark"[^>]*>\*</span></span>\s*'
+        r'<textarea id="notes"',
+        nguon,
+    )
+    assert '<h4 id="doctorAssessmentHeading">Chẩn đoán</h4>' in nguon
 
 
 def test_dashboard_pending_metric_label_matches_its_query():
-    # counts.pending = PENDING + ANALYZED + PARTIALLY_REVIEWED, including cases not yet segmented.
+    # Exam-status dashboard: "Đang chờ khám" is waiting + in-progress, never a review-progress label.
     nguon = Path("frontend/app/cases.js").read_text(encoding="utf-8")
-    assert '["Chưa hoàn tất rà soát", counts.pending,' in nguon
+    assert '["Đang chờ khám", (counts.waiting || 0) + (counts.in_progress || 0), ""]' in nguon
     assert '["Đang rà soát", counts.pending' not in nguon

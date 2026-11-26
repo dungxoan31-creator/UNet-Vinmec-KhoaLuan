@@ -11,7 +11,7 @@ Kịch bản bao gồm 11 bước:
 4. API predict bằng deterministic synthetic adapter (không chạy mô hình).
 5. DOCTOR A xác nhận batch review (HITL).
 6. Worklist kiểm tra mảng images[...].
-7. Retired correction flow → HTTP 410 Gone (2-actor rule).
+7. Removed correction flow returns HTTP 404.
 8. RUO Gate → POST /api/generate-report = HTTP 501.
 9. Multi-facility isolation: Doctor B không truy cập được ca của Doctor A.
 10. Admin đọc audit logs thành công.
@@ -95,11 +95,10 @@ def e2e_actors(e2e_client):
         db.commit()
 
         # Doctor A
-        doc_a = db.query(UserModel).filter_by(username="dr_e2e_alpha").first()
+        doc_a = db.query(UserModel).filter_by(email="doctor.alpha@vinmec.com").first()
         if not doc_a:
             doc_a = UserModel(
                 id=str(uuid.uuid4()),
-                username="dr_e2e_alpha",
                 email="doctor.alpha@vinmec.com",
                 email_verified=True,
                 full_name="BS. Nguyễn Văn An",
@@ -113,11 +112,10 @@ def e2e_actors(e2e_client):
         db.commit()
 
         # Doctor B
-        doc_b = db.query(UserModel).filter_by(username="dr_e2e_beta").first()
+        doc_b = db.query(UserModel).filter_by(email="doctor.beta@vinmec.com").first()
         if not doc_b:
             doc_b = UserModel(
                 id=str(uuid.uuid4()),
-                username="dr_e2e_beta",
                 email="doctor.beta@vinmec.com",
                 email_verified=True,
                 full_name="BS. Trần Thị Bình",
@@ -131,35 +129,34 @@ def e2e_actors(e2e_client):
         db.commit()
 
         # Admin
-        nguoi_dung_quan_tri = db.query(UserModel).filter_by(is_global_admin=True).first()
-        if not nguoi_dung_quan_tri:
-            nguoi_dung_quan_tri = UserModel(
-                id=str(uuid.uuid4()),
-                username="admin_e2e",
-                email="admin@vinmec.com",
+        admin_user = db.get(UserModel, "test-admin")
+        if not admin_user:
+            for bootstrap in db.query(UserModel).filter(UserModel.is_global_admin).all():
+                db.delete(bootstrap)
+            db.flush()
+            admin_user = UserModel(
+                id="test-admin",
+                email=os.environ.get("APP_ADMIN_EMAIL", "test-admin@example.test"),
                 email_verified=True,
                 full_name="Quản trị viên Hệ thống",
-                role="ADMIN",
-                is_global_admin=True,
+                facility_id=None,
                 is_active=True,
             )
-            db.add(nguoi_dung_quan_tri)
-            db.flush()
-            db.add(UserRoleGrantModel(user_id=nguoi_dung_quan_tri.id, role="ADMIN"))
+            admin_user.role = "ADMIN"
+            admin_user.role = "DOCTOR"
+            db.add(admin_user)
+            db.commit()
         else:
-            nguoi_dung_quan_tri.email_verified = True
-            nguoi_dung_quan_tri.is_active = True
-        db.commit()
+            admin_user.email_verified = True
+            admin_user.is_active = True
+            db.commit()
 
         actors = {
             "fac_a_id": fac_a.id,
             "fac_b_id": fac_b.id,
             "doc_a_id": doc_a.id,
-            "doc_a_username": doc_a.username,
             "doc_b_id": doc_b.id,
-            "doc_b_username": doc_b.username,
-            "admin_id": nguoi_dung_quan_tri.id,
-            "admin_username": nguoi_dung_quan_tri.username,
+            "admin_id": admin_user.id,
         }
     finally:
         db.close()
@@ -169,7 +166,7 @@ def e2e_actors(e2e_client):
         "Authorization": "Bearer "
         + create_access_token(
             data={
-                "sub": actors["doc_a_username"],
+                "sub": actors["doc_a_id"],
                 "role": "DOCTOR",
                 "user_id": actors["doc_a_id"],
                 "uid": actors["doc_a_id"],
@@ -182,7 +179,7 @@ def e2e_actors(e2e_client):
         "Authorization": "Bearer "
         + create_access_token(
             data={
-                "sub": actors["doc_b_username"],
+                "sub": actors["doc_b_id"],
                 "role": "DOCTOR",
                 "user_id": actors["doc_b_id"],
                 "uid": actors["doc_b_id"],
@@ -195,7 +192,7 @@ def e2e_actors(e2e_client):
         "Authorization": "Bearer "
         + create_access_token(
             data={
-                "sub": actors["admin_username"],
+                "sub": actors["admin_id"],
                 "role": "ADMIN",
                 "user_id": actors["admin_id"],
                 "uid": actors["admin_id"],
@@ -377,8 +374,8 @@ class TestE2EWorkflow:
         assert my_case is not None, "Ca vừa tạo không xuất hiện trong Worklist của Doctor A"
         assert len(my_case.get("images", [])) > 0, "Mảng images[] rỗng trong CaseItem response"
 
-    def test_step7_retired_correction_flow_410(self, e2e_client, e2e_actors, e2e_case):
-        """Step 7: Retired correction flow → HTTP 410 Gone (2-actor rule)."""
+    def test_step7_removed_correction_flow_404(self, e2e_client, e2e_actors, e2e_case):
+        """Step 7: Removed correction flow returns HTTP 404."""
         headers = e2e_actors["headers_doc_a"]
         ma_ca_benh = e2e_case["case_id"]
         res = e2e_client.post(
@@ -386,7 +383,7 @@ class TestE2EWorkflow:
             json={"reason": "test"},
             headers=headers,
         )
-        assert res.status_code == 410, f"Expected 410 Gone cho retired correction flow, nhận {res.status_code}"
+        assert res.status_code == 404, f"Expected 404 cho removed correction flow, nhận {res.status_code}"
 
     def test_step8_ruo_gate_501(self, e2e_client, e2e_actors, e2e_case):
         """Step 8: RUO Gate → POST /api/generate-report = HTTP 501 Not Implemented."""
@@ -411,10 +408,9 @@ class TestE2EWorkflow:
     def test_step10_admin_audit_logs(self, e2e_client, e2e_actors):
         """Step 10: Admin đọc audit logs thành công."""
         headers = e2e_actors["headers_admin"]
-        res = e2e_client.get("/api/admin/audit-logs?limit=10", headers=headers)
+        res = e2e_client.get("/api/admin/audit-events?page_size=10", headers=headers)
         assert res.status_code == 200, f"Audit logs failed: {res.text}"
-        logs = res.json()
-        assert isinstance(logs, list), "Audit logs không phải list"
+        assert isinstance(res.json()["items"], list), "Audit logs không phải list"
 
     def test_step11_ui_only_note(self):
         """

@@ -135,3 +135,39 @@ def test_failed_archive_write_removes_partial_archive_and_staging_directory(tmp_
         service.tao_sao_luu(include_images=False)
 
     assert list(backup_dir.iterdir()) == []
+
+
+def test_operator_cli_backs_up_configured_database_and_never_prunes(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    source_db = tmp_path / "cli.sqlite3"
+    with sqlite3.connect(source_db) as connection:
+        connection.execute("CREATE TABLE synthetic_record (value TEXT NOT NULL)")
+        connection.execute("INSERT INTO synthetic_record VALUES ('cli-sandbox')")
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir()
+    existing = backup_dir / "vinmec_ovarian_backup_20200101_000000_old.tar.gz"
+    existing.write_bytes(b"older archive")
+    env = {
+        **os.environ,
+        "APP_DB_PATH": str(source_db),
+        "APP_DATA_DIR": str(tmp_path / "data"),
+        "APP_BACKUP_DIR": str(backup_dir),
+        "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+    }
+    proc = subprocess.run(
+        [sys.executable, "-B", "-m", "backend.services.backup_service", "--no-images"],
+        env=env, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert proc.returncode == 0, proc.stderr
+    archive_path = Path(json.loads(proc.stdout)["backup_path"])
+    assert existing.exists()
+    with tarfile.open(archive_path, "r:gz") as archive:
+        archive.extractall(tmp_path / "restore", filter="data")
+    restored = next((tmp_path / "restore").glob("*/cli.sqlite3"))
+    with sqlite3.connect(restored) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert connection.execute("SELECT value FROM synthetic_record").fetchone() == ("cli-sandbox",)

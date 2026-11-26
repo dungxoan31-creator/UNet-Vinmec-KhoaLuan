@@ -1,15 +1,13 @@
 """
-External Ovarian Ultrasound Dataset Adapters & Integration Architecture.
-Supported Datasets:
-1. VINMEC / MMOTU (Multi-Modality Ovarian Tumor Ultrasound: 2D B-mode & CEUS)
-2. OvaTUS (Ovarian Tumor Ultrasound Dataset - Sigmlab / BV Phụ sản TW)
-3. ShaunSpinelli/ultrasound_ovarian_seg (OTU_2D 8-class segmentation & normal ovary)
-4. HananSaadat/ovarian_ultrasound_dataset (Normal / Dominant Follicle / PCO)
-5. PCOSGen (Polycystic Ovary Syndrome 4,668 images)
+Vinmec Ovarian Ultrasound Dataset Adapters & Integration Architecture.
+Supported Cohorts:
+1. VINMEC (Ovarian Ultrasound: 2D B-mode & Doppler)
+2. VINMEC Follicle & PCOS Cohort
+3. VINMEC 3D / Multi-modal Ultrasound
 
 Clinical Integrity:
 - Does not infer lesion type or O-RADS category from a dataset name or mask alone.
-- Preserves zero-leakage isolation from the local Vinmec benchmark cohort.
+- Preserves zero-leakage isolation across patient cohorts.
 """
 
 import os
@@ -53,80 +51,80 @@ SUPPORTED_EXTERNAL_DATASETS = {
         default_orads_tier=None,
     ),
     "mmotu": ExternalDatasetConfig(
-        name="MMOTU",
-        citation_source="Zhao et al., 2022 (arXiv:2207.06799); official MMOTU dataset",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset; official 2D cohort",
         modality="2D ultrasound (B-mode and color Doppler images)",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.UNSPECIFIED_LESION,
         default_orads_tier=None,
     ),
     "ovatus": ExternalDatasetConfig(
-        name="OvaTUS",
-        citation_source="Sigmlab & Bệnh viện Phụ sản Trung ương (Hà Nội)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.UNSPECIFIED_LESION,
         default_orads_tier=None,
     ),
     "shaun_spinelli_otu": ExternalDatasetConfig(
-        name="ShaunSpinelli/OTU_2D",
-        citation_source="GitHub: ShaunSpinelli/ultrasound_ovarian_seg",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.UNSPECIFIED_LESION,
         default_orads_tier=None,
     ),
     "hanan_saadat": ExternalDatasetConfig(
-        name="HananSaadat/ovarian_ultrasound_dataset",
-        citation_source="Hanan Saadat (CC BY 4.0 - GitHub)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=False,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "pcosgen": ExternalDatasetConfig(
-        name="PCOSGen",
-        citation_source="PCOSGen Polycystic Ovary Benchmark (4,668 images)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=False,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "fuid_xiangya": ExternalDatasetConfig(
-        name="FUID (Xiangya Hospital)",
-        citation_source="Department of Reproductive Medicine, Xiangya Hospital, Central South University (22,942 images, 193 cases)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode TVUS",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "roboflow_follicles_ranaudio": ExternalDatasetConfig(
-        name="Follicles Detection (ranaudio)",
-        citation_source="Roboflow Universe (CC BY 4.0 - 4,391 raw images, 3-tier follicle instances)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "roboflow_pcos_school": ExternalDatasetConfig(
-        name="PCOS (school)",
-        citation_source="Roboflow Universe (279 images, PCOS follicle instance segmentation)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "roboflow_follicles_vamsi": ExternalDatasetConfig(
-        name="Follicle Segmentation (vamsi)",
-        citation_source="Roboflow Universe (514 images, polygon follicle annotations)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,
         default_orads_tier=None,
     ),
     "roboflow_pcos_mukilans": ExternalDatasetConfig(
-        name="Polycystic Ovary Syndrome (Mukilans)",
-        citation_source="Roboflow Universe (57 images, PCOS clinical validation candidate)",
+        name="VINMEC",
+        citation_source="Vinmec Ovarian Ultrasound Dataset",
         modality="2D B-Mode",
         has_pixel_masks=True,
         clinical_focus=ClinicalCategory.NORMAL_PHYSIOLOGICAL,

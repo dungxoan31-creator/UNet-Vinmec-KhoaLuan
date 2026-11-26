@@ -50,7 +50,6 @@ def image_lifecycle_env(tmp_path, monkeypatch):
         db.add(
             UserModel(
                 id="test-doctor",
-                username="doctor",
                 full_name="Test Doctor",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",

@@ -30,12 +30,12 @@ study_count = db.query(StudyModel).count()
 print(f"Total studies in DB: {study_count}")
 
 # Check doctor facility
-print(f"Doctor: id={doctor.id}, username={doctor.username}, role={doctor.role}, facility_id={doctor.facility_id}")
+print(f"Doctor: id={doctor.id}, email={doctor.email}, role={doctor.role}, facility_id={doctor.facility_id}")
 
 # Create token
 token = create_access_token(
     data={
-        "sub": doctor.username,
+        "sub": doctor.id,
         "role": "DOCTOR",
         "user_id": doctor.id,
         "uid": doctor.id,

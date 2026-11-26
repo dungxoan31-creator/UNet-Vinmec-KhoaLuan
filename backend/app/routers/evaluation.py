@@ -1,20 +1,14 @@
 """
-Evaluation and Benchmark Samples Router for Ovarian Ultrasound AI.
-Serves validation/test metrics, failure cases, and workstation sample bundles.
+Model evaluation metrics.
 """
 
-import base64
-import csv
 import json
 import math
 import os
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.app.config import SYNTHETIC_DEMO_MODE
 from backend.app.security import require_admin
@@ -22,56 +16,9 @@ from backend.app.security import require_admin
 router = APIRouter(dependencies=[Depends(require_admin)])
 
 
-def _deny_benchmark_sample_access_in_synthetic_demo():
-    if SYNTHETIC_DEMO_MODE:
-        raise HTTPException(
-            status_code=403,
-            detail="Benchmark case images are unavailable in synthetic-only demo mode.",
-        )
-
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-DUONG_DAN_TOM_TAT_KIEM_DINH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "summary.json")
-TEST_METRICS_PATH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "test_summary.json")
-DUONG_DAN_MANIFEST_TAP_CHIA = os.path.join(BASE_DIR, "ai_training", "splits", "vinmec_2d_retrain_2026-10-03", "manifest.json")
-PER_IMAGE_CSV_PATH = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "per_image.csv")
-PRED_MASKS_DIR = os.path.join(BASE_DIR, "evaluation", "archive", "retrain_2d_2026-10-03", "validation", "prediction_masks")
 DUONG_DAN_CHAY_HIEN_TAI = os.path.join(BASE_DIR, "evaluation", "current_run.json")
 DUONG_DAN_TRANG_THAI_PHAT_HANH = os.path.join(BASE_DIR, "evaluation", "milestone_3_final", "report", "release_status.json")
-EVALUATION_SOURCE_EXTENSIONS = frozenset({".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff"})
-EVALUATION_SAMPLE_METRIC_FIELDS = ("dice", "iou", "recall", "precision", "specificity")
-EVALUATION_SAMPLE_COUNT_FIELDS = ("tp", "fp", "fn", "tn")
-EVALUATION_SAMPLE_REQUIRED_FIELDS = frozenset(
-    ("case_id", "image_path", "mask_path", *EVALUATION_SAMPLE_METRIC_FIELDS, *EVALUATION_SAMPLE_COUNT_FIELDS)
-)
-LEGACY_ARCHIVE_BLOCK_REASON = (
-    "Legacy evaluation provenance is unverified; archived metrics and samples are withheld."
-)
-
-
-def _trang_thai_luu_tru_cu() -> dict[str, Any]:
-    """Keep the pre-v2 archive unavailable until its source chain is reviewed and bound."""
-    return {
-        "status": "BLOCKED",
-        "metrics_available": False,
-        "samples_available": False,
-        "manifest_available": Path(DUONG_DAN_MANIFEST_TAP_CHIA).is_file(),
-        "reason": LEGACY_ARCHIVE_BLOCK_REASON,
-    }
-
-
-def _require_legacy_archive_available() -> None:
-    status = _trang_thai_luu_tru_cu()
-    if status["status"] != "AVAILABLE":
-        raise HTTPException(status_code=503, detail=status["reason"])
-
-
-def _doc_tep_b64(path: str) -> str:
-    if not os.path.isfile(path):
-        return ""
-    with open(path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
-
-
 def _resolve_project_artifact(path: str | Path) -> Path:
     """Resolve a benchmark artifact only when it remains inside the project root."""
     root = Path(BASE_DIR).resolve()
@@ -83,29 +30,6 @@ def _resolve_project_artifact(path: str | Path) -> Path:
         resolved.relative_to(root)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.") from exc
-    return resolved
-
-
-def _xac_dinh_nguon_mau(duong_dan_da_ghi_nhan: str) -> Path:
-    normalized = duong_dan_da_ghi_nhan.replace("\\", "/") if isinstance(duong_dan_da_ghi_nhan, str) else ""
-    relative = Path(normalized)
-    if (
-        not relative.parts
-        or relative.is_absolute()
-        or relative.parts[0].lower() != "dataset"
-        or ".." in relative.parts
-        or relative.suffix.lower() not in EVALUATION_SOURCE_EXTENSIONS
-    ):
-        raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.")
-
-    resolved = _resolve_project_artifact(Path(BASE_DIR) / relative)
-    dataset_root = (Path(BASE_DIR) / "dataset").resolve()
-    try:
-        resolved.relative_to(dataset_root)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.") from exc
-    if not resolved.is_file():
-        raise HTTPException(status_code=503, detail="Evaluation sample source files are unavailable.")
     return resolved
 
 
@@ -121,24 +45,6 @@ def _resolve_evaluation_summary(path: str | Path) -> Path:
         raise HTTPException(status_code=404, detail="Evaluation summary not accessible.") from exc
     if resolved.suffix.lower() != ".json":
         raise HTTPException(status_code=404, detail="Evaluation summary not accessible.")
-    return resolved
-
-
-def _resolve_prediction_mask(ma_ca_benh: str) -> Path:
-    if (
-        not ma_ca_benh
-        or ma_ca_benh in {".", ".."}
-        or any(separator in ma_ca_benh for separator in ("/", "\\", ":"))
-        or any(ord(character) < 32 or ord(character) == 127 for character in ma_ca_benh)
-    ):
-        raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.")
-
-    prediction_root = Path(PRED_MASKS_DIR).resolve()
-    resolved = _resolve_project_artifact(prediction_root / f"{ma_ca_benh}.png")
-    try:
-        resolved.relative_to(prediction_root)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="Evaluation artifact not accessible.") from exc
     return resolved
 
 
@@ -236,9 +142,7 @@ def _kiem_tra_hop_le_tom_tat_chay_hien_tai(pointer: dict[str, Any], summary: dic
 
 @router.get("/metrics")
 def get_evaluation_metrics():
-    """
-    Returns the current run plus an explicit blocked state for the unverified legacy archive.
-    """
+    """Return verified metrics for the current run and release evidence status."""
     # Expose pointer availability separately so a stale pointer cannot imply a completed run.
     current_run = None
     current_run_status = {
@@ -327,290 +231,8 @@ def get_evaluation_metrics():
             pass
 
     return {
-        "schema_version": 2,
-        "archived_split_status": _trang_thai_luu_tru_cu(),
-        "train": {
-            "count": None,
-            "dataset": "Historical archive (source provenance unverified)",
-            "loss_function": None,
-        },
-        "validation": {
-            "count": None,
-            "dice_mean": None,
-            "dice_std": None,
-            "iou_mean": None,
-            "iou_std": None,
-            "recall_mean": None,
-            "precision_mean": None,
-            "specificity": None,
-            "checkpoint_sha256": None,
-            "dataset": "Historical archive (source provenance unverified)",
-        },
-        "test": {
-            "count": None,
-            "dice_mean": None,
-            "iou_mean": None,
-            "recall_mean": None,
-            "precision_mean": None,
-            "specificity": None,
-            "specificity_normal_cases": None,
-            "checkpoint_sha256": None,
-            "patient_level_independence_verified": False,
-            "dataset": "Historical archive (source provenance unverified)",
-        },
+        "schema_version": 3,
         "current_run": current_run,
         "current_run_status": current_run_status,
-        "historical_runs": {
-            "status": "BLOCKED",
-        },
         "evidence_status": evidence_status,
     }
-
-
-def _read_evaluation_sample_rows() -> list[dict[str, Any]] | None:
-    if not os.path.isfile(PER_IMAGE_CSV_PATH):
-        return None
-
-    rows = []
-    try:
-        with open(PER_IMAGE_CSV_PATH, encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            if not EVALUATION_SAMPLE_REQUIRED_FIELDS.issubset(reader.fieldnames or ()):
-                raise HTTPException(status_code=503, detail="Evaluation sample records are invalid.")
-
-            for row in reader:
-                try:
-                    ma_ca_benh = (row["case_id"] or "").strip()
-                    duong_dan_anh = (row["image_path"] or "").strip()
-                    duong_dan_mat_na = (row["mask_path"] or "").strip()
-                    metrics = {field: float(row[field]) for field in EVALUATION_SAMPLE_METRIC_FIELDS}
-                    counts = {field: int(row[field]) for field in EVALUATION_SAMPLE_COUNT_FIELDS}
-                except (KeyError, TypeError, ValueError, OverflowError) as exc:
-                    raise HTTPException(
-                        status_code=503, detail="Evaluation sample records are invalid."
-                    ) from exc
-
-                if (
-                    not ma_ca_benh
-                    or not duong_dan_anh
-                    or not duong_dan_mat_na
-                    or not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in metrics.values())
-                    or any(value < 0 for value in counts.values())
-                ):
-                    raise HTTPException(status_code=503, detail="Evaluation sample records are invalid.")
-
-                rows.append(
-                    {
-                        "case_id": ma_ca_benh,
-                        "image_path": duong_dan_anh,
-                        "mask_path": duong_dan_mat_na,
-                        **metrics,
-                        **counts,
-                    }
-                )
-    except (csv.Error, OSError, UnicodeError) as exc:
-        raise HTTPException(status_code=503, detail="Evaluation sample records are unavailable.") from exc
-
-    return rows
-
-
-@router.get(
-    "/samples",
-    dependencies=[Depends(_deny_benchmark_sample_access_in_synthetic_demo)],
-)
-def get_evaluation_samples(
-    category: str | None = None,
-    limit: int = Query(default=100, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
-):
-    """
-    Returns list of validation benchmark samples with failure categories.
-    """
-    _require_legacy_archive_available()
-    rows = _read_evaluation_sample_rows()
-    if rows is None:
-        return []
-
-    samples = []
-    for row in rows:
-        dice = row["dice"]
-        recall = row["recall"]
-        precision = row["precision"]
-        if dice < 0.70:
-            if recall < 0.55:
-                cat = "FALSE_NEGATIVE_DOMINANT"
-            elif precision < 0.55:
-                cat = "FALSE_POSITIVE_DOMINANT"
-            else:
-                cat = "LOW_DICE"
-        elif dice >= 0.90:
-            cat = "EXCELLENT"
-        else:
-            cat = "GOOD"
-
-        if category and category.upper() != "ALL":
-            if category.upper() == "FAILURE_CASES" and dice >= 0.70:
-                continue
-            elif category.upper() != "FAILURE_CASES" and cat != category.upper():
-                continue
-
-        samples.append(
-            {
-                "case_id": row["case_id"],
-                "image_path": row["image_path"],
-                "mask_path": row["mask_path"],
-                "dice": round(dice, 4),
-                "iou": round(row["iou"], 4),
-                "recall": round(recall, 4),
-                "precision": round(precision, 4),
-                "specificity": round(row["specificity"], 4),
-                "failure_category": cat,
-                **{field: row[field] for field in EVALUATION_SAMPLE_COUNT_FIELDS},
-            }
-        )
-
-    page_samples = samples[offset : offset + limit]
-    for sample in page_samples:
-        _xac_dinh_nguon_mau(sample["image_path"])
-        _xac_dinh_nguon_mau(sample["mask_path"])
-
-    return page_samples
-
-
-@router.get(
-    "/samples/{case_id}/workstation-bundle",
-    dependencies=[Depends(_deny_benchmark_sample_access_in_synthetic_demo)],
-)
-def get_sample_workstation_bundle(case_id: str):
-    """
-    Loads complete bundle for a benchmark sample to render in the Doctor Workstation.
-    """
-    _require_legacy_archive_available()
-    rows = _read_evaluation_sample_rows()
-    if rows is None:
-        raise HTTPException(status_code=404, detail="Dataset evaluation records not found.")
-
-    target_row = next((row for row in rows if row["case_id"] == str(case_id).strip()), None)
-    if target_row is None:
-        raise HTTPException(status_code=404, detail=f"Case ID {case_id} not found in validation split.")
-
-    raw_img_rel = target_row["image_path"].replace("\\", "/")
-    gt_mask_rel = target_row["mask_path"].replace("\\", "/")
-    pred_mask_path = str(_resolve_prediction_mask(case_id))
-    img_full_path = str(_xac_dinh_nguon_mau(raw_img_rel))
-    gt_full_path = str(_xac_dinh_nguon_mau(gt_mask_rel))
-
-    img_b64 = _doc_tep_b64(img_full_path)
-    gt_b64 = _doc_tep_b64(gt_full_path)
-    pred_b64 = _doc_tep_b64(pred_mask_path)
-
-    if not img_b64:
-        raise HTTPException(status_code=404, detail=f"Image file for sample {case_id} not accessible.")
-
-    dice = target_row["dice"]
-    iou = target_row["iou"]
-
-    return {
-        "case_id": case_id,
-        "image_id": f"BENCHMARK-{case_id}",
-        "filename": os.path.basename(raw_img_rel),
-        "original_image_base64": f"data:image/jpeg;base64,{img_b64}",
-        "ground_truth_mask_base64": f"data:image/png;base64,{gt_b64}" if gt_b64 else None,
-        "prediction_mask_base64": f"data:image/png;base64,{pred_b64}" if pred_b64 else None,
-        "confidence_score": None,
-        "inference_time_ms": None,
-        "benchmark_metrics": {
-            "dice": round(dice, 4),
-            "iou": round(iou, 4),
-            "recall": round(target_row["recall"], 4),
-            "precision": round(target_row["precision"], 4),
-        },
-        "measurements": {"calibrated": False},
-        "quality_gate": {
-            "status": "NOT_ASSESSED",
-            "message": "Điểm Dice lịch sử là độ đo phân đoạn, không phải phê duyệt lâm sàng.",
-        },
-        "provenance": {
-            "model_name": "Standard U-Net (Baseline)",
-            "checkpoint_sha256": "5e14be07240966f74de91d3467edbf88a08ca07b6577081787c6abd6dede494e",
-            "dataset_source": "Historical archive; source provenance unverified",
-        },
-    }
-
-
-@router.get(
-    "/samples/{case_id}/download/{artifact_type}",
-    dependencies=[Depends(_deny_benchmark_sample_access_in_synthetic_demo)],
-)
-def download_evaluation_artifact(case_id: str, artifact_type: str):
-    """
-    UC-75: Download specific evaluation artifact (image, ground_truth, prediction, overlay).
-    Requires a clinical role; source-image de-identification is not verified here.
-    """
-    valid_types = {"image", "ground_truth", "prediction", "overlay"}
-    if artifact_type.lower() not in valid_types:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Loại artifact '{artifact_type}' không hợp lệ. Chọn một trong: {', '.join(sorted(valid_types))}",
-        )
-
-    _require_legacy_archive_available()
-    rows = _read_evaluation_sample_rows()
-    if rows is None:
-        raise HTTPException(status_code=404, detail="Dataset evaluation records not found.")
-
-    target_row = next((row for row in rows if row["case_id"] == str(case_id).strip()), None)
-    if target_row is None:
-        raise HTTPException(status_code=404, detail=f"Case ID {case_id} not found in validation split.")
-
-    raw_img_rel = target_row["image_path"].replace("\\", "/")
-    gt_mask_rel = target_row["mask_path"].replace("\\", "/")
-    pred_mask_path = str(_resolve_prediction_mask(case_id))
-    img_full_path = str(_xac_dinh_nguon_mau(raw_img_rel))
-    gt_full_path = str(_xac_dinh_nguon_mau(gt_mask_rel))
-
-    art = artifact_type.lower()
-    if art == "image":
-        if not os.path.isfile(img_full_path):
-            raise HTTPException(status_code=404, detail="Image file not accessible.")
-        return FileResponse(
-            img_full_path,
-            media_type="image/jpeg",
-            filename=f"evaluation_{case_id}_image.jpg",
-        )
-    elif art == "ground_truth":
-        if not os.path.isfile(gt_full_path):
-            raise HTTPException(status_code=404, detail="Ground truth mask file not accessible.")
-        return FileResponse(
-            gt_full_path,
-            media_type="image/png",
-            filename=f"evaluation_{case_id}_gt.png",
-        )
-    elif art == "prediction":
-        if not os.path.isfile(pred_mask_path):
-            raise HTTPException(status_code=404, detail="Prediction mask file not accessible.")
-        return FileResponse(
-            pred_mask_path,
-            media_type="image/png",
-            filename=f"evaluation_{case_id}_pred.png",
-        )
-    elif art == "overlay":
-        if not os.path.isfile(img_full_path) or not os.path.isfile(pred_mask_path):
-            raise HTTPException(status_code=404, detail="Required files for overlay not accessible.")
-        img = cv2.imread(img_full_path)
-        mat_na = cv2.imread(pred_mask_path, cv2.IMREAD_GRAYSCALE)
-        if img is None or mat_na is None:
-            raise HTTPException(status_code=422, detail="Failed to decode images for overlay generation.")
-        if mat_na.shape[:2] != img.shape[:2]:
-            mat_na = cv2.resize(mat_na, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_NEAREST)
-        overlay = img.copy()
-        mask_bool = mat_na > 0
-        overlay[mask_bool] = (
-            overlay[mask_bool].astype(float) * 0.6 + np.array([0, 255, 0], dtype=float) * 0.4
-        ).astype(np.uint8)
-        _, enc = cv2.imencode(".png", overlay)
-        return Response(
-            content=enc.tobytes(),
-            media_type="image/png",
-            headers={"Content-Disposition": f"attachment; filename=evaluation_{case_id}_overlay.png"},
-        )

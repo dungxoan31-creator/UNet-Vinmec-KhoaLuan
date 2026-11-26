@@ -46,7 +46,7 @@ def _ghi_checkpoint_da_xac_minh(thu_muc_checkpoint: Path, root: Path) -> Path:
     torch.save({}, checkpoint)
     run_config = {
         "architecture": "Standard U-Net (base_filters=32)",
-        "identity_status": "patient_level_verified",
+        "identity_status": "image_level_verified",
         "split_dir": str(split_dir.resolve()),
         "split_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "test_split_image_data_used": False,

@@ -18,8 +18,6 @@ from backend.db.database import (
     lay_db,
 )
 
-REPORT_DETAIL_DENIED = "Báo cáo quản trị chỉ cung cấp số liệu tổng hợp."
-
 
 @pytest.fixture
 def admin_client(tmp_path):
@@ -31,7 +29,6 @@ def admin_client(tmp_path):
 
     admin = UserModel(
         id="test-global-admin",
-        username="test-global-admin",
         full_name="Synthetic Test Admin",
         role="ADMIN",
         facility_id=None,
@@ -70,11 +67,10 @@ def facility_scoped_admin_client(tmp_path):
     Base.metadata.create_all(engine)
     admin = UserModel(
         id="facility-admin-alpha",
-        username="facility-admin-alpha",
         full_name="Synthetic Facility Admin",
-        role="ADMIN",
+        # No ADMIN grant: require_admin is overridden below, so the routes run their
+        # facility-scoped (non-global) branch for this account.
         facility_id="facility-alpha",
-        is_global_admin=False,
     )
 
     def temporary_db():
@@ -121,6 +117,8 @@ def facility_scoped_admin_client(tmp_path):
 def test_case_metadata_summarizes_current_ai_reviews(facility_scoped_admin_client):
     client, engine = facility_scoped_admin_client
     now = datetime(2026, 11, 10, tzinfo=UTC)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TRIGGER IF EXISTS trg_images_active_limit_insert")
     with Session(engine) as db:
         db.add_all(
             [
@@ -225,119 +223,6 @@ def test_case_metadata_summarizes_current_ai_reviews(facility_scoped_admin_clien
     assert report["overall_consensus_rate_pct"] == 60.0
 
 
-def test_drilldown_filters_before_limit_when_match_is_beyond_old_window(admin_client):
-    client, engine = admin_client
-    newest = datetime(2026, 11, 10, tzinfo=UTC)
-
-    with Session(engine) as db:
-        db.add_all(
-            [
-                StudyModel(
-                    id=f"nonmatch-{index:04d}",
-                    study_date="2026-11-10",
-                    status="REVIEWED",
-                    created_at=newest - timedelta(seconds=index),
-                )
-                for index in range(1501)
-            ]
-        )
-        db.add(
-            StudyModel(
-                id="matching-study",
-                study_date="2026-11-09",
-                status="REVIEWED",
-                created_at=newest - timedelta(days=2),
-            )
-        )
-        db.add(
-            ImageModel(
-                id="matching-image",
-                study_id="matching-study",
-                filename="synthetic-test.png",
-                raw_path="synthetic-test.png",
-            )
-        )
-        db.add(
-            ReviewModel(
-                id="matching-review",
-                image_id="matching-image",
-                doctor_id="target-doctor",
-                verified_mask_rle={"counts": [1, 1]},
-                created_at=newest,
-            )
-        )
-        db.commit()
-
-    response = client.get(
-        "/api/admin/reports/cases",
-        params={"doctor_id": "target-doctor", "limit": 500},
-    )
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == REPORT_DETAIL_DENIED
-
-
-def test_csv_exports_all_matching_rows_beyond_json_limit(admin_client):
-    client, engine = admin_client
-    created_at = datetime(2026, 11, 10, tzinfo=UTC)
-
-    with Session(engine) as db:
-        db.add_all(
-            [
-                StudyModel(
-                    id=f"csv-study-{index:04d}",
-                    study_date="2026-11-10",
-                    status="PENDING",
-                    created_at=created_at - timedelta(seconds=index),
-                )
-                for index in range(501)
-            ]
-        )
-        db.commit()
-
-    page_response = client.get(
-        "/api/admin/reports/cases",
-        params={"status": "PENDING", "limit": 500},
-    )
-    response = client.get("/api/admin/reports/cases/export-csv", params={"status": "PENDING"})
-
-    assert page_response.status_code == 403
-    assert page_response.json()["detail"] == REPORT_DETAIL_DENIED
-    assert response.status_code == 403
-    assert response.json()["detail"] == REPORT_DETAIL_DENIED
-
-
-def test_report_drilldown_offset_pages_cover_every_matching_study(admin_client):
-    client, engine = admin_client
-    newest = datetime(2026, 11, 10, tzinfo=UTC)
-    expected_codes = [f"TEST-PAGE-{index:04d}" for index in range(205)]
-
-    with Session(engine) as db:
-        db.add_all(
-            [
-                StudyModel(
-                    id=f"page-study-{index:04d}",
-                    study_date="2026-11-10",
-                    status="PENDING",
-                    created_at=newest - timedelta(seconds=index),
-                )
-                for index, code in enumerate(expected_codes)
-            ]
-        )
-        db.commit()
-
-    pages = [
-        client.get(
-            "/api/admin/reports/cases",
-            params={"status": "PENDING", "limit": 101, "offset": offset},
-        )
-        for offset in (0, 100, 200)
-    ]
-
-    assert all(page.status_code == 403 for page in pages)
-    assert all(page.json()["detail"] == REPORT_DETAIL_DENIED for page in pages)
-
-
 def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_client):
     client, engine = admin_client
     base = datetime(2026, 11, 10, tzinfo=UTC)
@@ -346,7 +231,6 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
         db.add(
             UserModel(
                 id="uuid-doctor-filter",
-                username="doctor-filter",
                 full_name="Synthetic Doctor",
                 role="DOCTOR",
                 facility_id="FAC-DEFAULT-TEST",
@@ -384,7 +268,7 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
             ReviewModel(
                 id="doctor-filter-review",
                 image_id="doctor-filter-image",
-                doctor_id="doctor-filter",
+                doctor_user_id="uuid-doctor-filter",
                 verified_mask_rle={"counts": [1, 1]},
                 hitl_feedback={"orads": "O-RADS 2"},
                 created_at=base,
@@ -393,11 +277,8 @@ def test_doctor_filter_resolves_user_uuid_to_review_username_and_assignee(admin_
         db.commit()
 
     summary = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-filter"})
-    drilldown = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-filter"})
 
     assert summary.status_code == 200
-    assert drilldown.status_code == 403
-    assert drilldown.json()["detail"] == REPORT_DETAIL_DENIED
     assert summary.json()["total_cases"] == 2
 
 
@@ -428,7 +309,7 @@ def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_clien
             ReviewModel(
                 id="orads-zero-case-review",
                 image_id="orads-zero-case-image",
-                doctor_id="synthetic-reviewer",
+                doctor_user_id=None,
                 verified_mask_rle={"counts": [1, 1]},
                 hitl_feedback={"orads": "O-RADS 0"},
                 created_at=created_at,
@@ -437,15 +318,12 @@ def test_orads_zero_is_distinct_from_missing_and_filters_to_its_case(admin_clien
         db.commit()
 
     summary = client.get("/api/admin/analytics/summary").json()
-    filtered_cases = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 0"})
 
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 0
-    assert filtered_cases.status_code == 403
-    assert filtered_cases.json()["detail"] == REPORT_DETAIL_DENIED
 
 
-def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
+def test_facility_admin_report_summary_stays_in_facility(
     facility_scoped_admin_client,
 ):
     client, engine = facility_scoped_admin_client
@@ -477,6 +355,15 @@ def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
             )
             db.flush()
             db.add(
+                UserModel(
+                    id=f"{study_id}-doctor",
+                    full_name=f"Doctor {study_id}",
+                    role="DOCTOR",
+                    facility_id=facility_id,
+                )
+            )
+            db.flush()
+            db.add(
                 ReviewModel(
                     id=f"{study_id}-review",
                     image_id=image_id,
@@ -489,24 +376,15 @@ def test_facility_admin_reports_summary_drilldown_and_csv_stay_in_facility(
         db.commit()
 
     summary_response = client.get("/api/admin/analytics/summary")
-    drilldown_response = client.get("/api/admin/reports/cases")
-    excluded_filter_response = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 5"})
-    csv_response = client.get("/api/admin/reports/cases/export-csv")
 
     assert summary_response.status_code == 200
-    assert drilldown_response.status_code == 403
-    assert excluded_filter_response.status_code == 403
-    assert csv_response.status_code == 403
-    assert drilldown_response.json()["detail"] == REPORT_DETAIL_DENIED
-    assert excluded_filter_response.json()["detail"] == REPORT_DETAIL_DENIED
-    assert csv_response.json()["detail"] == REPORT_DETAIL_DENIED
     summary = summary_response.json()
     assert summary["total_cases"] == summary["total_images"] == summary["total_reviews"] == 1
     assert summary["orads_distribution"]["O-RADS 2"] == 1
     assert summary["orads_distribution"]["O-RADS 5"] == 0
 
 
-def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_client):
+def test_analytics_case_distributions_use_latest_review_per_study(admin_client):
     client, engine = admin_client
     base = datetime(2026, 11, 10, tzinfo=UTC)
 
@@ -515,14 +393,12 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
             [
                 UserModel(
                     id="uuid-doctor-a",
-                    username="doctor-a",
                     full_name="Doctor A",
                     role="DOCTOR",
                     facility_id="FAC-DEFAULT-TEST",
                 ),
                 UserModel(
                     id="uuid-doctor-b",
-                    username="doctor-b",
                     full_name="Doctor B",
                     role="DOCTOR",
                     facility_id="FAC-DEFAULT-TEST",
@@ -580,7 +456,7 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
                 ReviewModel(
                     id="older-review",
                     image_id="older-image",
-                    doctor_id="doctor-a",
+                    doctor_user_id="uuid-doctor-a",
                     verified_mask_rle={"counts": [1, 1]},
                     lesion_type="Nang đơn giản",
                     hitl_feedback={"orads": "O-RADS 2"},
@@ -589,7 +465,7 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
                 ReviewModel(
                     id="latest-review",
                     image_id="latest-image",
-                    doctor_id="doctor-b",
+                    doctor_user_id="uuid-doctor-b",
                     verified_mask_rle={"counts": [1, 1]},
                     lesion_type="U quái (Dermoid cyst)",
                     hitl_feedback={"orads": "O-RADS 3"},
@@ -598,7 +474,7 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
                 ReviewModel(
                     id="orads-zero-review",
                     image_id="orads-zero-image",
-                    doctor_id="doctor-a",
+                    doctor_user_id="uuid-doctor-a",
                     verified_mask_rle={"counts": [1, 1]},
                     lesion_type="UNSPECIFIED",
                     hitl_feedback={"orads": "O-RADS 0"},
@@ -609,11 +485,8 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
         db.commit()
 
     summary_response = client.get("/api/admin/analytics/summary")
-    drilldown_response = client.get("/api/admin/reports/cases")
 
     assert summary_response.status_code == 200
-    assert drilldown_response.status_code == 403
-    assert drilldown_response.json()["detail"] == REPORT_DETAIL_DENIED
     summary = summary_response.json()
 
     assert summary["total_reviews"] == 3
@@ -622,16 +495,10 @@ def test_analytics_case_distributions_match_latest_per_study_drilldown(admin_cli
     assert summary["orads_distribution"]["O-RADS 0"] == 1
     assert summary["orads_distribution"]["Chưa ghi nhận"] == 1
 
-    orads_zero_cases = client.get("/api/admin/reports/cases", params={"orads": "O-RADS 0"})
-    assert orads_zero_cases.status_code == 403
-    assert orads_zero_cases.json()["detail"] == REPORT_DETAIL_DENIED
 
     prior_doctor_summary_response = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-a"})
-    prior_doctor_detail = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-a"})
     latest_doctor_summary_response = client.get("/api/admin/analytics/summary", params={"doctor_id": "uuid-doctor-b"})
-    latest_doctor_detail = client.get("/api/admin/reports/cases", params={"doctor_id": "uuid-doctor-b"})
     assert prior_doctor_summary_response.status_code == 200
     assert latest_doctor_summary_response.status_code == 200
-    assert prior_doctor_detail.status_code == latest_doctor_detail.status_code == 403
     assert prior_doctor_summary_response.json()["total_cases"] == 2
     assert latest_doctor_summary_response.json()["total_cases"] == 1

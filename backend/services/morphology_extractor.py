@@ -12,20 +12,50 @@ from skimage.morphology import h_maxima, reconstruction
 from skimage.segmentation import watershed
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
+from backend.core.image_utils import feret_calipers
+
+# Probe on 469 VINMEC val images with ground-truth lesion masks (2026-11-23): the categorical
+# descriptors carried no signal, so the served profile withholds them and keeps raw measurements.
+DESCRIPTOR_VALIDATION = {
+    "echogenicity_class": "ANECHOIC assigned to 1/19 simple cysts",
+    "has_solid_component": "flagged in 74% of simple cysts; AUC 0.499 for theca/HGSC vs rest",
+    "acoustic_pattern": "POSTERIOR_SHADOWING in 0/108 teratomas; shadow-index AUC 0.53",
+    "relative_echogenicity_ratio": "AUC 0.878 for simple/serous cyst vs rest (continuous value kept)",
+}
 
 
-def classify_echogenicity(mean_intensity: float, std_intensity: float) -> tuple[str, str]:
+def classify_echogenicity(
+    mean_intensity: float,
+    std_intensity: float,
+    reference_intensity: float | None = None,
+) -> tuple[str, str]:
     """
-    Classify ultrasound lesion internal echogenicity into standardized clinical classes:
-    - ANECHOIC: Pure fluid, anechoic (< 30 intensity, low variance)
-    - HYPOECHOIC: Low echogenicity, ground-glass or mucinous fluid (30 - 55 intensity)
-    - ISOECHOIC: Medium echogenicity, solid or cellular tissue (55 - 90 intensity)
-    - HYPERECHOIC: Bright white, lipid / calcification / Rokitansky nodule (>= 90 intensity)
+    Classify ultrasound lesion internal echogenicity into standardized clinical classes.
+    When reference_intensity (mean/median of surrounding normal stroma/parenchyma) is provided,
+    it applies relative local contrast ratio (R = lesion / reference) to reduce vendor/gain variability:
+    - ANECHOIC: Pure fluid, anechoic (R < 0.35 or mean < 30 intensity, low variance)
+    - HYPOECHOIC: Low echogenicity, ground-glass or mucinous fluid (R < 0.75 or 30 - 55 intensity)
+    - ISOECHOIC: Medium echogenicity, solid or cellular tissue (0.75 <= R <= 1.25 or 55 - 90 intensity)
+    - HYPERECHOIC: Bright white, lipid / calcification / Rokitansky nodule (R > 1.25 or >= 90 intensity)
     - MIXED_HETEROGENEOUS: Non-uniform distribution, typical for Dermoid cysts or mixed tumors
     """
     if std_intensity >= 32.0 and mean_intensity >= 35.0:
         return "MIXED_HETEROGENEOUS", "Hồi âm hỗn hợp (dày - kém không đồng nhất)"
-    elif mean_intensity < 30.0 and std_intensity < 18.0:
+
+    # If reference tissue intensity is reliable (> 15.0 to avoid dark border division artifacts)
+    if reference_intensity is not None and reference_intensity >= 15.0:
+        rel_ratio = mean_intensity / reference_intensity
+        if rel_ratio < 0.35 and std_intensity < 18.0:
+            return "ANECHOIC", "Trống âm (dịch trong thuần nhất)"
+        elif rel_ratio < 0.75:
+            return "HYPOECHOIC", "Hồi âm kém (dạng kính mờ hoặc dịch đặc)"
+        elif rel_ratio <= 1.25:
+            return "ISOECHOIC", "Đồng hồi âm (mô đệm / phần đặc đồng nhất)"
+        else:
+            return "HYPERECHOIC", "Hồi âm dày / Tăng âm (thành phần mỡ, nốt vôi hoặc nốt Rokitansky)"
+
+    # Fallback to standardized absolute intensity thresholds
+    if mean_intensity < 30.0 and std_intensity < 18.0:
         return "ANECHOIC", "Trống âm (dịch trong thuần nhất)"
     elif mean_intensity < 55.0:
         return "HYPOECHOIC", "Hồi âm kém (dạng kính mờ hoặc dịch đặc)"
@@ -101,7 +131,12 @@ def _watershed_markers(height_px: np.ndarray, fm: np.ndarray, min_saddle_depth_p
     return markers
 
 
-def _vung_tu_nhan(danh_sach_nhan: np.ndarray, min_area_px: int) -> tuple[list[dict], list[float]]:
+LOW_SOLIDITY = 0.75  # below this a region is concave/ragged: its centroid and circle are unreliable
+
+
+def _vung_tu_nhan(
+    danh_sach_nhan: np.ndarray, min_area_px: int, distance: np.ndarray | None = None
+) -> tuple[list[dict], list[float]]:
     """Regions of a watershed label image at least min_area_px large, with equivalent-area diameters."""
     # One pass over the label image rather than a full image scan per region.
     areas = np.bincount(danh_sach_nhan.ravel())
@@ -116,9 +151,27 @@ def _vung_tu_nhan(danh_sach_nhan: np.ndarray, min_area_px: int) -> tuple[list[di
         ys, xs = np.nonzero(danh_sach_nhan == ma_nhan)
         x_min, x_max = int(np.min(xs)), int(np.max(xs))
         y_min, y_max = int(np.min(ys)), int(np.max(ys))
+        # The centroid of a concave region can fall outside it; the distance-transform peak never does.
+        if distance is not None:
+            k = int(np.argmax(distance[ys, xs]))
+            inner_center = [float(xs[k]), float(ys[k])]
+        else:
+            inner_center = [round(float(np.mean(xs)), 1), round(float(np.mean(ys)), 1)]
+        hull_area = float(cv2.contourArea(cv2.convexHull(np.column_stack((xs, ys)).astype(np.int32))))
+        solidity = round(min(1.0, area / hull_area), 3) if hull_area > 0 else 1.0
+        crop = (danh_sach_nhan[y_min:y_max + 1, x_min:x_max + 1] == ma_nhan).astype(np.uint8)
+        contours, _ = cv2.findContours(crop, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        outline = []
+        if contours:
+            approx = cv2.approxPolyDP(max(contours, key=cv2.contourArea), 1.0, True).reshape(-1, 2)
+            outline = [[int(x) + x_min, int(y) + y_min] for x, y in approx]
         raw_items.append(
             {
                 "source_label": ma_nhan,
+                "outline": outline,
+                "inner_center": inner_center,
+                "solidity": solidity,
+                "low_solidity": solidity < LOW_SOLIDITY,
                 "center": [round(float(np.mean(xs)), 1), round(float(np.mean(ys)), 1)],
                 "bbox": [x_min, y_min, x_max - x_min + 1, y_max - y_min + 1],
                 "area_px": area,
@@ -177,7 +230,7 @@ def separate_and_count_follicles(
     # Every connected component has a regional maximum, so each one receives a marker.
     markers_arr = _watershed_markers(distance, fm, min_saddle_depth_px)
     danh_sach_nhan = watershed(-distance, markers_arr, mask=fm)
-    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px)
+    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px, distance)
 
     # Sort items spatially in top-to-bottom, left-to-right order for readable 1..N labeling
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
@@ -209,6 +262,10 @@ def separate_and_count_follicles(
                 "in_pcos_range": in_pcos,
                 "viewer_center": raw["center"],
                 "viewer_radius": round(d_px / 2.0, 1),
+                "inner_center": raw["inner_center"],
+                "outline": raw["outline"],
+                "solidity": raw["solidity"],
+                "low_solidity": raw["low_solidity"],
             }
         )
 
@@ -331,7 +388,7 @@ def separate_and_count_follicles_gradient(
     # Watershed topography: ridges along gradients (septa), basins at distance peaks
     topo = (gradient_weight * grad_norm) - (distance_weight * dist_norm)
     danh_sach_nhan = watershed(topo, markers_arr, mask=fm)
-    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px)
+    raw_items, diameters_px = _vung_tu_nhan(danh_sach_nhan, min_area_px, distance)
 
     raw_items.sort(key=lambda item: (round(item["center"][1] / 30.0), item["center"][0]))
     diameters_px = [float(np.sqrt(4.0 * item["area_px"] / np.pi)) for item in raw_items]
@@ -362,6 +419,10 @@ def separate_and_count_follicles_gradient(
                 "in_pcos_range": in_pcos,
                 "viewer_center": raw["center"],
                 "viewer_radius": round(d_px / 2.0, 1),
+                "inner_center": raw["inner_center"],
+                "outline": raw["outline"],
+                "solidity": raw["solidity"],
+                "low_solidity": raw["low_solidity"],
             }
         )
 
@@ -475,10 +536,7 @@ class MorphologicalFeatureExtractor:
             return self._phan_hoi_rong()
 
         # Calipers & Geometry
-        rect = cv2.minAreaRect(main_cnt)
-        (center_x, center_y), (dim_w, dim_h), angle = rect
-        d1_px = max(dim_w, dim_h)
-        d2_px = min(dim_w, dim_h)
+        d1_px, d2_px, _, _ = feret_calipers(main_cnt)
         d1_mm = round(d1_px * spacing, 1) if spacing is not None else None
         d2_mm = round(d2_px * spacing, 1) if spacing is not None else None
         area_cm2 = round(area_px * (spacing**2) / 100.0, 2) if spacing is not None else None
@@ -496,8 +554,15 @@ class MorphologicalFeatureExtractor:
         std_val = float(np.std(diem_anh_ton_thuong))
         median_val = float(np.median(diem_anh_ton_thuong))
 
-        # Classify internal echogenicity
-        echo_class, echo_label = classify_echogenicity(mean_val, std_val)
+        # Local background reference: perilesional parenchymal ring (dilation 15px minus lesion)
+        kernel_peri = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        dilated_mask = cv2.dilate(mat_na.astype(np.uint8), kernel_peri, iterations=1)
+        ring_mask = (dilated_mask > 0) & (mat_na == 0)
+        reference_intensity: float | None = None
+        if np.any(ring_mask):
+            peri_pixels = img_gray[ring_mask]
+            if peri_pixels.size >= 25:
+                reference_intensity = float(np.median(peri_pixels))
 
         # Posterior Acoustic Shadowing/Enhancement Index
         # Compare 30px region directly below the lesion vs lateral background
@@ -525,10 +590,8 @@ class MorphologicalFeatureExtractor:
             if lat_pixels and np.mean(lat_pixels) > 0:
                 shadow_index = round(float(np.mean(below_region)) / float(np.mean(lat_pixels)), 2)
 
-        acoustic_pattern, acoustic_pattern_label = classify_acoustic_pattern(shadow_index)
-
-        # Detect internal solid / papillary projections
-        solid_components = detect_internal_solid_components(img_gray, mat_na)
+        # Raw solid-pixel measurements are kept; the yes/no claim is withheld (see DESCRIPTOR_VALIDATION).
+        solid_components = {**detect_internal_solid_components(img_gray, mat_na), "has_solid_component": None}
 
         cdss = self._not_evaluated_cdss()
 
@@ -554,12 +617,18 @@ class MorphologicalFeatureExtractor:
                 "internal_mean_intensity": round(mean_val, 1),
                 "internal_std_intensity": round(std_val, 1),
                 "internal_median_intensity": round(median_val, 1),
+                "reference_tissue_intensity": round(reference_intensity, 1) if reference_intensity is not None else None,
+                "relative_echogenicity_ratio": round(mean_val / reference_intensity, 2)
+                if reference_intensity is not None and reference_intensity > 0
+                else None,
                 "posterior_shadow_index": shadow_index,
-                "echogenicity_class": echo_class,
-                "echogenicity_label": echo_label,
-                "acoustic_pattern": acoustic_pattern,
-                "acoustic_pattern_label": acoustic_pattern_label,
+                "echogenicity_class": None,
+                "echogenicity_label": None,
+                "acoustic_pattern": "NOT_EVALUATED",
+                "acoustic_pattern_label": None,
                 "internal_solid_components": solid_components,
+                "descriptor_status": "WITHHELD_NOT_VALIDATED",
+                "descriptor_validation": DESCRIPTOR_VALIDATION,
             },
             "cdss_classification": cdss,
         }

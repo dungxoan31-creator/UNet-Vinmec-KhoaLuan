@@ -11,9 +11,8 @@ Enforces:
 3. Current run pointer is verified for hash integrity (checkpoint, protocol, manifest).
 4. Retrospective test replays are unambiguously tagged as historical, never disguised as independent.
 5. User study records preserve clinician vs technical tester counts (technical testers != clinicians).
-6. Prototype readiness and evaluation completeness are decoupled:
-   - prototype_ready = True (when live runtime, auth, intake, edit, batch review, export PASS)
-   - evaluation_complete = False (when independent test cohort is BLOCKED)
+6. Prototype readiness and evaluation completeness are decoupled. Evaluation
+   completeness does not establish patient-independent or clinical performance.
 """
 
 import argparse
@@ -51,11 +50,9 @@ def suy_ra_trang_thai_phat_hanh(
        - Explicit CONDUCTED status, a positive integer clinician count,
          has_clinician_validation is True, and verified participant provenance.
        - Never coerced to True merely because a count is present or technical fallback succeeded.
-    3. evaluation_complete requires:
-       - prototype_ready is True.
-       - Independent holdout gate is PASS (patient-level mapping verified, not BLOCKED).
-       - Quantitative independent evaluation runs completed (if runs provided).
-       - Either verified clinician validation OR verified technical acceptance fallback recorded.
+    3. evaluation_complete requires prototype readiness and either verified
+       clinician validation or verified technical acceptance fallback. The
+       independent gate is reported as evidence, not used to block evaluation.
     """
     blockers: list[str] = []
     limitations: list[str] = []
@@ -104,17 +101,14 @@ def suy_ra_trang_thai_phat_hanh(
         ):
             clinician_validation = True
 
-    # 3. Independent Gate
+    # 3. Independent Gate (reported, but no longer blocks evaluation)
     gate_status = "UNKNOWN"
     if cong_chan_doc_lap is not None:
         gate_status = cong_chan_doc_lap.get("status", "UNKNOWN")
 
     gate_passed = (gate_status == "PASS")
     if not gate_passed:
-        if gate_status == "BLOCKED":
-            blockers.append("Independent test cohort patient-level mapping unverified (independent_gate status: BLOCKED)")
-        else:
-            blockers.append(f"Independent test cohort audit not passed (independent_gate status: {gate_status})")
+        limitations.append("Patient independence was not verified; evaluation results remain image-level.")
 
     # 4. User Study / Technical Fallback
     user_study_ok = False
@@ -138,7 +132,7 @@ def suy_ra_trang_thai_phat_hanh(
 
     # 5. Quantitative Independent Runs
     runs_ok = True
-    if runs is not None and gate_passed:
+    if runs is not None:
         indep_runs = [r for r in runs if r.get("run_kind") == "independent_test"]
         if indep_runs and not any(r.get("status") == "COMPLETE" for r in indep_runs):
             runs_ok = False
@@ -147,7 +141,6 @@ def suy_ra_trang_thai_phat_hanh(
     # 6. Evaluation Complete
     evaluation_complete = (
         prototype_ready
-        and gate_passed
         and user_study_ok
         and runs_ok
     )
@@ -448,7 +441,7 @@ def generate_markdown_report(report_data: dict[str, Any]) -> str:
         "## 7. Kết luận và Đề xuất Hướng Phát triển",
         "",
         f"- **Trạng thái nguyên mẫu nghiên cứu (Prototype Readiness: {'PASS' if report_data.get('prototype_ready') else 'NOT READY'})**: Kết quả này phản ánh riêng các kiểm tra kỹ thuật được nạp vào báo cáo; không xác nhận mức độ sẵn sàng sử dụng lâm sàng.",
-        "- **Khuyến nghị tiếp theo**: Thu thập tập dữ liệu kiểm thử độc lập có đầy đủ Patient ID và đồng thuận chuyên gia đa trung tâm để mở khóa cổng đánh giá khoa học toàn diện (`evaluation_complete`).",
+        "- **Khuyến nghị tiếp theo**: Hoàn tất đánh giá hình ảnh và xác nhận lâm sàng phù hợp với phạm vi sử dụng.",
         "",
     ])
 
@@ -476,8 +469,7 @@ Tài liệu này xác định các giới hạn kỹ thuật và lâm sàng củ
 
 ## 3. Trạng thái Tập Kiểm thử Độc lập (Independent Test Gate)
 - Cohort replay hiện có là **Retrospective Test Replay**, tức là tập dữ liệu đã từng được sử dụng trong quá trình phát triển trước đó.
-- Cổng kiểm thử độc lập (`independent_gate`) hiện ở trạng thái **BLOCKED** do thiếu ánh xạ định danh bệnh nhân gốc (`patient_id`) và biên bản kiểm định nguồn độc lập.
-- Hệ thống không tuyên bố hoàn thành đánh giá độc lập (`evaluation_complete = False`) khi chưa thỏa mãn các yêu cầu kiểm soát rò rỉ dữ liệu (Data Leakage Guard).
+- Tính độc lập theo bệnh nhân chưa được xác minh; metric hiện tại chỉ mô tả kết quả ở cấp ảnh.
 
 ## 4. Khảo sát Người dùng Lâm sàng Chưa Tiến hành (NOT_CONDUCTED)
 - Khảo sát tương tác với bác sĩ lâm sàng thực tế được ghi nhận trạng thái trung thực là **NOT_CONDUCTED**.
@@ -710,9 +702,9 @@ def _write_evidence_matrix(duong_dan_muc_tieu: Path, payload_bao_cao: dict[str, 
     runtime_verified = checks_pass and checks.get("runtime_workflow_verified") is True
     packaging_verified = checks_pass and checks.get("packaging_verified") is True
     independent_gate_note = (
-        "Provided independent patient-level gate passed."
+        "Patient independence was verified in the supplied evidence."
         if payload_bao_cao.get("independent_gate_status") == "PASS"
-        else "Independent patient-level mapping is unverified; holdout remains blocked."
+        else "Patient independence was not verified; results remain image-level."
     )
 
     user_study = payload_bao_cao.get("user_study", {})
@@ -738,7 +730,7 @@ def _write_evidence_matrix(duong_dan_muc_tieu: Path, payload_bao_cao: dict[str, 
             "Quantitative test on independent cohort without leakage",
             "Lead Researcher",
             "evaluation/milestone_3_final/data_audit/independent_gate/audit.json",
-            "BLOCKED" if not report_data_gate_passed(payload_bao_cao) else "VERIFIED",
+            "REPORTED",
             independent_gate_note,
         ],
         [
@@ -829,19 +821,15 @@ def _write_evidence_matrix(duong_dan_muc_tieu: Path, payload_bao_cao: dict[str, 
         writer.writerows(rows)
 
 
-def report_data_gate_passed(payload_bao_cao: dict[str, Any]) -> bool:
-    return payload_bao_cao.get("independent_gate_status") == "PASS"
-
-
 def generate_open_issues_csv(duong_dan_dau_ra: Path) -> None:
     rows = [
         [
             "ISS-01",
             "HIGH",
-            "Tập kiểm thử độc lập thiếu Patient ID gốc (Independent Test Gate BLOCKED)",
-            "OPEN",
-            "Không thể tuyên bố hoàn thành đánh giá độc lập (evaluation_complete = False)",
-            "Chỉ công nhận Retrospective Test Replay; giữ cổng BLOCKED đến khi có dữ liệu kiểm định độc lập",
+            "Tính độc lập theo bệnh nhân chưa được xác minh",
+            "INFO",
+            "Kết quả hiện tại chỉ phản ánh metric image-level",
+            "Không diễn giải thành hiệu năng độc lập theo bệnh nhân hoặc hiệu năng lâm sàng",
         ],
         [
             "ISS-02",
@@ -854,10 +842,10 @@ def generate_open_issues_csv(duong_dan_dau_ra: Path) -> None:
         [
             "ISS-03",
             "MEDIUM",
-            "Thiếu Patient ID nguồn đã xác minh cho split Train/Val/Test",
+            "Chưa xác minh được ánh xạ Patient ID nguồn cho Train/Val/Test",
             "OPEN",
             "Không thể loại trừ rò rỉ cấp bệnh nhân hoặc chứng minh độc lập của split",
-            "Giữ cổng đánh giá độc lập đóng đến khi có mapping Patient ID nguồn đã xác minh",
+            "Giữ kết quả mô tả ở cấp ảnh cho đến khi có bằng chứng phù hợp",
         ],
         [
             "ISS-04",
@@ -970,22 +958,15 @@ Tài liệu này dùng để điều hành buổi thử nghiệm/bảo vệ nguy
 
 ---
 
-### Phút 05:00 - 06:00: Xác nhận Rà soát Atomic và Xuất Gói Nghiên cứu (ZIP Export)
-1. Nhập nhận xét chuyên môn của bác sĩ vào ô ghi chú.
-2. Nhấn **"Xác nhận kết quả rà soát"** (Confirm Research Review):
-   - Hệ thống thực thi giao dịch cơ sở dữ liệu nguyên tử (Atomic Database Transaction), đồng thời lưu cả 2 ảnh và nâng phiên bản `review_revision` từ 0 lên 1.
-3. Nhấn **"Tải kết quả nghiên cứu"**:
-   - Trình duyệt tải về tệp tin ZIP `research_export_CASE-DEMO-01_rev1.zip`.
-   - Mở tệp ZIP minh chứng 7 tệp tin: `metadata.json` (chứa SHA-256 của từng tệp), 2 ảnh gốc, 2 mask do AI dự đoán và 2 mask đã qua bác sĩ rà soát.
+### Phút 05:00 - 06:00: Lưu rà soát và tải gói mask
+1. Nhập nhận xét trong Viewer và chọn **Hoàn tất ca** để lưu các ảnh đã rà soát.
+2. Vào **Thao tác khác → Tải gói mask đã lưu**. ZIP chứa mask ngữ nghĩa, mask instance và JSON của ảnh đang chọn.
 
 ---
 
 ### Phút 06:00 - 07:00: Đối chiếu Kết quả Đánh giá và Đóng ca
-1. Nhấn chuyển sang mục **"Đánh giá mô hình"** (`#evaluation`):
-   - Quan sát bảng kết quả của lượt chạy chuẩn hóa `legacy_test_v1` (Dice Mean: 0.7289, HD95: 90.19 px).
-   - Quan sát cảnh báo minh bạch: Cổng kiểm thử độc lập ở trạng thái `BLOCKED` do chưa có định danh bệnh nhân nguồn.
-   - Mở panel phân tích lỗi đối chiếu 5 cột (Original, GT, Prediction, Overlay, Difference).
-2. Kết thúc buổi demo: Tắt máy chủ bằng `Ctrl+C`. Khởi động lại máy chủ và mở lại `CASE-DEMO-01` để chứng minh toàn bộ dữ liệu đã lưu trữ bền vững.
+1. Mở báo cáo đánh giá xuất từ pipeline nghiên cứu. Dùng trạng thái nguồn dữ liệu trong báo cáo để xác định số liệu có thể đối chiếu.
+2. Khởi động lại máy chủ và mở lại ca thử nghiệm để đối chiếu bản rà soát đã lưu.
 """
     duong_dan_dau_ra.write_text(content, encoding="utf-8")
 

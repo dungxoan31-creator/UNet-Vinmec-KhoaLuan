@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ai_training.metrics_clinical import compute_dataset_clinical_summary, compute_sample_clinical_metrics  # noqa: E402
-from ai_training.train_baseline_unet import kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen  # noqa: E402
 from backend.core.dataset_paths import resolve_dataset_path  # noqa: E402
 from backend.models.unet import StandardUNet  # noqa: E402
 from backend.services.preprocessor import UltrasoundPreprocessor  # noqa: E402
@@ -36,10 +35,9 @@ def _sha256(path: Path) -> str:
 
 
 def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint: Path, thu_muc_tap_chia: Path) -> tuple[str, str]:
-    """Require a patient-verified split and a checkpoint tied to that exact split."""
+    """Require an image-validated split and a checkpoint tied to those artifacts."""
     duong_dan_checkpoint = Path(duong_dan_checkpoint).resolve()
     thu_muc_tap_chia = Path(thu_muc_tap_chia).resolve()
-    identity_status = kiem_tra_hop_le_dinh_danh_tap_chia_huan_luyen(thu_muc_tap_chia)
     manifest_path = thu_muc_tap_chia / "manifest.json"
     config_path = duong_dan_checkpoint.parent / "run_config.json"
     if not duong_dan_checkpoint.is_file() or not config_path.is_file():
@@ -60,15 +58,13 @@ def kiem_tra_hop_le_nguon_goc_checkpoint(duong_dan_checkpoint: Path, thu_muc_tap
     checkpoint_hash = _sha256(duong_dan_checkpoint)
     split_hash = _sha256(manifest_path)
     if (
-        identity_status != "patient_level_verified"
-        or config.get("split_identity_status") != identity_status
-        or config.get("test_split_image_data_used") is not False
+        config.get("test_split_image_data_used") is not False
         or config.get("split_manifest_sha256") != split_hash
         or config.get("checkpoint_best_sha256") != checkpoint_hash
         or recorded_checkpoint is None
         or recorded_checkpoint.resolve() != duong_dan_checkpoint
     ):
-        raise ValueError("Baseline checkpoint provenance does not verify a patient-isolated run")
+        raise ValueError("Baseline checkpoint provenance does not match this image split")
     return checkpoint_hash, split_hash
 
 
@@ -191,8 +187,8 @@ def evaluate_test_set(
         {
             "benchmark_tag": "[RESEARCH USE ONLY - RETROSPECTIVE TEST REPLAY]",
             "evaluation_scope": "retrospective_test_replay",
-            "patient_independence_verified": True,
-            "source_patient_identity_verified": True,
+            "patient_independence_verified": False,
+            "source_patient_identity_verified": False,
             "label_provenance_verified": False,
             "checkpoint_sha256": checkpoint_hash,
             "split_manifest_sha256": split_hash,

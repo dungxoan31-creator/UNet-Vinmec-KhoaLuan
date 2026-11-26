@@ -7,7 +7,11 @@
 """
 
 import numpy as np
+import pytest
+import torch
 
+from ai_training.train_classifier_8class import MulticlassFocalLoss
+from backend.core.image_utils import principal_axis_calipers
 from backend.services.morphology_extractor import (
     MorphologicalFeatureExtractor,
     classify_acoustic_pattern,
@@ -16,7 +20,6 @@ from backend.services.morphology_extractor import (
     separate_and_count_follicles,
     separate_and_count_follicles_gradient,
 )
-from backend.services.ultrasound_enhancement import UltrasoundAugmenter
 
 # ==============================================================================
 # 1. ECHOGENICITY & ACOUSTIC PATTERN CLASSIFICATION
@@ -48,6 +51,40 @@ def test_classify_echogenicity_classes():
     cls, label = classify_echogenicity(mean_intensity=65.0, std_intensity=40.0)
     assert cls == "MIXED_HETEROGENEOUS"
     assert "hỗn hợp" in label
+
+
+def test_classify_echogenicity_relative_reference():
+    # Gain-shifted anechoic fluid: mean is 34 (would be hypoechoic under absolute threshold)
+    # but reference parenchyma is 110 -> relative ratio = 34 / 110 = 0.309 (< 0.35) -> ANECHOIC
+    cls, label = classify_echogenicity(mean_intensity=34.0, std_intensity=12.0, reference_intensity=110.0)
+    assert cls == "ANECHOIC"
+    assert "Trống âm" in label
+
+    # Gain-shifted hyperechoic nodule: mean is 85 (would be isoechoic under absolute threshold)
+    # but reference parenchyma is 50 -> relative ratio = 85 / 50 = 1.70 (> 1.25) -> HYPERECHOIC
+    cls, label = classify_echogenicity(mean_intensity=85.0, std_intensity=15.0, reference_intensity=50.0)
+    assert cls == "HYPERECHOIC"
+    assert "Hồi âm dày" in label
+
+
+def test_principal_axis_calipers_on_rectangle():
+    # Rectangle of width 40, height 20 centered at (50, 50)
+    rect_pts = np.array([[30, 40], [70, 40], [70, 60], [30, 60]], dtype=np.int32)
+    d1_axis, d2_axis, d1_pts, d2_pts = principal_axis_calipers(rect_pts)
+
+    # Principal longitudinal axis should span ~40 px; transverse axis ~20 px
+    assert d1_axis == pytest.approx(40.0, abs=1.0)
+    assert d2_axis == pytest.approx(20.0, abs=1.0)
+    assert len(d1_pts) == 2 and len(d2_pts) == 2
+
+
+def test_multiclass_focal_loss_computation():
+    criterion = MulticlassFocalLoss(gamma=2.0)
+    logits = torch.tensor([[2.0, 0.5, -1.0], [0.1, 3.0, 0.2]])
+    targets = torch.tensor([0, 1])
+    loss = criterion(logits, targets)
+    assert loss.item() > 0.0
+    assert torch.isfinite(loss)
 
 
 def test_classify_acoustic_pattern():
@@ -172,80 +209,6 @@ def test_follicle_gradient_guided_cluster_separation():
 # ==============================================================================
 
 
-def test_ultrasound_augmenter_speckle_noise():
-    img = np.full((100, 100), 120, dtype=np.uint8)
-    noisy = UltrasoundAugmenter.add_speckle_noise(img, variance=0.05, seed=42)
-
-    assert noisy.shape == img.shape
-    assert noisy.dtype == np.uint8
-    # Noise should induce non-zero variance
-    assert float(np.std(noisy)) > 5.0
-    # Zero variance returns exact copy
-    no_noise = UltrasoundAugmenter.add_speckle_noise(img, variance=0.0)
-    np.testing.assert_array_equal(img, no_noise)
-
-
-def test_ultrasound_augmenter_acoustic_shadow():
-    img = np.full((120, 120), 150, dtype=np.uint8)
-    shadowed = UltrasoundAugmenter.simulate_acoustic_shadow(
-        img,
-        shadow_x_range=(40, 80),
-        start_y=60,
-        attenuation_factor=0.30,
-    )
-
-    assert shadowed.shape == img.shape
-    assert shadowed.dtype == np.uint8
-
-    # Top region above start_y remains unchanged
-    np.testing.assert_array_equal(shadowed[:55, :], img[:55, :])
-
-    # Bottom shadow region (y > 70, x between 45 and 75) should be noticeably darker
-    shadow_val = np.mean(shadowed[80:110, 45:75])
-    lateral_val = np.mean(shadowed[80:110, 10:35])
-    assert shadow_val < lateral_val * 0.55
-
-
-def test_ultrasound_augmenter_acoustic_enhancement():
-    img = np.full((120, 120), 80, dtype=np.uint8)
-    enhanced = UltrasoundAugmenter.simulate_acoustic_enhancement(
-        img,
-        enhancement_x_range=(40, 80),
-        start_y=50,
-        boost_factor=1.40,
-    )
-
-    assert enhanced.shape == img.shape
-    # Enhanced region should be brighter than lateral background
-    enh_val = np.mean(enhanced[70:100, 45:75])
-    lateral_val = np.mean(enhanced[70:100, 10:35])
-    assert enh_val > lateral_val * 1.20
-
-
-def test_ultrasound_augmenter_gain_variation():
-    img = np.full((50, 50), 100, dtype=np.uint8)
-    boosted = UltrasoundAugmenter.simulate_gain_variation(img, gain_factor=1.2, bias=10.0)
-    assert np.all(boosted == 130)
-
-
-def test_ultrasound_augmenter_denoising_benchmark():
-    img = np.full((80, 80), 100, dtype=np.uint8)
-    noisy = UltrasoundAugmenter.add_speckle_noise(img, variance=0.04, seed=42)
-    stats = UltrasoundAugmenter.evaluate_denoising_performance(noisy, img)
-
-    assert "edge_preservation_index" in stats
-    assert "enl_original" in stats
-    assert "enl_denoised" in stats
-    assert "snr_gain_db" in stats
-    assert "psnr_db" in stats
-    assert "ssim" in stats
-
-
-# ==============================================================================
-# 5. MORPHOLOGICAL FEATURE EXTRACTOR INTEGRATION
-# ==============================================================================
-
-
 def test_morphology_extractor_acoustic_profile_integration():
     extractor = MorphologicalFeatureExtractor()
 
@@ -273,9 +236,13 @@ def test_morphology_extractor_acoustic_profile_integration():
     assert res_cyst["has_lesion"] is True
     profile = res_cyst["acoustic_profile"]
 
-    assert profile["echogenicity_class"] == "ANECHOIC"
-    assert "Trống âm" in profile["echogenicity_label"]
+    # Categorical descriptors failed validation on real images, so the served profile withholds them
+    # while keeping the raw measurements they were derived from.
+    assert profile["descriptor_status"] == "WITHHELD_NOT_VALIDATED"
+    assert profile["echogenicity_class"] is None and profile["echogenicity_label"] is None
+    assert profile["acoustic_pattern"] == "NOT_EVALUATED"
+    assert profile["internal_solid_components"]["has_solid_component"] is None
+    assert profile["internal_solid_components"]["solid_fraction"] == 0.0
+    assert profile["relative_echogenicity_ratio"] < 0.35
     assert profile["posterior_shadow_index"] is not None
     assert profile["posterior_shadow_index"] > 1.2
-    assert profile["acoustic_pattern"] == "POSTERIOR_ENHANCEMENT"
-    assert profile["internal_solid_components"]["has_solid_component"] is False

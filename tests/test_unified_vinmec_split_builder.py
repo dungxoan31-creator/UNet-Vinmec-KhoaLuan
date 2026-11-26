@@ -50,7 +50,8 @@ def test_unverified_source_identity_never_marks_manifest_ready_for_training(tmp_
     split_dir = tmp_path / "splits"
     summary = split_builder.build(tmp_path, split_dir, tmp_path / "index.csv")
 
-    assert summary["status"] == "blocked_unverified_patient_identity"
+    assert summary["status"] == "image_level_ready"
     assert summary["source_patient_identity_verified"] is False
     assert summary["patient_level_independence_verified"] is False
-    assert "blocked" in summary["training_test_policy"].lower()
+    assert "may be used" in summary["training_test_policy"].lower()
+    assert "not assessed" in summary["training_test_policy"].lower()

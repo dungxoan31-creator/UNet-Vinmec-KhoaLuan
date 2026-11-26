@@ -64,7 +64,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
   if (imageCount > 2)
     return toast("Mỗi ca khám chỉ được tải tối đa 2 ảnh.", true);
   if (imageEntries.L.concat(imageEntries.R).some(entry => !entry.file || entry.file.size > 20 * 1024 * 1024))
-    return toast("Mỗi ảnh phải có dữ liệu và không vượt quá 20 MB.", true);
+    return toast("Mỗi ảnh phải có dữ liệu và không vượt quá 20 MiB.", true);
   if (imageEntries.L.concat(imageEntries.R).reduce((total, entry) => total + entry.file.size, 0) > MAX_INTAKE_IMAGE_BYTES)
     return toast("Tổng dung lượng ảnh của một lượt tiếp nhận không được vượt quá 24 MiB.", true);
   if (!metadata.study_date)
@@ -157,6 +157,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       pending = null;
       const entries = uploadSides.flatMap(side => imageEntries[side].map(entry => ({ ...entry, side })));
       const body = new FormData();
+      if (metadata.start_exam) body.append("start_exam", "true");
       if (metadata.study_id) {
         body.append("study_id", metadata.study_id);
         body.append("expected_revision", String(metadata.expected_revision));
@@ -397,7 +398,7 @@ export async function batDauHaiBen(danhSachTep, metadata) {
       $("[data-action=iqa-override]")?.addEventListener("click", () =>
         modal(
           "Tiếp tục dù IQA cảnh báo",
-          '<p>Máy chủ ghi nhận lý do xác nhận trước khi tiếp tục.</p><label class="field">Lý do<textarea name="reason" required minlength="5" maxlength="240"></textarea></label><button class="btn primary" type="submit">Ghi nhận và tiếp tục</button>',
+          '<p>Máy chủ ghi nhận lý do xác nhận trước khi tiếp tục.</p><label class="field"><span>Lý do <span class="required-mark" aria-hidden="true">*</span></span><textarea name="reason" required minlength="5" maxlength="240"></textarea></label><button class="btn primary" type="submit">Ghi nhận và tiếp tục</button>',
           async (e, d) => {
             const reason = new FormData(e.target).get("reason").trim();
             const target = pending;

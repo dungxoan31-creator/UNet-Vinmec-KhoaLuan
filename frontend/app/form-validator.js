@@ -186,12 +186,12 @@ export function attachInlineValidation(formElement, rules = {}, { onValidityChan
     return err;
   };
 
-  const validateField = (input) => {
+  const validateField = (input, serverError = null) => {
     const name = input.name || input.id;
     const rule = rules[name];
     if (!rule) return true;
 
-    const result = rule(input.value, input);
+    const result = serverError ? { valid: false, error: serverError } : rule(input.value, input);
     const errEl = getErrorElement(input);
 
     if (result && !result.valid) {
@@ -238,6 +238,7 @@ export function attachInlineValidation(formElement, rules = {}, { onValidityChan
   formElement.addEventListener("blur", onInputHandler, true);
 
   return {
+    validateField,
     validateAll: checkForm,
     reset: () => {
       formElement.querySelectorAll(".field-error").forEach((el) => {

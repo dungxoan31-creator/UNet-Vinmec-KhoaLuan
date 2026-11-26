@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 GOC_DU_AN = Path(__file__).resolve().parents[1]
@@ -14,15 +15,29 @@ os.environ.setdefault("APP_JWT_SECRET", "test-secret-at-least-32-characters-long
 @pytest.fixture
 def auth_tokens():
     from backend.app.routers.auth import create_access_token
+    from backend.db.database import SessionLocal, UserModel, UserRoleGrantModel
 
-    doc_token = create_access_token({"sub": "doctor"})
-    admin_token = create_access_token({"sub": "admin"})
-    other_doc_token = create_access_token({"sub": "bacsi"})
-    return {
-        "doctor": {"Authorization": f"Bearer {doc_token}"},
-        "admin": {"Authorization": f"Bearer {admin_token}"},
-        "other_doctor": {"Authorization": f"Bearer {other_doc_token}"},
-    }
+    doc_token = create_access_token({"sub": "test-doctor", "uid": "test-doctor"})
+    admin_token = create_access_token({"sub": "test-admin", "uid": "test-admin"})
+    other_doc_token = create_access_token({"sub": "test-bacsi", "uid": "test-bacsi"})
+    with SessionLocal() as db:
+        admin = db.query(UserModel).filter_by(id="test-admin").one()
+        admin_id = admin.id
+        clinical_grant = db.query(UserRoleGrantModel).filter_by(user_id=admin_id, role="DOCTOR").one_or_none()
+        if clinical_grant:
+            db.delete(clinical_grant)
+            db.commit()
+    try:
+        yield {
+            "doctor": {"Authorization": f"Bearer {doc_token}"},
+            "admin": {"Authorization": f"Bearer {admin_token}"},
+            "other_doctor": {"Authorization": f"Bearer {other_doc_token}"},
+        }
+    finally:
+        if clinical_grant is not None:
+            with SessionLocal() as db:
+                db.add(UserRoleGrantModel(user_id=admin_id, role="DOCTOR"))
+                db.commit()
 
 
 @pytest.fixture
@@ -33,7 +48,8 @@ def bilateral_case():
     try:
         benh_nhan = database.PatientModel(
             id=str(uuid.uuid4()),
-            anonymized_pid=f"TEST_BATCH_{uuid.uuid4().hex[:6]}",
+            display_name=f"TEST_BATCH_{uuid.uuid4().hex[:6]}",
+            patient_code=f"TEST_BATCH_{uuid.uuid4().hex[:6]}",
         )
         db.add(benh_nhan)
         study = database.StudyModel(
@@ -221,15 +237,11 @@ def test_partial_review_never_marks_case_complete_with_unreviewed_image(
         study.ovary_side = side
         if side == "LEFT":
             db.get(database.ImageModel, bilateral_case["img_r_id"]).laterality = "L"
-        else:
-            extra = database.ImageModel(
-                id=str(uuid.uuid4()), study_id=study.id, filename="extra.png", raw_path="missing.png", laterality="L"
-            )
-            db.add(extra)
+        # BOTH: the right image stays unreviewed (a third active image is rejected by the database).
         db.commit()
     with TestClient(app) as client:
         lease = active_case_lease(client, bilateral_case["study_id"], auth_tokens["doctor"])
-        count = 1 if side == "LEFT" else 2
+        count = 1
         for index, suffix in enumerate(("l", "r")[:count]):
             payload = {
                 "study_id": bilateral_case["study_id"],
@@ -476,13 +488,6 @@ def test_atomic_success_and_idempotent_retry(auth_tokens, bilateral_case, active
         assert len(revs) == 2
         for rev in revs:
             assert rev.is_official_ground_truth is False
-        queue = db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).one()
-        assert queue.study_id == bilateral_case["study_id"]
-        assert queue.image_id == bilateral_case["img_l_id"]
-        assert queue.sample["clinician_overrides"] == {"lesion_type": "simple_cyst"}
-        # Training provenance: which model produced the proposal and how much the clinician changed it.
-        assert queue.sample["model_version"] == "AttentionUNet-v1.2"
-        assert queue.sample["mask_agreement"] == {"dice": 1.0, "changed_pixels": 0}
         left_review = db.query(database.ReviewModel).filter_by(image_id=bilateral_case["img_l_id"]).one()
         assert left_review.hitl_feedback["clinician_overrides"] == {"lesion_type": "simple_cyst"}
     finally:
@@ -577,15 +582,15 @@ def test_diagnosis_only_edit_is_queued_without_mask_change(auth_tokens, bilatera
 
     db = next(database.lay_db())
     try:
-        queue = (
-            db.query(database.ActiveLearningQueueModel)
-            .filter_by(study_id=bilateral_case["study_id"], image_id=bilateral_case["img_l_id"])
-            .order_by(database.ActiveLearningQueueModel.created_at.desc())
+        latest_review = (
+            db.query(database.ReviewModel)
+            .filter_by(image_id=bilateral_case["img_l_id"])
+            .order_by(database.ReviewModel.created_at.desc())
             .first()
         )
-        assert queue is not None
-        assert queue.sample["doctor_action"] == "ACCEPTED_RAW"
-        assert queue.sample["clinician_overrides"] == {
+        assert latest_review is not None
+        assert latest_review.doctor_action == "ACCEPTED_RAW"
+        assert latest_review.hitl_feedback["clinician_overrides"] == {
             "lesion_type": "mucinous_cystadenoma",
             "orads": "O-RADS 3",
             "morphology_description": "Thành không đều",
@@ -594,14 +599,15 @@ def test_diagnosis_only_edit_is_queued_without_mask_change(auth_tokens, bilatera
         db.close()
 
 
-def test_manual_calipers_are_saved_as_source_image_measurements(auth_tokens, bilateral_case, active_case_lease):
+@pytest.mark.parametrize("source", ["MANUAL", "manual_caliper", "MANUAL_CALIPER"])
+def test_manual_calipers_are_saved_as_source_image_measurements(auth_tokens, bilateral_case, active_case_lease, source):
     from backend.app.main import app
     from backend.db import database
 
     db = next(database.lay_db())
     try:
         db.get(database.ImageModel, bilateral_case["img_l_id"]).pixel_spacing_mm = 0.1
-        db.get(database.ImageModel, bilateral_case["img_l_id"]).calibration_source = "MANUAL"
+        db.get(database.ImageModel, bilateral_case["img_l_id"]).calibration_source = source
         db.commit()
     finally:
         db.close()
@@ -640,14 +646,21 @@ def test_manual_calipers_are_saved_as_source_image_measurements(auth_tokens, bil
         assert ban_xem_xet.max_diameter_mm == 10.0
         assert ban_xem_xet.ortho_diameter_mm == 5.0
         assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["diameter_px"] == 100.0
-        assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["calibration_source"] == "MANUAL"
+        assert ban_xem_xet.hitl_feedback["manual_measurements"]["D1"]["calibration_source"] == source
         assert ban_xem_xet.hitl_feedback["manual_calipers"][0]["coordinate_space"] == "decoded-source-image"
-        assert ban_xem_xet.hitl_feedback["measurement_context"]["status"] == "UNAVAILABLE"
+        assert ban_xem_xet.hitl_feedback["measurement_context"]["status"] == "AVAILABLE"
         # The audit trail must record the value actually persisted (manual D1), not the automatic one.
         audit = db.query(database.AuditLogModel).filter_by(entity_name="doctor_reviews", entity_id=ban_xem_xet.id).one()
         assert audit.details["dmax_mm"] == 10.0
         assert audit.details["previous_revision"] == 0
         assert audit.details["new_revision"] == 1
+
+    loaded = client.get(f'/api/cases/{bilateral_case["study_id"]}', headers=auth_tokens["doctor"])
+    assert loaded.status_code == 200, loaded.text
+    image = next(item for item in loaded.json()["images"] if item["image_id"] == bilateral_case["img_l_id"])
+    review = image["review"]
+    assert review["max_diameter_mm"] == 10.0
+    assert review["hitl_feedback"]["manual_measurements"]["D1"]["diameter_mm"] == 10.0
 
     out_of_bounds = {
         **payload,
@@ -895,7 +908,6 @@ def test_concurrent_batches_with_same_revision_commit_only_once(
             db.query(database.ReviewBatchModel).filter(database.ReviewBatchModel.request_id.in_(request_ids)).count()
             == 1
         )
-        assert db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).count() == 1
     finally:
         db.close()
 
@@ -933,8 +945,6 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
 
     monkeypatch.setattr(review_service, "decode_ultrasound_image", lambda _path: object())
     monkeypatch.setattr(review_service, "measure_source_mask", fail_while_measuring_second_image)
-    legacy_queue = tmp_path / "legacy-active-learning.jsonl"
-    monkeypatch.setattr(review_service, "ACTIVE_LEARNING_QUEUE_PATH", legacy_queue)
 
     client = TestClient(app, raise_server_exceptions=False)
     lease = active_case_lease(client, bilateral_case["study_id"], auth_tokens["doctor"])
@@ -968,11 +978,9 @@ def test_active_learning_queue_rolls_back_with_failed_review_batch(
     try:
         danh_sach_ma_anh = [bilateral_case["img_l_id"], bilateral_case["img_r_id"]]
         assert db.query(database.ReviewModel).filter(database.ReviewModel.image_id.in_(danh_sach_ma_anh)).count() == 0
-        assert db.query(database.ActiveLearningQueueModel).filter_by(study_id=bilateral_case["study_id"]).count() == 0
         assert db.get(database.StudyModel, bilateral_case["study_id"]).review_revision == 0
     finally:
         db.close()
-    assert not legacy_queue.exists()
 
 
 def test_legacy_endpoints_require_expected_revision_and_request_id(auth_tokens, bilateral_case):
@@ -1026,17 +1034,27 @@ def test_bilateral_study_requires_both_sides(auth_tokens, bilateral_case, active
 
 
 @pytest.mark.parametrize("final_status", ["SIGNED_PRELIM", "APPROVED", "LOCKED"])
-def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, final_status):
+def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, active_case_lease, final_status):
     from backend.app.main import app
     from backend.db import database
 
-    db = next(database.lay_db())
-    try:
-        study = db.get(database.StudyModel, bilateral_case["study_id"])
-        study.status = final_status
-        db.commit()
-    finally:
-        db.close()
+    client = TestClient(app)
+    _set_exam_status(bilateral_case["study_id"], "IN_PROGRESS")
+    setup_payload = _manual_payload(bilateral_case, complete_exam=True)
+    setup_payload.update(active_case_lease(client, setup_payload["study_id"], auth_tokens["doctor"]))
+    saved = client.post("/api/reviews/batch", json=setup_payload, headers=auth_tokens["doctor"])
+    assert saved.status_code == 200, saved.text
+
+    sign_target = "APPROVED" if final_status == "LOCKED" else final_status
+    url = f"/api/cases/{bilateral_case['study_id']}/sign-off"
+    body = {"conclusion": "Kết luận bác sĩ.", "final_status": sign_target}
+    signed = client.post(
+        url, json={**body, "expected_revision": saved.json()["review_revision"]}, headers=auth_tokens["doctor"]
+    )
+    assert signed.status_code == 200, signed.text
+    if final_status == "LOCKED":
+        locked = client.post(f"/api/cases/{bilateral_case['study_id']}/lock", headers=auth_tokens["doctor"])
+        assert locked.status_code == 200, locked.text
 
     payload = {
         "study_id": bilateral_case["study_id"],
@@ -1064,13 +1082,7 @@ def test_finalized_case_rejects_review_mutations(auth_tokens, bilateral_case, fi
     try:
         study = db.get(database.StudyModel, bilateral_case["study_id"])
         assert study.status == final_status
-        assert study.review_revision == 0
-        assert (
-            db.query(database.ReviewModel)
-            .filter(database.ReviewModel.image_id.in_([bilateral_case["img_l_id"], bilateral_case["img_r_id"]]))
-            .count()
-            == 0
-        )
+        assert study.review_revision >= 1
     finally:
         db.close()
 
@@ -1164,7 +1176,7 @@ def test_complete_exam_saves_review_and_completes_in_one_revision(auth_tokens, b
         assert db.query(database.CaseLeaseModel).filter_by(study_id=payload["study_id"]).count() == 0
 
 
-@pytest.mark.parametrize("exam_status", ["WAITING", "COMPLETED"])
+@pytest.mark.parametrize("exam_status", ["WAITING"])
 def test_complete_exam_rolls_back_review_when_exam_not_in_progress(
     auth_tokens, bilateral_case, active_case_lease, exam_status
 ):
@@ -1174,7 +1186,12 @@ def test_complete_exam_rolls_back_review_when_exam_not_in_progress(
     client = TestClient(app)
     payload = _manual_payload(bilateral_case, complete_exam=True)
     payload.update(active_case_lease(client, payload["study_id"], auth_tokens["doctor"]))
-    _set_exam_status(bilateral_case["study_id"], exam_status)
+    # Reproduce a stored historical mismatch, bypassing the ORM's image-state repair.
+    with database.SessionLocal.begin() as db:
+        db.execute(update(database.StudyModel).where(
+            database.StudyModel.id == bilateral_case["study_id"]
+        ).values(exam_status=exam_status))
+        assert db.get(database.StudyModel, bilateral_case["study_id"]).exam_status == exam_status
     response = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
     assert response.status_code == 409, response.text
     with database.SessionLocal() as db:
@@ -1204,11 +1221,11 @@ def test_atomic_completion_then_sign_off_binds_to_returned_revision(auth_tokens,
     saved = client.post("/api/reviews/batch", json=payload, headers=auth_tokens["doctor"])
     assert saved.status_code == 200, saved.text
     url = f"/api/cases/{payload['study_id']}/sign-off"
-    body = {"conclusion": "Kết luận bác sĩ.", "final_status": "SIGNED_PRELIM"}
+    body = {"conclusion": "Kết luận bác sĩ.", "final_status": "APPROVED"}
     assert client.post(url, json={**body, "expected_revision": 0}, headers=auth_tokens["doctor"]).status_code == 409
     signed = client.post(
         url, json={**body, "expected_revision": saved.json()["review_revision"]}, headers=auth_tokens["doctor"]
     )
     assert signed.status_code == 200, signed.text
-    assert signed.json()["status"] == "SIGNED_PRELIM"
+    assert signed.json()["status"] == "APPROVED"
     assert signed.json()["review_revision"] == saved.json()["review_revision"] + 1

@@ -41,64 +41,48 @@ def correction_env():
     test_db.add_all([fac_a, fac_b])
     test_db.commit()
 
-    pwd_hash = None
-
     doc_a = UserModel(
         id=f"doc-a-{prefix}",
-        username=f"doctor_a_{prefix}",
         full_name="Dr. Alpha",
         role="DOCTOR",
         role_grants=[UserRoleGrantModel(role="DOCTOR")],
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     tech_a = UserModel(
         id=f"tech-a-{prefix}",
-        username=f"tech_a_{prefix}",
         full_name="Technician Alpha",
-        role="SENIOR",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     tech_b = UserModel(
         id=f"tech-b-{prefix}",
-        username=f"tech_b_{prefix}",
         full_name="Technician Beta",
-        role="SENIOR",
         facility_id=fac_b.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     other_tech_a = UserModel(
         id=f"other-tech-a-{prefix}",
-        username=f"other_tech_a_{prefix}",
         full_name="Other Technician Alpha",
-        role="SENIOR",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     tech_tk_a = UserModel(
         id=f"tech-tk-a-{prefix}",
-        username=f"tech_tk_a_{prefix}",
         full_name="Legacy Technician Alpha",
-        role="TK",
         facility_id=fac_a.id,
-        password_hash=pwd_hash,
         is_active=True,
     )
     test_db.add_all([doc_a, tech_a, tech_b, other_tech_a, tech_tk_a])
     test_db.commit()
 
-    token_doc_a = create_access_token({"sub": doc_a.username, "role": "DOCTOR", "facility_id": fac_a.id})
-    token_tech_a = create_access_token({"sub": tech_a.username, "role": "TECHNICIAN", "facility_id": fac_a.id})
-    token_tech_b = create_access_token({"sub": tech_b.username, "role": "TECHNICIAN", "facility_id": fac_b.id})
+    token_doc_a = create_access_token({"sub": doc_a.id, "uid": doc_a.id, "role": "DOCTOR", "facility_id": fac_a.id})
+    token_tech_a = create_access_token({"sub": tech_a.id, "uid": tech_a.id, "role": "TECHNICIAN", "facility_id": fac_a.id})
+    token_tech_b = create_access_token({"sub": tech_b.id, "uid": tech_b.id, "role": "TECHNICIAN", "facility_id": fac_b.id})
     token_other_tech_a = create_access_token(
-        {"sub": other_tech_a.username, "role": "TECHNICIAN", "facility_id": fac_a.id}
+        {"sub": other_tech_a.id, "uid": other_tech_a.id, "role": "TECHNICIAN", "facility_id": fac_a.id}
     )
-    token_tk_a = create_access_token({"sub": tech_tk_a.username, "role": "TK", "facility_id": fac_a.id})
+    token_tk_a = create_access_token({"sub": tech_tk_a.id, "uid": tech_tk_a.id, "role": "TK", "facility_id": fac_a.id})
 
     client = TestClient(app)
     try:
@@ -142,12 +126,10 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     existing_notification = NotificationModel(
         id=f"notification-preserved-{prefix}",
         recipient_id=correction_env["tech_a"].id,
-        facility_id=co_so.id,
         study_id=study.id,
         event_type="CORRECTION_REQUESTED",
         title="Existing synthetic notification",
         message="Preserve this record while the legacy route is retired.",
-        dedup_key=f"PRESERVE-CORRECTION:{prefix}",
     )
     existing_audit = AuditLogModel(
         entity_name="correction_request",
@@ -196,7 +178,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         existing_notification.title,
         existing_notification.message,
         existing_notification.is_read,
-        existing_notification.dedup_key,
     )
     existing_audit_snapshot = (
         existing_audit.entity_name,
@@ -208,33 +189,13 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
     correction_audit_count = db.query(AuditLogModel).filter(AuditLogModel.entity_name == "correction_request").count()
     audit_count = db.query(AuditLogModel).count()
 
-    unauthenticated_responses = [
-        client.get(f"/api/workspace/cases/{study.id}/correction-technicians"),
-        client.post(f"/api/cases/{study.id}/corrections", json=post_body),
-        client.post(f"/api/workspace/cases/{study.id}/corrections", json=post_body),
-        client.put(f"/api/cases/{study.id}/corrections", json=put_body),
-        client.put(f"/api/workspace/cases/{study.id}/corrections", json=put_body),
-    ]
-    assert [response.status_code for response in unauthenticated_responses] == [401] * 5
+    for request_headers in ({}, headers):
+        assert client.get(f"/api/workspace/cases/{study.id}/correction-technicians", headers=request_headers).status_code == 404
+        for prefix in ("/api/cases", "/api/workspace/cases"):
+            url = f"{prefix}/{study.id}/corrections"
+            assert client.post(url, headers=request_headers, json=post_body).status_code == 404
+            assert client.put(url, headers=request_headers, json=put_body).status_code == 404
 
-    responses = [
-        client.get(
-            f"/api/workspace/cases/{study.id}/correction-technicians",
-            headers=headers,
-        ),
-        client.post(f"/api/cases/{study.id}/corrections", headers=headers, json=post_body),
-        client.post(f"/api/workspace/cases/{study.id}/corrections", headers=headers, json=post_body),
-        client.put(f"/api/cases/{study.id}/corrections", headers=headers, json=put_body),
-        client.put(f"/api/workspace/cases/{study.id}/corrections", headers=headers, json=put_body),
-    ]
-
-    assert [response.status_code for response in responses] == [410] * 5
-    expected_detail = (
-        "Luồng phân công hiệu chỉnh cho kỹ thuật viên đã ngừng hỗ trợ. "
-        "Với ca còn cho phép chỉnh sửa, bác sĩ hãy mở ca trong Workstation "
-        "để hiệu chỉnh mask và lưu rà soát."
-    )
-    assert [response.json()["detail"] for response in responses] == [expected_detail] * 5
     assert db.query(NotificationModel).filter(NotificationModel.study_id == study.id).count() == 1
     assert (
         db.query(AuditLogModel).filter(AuditLogModel.entity_name == "correction_request").count()
@@ -264,7 +225,6 @@ def test_legacy_correction_routes_fail_closed_without_side_effects(correction_en
         existing_notification.title,
         existing_notification.message,
         existing_notification.is_read,
-        existing_notification.dedup_key,
     ) == notification_snapshot
     assert (
         existing_audit.entity_name,
@@ -286,7 +246,7 @@ def test_retired_noncanonical_role_cannot_open_or_lease_case_or_access_queue(cor
         id=f"study-reviewer-denied-{prefix}",
         study_date="2026-11-01",
         facility_id=co_so.id,
-        status="SIGNED_PRELIM",
+        status="PENDING",
         assignee_id=bac_si.id,
     )
     db.add(study)

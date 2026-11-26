@@ -3,8 +3,36 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { createHash, randomBytes } = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { chromium } = require('playwright-core');
+
+exports.linkSyntheticPatient = function (server, visitId) {
+  const python = process.env.PYTHON || path.resolve(
+    __dirname, '../..', process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python',
+  );
+  execFileSync(python, ['-c', `
+import sqlite3, sys, tempfile, uuid
+from pathlib import Path
+from contextlib import closing
+
+runtime, visit = Path(sys.argv[1]).resolve(strict=True), sys.argv[2]
+assert runtime.parent == Path(tempfile.gettempdir()).resolve() and runtime.name.startswith("ova-safety-e2e-")
+database = (runtime / "safety.sqlite3").resolve(strict=True)
+assert database.parent == runtime
+with closing(sqlite3.connect(database.as_uri() + "?mode=rw", uri=True)) as db, db:
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("BEGIN IMMEDIATE")
+    facility, patient, assignee = db.execute(
+        "SELECT co_so_y_te_id, benh_nhan_id, bac_si_phu_trach_id FROM ca_kham WHERE ca_kham_id=?", (visit,)
+    ).fetchone()
+    assert assignee == "e2e-doctor-user"
+    if patient is None:
+        patient = str(uuid.uuid4())
+        db.execute("INSERT INTO benh_nhan (benh_nhan_id, co_so_y_te_id, ten_hien_thi) VALUES (?, ?, 'Synthetic E2E profile')",
+                   (patient, facility))
+        db.execute("UPDATE ca_kham SET benh_nhan_id=? WHERE ca_kham_id=?", (patient, visit))
+`, server.runtime, visitId]);
+};
 
 function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);

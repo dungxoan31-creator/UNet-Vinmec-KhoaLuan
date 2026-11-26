@@ -179,40 +179,12 @@ class BackupService:
                     "Backup staging data could not be removed; operator cleanup is required."
                 ) from cleanup_errors[0]
 
-    def list_backups(self) -> list[dict[str, Any]]:
-        """
-        Lists all existing backup archives with creation times and sizes.
-        """
-        backups = []
-        if not os.path.exists(self.backup_dir):
-            return backups
 
-        for fname in sorted(os.listdir(self.backup_dir), reverse=True):
-            if fname.endswith(".tar.gz") and fname.startswith("vinmec_ovarian_backup_"):
-                fpath = os.path.join(self.backup_dir, fname)
-                stat = os.stat(fpath)
-                backups.append(
-                    {
-                        "filename": fname,
-                        "path": fpath,
-                        "size_mb": round(stat.st_size / (1024 * 1024), 2),
-                        "created_at": datetime.fromtimestamp(stat.st_mtime).strftime("%d/%m/%Y %H:%M:%S"),
-                    }
-                )
-        return backups
+if __name__ == "__main__":
+    import argparse
+    import json
 
-    def cleanup_old_backups(self, max_retained: int = 10) -> int:
-        """
-        Retains only the most recent `max_retained` backups and cleans up older archives.
-        """
-        backups = self.list_backups()
-        deleted_count = 0
-        if len(backups) > max_retained:
-            to_delete = backups[max_retained:]
-            for b in to_delete:
-                try:
-                    os.remove(b["path"])
-                    deleted_count += 1
-                except Exception as e:
-                    print(f"Error removing backup {b['filename']}: {e}")
-        return deleted_count
+    parser = argparse.ArgumentParser(description="Hot SQLite backup plus media archive. Never deletes old backups.")
+    parser.add_argument("--no-images", action="store_true", help="archive only the database")
+    result = BackupService().tao_sao_luu(include_images=not parser.parse_args().no_images)
+    print(json.dumps(result, ensure_ascii=False, indent=2))

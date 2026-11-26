@@ -22,7 +22,6 @@ test("Visit is issued with the submitted images and retry reuses the same intake
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://localhost/**', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/patient-directory') return route.fulfill({ json: { items: [{ id: 'synthetic-patient', display_name: 'Synthetic Patient', responsible_doctor_id: 'synthetic-doctor' }], total: 1 } });
     if (url.pathname === '/api/cases') return route.fulfill({ json: {
       study_id: 'reserved-study', visit_no: '000090', exam_status: 'WAITING', review_revision: 0,
     } });
@@ -53,7 +52,7 @@ test("Visit is issued with the submitted images and retry reuses the same intake
   await page.evaluate(async () => {
     const { state } = await import('/frontend/app/state.js');
     state.user = { id: 'synthetic-doctor', role: 'DOCTOR' };
-    state.capabilities = { synthetic_demo_mode: false };
+    state.capabilities = { synthetic_demo_mode: true };
     const { renderIntake } = await import('/frontend/app/intake.js');
     window.cleanupIntake = renderIntake(document.querySelector('#page'));
   });
@@ -75,17 +74,16 @@ test("Visit is issued with the submitted images and retry reuses the same intake
       name: `scan-${name}.png`, mimeType: "image/png", buffer: Buffer.from(files[index], "base64"),
     });
   }
-  await page.locator("[data-action=start-reserved-exam]").click();
-  await page.locator("#startSegmentationBtn").click();
+  await page.locator("[data-action=start-reserved-exam]").waitFor({ state: "hidden" });
   await page.locator('[data-action=retry-upload-error]').waitFor();
-  assert.equal(await page.locator('[data-visit-no]').textContent(), "000090");
+  assert.equal(await page.locator('[data-visit-no]').textContent(), "Chờ đối soát");
   assert.equal(await page.locator('[name=study-date]').isDisabled(), true);
   await page.locator('[data-action=retry-upload-error]').click();
   await page.waitForFunction(() => document.querySelector('[data-visit-no]')?.textContent === '000090');
   assert.equal(reservations.length, 2);
   assert.ok(reservations[0].key);
   assert.deepEqual(reservations[0], reservations[1], 'A retry must reuse the key and full multipart payload');
-  assert.deepEqual(transitions, [{ action: "start", expected_revision: 0 }]);
+  assert.deepEqual(transitions, []);
   assert.equal(await page.locator('[data-visit-no]').getAttribute('aria-busy'), 'false');
   assert.deepEqual(errors, []);
 });
@@ -123,12 +121,18 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
   t.after(() => browser.close());
   const page = await browser.newPage();
   let saved;
+  const study = { study_id: 'synthetic-study', visit_no: '000090', patient_directory_id: 'synthetic-directory',
+    assignee_id: 'synthetic-doctor', exam_status: 'WAITING', review_revision: 0 };
   const row = { id: 'synthetic-directory', patient_code: 'INTERNAL-TEST', display_name: 'Synthetic Patient', birth_year: 1997,
     birth_date: '1997-06-28', nationality: 'VN', phone: '0900000000', gender: 'female', version: 1, responsible_doctor_id: 'synthetic-doctor',
     visit_no: '123456', received_by: 'Synthetic Doctor', received_at: '2026-11-13T02:00:00Z' };
   await page.route('http://localhost/**', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/cases') return route.fulfill({ json: { study_id: 'synthetic-study', visit_no: '000090' } });
+    if (url.pathname === '/api/cases/synthetic-study') return route.fulfill({ json: study });
+    if (url.pathname === '/api/cases/synthetic-study/exam-status') {
+      study.exam_status = 'IN_PROGRESS';
+      return route.fulfill({ json: study });
+    }
     if (url.pathname === '/api/patient-directory/doctors') return route.fulfill({ json: [{ id: 'synthetic-doctor', full_name: 'Synthetic Doctor' }] });
     if (url.pathname.startsWith('/api/patient-directory')) {
       if (route.request().method() === 'POST') {
@@ -155,7 +159,8 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
   assert.match(await page.locator('table').innerText(), /123456/);
   assert.match(await page.locator('table').innerText(), /Synthetic Doctor/);
   assert.equal(await page.locator('[data-delete-patient]').count(), 0);
-  await page.locator('[data-action="add-patient"]').click();
+  await page.locator('[data-action="start-exam"]').click();
+  await page.locator('#modal [data-action="add-patient"]').click();
   await page.locator('#modal [name="display_name"]').waitFor();
   assert.equal(await page.locator('[name="patient_code"]').count(), 0);
   // A new record defaults to female (ovarian ultrasound specialty); the clinician can edit if needed.
@@ -168,9 +173,14 @@ test("patient dialog saves demographics, hides PID creation and keeps status con
   // Nationality has no workflow consumer, so the form must not collect it.
   assert.equal(await page.locator('[name="nationality"]').count(), 0);
   await page.locator('#modal button[type="submit"]').click();
+  await page.waitForURL('**/#viewer/synthetic-study');
+  await page.evaluate(async record => {
+    const { renderExamIntake } = await import('/frontend/app/intake.js');
+    renderExamIntake(document.querySelector('#page'), { ...record, exam_status: 'IN_PROGRESS' });
+  }, study);
   await page.waitForSelector('[data-unavailable="L"]');
   assert.equal(saved.patient_code, undefined);
-  assert.equal(saved.birth_year, 1997);
+  assert.equal(saved.birth_date, '1997-06-28');
   assert.equal(saved.phone, '0900000000');
   assert.equal(saved.national_id, '000000000001');
   assert.equal(await page.locator('.intake-privacy').count(), 0);

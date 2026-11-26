@@ -31,19 +31,19 @@ def _image(i, laterality="L", **kw):
     )
 
 
-def test_side_limit_allows_19_and_rejects_20th_existing(db):
+def test_case_image_limit_enforces_maximum_two_active_images(db):
     study = db.get(StudyModel, "study")
-    db.add_all([_image(i) for i in range(19)])
+    db.add(_image(0))
     db.commit()
-    inference._enforce_side_image_limit(db, study, "L")
-    db.add(_image(19))
+    inference._enforce_case_image_limit(db, study, None)
+    db.add(_image(1))
     db.commit()
     with pytest.raises(HTTPException) as exc:
-        inference._enforce_side_image_limit(db, study, "L")
+        inference._enforce_case_image_limit(db, study, None)
     assert exc.value.status_code == 413
-    # Other side and unsided uploads are not counted against L.
-    inference._enforce_side_image_limit(db, study, "R")
-    inference._enforce_side_image_limit(db, study, None)
+    assert exc.value.detail == "Mỗi ca khám chỉ được lưu tối đa 2 ảnh."
+    # A replacement upload for an existing image is permitted even at 2 images.
+    inference._enforce_case_image_limit(db, study, "img-L-0")
 
 
 def test_find_upload_replay_matches_and_rejects_reused_key(db):

@@ -2,7 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 
-def test_legacy_predictions_gain_nullable_heatmap_column_idempotently(tmp_path, monkeypatch):
+def test_legacy_predictions_preserve_existing_heatmap_idempotently(tmp_path, monkeypatch):
     from backend.db import database
 
     db_path = tmp_path / "legacy-uncertainty-map.sqlite3"
@@ -16,7 +16,7 @@ def test_legacy_predictions_gain_nullable_heatmap_column_idempotently(tmp_path, 
 
     database.Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(database.PatientModel(id="patient-map", anonymized_pid="SYN-MAP-001"))
+        db.add(database.PatientModel(id="patient-map", display_name="SYN-MAP-001", patient_code="SYN-MAP-001"))
         study = database.StudyModel(
             id="study-map",
             patient_id="patient-map",
@@ -39,25 +39,22 @@ def test_legacy_predictions_gain_nullable_heatmap_column_idempotently(tmp_path, 
         db.commit()
 
     with engine.begin() as connection:
-        columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(predictions)")}
-        if "uncertainty_map_png" in columns:
-            connection.exec_driver_sql("ALTER TABLE predictions DROP COLUMN uncertainty_map_png")
+        columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(ket_qua_ai)")}
+        if "uncertainty_map_png" not in columns:
+            connection.exec_driver_sql("ALTER TABLE ket_qua_ai ADD COLUMN uncertainty_map_png BLOB")
+        connection.exec_driver_sql("UPDATE ket_qua_ai SET uncertainty_map_png=X'1234'")
 
     try:
         database.init_db()
         database.init_db()
 
         with engine.connect() as connection:
-            column = next(
-                row
-                for row in connection.exec_driver_sql("PRAGMA table_info(predictions)")
-                if row[1] == "uncertainty_map_png"
-            )
-            assert (column[1], column[2], column[3]) == ("uncertainty_map_png", "BLOB", 0)
-
+            assert connection.exec_driver_sql(
+                "SELECT uncertainty_map_png FROM ket_qua_ai WHERE ket_qua_ai_id = 'prediction-map'"
+            ).scalar_one() == bytes.fromhex("1234")
         with Session(engine) as db:
             stored = db.get(database.PredictionModel, "prediction-map")
             assert stored is not None
-            assert stored.uncertainty_map_png is None
+            assert "uncertainty_map_png" not in database.PredictionModel.__table__.columns
     finally:
         engine.dispose()

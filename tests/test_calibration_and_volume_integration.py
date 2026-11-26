@@ -13,7 +13,6 @@ from backend.db.database import (
     Base,
     FacilityModel,
     ImageModel,
-    PatientDirectoryModel,
     PatientModel,
     StudyModel,
     UserModel,
@@ -52,7 +51,6 @@ def clinical_env(tmp_path, monkeypatch):
         )
         doctor = UserModel(
             id="doc-test-1",
-            username="doctor_dung",
             full_name="Dr. Dung MD",
             role="DOCTOR",
             facility_id="FAC-TEST-1",
@@ -62,11 +60,11 @@ def clinical_env(tmp_path, monkeypatch):
             user_id="doc-test-1",
             role="DOCTOR",
         )
-        pat_dir = PatientDirectoryModel(
+        pat_dir = PatientModel(
             id="pat-dir-test-1",
             facility_id="FAC-TEST-1",
             display_name="Nguyen Thi Test",
-            birth_year=1995,
+            birth_date="1995-01-01",
             phone="0901234567",
             gender="female",
             is_active=True,
@@ -75,12 +73,11 @@ def clinical_env(tmp_path, monkeypatch):
         pat = PatientModel(
             id="pat-test-1",
             facility_id="FAC-TEST-1",
-            anonymized_pid="anon-pid-test-1",
+            display_name="anon-pid-test-1", patient_code="anon-pid-test-1",
         )
         study = StudyModel(
             id="STU-TEST-1",
-            patient_id="pat-test-1",
-            patient_directory_id="pat-dir-test-1",
+            patient_id="pat-dir-test-1",
             facility_id="FAC-TEST-1",
             assignee_id="doc-test-1",
             study_date="2026-11-15",
@@ -112,7 +109,8 @@ def clinical_env(tmp_path, monkeypatch):
     client = TestClient(app)
     token = create_access_token(
         {
-            "sub": "doctor_dung",
+            "sub": "doc-test-1",
+            "uid": "doc-test-1",
             "role": "DOCTOR",
             "roles": ["DOCTOR"],
             "facility_id": "FAC-TEST-1",
@@ -181,16 +179,28 @@ def test_manual_calibrate_endpoint(clinical_env):
         "point2": [100.0, 200.0],
         "known_distance_mm": 20.0,
     }
-    response = client.post(
-        f"/api/cases/{study_id}/images/{image_id}/calibrate",
-        json=payload,
-        headers=headers,
-    )
+    url = f"/api/cases/{study_id}/images/{image_id}/calibrate"
+    page = {"tab_id": "calib-tab-000000001", "page_instance_id": "calib-page-0000000001"}
+
+    # A scale change must not bypass the case-edit lease or the review revision CAS.
+    assert client.post(url, json=payload, headers=headers).status_code == 423
+    lease = client.post(f"/api/workspace/cases/{study_id}/lease", json=page, headers=headers).json()
+    lease_headers = {
+        **headers,
+        "X-Case-Lease-Token": lease["lease_token"],
+        "X-Case-Page-Instance-Id": page["page_instance_id"],
+    }
+    assert client.post(url, json=payload, headers=lease_headers).status_code == 422
+    stale = client.post(url, json=payload, headers={**lease_headers, "X-Case-Expected-Revision": "5"})
+    assert stale.status_code == 409
+
+    response = client.post(url, json=payload, headers={**lease_headers, "X-Case-Expected-Revision": "0"})
     assert response.status_code == 200
     data = response.json()
     assert data["calibrated"] is True
     assert data["pixel_spacing_mm"] == 0.2
     assert data["calibration_source"] == "MANUAL_CALIPER"
+    assert data["review_revision"] == 1
 
     # Verify database updated
     with Session(engine) as db:
@@ -198,6 +208,7 @@ def test_manual_calibrate_endpoint(clinical_env):
         assert img_db is not None
         assert img_db.pixel_spacing_mm == 0.2
         assert img_db.calibration_source == "MANUAL_CALIPER"
+        assert db.get(StudyModel, study_id).review_revision == 1
 
         # Verify Audit log created
         audit = (

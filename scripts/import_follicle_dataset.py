@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-CLI Tool for Importing & Standardizing External Follicle Ultrasound Datasets.
+CLI Tool for Importing & Standardizing Follicle Ultrasound Datasets into Vinmec Workstation format.
 Usage:
-  1. Roboflow COCO import:
+  1. COCO annotation format import:
      python scripts/import_follicle_dataset.py --source-type coco \\
          --coco-json path/to/_annotations.coco.json \\
          --images-dir path/to/images \\
-         --output-dir data/external/follicles_roboflow \\
-         --dataset-key roboflow_follicles_ranaudio
+         --output-dir data/processed_follicles \\
+         --dataset-key vinmec_follicles
 
-  2. FUID directory import:
+  2. Paired directory import:
      python scripts/import_follicle_dataset.py --source-type fuid \\
-         --fuid-dir path/to/FUID_cases \\
-         --output-dir data/external/fuid_xiangya \\
+         --fuid-dir path/to/paired_cases \\
+         --output-dir data/processed_follicles \\
          --stride 2
 """
 
@@ -28,7 +28,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from ai_training.follicle_dataset_importer import (
-    create_patient_aware_splits,
+    create_source_group_splits,
     import_coco_follicle_dataset,
     import_fuid_folder,
 )
@@ -36,13 +36,13 @@ from ai_training.follicle_dataset_importer import (
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Standardize external ovarian follicle ultrasound datasets into paired Semantic/Instance masks."
+        description="Standardize ovarian follicle ultrasound datasets into paired Semantic/Instance masks."
     )
     parser.add_argument(
         "--source-type",
         choices=["coco", "fuid"],
         required=True,
-        help="Type of dataset source: 'coco' (Roboflow instance segmentation) or 'fuid' (Xiangya image+mask pairs).",
+        help="Type of dataset source: 'coco' (Instance segmentation) or 'fuid' (paired image+mask files).",
     )
     parser.add_argument("--coco-json", type=str, help="Path to COCO annotations JSON file.")
     parser.add_argument("--images-dir", type=str, help="Path to images directory (for COCO).")
@@ -110,7 +110,7 @@ def main() -> int:
 
     splits_dir = out_dir / "splits"
     print(f"[*] Generating source-group/image-level splits at: {splits_dir}")
-    split_files = create_patient_aware_splits(
+    split_files = create_source_group_splits(
         records=records,
         output_split_dir=splits_dir,
         train_ratio=args.train_ratio,

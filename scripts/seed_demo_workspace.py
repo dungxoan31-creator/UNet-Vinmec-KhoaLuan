@@ -184,6 +184,7 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
         SessionLocal,
         StudyModel,
         UserModel,
+        UserRoleGrantModel,
         init_db,
     )
 
@@ -201,7 +202,7 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
     now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
     danh_sach_ma_co_so = [str(uuid.uuid4()) for _ in range(4)]
     doctors_by_facility: list[list[UserModel]] = [[] for _ in danh_sach_ma_co_so]
-    ids_by_username: dict[str, str] = {}
+    ids_by_key: dict[str, str] = {}
 
     with SessionLocal() as db:
         danh_sach_co_so = [
@@ -222,18 +223,18 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
             facility_index = index % 4
             nguoi_dung = UserModel(
                 id=str(uuid.uuid4()),
-                username=ten_dang_nhap,
+                email=f"{ten_dang_nhap}@demo.invalid",
+                email_verified=False,
                 full_name=f"DEMO · {full_name}",
                 role="DOCTOR",
+                role_grants=[UserRoleGrantModel(role="DOCTOR")],
                 department="Khoa Chẩn đoán Hình ảnh",
                 facility_id=danh_sach_ma_co_so[facility_index],
-                password_hash=None,
-                is_active=False,
-                must_change_password=False,
+                is_active=True,
             )
             db.add(nguoi_dung)
             doctors_by_facility[facility_index].append(nguoi_dung)
-            ids_by_username[ten_dang_nhap] = nguoi_dung.id
+            ids_by_key[ten_dang_nhap] = nguoi_dung.id
         db.flush()
 
         cases_created = 0
@@ -256,7 +257,6 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
                 facility_id=ma_co_so,
                 assignee_id=bac_si.id,
                 review_revision=0,
-                device_vendor="DEMO SYNTHETIC",
                 probe_type="DEMO",
                 created_at=case_created,
             )
@@ -287,14 +287,11 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
                 NotificationModel(
                     id=str(uuid.uuid4()),
                     recipient_id=bac_si.id,
-                    facility_id=ma_co_so,
                     study_id=study_id,
                     event_type="CASE_ASSIGNED",
                     title="Phân công ca demo mới",
                     message=f"Bạn được giao ca tổng hợp {study.visit_no}.",
-                    is_read=False,
                     created_at=case_created,
-                    dedup_key=f"DEMO:ASSIGN:{study_id}",
                 )
             )
             db.add(
@@ -314,7 +311,7 @@ def seed(data_dir: Path, case_count: int, *, fixture_dir: Path | None = None) ->
 
     counts = {
         "facilities": 4,
-        "users": len(ids_by_username),
+        "users": len(ids_by_key),
         "doctors": len(STAFF),
         "cases": cases_created,
         "images": image_count,

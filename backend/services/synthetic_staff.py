@@ -441,7 +441,6 @@ def tao_email_ascii(ho_ten_khong_chuc_danh: str, sequence_num: int) -> str:
 @dataclass(frozen=True)
 class SyntheticStaffRecord:
     id: str
-    username: str
     email: str
     full_name: str
     role: str
@@ -598,11 +597,9 @@ class VietnameseStaffGenerator:
                         days=self.rng.randint(1, 180), seconds=self.rng.randint(0, 86400)
                     )
                     user_id = str(uuid.uuid4())
-                    username = f"{SYNTHETIC_USERNAME_PREFIX}{global_idx:05d}"
                     records.append(
                         SyntheticStaffRecord(
                             id=user_id,
-                            username=username,
                             full_name=full_name,
                             email=email,
                             role="DOCTOR",
@@ -746,12 +743,10 @@ class VietnameseStaffGenerator:
             rec_created_at = base_time - timedelta(days=self.rng.randint(1, 180), seconds=self.rng.randint(0, 86400))
 
             user_id = str(uuid.uuid4())
-            username = f"{SYNTHETIC_USERNAME_PREFIX}{i:05d}"
 
             records.append(
                 SyntheticStaffRecord(
                     id=user_id,
-                    username=username,
                     email=email,
                     full_name=full_name,
                     role="DOCTOR",  # Strict 2-actor RBAC
@@ -786,7 +781,6 @@ class SyntheticStaffSeeder:
             self.db.query(func.count(UserModel.id))
             .filter(
                 UserModel.email.like(f"%@{RESERVED_SYNTHETIC_DOMAIN}"),
-                UserModel.username.like(f"{SYNTHETIC_USERNAME_PREFIX}%"),
             )
             .scalar()
             or 0
@@ -800,7 +794,7 @@ class SyntheticStaffSeeder:
             )
             .all()
         )
-        return [{"id": u.id, "username": u.username, "email": u.email, "role": u.role} for u in rows]
+        return [{"id": u.id, "email": u.email, "role": u.role} for u in rows]
 
     def purge_synthetic_records(self) -> int:
         """Safely delete ONLY synthetic accounts and their role grants."""
@@ -808,7 +802,6 @@ class SyntheticStaffSeeder:
             self.db.query(UserModel.id)
             .filter(
                 UserModel.email.like(f"%@{RESERVED_SYNTHETIC_DOMAIN}"),
-                UserModel.username.like(f"{SYNTHETIC_USERNAME_PREFIX}%"),
             )
             .all()
         )
@@ -873,32 +866,24 @@ class SyntheticStaffSeeder:
             user_mappings.append(
                 {
                     "id": rec.id,
-                    "username": rec.username,
                     "email": rec.email,
-                    "email_verified": rec.email_verified,
-                    "google_subject": rec.google_subject,
-                    "password_hash": None,
-                    "full_name": rec.full_name,
-                    "role": rec.role,
-                    "department": rec.department,
-                    "title": rec.title,
-                    "hospital": rec.hospital,
-                    "facility_id": rec.facility_id,
-                    "is_global_admin": False,
-                    "avatar": "doctor_avatar.png",
-                    "is_active": rec.is_active,
-                    "must_change_password": False,
-                    "token_version": 1,
-                    "tokens_revoked_at": None,
-                    "created_at": rec.created_at,
+                    "email_da_xac_thuc": rec.email_verified,
+                    "dinh_danh_google_subject": rec.google_subject,
+                    "ho_va_ten": rec.full_name,
+                    "khoa_phong": rec.department,
+                    "tieu_de": rec.title,
+                    "co_so_y_te_id": rec.facility_id,
+                    "kich_hoat": rec.is_active,
+                    "phien_ban_token": 1,
+                    "tao_luc": rec.created_at,
                 }
             )
             grant_mappings.append(
                 {
                     "id": str(uuid.uuid4()),
-                    "user_id": rec.id,
-                    "role": rec.role,
-                    "created_at": rec.created_at,
+                    "nguoi_dung_id": rec.id,
+                    "vai_tro": rec.role,
+                    "tao_luc": rec.created_at,
                 }
             )
 

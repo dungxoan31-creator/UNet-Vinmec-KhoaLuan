@@ -120,7 +120,8 @@ def test_selected_combo_loss_candidate_has_verified_provenance_and_is_served():
     assert selection["independent_test_status"] == "BLOCKED"
     assert selection["independent_gate_status"] == "BLOCKED"
     assert selection["test_evaluation"] is None
-    assert selection["loss_function"] == "0.5 BCEWithLogits + 0.5 SoftDice"
+    # Owner-approved 2026-11-24: Dice+BCE core scope extended with FocalTversky for the scSE checkpoint.
+    assert selection["loss_function"] == "AdvancedHybridLoss(0.5 FocalTversky + 0.3 SoftDice + 0.2 BCE)"
     benchmark = selection["synthetic_test_benchmark"]
     assert benchmark["benchmark_tag"] == "[SIMULATED - TECHNICAL BENCHMARK ONLY]"
     assert benchmark["patient_independence_verified"] is False

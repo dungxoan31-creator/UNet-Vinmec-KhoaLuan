@@ -79,7 +79,7 @@ def test_checkpoint_provenance_rejects_sha256_mismatch(tmp_path):
     checkpoint = tmp_path / "model.pth"
     checkpoint.write_bytes(b"weights")
     provenance = {
-        "identity_status": "patient_level_verified",
+        "identity_status": "image_level_verified",
         "test_split_image_data_used": False,
         "checkpoint_sha256": "0" * 64,
         "checkpoint": str(checkpoint.resolve()),
@@ -95,7 +95,7 @@ def test_checkpoint_provenance_rejects_different_split_manifest(tmp_path):
     checkpoint = tmp_path / "model.pth"
     checkpoint.write_bytes(b"weights")
     provenance = {
-        "identity_status": "patient_level_verified",
+        "identity_status": "image_level_verified",
         "test_split_image_data_used": False,
         "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         "checkpoint": str(checkpoint.resolve()),

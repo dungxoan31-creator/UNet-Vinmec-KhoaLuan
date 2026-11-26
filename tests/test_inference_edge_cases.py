@@ -126,9 +126,9 @@ def test_calipers_multi_focal_lesions_and_dominance():
     assert dominant["area_px"] > secondary["area_px"]
     assert dominant["area_px"] == pytest.approx(3200, rel=0.05)
 
-    # d_max for dominant should be ~80 px = 8.0 mm
-    assert dominant["max_diameter_px"] == pytest.approx(80.0, abs=3.0)
-    assert dominant["max_diameter_mm"] == pytest.approx(8.0, abs=0.3)
+    # d_max for dominant is the max Feret (rectangle diagonal) ~hypot(80, 40) = 89.4 px = 8.94 mm
+    assert dominant["max_diameter_px"] == pytest.approx(89.4, abs=3.0)
+    assert dominant["max_diameter_mm"] == pytest.approx(8.94, abs=0.3)
 
     # Overall measurements reflect dominant
     assert res["max_diameter_px"] == dominant["max_diameter_px"]

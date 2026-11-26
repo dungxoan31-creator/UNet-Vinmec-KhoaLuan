@@ -36,20 +36,23 @@ def du_lieu_mo_ta_hieu_chuan(stored_spacing, dicom_spacing=None, source=None):
         normalized_dicom_spacing is not None
         and math.isclose(spacing, normalized_dicom_spacing, rel_tol=.001, abs_tol=.00005)
     )
-    if source in ("MANUAL", "manual_caliper"):
+    if source in ("MANUAL", "manual_caliper", "MANUAL_CALIPER"):
         manual = {
             "pixel_spacing_mm": float(spacing), "calibrated": True,
-            "calibration_source": "manual_caliper" if source == "manual_caliper" else "MANUAL",
+            "calibration_source": source,
         }
         if normalized_dicom_spacing is not None:
             # Keep the DICOM value visible so the clinician can compare it with the chosen manual scale.
             manual["dicom_pixel_spacing_mm"] = float(normalized_dicom_spacing)
             manual["calibration_conflict"] = doi_chieu_hieu_chuan_dicom(spacing, normalized_dicom_spacing)
         return manual
-    if source in ("auto_scalebar", "ruler_detection"):
+    # Recognition is separate from trust: intake stores RULER_DETECTION (upper case), older code wrote
+    # lower case. An automatic ruler scale is never a physical scale until a clinician confirms it.
+    if isinstance(source, str) and source.lower() in ("auto_scalebar", "ruler_detection"):
         return {
-            "pixel_spacing_mm": float(spacing), "calibrated": True,
+            "pixel_spacing_mm": None, "calibrated": False,
             "calibration_source": "auto_scalebar",
+            "detected_pixel_spacing_mm": float(spacing),
         }
     if source == "DICOM" and verified_dicom:
         return {
@@ -63,7 +66,6 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
     """Reuse the existing contour/min-area-rectangle algorithm after inverse letterbox.
 
     Diameters refer to the largest-area contour; total area sums retained contours.
-    The existing algorithm excludes contours smaller than 50 source pixels².
     Unit spacing is used only to extract geometry, never presented as calibration.
     """
     _, transform = preprocessor.letterbox_resize(decoded)
@@ -141,13 +143,12 @@ def measure_source_mask(decoded, rle_mask, preprocessor, engine, calibration):
         "max_diameter_mm": dominant.get("max_diameter_mm") if spacing is not None and has_components else None,
         "ortho_diameter_mm": dominant.get("ortho_diameter_mm") if spacing is not None and has_components else None,
         "total_area_cm2": round(total_area * spacing**2 / 100, 3) if spacing is not None and has_components else None,
-        "measurement_method": "external_contour_min_area_rectangle",
-        "proxy_type": "oriented_bounding_box",
+        "measurement_method": "max_feret_with_perpendicular_chord",
+        "proxy_type": "feret_diameter",
         "diameter_reference": "largest_area_contour",
-        "min_contour_area_px": 50,
         "clinical_disclaimer": (
-            "Automated 2D bounding proxy. Measurement represents in-plane oriented bounding box axes (minAreaRect), "
-            "not full 3D clinical diameter. Caliper endpoints may extend outside concave lesion contours."
+            "Automated 2D proxy. D1 is the in-plane maximum Feret diameter and D2 the longest chord perpendicular to it, "
+            "not a full 3D clinical diameter."
         ),
     })
     return danh_sach_phep_do

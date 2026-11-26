@@ -10,9 +10,20 @@ import cv2
 import numpy as np
 
 from backend.core.calibration import chuan_hoa_khoang_cach_diem_anh
+from backend.core.image_utils import feret_calipers
 from backend.core.vinmec_labels import DANH_SACH_LOP_VINMEC_8
-from backend.services.diagnostic_engine import LESION_VI_MAP
 from backend.services.image_classifier import ResearchImageClassifier, image_classifier
+
+LESION_VI_MAP = {
+    "simple_cyst": "Nang đơn giản",
+    "chocolate_cyst": "Nang lạc nội mạc tử cung (Chocolate cyst)",
+    "serous_cystadenoma": "U nang tuyến thanh dịch",
+    "mucinous_cystadenoma": "U nang tuyến nhầy",
+    "teratoma": "U quái (Dermoid cyst)",
+    "theca_cell_tumor": "U tế bào vỏ (Thecoma)",
+    "high_grade_serous_cystadenocarcinoma": "Ung thư biểu mô tuyến thanh dịch độ cao",
+    "normal_ovary": "Buồng trứng bình thường",
+}
 
 
 class DiseaseClassifierService:
@@ -68,10 +79,10 @@ class DiseaseClassifierService:
             if spacing is not None and area > 0:
                 contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 dominant = max(contours, key=cv2.contourArea)
-                dimensions = cv2.minAreaRect(dominant)[1]
+                d1_px = feret_calipers(dominant)[0]
                 danh_sach_phep_do.update(
                     equivalent_diameter_mm=round(equivalent * spacing, 2),
-                    max_diameter_mm=round(max(dimensions) * spacing, 2),
+                    max_diameter_mm=round(d1_px * spacing, 2),
                     area_cm2=round(area * spacing**2 / 100, 3),
                 )
 

@@ -25,7 +25,7 @@ const chromePath = process.env.CHROME_PATH ||
 const pngTongHop = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().left).toString("base64");
 const letterboxPngTongHop = "data:image/png;base64," + fs.readFileSync(ensureSyntheticFixtures().letterbox).toString("base64");
 const syntheticColorDopplerPng = fs.readFileSync(ensureSyntheticFixtures().colorDoppler);
-const calls = { measurements: [], calibrations: [], calibrationRevisions: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
+const calls = { clinicalDrafts: [], measurements: [], calibrations: [], calibrationRevisions: [], candidates: [], hitlEvents: [], mockedWrites: [], blockedWrites: [] };
 const congChanBatchBanXemXet = {
   enabled: false,
   started: null,
@@ -73,6 +73,7 @@ function goMoiTruongChay(runtime) {
 }
 const errors = [];
 const apiTrace = [];
+const assessmentResponses = new Map();
 function clinicalApiCallsSince(startIndex) {
   return apiTrace.slice(startIndex).filter((entry) =>
     !/^\w+ \/api\/workspace\/cases\/[^/]+\/lease$/.test(entry));
@@ -465,8 +466,19 @@ async function test_orads_quick_pick_respects_readonly_and_does_not_write(page, 
   assert.equal(calls.mockedWrites.length, writesBefore, "readonly transition issues no clinical write");
 }
 
-async function test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(page) {
+async function test_descriptor_orads_autofills_and_physician_override_wins(page, calls) {
+  // O-RADS is calculated server-side from observed descriptors (IOTA + wall chip + calibrated D1 + menopause),
+  // fills the empty select, recalculates when descriptors change, and never replaces a physician choice.
+  assert.equal(await page.locator("#btnApplyAutoAssessment").count(), 0, "no redundant bulk-apply button");
   const side = await page.evaluate(() => window.__e2eState.side);
+  const stashed = await page.evaluate((s) => {
+    const anh = window.__e2eState.case.images.find((item) => item.laterality === s);
+    const saved = { review: anh.review, orads: anh.orads, oradsEdited: anh.oradsEdited, morphology: anh.morphology,
+      morphologyDesc: anh.morphologyDesc, notes: anh.notes, iotaEdited: anh.iotaEdited };
+    Object.assign(anh, { review: null, orads: "", oradsEdited: false, _autoFilledOrads: false, notes: "",
+      autoNotesDesc: null, _clinicalDraft: null, morphologyDesc: "" });
+    return saved;
+  }, side);
   const other = side === "L" ? "R" : "L";
   const reselect = async () => {
     await page.locator(`[data-action="side-${other}"]`).click();
@@ -474,84 +486,80 @@ async function test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(p
     await page.locator(`[data-action="side-${side}"]`).click();
     await page.waitForFunction((s) => window.__e2eState.side === s, side);
   };
-  await page.evaluate((s) => {
+  await reselect();
+  await page.locator("#iotaMorphology").selectOption("Nang đơn thùy dịch trong");
+  assert.equal(await page.locator('[data-chip="Dạng nang"]').evaluate((b) => b.classList.contains("selected")), true,
+    "the composition implied by IOTA is shown without being stored");
+  assert.equal(await page.locator("#oradsScore").inputValue(), "", "no O-RADS without the observed wall descriptor");
+  await page.locator('[data-chip="Thành mỏng, nhẵn"]').click();
+  assert.equal(await page.locator('[data-chip="Thành mỏng, nhẵn"]').getAttribute("aria-pressed"), "true");
+  await page.waitForFunction(() => document.querySelector("#oradsScore").value === "O-RADS 2", null, { timeout: 10000 });
+  await page.getByText("O-RADS tự tính: O-RADS 2 · chờ bác sĩ duyệt").waitFor();
+  const sent = calls.clinicalDrafts.at(-1).clinical_findings;
+  assert.deepEqual(sent.echo_features, ["Thành mỏng, nhẵn"], "chips reach the draft as structured findings");
+  assert.doesNotMatch(await page.locator("#notes").inputValue(), /Thành mỏng, nhẵn;|Gợi ý/, "chips are not pasted into the notes");
+  await page.waitForFunction(() => document.querySelector("#notes").value.includes("O-RADS 2"), null, { timeout: 10000 });
+
+  // Removing the descriptor withdraws the calculated (unapproved) category.
+  await page.locator('[data-chip="Thành mỏng, nhẵn"]').click();
+  await page.waitForFunction(() => document.querySelector("#oradsScore").value === "", null, { timeout: 10000 });
+
+  // A physician choice is never replaced by a recalculation.
+  await page.locator("#oradsScore").selectOption("O-RADS 3");
+  await page.locator('[data-chip="Thành mỏng, nhẵn"]').click();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator("#oradsScore").inputValue(), "O-RADS 3", "physician override wins");
+  await reselect();
+  assert.equal(await page.locator("#oradsScore").inputValue(), "O-RADS 3", "override survives side changes");
+
+  await page.evaluate(({ s, saved }) => {
     const anh = window.__e2eState.case.images.find((item) => item.laterality === s);
-    anh.prediction.auto_assessment = {
-      label: "simple_cyst", suggested_iota: "Nang nhiều thùy", suggested_orads: "O-RADS 3",
-      suggested_morphology_desc: "Synthetic AI morphology",
-      suggested_notes: "Gợi ý AI (RUO, chưa xác nhận): Synthetic, kích thước 40x30 mm. O-RADS 3.\nSynthetic template.",
-    };
-  }, side);
+    Object.assign(anh, saved, { _autoFilledOrads: false, _calculatedOrads: null, autoNotesDesc: null, _clinicalDraft: null });
+  }, { s: side, saved: stashed });
   await reselect();
-  const before = await page.evaluate(() => ({
-    orads: document.querySelector("#oradsScore").value,
-    morphology: document.querySelector("#morphology").value,
-  }));
-  await page.locator("#notes").fill("Synthetic physician note");
-  assert.match(await page.locator("#oradsAiReference").textContent(), /AI tham khảo \(chưa xác nhận\): O-RADS 3/);
-  assert.equal(await page.locator("#oradsAiReference").isVisible(), true);
-  await page.locator("#btnApplyAutoAssessment").click();
-  assert.equal(await page.locator("#oradsScore").inputValue(), before.orads, "AI apply never selects O-RADS");
-  assert.equal(await page.locator("#notes").inputValue(), "Synthetic physician note", "physician notes are kept");
-  assert.equal(await page.locator("#morphology").inputValue(), before.morphology || "Synthetic AI morphology",
-    "a filled description is kept; an empty one takes the AI text");
-  assert.equal(await page.locator("#iotaMorphology").inputValue(), "Nang nhiều thùy", "empty morphology field is filled");
-  // Restore the side's fields so later steps start from the same clinical state.
-  await page.locator("#notes").fill("");
-  await page.locator("#iotaMorphology").selectOption("");
-  await page.locator("#morphology").evaluate((element, value) => {
-    element.value = value;
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-  }, before.morphology);
-  await page.evaluate((s) => {
-    delete window.__e2eState.case.images.find((item) => item.laterality === s).prediction.auto_assessment;
-  }, side);
-  await reselect();
-  assert.equal(await page.locator("#oradsAiReference").isVisible(), false);
-  console.log("PASS: AI suggestion apply fills only empty fields, never O-RADS, and shows O-RADS as reference");
+  console.log("PASS: descriptor O-RADS auto-fills, recalculates, and a physician override survives side changes");
 }
 
-async function test_measurement_description_auto_draft_fills_only_measured_numbers(page) {
-  // The description auto-drafts only from server-measured numbers and never overwrites clinician text.
-  const ready = () => page.waitForFunction(() => {
-    const right = window.__e2eState?.case?.images?.find((anh) => anh.laterality === "R");
-    return right?.measurements?.total_area_px > 0 && !right.measurements._pending;
-  }, null, { timeout: 10000 });
-  await ready();
-  assert.equal(await page.locator("#btnFillMeasurementDesc").count(), 0,
-    "btnFillMeasurementDesc button is removed from UI");
-  // Simulate a fresh, unreviewed image: auto-draft is skipped once a review is saved or the doctor edited the field.
-  const stashed = await page.evaluate(async () => {
-    const { currentViewer } = await import("/static/app/viewer.js");
+async function test_notes_paragraph_auto_drafts_and_never_overwrites_physician_text(page, calls) {
+  // The findings paragraph comes from the server draft (LLM or template) for the viewer's current findings;
+  // it is regenerated when findings change and never replaces text the physician wrote.
+  const reselect = async () => {
+    await page.locator('[data-action="side-L"]').click();
+    await page.waitForFunction(() => window.__e2eState.side === "L");
+    await page.locator('[data-action="side-R"]').click();
+    await page.waitForFunction(() => window.__e2eState.side === "R");
+  };
+  const stashed = await page.evaluate(() => {
     const right = window.__e2eState.case.images.find((anh) => anh.laterality === "R");
-    const saved = { review: right.review, morphologyDesc: right.morphologyDesc };
-    right.review = null; right.morphologyDesc = ""; delete right.morphologyEdited; delete right.autoMorphologyDesc;
-    await currentViewer().select("L");
-    await currentViewer().select("R");
+    const saved = { review: right.review, notes: right.notes, orads: right.orads };
+    Object.assign(right, { review: null, notes: "", orads: "", autoNotesDesc: null, _clinicalDraft: null });
     return saved;
   });
-  await ready();
-  await page.waitForFunction(() => document.querySelector("#morphology").value.startsWith("Số đo AI"));
-  const filledDescription = await page.locator("#morphology").inputValue();
-  assert.match(filledDescription,
-    /^Số đo AI bên phải: D₁ [\d.]+ mm × D₂ [\d.]+ mm, diện tích [\d.]+ cm²(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$|^Số đo AI bên phải \(px\): D₁ \d+ × D₂ \d+ px, chưa hiệu chuẩn(; \d+ vùng)?\. Cần bác sĩ kiểm tra\.$/,
-    "auto-drafted description states only measured numbers");
-  assert.ok(filledDescription.length <= 100, "auto-drafted description fits the morphology field limit");
-  await page.locator("#morphology").evaluate((element) => {
-    element.value = "Mô tả của bác sĩ";
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await ready();
-  assert.equal(await page.locator("#morphology").inputValue(), "Mô tả của bác sĩ",
-    "a doctor-edited description is never overwritten by the auto-draft");
-  await page.evaluate(async (saved) => {
-    const { currentViewer } = await import("/static/app/viewer.js");
+  const before = calls.clinicalDrafts.length;
+  await reselect();
+  await page.waitForFunction(() => document.querySelector("#notes").value.startsWith("Buồng trứng phải"), null, { timeout: 10000 });
+  const draft = calls.clinicalDrafts.at(-1);
+  assert.ok(calls.clinicalDrafts.length > before, "the viewer requests a findings-aware draft");
+  assert.equal(draft.image_id, "synthetic-image-R");
+  assert.equal(draft.clinical_findings.d1_mm, undefined, "uncalibrated pixel sizes are never sent as findings");
+  assert.doesNotMatch(await page.locator("#notes").inputValue(), /Gợi ý|AI|px/);
+
+  await page.locator("#oradsScore").selectOption("O-RADS 2");
+  await page.waitForFunction(() => document.querySelector("#notes").value.includes("O-RADS 2"), null, { timeout: 10000 });
+  assert.equal(calls.clinicalDrafts.at(-1).clinical_findings.orads, "O-RADS 2", "an O-RADS change regenerates the paragraph");
+
+  await page.locator("#notes").fill("Nhận định riêng của bác sĩ.");
+  await page.locator("#oradsScore").selectOption("O-RADS 3");
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator("#notes").inputValue(), "Nhận định riêng của bác sĩ.",
+    "physician-written notes are never overwritten by a regenerated draft");
+
+  await page.evaluate((saved) => {
     const right = window.__e2eState.case.images.find((anh) => anh.laterality === "R");
-    Object.assign(right, saved);
-    await currentViewer().select("L");
-    await currentViewer().select("R");
+    Object.assign(right, saved, { autoNotesDesc: null, _clinicalDraft: null, oradsEdited: false });
   }, stashed);
-  console.log("PASS: measurement description auto-drafts from measured numbers and never overwrites clinician text");
+  await reselect();
+  console.log("PASS: notes paragraph auto-drafts from current findings and never overwrites physician text");
 }
 
 async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls) {
@@ -582,7 +590,7 @@ async function test_neutral_note_phrases_are_local_and_restore_caret(page, calls
 async function test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_dirty_state(page, calls) {
   const toggle = page.locator('[data-action="overlay-visibility"]');
   assert.equal(await toggle.count(), 1, "the accessible overlay control is present");
-  assert.equal(await toggle.getAttribute("aria-label"), "Hiện/ẩn lớp phủ AI");
+  assert.equal(await toggle.getAttribute("aria-label"), "Hiện/ẩn lớp phủ phân đoạn");
 
   const waitForOverlay = async (visible) => {
     await page.waitForFunction(
@@ -708,32 +716,40 @@ function completeReviewAck(payload) {
   };
 }
 
-// Ruler calibration: click two ruler ticks on the image to open the distance dialog.
-async function openRulerCalibration(page) {
-  await page.locator('[data-action="calibrate"]').click();
-  const khung = await page.locator("#viewport").boundingBox();
-  for (const tiLe of [0.45, 0.55]) {
-    await page.locator("#viewport").click({ position: { x: khung.width * tiLe, y: khung.height * 0.5 } });
-  }
-  await page.locator('#modal input[name="pixels"]').waitFor();
-}
+async function advanceRevisionViaLease(page, expectedRevision) {
+  const calibrate = page.getByRole("button", { name: "Hiệu chuẩn", exact: true });
+  assert.equal(await calibrate.evaluate((button) => button.nextElementSibling.id), "btnRerunAI");
+  await page.locator('[data-tool="fit"]').click();
+  await calibrate.click();
+  assert.equal(await calibrate.getAttribute("aria-pressed"), "true");
+  const canvas = await page.locator("#viewport").boundingBox();
+  const scale = Math.min(canvas.width / 512, canvas.height / 512) * 0.94;
+  const x = canvas.x + canvas.width / 2;
+  const y = canvas.y + canvas.height / 2;
+  await page.mouse.click(x, y);
+  await page.keyboard.press("Escape");
+  assert.equal(await calibrate.getAttribute("aria-pressed"), "false");
 
-async function calibrateAtRevision(page, expectedRevision) {
-  await page.locator("#viewerAdjustments").evaluate((details) => { details.open = true; });
+  await calibrate.click();
+  await page.mouse.click(x, y);
+  await page.mouse.click(x + 80 * scale, y);
+  const dialog = page.locator("#modal").filter({ has: page.getByRole("heading", { name: "Hiệu chuẩn thước đo" }) });
+  await dialog.getByLabel("Khoảng cách thực giữa hai vạch (mm)").fill("50");
   const responsePromise = page.waitForResponse((phanHoi) =>
     phanHoi.request().method() === "POST" &&
     new URL(phanHoi.url()).pathname.endsWith("/calibrate"),
   );
-  await openRulerCalibration(page);
-  await page.locator('#modal input[name="pixels"]').fill("20");
-  await page.locator('#modal input[name="mm"]').fill("10");
-  await page.locator('#modal button[type="submit"]').click();
+  await dialog.getByRole("button", { name: "Áp dụng" }).click();
   const phanHoi = await responsePromise;
   assert.equal(phanHoi.status(), 200, await phanHoi.text());
+  assert.equal(new URL(phanHoi.url()).pathname, "/api/images/synthetic-image-L/calibrate");
+  assert.ok(Math.abs(calls.calibrations.at(-1) - 0.5) < 0.01, "Distance is measured in source pixels");
   assert.equal(calls.calibrationRevisions.at(-1), String(expectedRevision),
-    "The next lease-protected calibration uses the expected review revision");
+    "The next lease-protected write uses the expected review revision");
   await page.waitForFunction((revision) =>
-    window.__e2eState.case.review_revision === revision + 1,
+    window.__e2eState.case.review_revision === revision + 1 &&
+    window.__e2eState.case.images[0].calibration_source === "manual_caliper" &&
+    window.__e2eState.busy === false,
   expectedRevision);
 }
 
@@ -741,14 +757,17 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   await page.locator('[data-action="side-L"]').click();
   const offline = await page.evaluate(async () => {
     const state = window.__e2eState;
-    const { currentViewer } = await import("/static/app/viewer.js");
+    // Import the exact module instance the app loaded (its URL carries the cache-busting version).
+    const viewerUrl = performance.getEntriesByType("resource").map((entry) => entry.name)
+      .find((name) => /\/static\/app\/viewer\.js(\?|$)/.test(name)) || "/static/app/viewer.js";
+    const { currentViewer } = await import(viewerUrl);
     state.dirty = true;
     state.pendingReview = null;
     state.pendingReviewTelemetryAck = null;
     state.currentReviewRequestId = null;
     state.lastClinicalSnapshot = null;
     for (const anh of state.case.images) {
-      anh.notes = "";
+      anh.notes = "Synthetic offline review note";
       anh.morphologyDesc = "";
       anh.orads = "";
     }
@@ -807,7 +826,7 @@ async function test_online_retry_updates_live_viewer_lease(page) {
   congChanBatchBanXemXet.enabled = false;
 
   // This lease-protected write proves the failed retry left the live lease at the same revision.
-  await calibrateAtRevision(page, offline.revision);
+  await advanceRevisionViaLease(page, offline.revision);
   const revisionAfterFailureProbe = offline.revision + 1;
 
   await page.evaluate(() => {
@@ -832,32 +851,25 @@ async function test_online_retry_updates_live_viewer_lease(page) {
     "The synthetic server records the acknowledged review revision");
   congChanBatchBanXemXet.enabled = false;
 
-  // A completed exam moves to COMPLETED / REVIEWED; existing rules then lock clinical writes such as calibration.
+  // A completed exam moves to COMPLETED / REVIEWED; existing rules then lock clinical writes.
   await page.evaluate(() => {
     window.__e2eState.case.exam_status = "COMPLETED";
     document.querySelector("#page")?.dispatchEvent(new CustomEvent("ova:review-lock-changed"));
   });
   const afterSuccess = await page.evaluate(() => {
-    const button = document.querySelector('[data-action="calibrate"]');
     return {
       report_status: window.__e2eState.case.report_status,
       exam_status: window.__e2eState.case.exam_status,
-      calibrateDisabled: button.disabled,
-      calibrateHidden: getComputedStyle(button).display === "none",
       readOnlyLayout: Boolean(document.querySelector(".viewer-readonly")),
     };
   });
-  assert.deepEqual(afterSuccess, { report_status: "REVIEWED", exam_status: "COMPLETED", calibrateDisabled: true, calibrateHidden: true, readOnlyLayout: true },
-    "After a completed review the calibration control is locked and hidden");
+  assert.deepEqual(afterSuccess, { report_status: "REVIEWED", exam_status: "COMPLETED", readOnlyLayout: true },
+    "After a completed review the layout is read-only");
   const addImageButton = page.locator('[data-action="add-viewer-image"]');
   assert.equal(await addImageButton.isVisible(), false, "Examined cases hide the upload button");
   assert.equal(await addImageButton.isDisabled(), true, "Examined cases disable the upload action");
   assert.equal(await page.locator("#viewerImageSelect").isEnabled(), true, "Examined cases can still switch between saved images");
-  const calibrationsAfterLock = calls.calibrations.length;
-  await page.locator('[data-action="calibrate"]').evaluate((button) => button.click());
-  await page.waitForTimeout(300);
-  assert.equal(calls.calibrations.length, calibrationsAfterLock, "A locked case sends no calibration write");
-  console.log("PASS: online review retry preserves the live lease on failure and advances it after success; REVIEWED locks calibration");
+  console.log("PASS: online review retry preserves the live lease on failure and advances it after success");
 }
 
 async function main() {
@@ -880,7 +892,7 @@ async function main() {
           loiHttpHieuChuanKyVong = false;
           return;
         }
-        errors.push(message.text());
+        errors.push([message.text(), message.location().url].filter(Boolean).join(" · "));
       }
     });
 
@@ -915,6 +927,30 @@ async function main() {
         });
       }
 
+      // Synthetic reviews exist only in this harness, so the region-matching reads are served here too.
+      const regionRead = pathName.match(/^\/api\/cases\/[^/]+\/images\/([^/]+)\/(?:reviews\/([^/]+)\/)?(region-candidates|region-assignments|region-proposals)$/);
+      if (regionRead && method === "GET") {
+        const [, imageId, reviewId, kind] = regionRead;
+        if (kind === "region-assignments") return json(route, { image_id: imageId, assignment: null, stale: false });
+        const common = { study_id: caseId, image_id: imageId, review_id: reviewId, mask_sha256: "synthetic", algorithm: "synthetic" };
+        return json(route, kind === "region-candidates" ? { ...common, components: [] }
+          : { ...common, unambiguous: [], ambiguous: [], new_components: [], missing_previous_ids: [] });
+      }
+      if (pathName === `/api/v1/cases/${caseId}/assessment-suggestions` && method === "POST") {
+        const body = request.postDataJSON();
+        calls.clinicalDrafts.push(body);
+        const findings = body.clinical_findings || {};
+        const orads = findings.orads;
+        const side = body.image_id.endsWith("-L") ? "trái" : "phải";
+        // Synthetic stand-in for the descriptor rule: simple cyst + smooth thin wall -> O-RADS 2.
+        const calculated = findings.iota === "Nang đơn thùy dịch trong" &&
+          (findings.echo_features || []).includes("Thành mỏng, nhẵn") ? "O-RADS 2" : null;
+        return json(route, { status: "suggested", morphology: { value: null }, orads: { value: calculated },
+          notes: { text: `Buồng trứng ${side} có nang đơn thùy.${orads ? ` ${orads}.` : ""}`, status: "suggested", is_ai_draft: true } });
+      }
+      if (pathName === `/api/v1/cases/${caseId}/assessment-suggestions` && method === "GET")
+        return json(route, assessmentResponses.get(url.searchParams.get("image_id")) ??
+          { status: "insufficient_data", orads: { value: null } });
       if (pathName === `/api/cases/${caseId}` && method === "GET")
         return json(route, caBenhTongHop());
       if (pathName === `/api/workspace/cases/${caseId}/lease` && method === "POST") {
@@ -931,10 +967,6 @@ async function main() {
       if (pathName === "/api/hitl/sessions" && method === "POST") {
         calls.mockedWrites.push(`${method} ${pathName}`);
         return json(route, { id: "synthetic-hitl-session" });
-      }
-      if (pathName === "/api/hitl/events" && method === "POST") {
-        calls.hitlEvents.push(request.postDataJSON()?.events || []);
-        return json(route, { success: true, count: 1 });
       }
       if (pathName === "/api/hitl/sessions/synthetic-hitl-session/events" && method === "POST") {
         calls.hitlEvents.push(request.postDataJSON()?.events || []);
@@ -992,6 +1024,7 @@ async function main() {
           image_id: maAnh[1],
           review_revision: banSuaDoiBanXemXetMayChu,
           pixel_spacing_mm: requestedSpacing,
+          calibration_source: "manual_caliper",
         });
       }
       if (pathName === "/api/v1/segment/candidate" && method === "POST") {
@@ -1081,6 +1114,12 @@ async function main() {
       }, null, 2));
       throw error;
     }
+    if (process.argv.includes("--calibration-only")) {
+      await advanceRevisionViaLease(page, banSuaDoiBanXemXetMayChu);
+      assert.deepEqual(errors, [], errors.join("\n"));
+      console.log("PASS: workstation calibration button, cancellation, source pixels and revision acknowledgement");
+      return;
+    }
     assert.ok(apiTrace.includes("GET /api/images/synthetic-image-L/source.png"),
       "Viewer must load the decoded source image, not the grayscale model-preprocessed payload");
     assert.equal(await page.evaluate(() => window.__e2eState.case.images[0].sourceIsModel), true,
@@ -1107,19 +1146,20 @@ async function main() {
       `Raw color source must preserve the synthetic Doppler color on Canvas: ${JSON.stringify(dopplerCanvasProbe)}`);
     assert.equal(await page.locator("[data-macro]").count(), 0,
       "Unvalidated one-click templates must not overwrite clinical assessment or follow-up");
-    assert.equal(await page.locator("#calibrationBadge").textContent(), "");
+    // The calibration badge only names a trusted mm scale; an uncalibrated image shows no badge text.
+    await page.locator("#calibrationBadge").waitFor({ state: "attached" });
+    assert.equal((await page.locator("#calibrationBadge").textContent()).trim(), "", "uncalibrated image shows no mm badge");
     const initialReviewState = await page.evaluate(() => {
       const { state } = { state: window.__e2eState };
       return {
         sides: state.case.images.map((anh) => ({ laterality: anh.laterality, seen: anh.seen ?? null })),
         saveDisabled: document.querySelector('[data-action="save-review"]').disabled,
-        signDisabled: document.querySelector('[data-action="sign"]').disabled,
       };
     });
     assert.equal(await page.locator('[data-action="save-review"]').isDisabled(), true,
       "Review remains disabled until both sides are visibly reviewed");
-    assert.equal(await page.locator('[data-action="sign"]').isDisabled(), true,
-      "Sign-off remains disabled until both sides are visibly reviewed");
+    assert.equal(await page.locator('[data-action="sign"]').count(), 0,
+      "Preliminary sign-off is absent before review");
 
     const rightSideMeasurement = page.waitForResponse((phanHoi) =>
       new URL(phanHoi.url()).pathname === "/api/images/synthetic-image-R/measurements" &&
@@ -1133,36 +1173,42 @@ async function main() {
     // The save state updates after the measurement response; poll instead of sampling once.
     await page.waitForFunction(() => !document.querySelector('[data-action="save-review"]').disabled);
     assert.equal(await page.locator('[data-action="save-review"]').isEnabled(), true);
-    assert.equal(await page.locator('[data-action="sign"]').isDisabled(), true,
-      "Preliminary sign-off stays disabled while the server capability is unavailable");
-    assert.match(await page.locator('[data-action="sign"]').textContent(), /chưa khả dụng/);
-    assert.equal(calls.mockedWrites.some((entry) => entry.includes("sign-preliminary")), false,
+    assert.equal(await page.locator('[data-action="sign"]').count(), 0,
+      "Preliminary sign-off is absent after both sides are reviewed");
+    assert.equal(calls.mockedWrites.some((entry) => entry.includes("/sign-off")), false,
       "RUO mode must not submit a preliminary sign-off");
 
     await test_orads_quick_pick_is_empty_by_default_and_updates_existing_draft(page, calls);
     await test_overlay_visibility_button_and_o_shortcut_preserve_mask_and_dirty_state(page, calls);
-    await test_measurement_description_auto_draft_fills_only_measured_numbers(page);
-    await test_ai_suggestion_apply_skips_orads_and_keeps_physician_values(page);
+    await test_notes_paragraph_auto_drafts_and_never_overwrites_physician_text(page, calls);
+    await test_descriptor_orads_autofills_and_physician_override_wins(page, calls);
     await test_neutral_note_phrases_are_local_and_restore_caret(page, calls);
-    console.log("PASS: bilateral review gate and fail-closed sign-off");
+    console.log("PASS: bilateral review gate and retired preliminary sign-off");
 
     await page.locator('[data-action="side-L"]').click();
     await page.locator("#clinicalPanel").waitFor({ state: "visible" });
     await test_research_candidate_preview_apply_undo(page, calls, apiTrace);
-    await page.locator("#doctorConclusion > summary").click();
+    assert.equal(await page.locator("#doctorConclusion").count(), 0);
     assert.equal(await page.locator("#adnexPanel, #cdssPanel, #pcomAssessmentPanel").count(), 0,
       "Manual ADNEX/CDSS/PCOM forms are removed from the clinical panel");
-    console.log("PASS: advanced section has no manual ADNEX/CDSS/PCOM forms");
+    console.log("PASS: collapsed assessment group is removed; no manual ADNEX/CDSS/PCOM forms");
 
     await page.locator("#clinicalPanel").waitFor({ state: "visible" });
     assert.equal(await page.locator("#clinicalPanel").isVisible(), true);
     assert.equal(await page.locator(".viewer-more-actions").evaluate((element) => element.open), false,
       "Outside interaction dismisses the open action menu");
+    await page.locator('[data-action="side-R"]').click();
+    await page.waitForFunction(() => window.__e2eState.side === "R");
+    await page.locator("#notes").fill("Synthetic right-side note");
+    await page.locator('[data-action="side-L"]').click();
+    await page.waitForFunction(() => window.__e2eState.side === "L");
     await page.locator("#notes").fill("Synthetic E2E note only");
     await page.locator("#iotaMorphology").selectOption("Nang nhiều thùy");
     await page.locator("#oradsScore").selectOption("O-RADS 3");
-    await page.locator("#morphology").fill("Synthetic morphology");
+    // Echo chips are structured findings (saved description field), never pasted into the physician's notes.
     await page.locator('[data-chip="Bóng cản âm"]').click();
+    assert.equal(await page.locator('[data-chip="Bóng cản âm"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#morphology").inputValue(), "Bóng cản âm");
     assert.equal(await page.locator("#notes").inputValue(), "Synthetic E2E note only");
     assert.equal(await page.locator("#oradsScore").inputValue(), "O-RADS 3");
     const draftBeforeReselect = await page.evaluate(() => [
@@ -1180,7 +1226,8 @@ async function main() {
     ]), draftBeforeReselect, "reselecting the active side preserves all visible clinical inputs");
     await page.locator('[data-action="side-R"]').click();
     await page.waitForFunction(() => window.__e2eState.side === "R");
-    assert.equal(await page.locator("#notes").inputValue(), "", "Clinical text must not copy to the other side");
+    assert.equal(await page.locator("#notes").inputValue(), "Synthetic right-side note",
+      "The right-side note remains intact after editing the left-side note");
     await page.locator('[data-action="side-L"]').click();
     await page.waitForFunction(() => window.__e2eState.side === "L");
     assert.equal(await page.locator("#notes").inputValue(), "Synthetic E2E note only");
@@ -1207,7 +1254,7 @@ async function main() {
     assert.ok(rawPixel.slice(0, 3).every((channel) => channel < 60),
       "the known synthetic lesion center remains aligned under the 640×480 source's 512×512 letterbox");
     assert.equal(calls.mockedWrites.some((entry) => entry.includes("/reviews/")), false);
-    assert.equal(calls.mockedWrites.some((entry) => entry.includes("sign-preliminary")), false);
+    assert.equal(calls.mockedWrites.some((entry) => entry.includes("/sign-off")), false);
     await page.locator('[data-action="layer-2"]').click();
     await waitForPaint(page);
     await page.evaluate(() => {
@@ -1568,15 +1615,23 @@ async function main() {
     await page.locator(".tool-more > summary").click();
     await page.locator('[data-tool="clear"]').click();
     await page.locator('#modal button[value="confirm"]').click();
+    await page.waitForFunction(() => window.__e2eState.case.images.find(
+      item => item.laterality === window.__e2eState.side,
+    )?.mask?.every(value => value === 0));
     assert.equal(await maskCount(), 0, "Clear requires explicit confirmation");
     await page.locator(".tool-more > summary").click();
     await page.locator('[data-tool="reset"]').click();
     await page.locator('#modal button[value="confirm"]').click();
+    await page.waitForFunction(() => window.__e2eState.case.images.find(
+      item => item.laterality === window.__e2eState.side,
+    )?.mask?.reduce((sum, value) => sum + value, 0) === 4096);
     assert.equal(await maskCount(), 4096, "Reset restores the original AI mask");
-    if (await page.locator('#doctorConclusion').getAttribute('open') === null) await page.locator('#doctorConclusion > summary').click();
-    await page.locator('.clinical-mask-menu > summary').click();
+    await page.locator('.viewer-mask-actions > summary').click();
     await page.locator('[data-action="no-lesion"]').click();
     await page.locator('#modal button[value="confirm"]').click();
+    await page.waitForFunction(() => window.__e2eState.case.images.find(
+      item => item.laterality === window.__e2eState.side,
+    )?.mask?.every(value => value === 0));
     assert.equal(await maskCount(), 0, "No-lesion action only clears the current mask");
     await page.locator('[data-action="manual"]').click();
     await page.locator('#modal button.btn[value="cancel"]').click();
@@ -1599,61 +1654,14 @@ async function main() {
     assert.equal(await rangeValue("#contrast"), "140");
     await page.locator('[data-action="image-reset"]').click();
     assert.equal(await rangeValue("#contrast"), "100");
-    await openRulerCalibration(page);
-    await page.locator('#modal input[name="pixels"]').fill("20");
-    await page.locator('#modal input[name="mm"]').fill("10");
-    await page.locator('#modal button[type="submit"]').click();
-    await page.waitForFunction(() => document.querySelector("#calibrationBadge")?.textContent
-      .toLocaleLowerCase().includes("nhập tay"));
-    assert.deepEqual(calls.calibrations, [0.5], "Manual calibration is sent only from an explicit physician input");
-    assert.deepEqual(calls.calibrationRevisions, ["0"], "Calibration carries the server-issued case revision");
-    console.log("PASS: image adjustments, reset and explicit manual calibration");
+    console.log("PASS: image adjustments and reset");
 
     await page.locator(".tool-more > summary").click();
     await page.locator('[data-tool="reset"]').click();
     await page.locator('#modal button[value="confirm"]').click();
     await page.locator(".tool-more > summary").click();
-    assert.equal(await maskCount(), 4096, "The error-path calibration check uses the restored synthetic mask.");
+    assert.equal(await maskCount(), 4096, "The reset tool restores the synthetic mask.");
 
-    rejectNextCalibration = true;
-    loiHttpHieuChuanKyVong = true;
-    const measurementCountBeforeRejectedCalibration = calls.measurements.length;
-    const rejectedCalibrationResponse = page.waitForResponse((phanHoi) =>
-      phanHoi.request().method() === "POST" &&
-      new URL(phanHoi.url()).pathname === "/api/images/synthetic-image-L/calibrate");
-    await openRulerCalibration(page);
-    await page.locator('#modal input[name="pixels"]').fill("40");
-    await page.locator('#modal input[name="mm"]').fill("10");
-    await page.locator('#modal button[type="submit"]').click();
-    const rejectedCalibration = await rejectedCalibrationResponse;
-    assert.equal(rejectedCalibration.status(), 409, await rejectedCalibration.text());
-    await page.waitForFunction(() => [...document.querySelectorAll("#toasts .toast.danger")]
-      .some((toast) => toast.textContent.includes("Synthetic calibration rejected")));
-    await page.waitForFunction(() => document.querySelector("#d1")?.textContent.includes("mm"));
-    const calibrationAfterRejection = await page.evaluate(() => {
-      const anh = window.__e2eState.case.images.find((item) => item.image_id === "synthetic-image-L");
-      return {
-        imageSpacing: anh.pixel_spacing_mm,
-        measurementSpacing: anh.measurements?.pixel_spacing_mm,
-        serverMaxDiameterMm: anh.measurements?.max_diameter_mm,
-        dmax: document.querySelector("#d1")?.textContent,
-      };
-    });
-    assert.equal(calls.calibrations.at(-1), 0.25);
-    assert.deepEqual(calls.calibrationRevisions, ["0", "1"], "Each calibration uses the most recently acknowledged revision");
-    assert.ok(calls.measurements.length > measurementCountBeforeRejectedCalibration,
-      "The viewer refreshes the server-confirmed measurement after a rejected calibration.");
-    assert.equal(calibrationAfterRejection.imageSpacing, 0.5,
-      "A rejected calibration must not replace the last server-confirmed image spacing.");
-    assert.equal(calibrationAfterRejection.measurementSpacing, 0.5,
-      "A rejected calibration must not mark the rejected spacing as current measurement provenance.");
-    assert.equal(calibrationAfterRejection.serverMaxDiameterMm, 32,
-      "The viewer keeps the server measurement returned for the previously confirmed calibration.");
-    assert.match(calibrationAfterRejection.dmax, /mm/,
-      "The existing clinician caliper remains visible with the last confirmed physical scale.");
-    loiHttpHieuChuanKyVong = false;
-    await page.locator('#modal button[value="cancel"]').click();
-    console.log("PASS: rejected manual calibration shows an error and retains the last confirmed measurements");
     await test_online_retry_updates_live_viewer_lease(page);
 
     await page.locator("#viewerAdjustments > summary").click();
@@ -1788,10 +1796,17 @@ async function main() {
         }
         await page.locator('[data-action="panel-toggle"]').click();
         assert.equal(await page.locator(".viewer-panel").isVisible(), true);
-        await page.locator('[data-action="save-review"]').scrollIntoViewIfNeeded();
-        const panelSaveRect = await page.locator('[data-action="save-review"]').boundingBox();
-        assert.ok(panelSaveRect && panelSaveRect.x >= 0 && panelSaveRect.x + panelSaveRect.width <= chieuRong,
-          'The single save action is reachable inside the clinical panel');
+        // By this point the exam was completed earlier in the run: a completed exam is read-only and
+        // hides its save action; an editable exam keeps the single save action reachable.
+        if (await page.locator(".viewer-readonly").count()) {
+          assert.equal(await page.locator('[data-action="save-review"]').isVisible(), false,
+            "A completed (read-only) exam offers no save action");
+        } else {
+          await page.locator('[data-action="save-review"]').scrollIntoViewIfNeeded();
+          const panelSaveRect = await page.locator('[data-action="save-review"]').boundingBox();
+          assert.ok(panelSaveRect && panelSaveRect.x >= 0 && panelSaveRect.x + panelSaveRect.width <= chieuRong,
+            'The single save action is reachable inside the clinical panel');
+        }
         if (process.env.E2E_SCREENSHOT_DIR)
           await page.locator('.viewer-panel').evaluate(element => { element.scrollTop = 0; });
         if (process.env.E2E_SCREENSHOT_DIR)

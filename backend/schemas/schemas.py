@@ -85,7 +85,6 @@ class AdminApproveGoogleLinkRequest(BaseModel):
 class AdminUpdateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    username: StrictStr | None = Field(default=None, max_length=50)
     full_name: StrictStr | None = Field(default=None, max_length=100)
     role: VaiTroQuanTriVien | None = None
     department: StrictStr | None = Field(default=None, max_length=100)
@@ -103,7 +102,6 @@ class AdminUpdateUserRequest(BaseModel):
 class AdminCreateUserResponse(BaseModel):
     status: str
     user_id: str
-    username: str
     email: str
     roles: list[VaiTroQuanTriVien]
 
@@ -129,42 +127,6 @@ class AdminDepartmentUpdateRequest(BaseModel):
             raise ValueError("At least one department field must be updated")
         for field in ("name", "code"):
             if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null when supplied")
-        return self
-
-
-class AdminModelRegistrationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    model_id: StrictStr | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-    name: StrictStr | None = Field(default=None, min_length=1, max_length=100)
-    version: StrictStr | None = Field(default=None, min_length=1, max_length=32)
-    architecture: StrictStr | None = Field(default=None, min_length=1, max_length=100)
-    checkpoint: StrictStr | None = Field(default=None, min_length=1, max_length=512)
-    artifact_id: StrictStr | None = Field(default=None, min_length=1, max_length=128)
-
-    @model_validator(mode="after")
-    def require_checkpoint_reference(self):
-        if not self.checkpoint and not self.artifact_id:
-            raise ValueError("A checkpoint path or server artifact identifier is required")
-        return self
-
-
-class AdminSettingsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    facility_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
-    hospital_name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
-    report_header: StrictStr | None = Field(default=None, min_length=1, max_length=200)
-    unit: Literal["auto"] | None = None
-
-    @model_validator(mode="after")
-    def require_setting(self):
-        fields = self.model_fields_set
-        if not fields.intersection({"hospital_name", "report_header", "unit"}):
-            raise ValueError("At least one supported setting must be supplied")
-        for field in ("hospital_name", "report_header", "unit"):
-            if field in fields and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null when supplied")
         return self
 
@@ -199,35 +161,6 @@ class CaseLockResponse(BaseModel):
     message: str
 
 
-class ManualMaskDraftRLE(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    shape: list[StrictInt] = Field(min_length=2, max_length=2)
-    counts: list[StrictInt] = Field(min_length=1, max_length=262145)
-    first_val: StrictInt
-
-    @model_validator(mode="after")
-    def validate_binary_mask(self):
-        if self.shape != [512, 512]:
-            raise ValueError("Manual mask drafts must use a 512x512 mask.")
-        if self.first_val not in (0, 1):
-            raise ValueError("first_val must be 0 or 1.")
-        if any(count < 0 for count in self.counts) or sum(self.counts) != 512 * 512:
-            raise ValueError("RLE counts must be nonnegative and cover all 512x512 pixels.")
-        return self
-
-
-class ManualMaskDraftCreateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    request_id: StrictStr = Field(min_length=1, max_length=36)
-    expected_revision: StrictInt = Field(ge=0)
-    provenance: Literal["MANUAL_NO_AI"]
-    mask_rle: ManualMaskDraftRLE
-    lease_token: StrictStr | None = Field(default=None, min_length=32, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
-    page_instance_id: StrictStr | None = Field(default=None, min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
-
-
 class ManualCalibrationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -258,11 +191,63 @@ class AssessmentSuggestionRequest(BaseModel):
     ai_diagnosis: dict[str, Any] | None = None
     measurements: dict[str, Any] | None = None
     patient_context: dict[str, Any] | None = None
+    # Viewer state for the notes draft (IOTA/O-RADS selects, caliper mm sizes, counts); sanitized server-side.
+    clinical_findings: dict[str, Any] | None = None
 
 
-class CaliperPoint(BaseModel):
-    x: float
-    y: float
+class MorphologySuggestion(BaseModel):
+    value: (
+        Literal[
+            "Nang đơn thùy dịch trong",
+            "Nang đơn thùy",
+            "Nang nhiều thùy",
+            "Nang đơn thùy có phần đặc",
+            "Nang nhiều thùy có phần đặc",
+            "Khối u đặc",
+        ]
+        | None
+    ) = None
+    status: Literal["suggested", "insufficient_data"] = "insufficient_data"
+    evidence: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+
+
+class OradsSuggestion(BaseModel):
+    value: (
+        Literal[
+            "O-RADS 0",
+            "O-RADS 1",
+            "O-RADS 2",
+            "O-RADS 3",
+            "O-RADS 4",
+            "O-RADS 5",
+        ]
+        | None
+    ) = None
+    status: Literal["suggested", "insufficient_data"] = "insufficient_data"
+    method: str = "DESCRIPTOR_RULES"
+    rule_version: str | None = None
+    evidence: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    # Computed from observed descriptors (IOTA, wall, calibrated D1, menopausal status), never from the image label.
+    basis: str = "OBSERVED_DESCRIPTORS"
+    requires_physician_confirmation: bool = True
+
+
+class NotesSuggestion(BaseModel):
+    text: str | None = None
+    status: Literal["suggested", "insufficient_data"] = "insufficient_data"
+    is_ai_draft: bool = True
+
+
+class AssessmentSuggestionV1Response(BaseModel):
+    status: Literal["suggested", "insufficient_data"] = "insufficient_data"
+    case_id: str
+    image_id: str
+    source_version: str
+    morphology: MorphologySuggestion
+    orads: OradsSuggestion
+    notes: NotesSuggestion
 
 
 class LesionMeasurement(BaseModel):
@@ -274,9 +259,12 @@ class LesionMeasurement(BaseModel):
     volume_cm3: float | None = None
     area_cm2: float | None
     perimeter_mm: float | None
+    perimeter_px: float | None = None
     max_diameter_px: float | None = None
     ortho_diameter_px: float | None = None
     area_px: float | None = None
+    principal_axis_d1_px: float | None = None
+    principal_axis_d2_px: float | None = None
     caliper_dmax_points: list[list[float]] | None = None
     caliper_dorth_points: list[list[float]] | None = None
     polygon: list[list[int]] | None = None
@@ -322,12 +310,18 @@ class OverallMeasurements(BaseModel):
     lesions: list[LesionMeasurement]
     max_diameter_mm: float | None
     ortho_diameter_mm: float | None
+    max_diameter_px: float | None = None
+    ortho_diameter_px: float | None = None
     d3_mm: float | None = None
     total_volume_cm3: float | None = None
     total_area_cm2: float | None
     total_area_px: float | None = None
     calibrated: bool = False
+    calibration_source: str | None = None
+    pixel_spacing_mm: float | None = None
+    coordinate_space: str | None = None
     follicles: FollicleAnalysisResponse | None = None
+    lesion_caliper_reliability: dict[str, Any] | None = None
 
 
 class IQAReport(BaseModel):
@@ -353,7 +347,6 @@ class PredictionResponse(BaseModel):
     rle_mask: dict[str, Any]
     overlay_base64: str | None = None
     original_image_base64: str | None = None
-    uncertainty_map_base64: str | None = None
     uncertainty: dict[str, Any] | None = None
     quality_gate: dict[str, Any] | None = None
 
@@ -362,6 +355,7 @@ class PredictionResponse(BaseModel):
     acoustic_profile: dict[str, Any] | None = None
     cdss_classification: dict[str, Any] | None = None
     ai_diagnosis: dict[str, Any] | None = None
+    pcos_classification: dict[str, Any] | None = None
     auto_assessment: dict[str, Any] | None = None
     unified_findings: dict[str, Any] | None = None
     idempotent_replay: bool = False
@@ -581,19 +575,6 @@ class BatchReviewResponse(BaseModel):
     exam_status: str | None = None
 
 
-class ResearchExportRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    review_ids: list[str]
-    expected_revision: int
-    ethics_approval_code: str = Field(
-        ..., min_length=1, description="Mã phê duyệt Hội đồng Đạo đức y sinh (IRB Approval Code) bắt buộc"
-    )
-    patient_consent_confirmed: bool = Field(
-        False, description="Xác nhận đồng thuận của bệnh nhân (bắt buộc phải là True)"
-    )
-
-
 class HITLSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -671,21 +652,6 @@ class HITLEventBatch(BaseModel):
     events: list[HITLEventItem] = Field(min_length=1, max_length=100)
 
 
-class UIEventItem(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    case_id: str | None = Field(default=None, max_length=64)
-    event: str = Field(..., min_length=1, max_length=50)
-    t_ms: float
-    payload: dict[str, Any] | None = None
-
-
-class UIEventBatchRequest(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    events: list[UIEventItem] = Field(min_length=1, max_length=500)
-
-
 class HITLSessionResponse(BaseModel):
     id: str
     study_id: str
@@ -748,43 +714,24 @@ class TokenResponse(BaseModel):
 
 class UserProfile(BaseModel):
     id: str
-    username: str
     full_name: str
     email: str | None = None
     email_verified: bool = False
     google_linked: bool = False
-    role: str  # DOCTOR, ADMIN
+    role: str  # Derived from user_role_grants: ADMIN, DOCTOR, or "" without grants
     roles: list[str] = Field(default_factory=list)
     facility_id: str | None = None
     is_global_admin: bool = False
     department: str
     title: str
     hospital: str
-    avatar: str
     is_active: bool
 
-    @field_validator("department", "title", "hospital", "avatar", mode="before")
+    @field_validator("role", "department", "title", "hospital", mode="before")
     @classmethod
     def normalize_nullable_profile_text(cls, value):
         """Keep the string response contract for nullable legacy profile columns."""
         return "" if value is None else value
-
-
-class SwitchRoleRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    role: str  # DOCTOR, ADMIN
-    username: str | None = None
-
-
-class AuditLogItem(BaseModel):
-    id: int
-    entity_name: str
-    entity_id: str
-    action_type: str
-    actor_id: str
-    details: dict[str, Any] | None = None
-    timestamp: str
 
 
 class DoctorProductivityItem(BaseModel):
@@ -800,18 +747,6 @@ class DoctorProductivityItem(BaseModel):
     avg_review_seconds: float | None
     review_duration_count: int = 0
     last_active: str
-
-
-class AdminDrilldownCaseItem(BaseModel):
-    study_id: str
-    visit_no: SoLuotKham | None = None
-    study_date: str
-    status: str
-    doctor_id: str
-    doctor_name: str
-    orads: str
-    lesion_type: str
-    measurements_summary: str
 
 
 class AdminAnalyticsSummary(BaseModel):
@@ -851,6 +786,7 @@ class CaseSearchRequest(BaseModel):
     statuses: list[LegacyCaseStatus] | None = Field(default=None, max_length=7)
     exam_status: ExamStatus | Literal["ALL"] | None = None
     exam_statuses: list[ExamStatus] | None = Field(default=None, max_length=3)
+    intake_unfinished: StrictBool = False
     report_status: Literal["SIGNED_PRELIM"] | None = None
     date: StrictStr | None = Field(default=None, max_length=20)
     limit: StrictInt = Field(default=100, ge=1, le=100)
@@ -884,6 +820,16 @@ class CreateCaseRequest(BaseModel):
             value = value.strip()
             return value or None
         return value
+
+    @field_validator("patient_age")
+    @classmethod
+    def validate_patient_age(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        years = value.removesuffix(" tuổi")
+        if not years.isascii() or not years.isdecimal() or not 0 <= int(years) <= 150:
+            raise ValueError("Tuổi bệnh nhân phải là số nguyên từ 0 đến 150.")
+        return str(int(years))
 
     @field_validator("patient_id")
     @classmethod
@@ -925,10 +871,8 @@ class PatientDirectoryCreateRequest(BaseModel):
 
     display_name: StrictStr = Field(min_length=1, max_length=120)
     responsible_doctor_id: StrictStr | None = Field(default=None, min_length=1, max_length=36)
-    birth_year: StrictInt | None = Field(default=None, ge=1900, le=2100)
     patient_code: StrictStr | None = Field(default=None, max_length=32)
     birth_date: date | None = None
-    nationality: StrictStr | None = Field(default=None, max_length=60)
     phone: StrictStr | None = Field(default=None, pattern=r"^\+?[0-9]{9,12}$")
     gender: Literal["female", "male", "other", "unknown"] = "female"
     national_id: StrictStr | None = Field(default=None, pattern=r"^[0-9]{12}$", exclude=True)
@@ -938,16 +882,7 @@ class PatientDirectoryCreateRequest(BaseModel):
         if self.birth_date is not None:
             if self.birth_date < date(1900, 1, 1) or self.birth_date > date.today():
                 raise ValueError("Ngày sinh không hợp lệ.")
-            if self.birth_year is not None and self.birth_year != self.birth_date.year:
-                raise ValueError("Ngày sinh và năm sinh không khớp.")
         return self
-
-    @field_validator("birth_year")
-    @classmethod
-    def validate_birth_year_not_in_future(cls, value: int | None) -> int | None:
-        if value is not None and value > datetime.now().year:
-            raise ValueError("Năm sinh không thể ở tương lai.")
-        return value
 
 
 class PatientDirectoryUpdateRequest(PatientDirectoryCreateRequest):
@@ -955,13 +890,13 @@ class PatientDirectoryUpdateRequest(PatientDirectoryCreateRequest):
 
 
 class PatientDirectoryItem(BaseModel):
+    unfinished_exam_confirmation: str | None = None
     assignment_revision: int = 0
     examination_status: Literal["WAITING", "EXAMINED"] = "WAITING"
     exam_status: ExamStatus = ExamStatus.WAITING
     birth_date: date | None = None
-    nationality: str | None = None
     phone: str | None = None
-    gender: str = "female"
+    gender: str | None = None
     has_national_id: bool = False
     received_by: str | None = None
     responsible_doctor_id: str | None = None
@@ -972,7 +907,7 @@ class PatientDirectoryItem(BaseModel):
     received_at: datetime | None = None
     id: str
     patient_code: str | None = None
-    display_name: str
+    display_name: str | None
     birth_year: int | None = None
     version: int
     created_at: datetime
@@ -1022,8 +957,8 @@ class CaseItem(BaseModel):
     patient_age: str | None = None
     study_date: str
     status: str
-    exam_status: ExamStatus
-    report_status: str
+    exam_status: ExamStatus = ExamStatus.WAITING
+    report_status: str = "PENDING"
     assignee_id: str | None = None
     review_revision: int = 0
     ovary_side: str = "UNKNOWN"
@@ -1086,7 +1021,6 @@ class CaseDetailImagePrediction(BaseModel):
     rle_mask: Any = None
     provenance: dict[str, Any] = Field(default_factory=dict)
     model_version: str | None = None
-    uncertainty_map_base64: str | None = None
 
 
 class CaseDetailImageReview(BaseModel):
@@ -1139,13 +1073,26 @@ class CaseReviewVersion(BaseModel):
     image_count: int
 
 
+class ReportSignoffSnapshot(BaseModel):
+    status: Literal["SIGNED_PRELIM", "APPROVED"]
+    doctor_name: str
+    doctor_title: str
+    signed_at: str
+    conclusion: str
+    recommendations: str | None = None
+    orads_category: str | None = None
+    iota_adnex_risk: float | None = None
+
+
 class CaseDetailResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
     study_id: str
+    is_demo: bool = False
     visit_no: SoLuotKham | None = None
     patient_id: str | None = None
     patient_linked: bool = False
     patient_directory_id: str | None = None
+    patient_code: str | None = None
     patient_name: str | None = None
     patient_birth_date: str | None = None
     patient_gender: str | None = None
@@ -1157,11 +1104,15 @@ class CaseDetailResponse(BaseModel):
     patient_age: str | None = None
     menopausal_status: str | None = None
     study_date: str | None = None
+    completed_at: datetime | None = None
     status: str
     exam_status: ExamStatus
     report_status: str
     review_revision: int = 0
+    report_signoff: ReportSignoffSnapshot | None = None
     assignee_id: str | None = None
+    assignee_name: str | None = None
+    assigned_physician_name: str | None = None
     latest_review_request_id: str | None = None
     ovary_side: str | None = None
     contralateral_status: str | None = None
@@ -1344,20 +1295,6 @@ class AIDiagnosisFindings(BaseModel):
     abstain_reason: str | None = None
 
 
-class UnifiedCaseFindingsResponse(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    study_id: str
-    side: Literal["left", "right"]
-    pixel_spacing_mm: float | None = None
-    ovary: dict[str, Any] = Field(default_factory=dict)
-    follicles: FollicleAnalysisResponse = Field(default_factory=FollicleAnalysisResponse)
-    lesion: dict[str, Any] = Field(default_factory=dict)
-    ai_diagnosis: AIDiagnosisFindings | None = None
-    review_status: Literal["PENDING", "ACCEPTED_RAW", "MODIFIED", "REJECTED_ALL"] = "PENDING"
-    clinician_overrides: dict[str, Any] = Field(default_factory=dict)
-
-
 class InteractivePromptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1377,37 +1314,6 @@ class InteractivePromptRequest(BaseModel):
         return v
 
 
-class InteractivePromptResponse(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    success: bool = True
-    image_id: str
-    box: list[int]
-    mask_rle: dict[str, Any]
-    measurements: dict[str, Any]
-    message: str = "Tạo mặt nạ tương tác thành công từ Bounding Box."
-
-
-class ApplyClinicalTemplateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    template_id: str = Field(..., min_length=1, max_length=100)
-    max_diameter_mm: float | None = Field(default=None, ge=0.0, le=500.0)
-    patient_context: dict[str, Any] | None = None
-
-
-class ApplyClinicalTemplateResponse(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    template_id: str
-    label: str
-    badge: str
-    recommendation: str | None = None
-    status: str
-    findings: dict[str, Any]
-    cdss_result: dict[str, Any]
-
-
 class VisitCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1415,6 +1321,8 @@ class VisitCreateRequest(BaseModel):
     facility_id: str | None = None
     study_id: str | None = None
     status: ExamStatus | Literal["ACTIVE"] = ExamStatus.WAITING
+    # Optional CAS for linking a patient to an existing case; omitted keeps the original contract.
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class VisitStudySummary(BaseModel):
@@ -1494,29 +1402,6 @@ class CaseClaimResponse(BaseModel):
     assignee_id: str
 
 
-class NotificationResponseItem(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    id: str
-    recipient_id: str
-    facility_id: str | None = None
-    study_id: str | None = None
-    case_id: str | None = None
-    event_type: str
-    title: str
-    message: str
-    is_read: bool = False
-    read_at: str | None = None
-    created_at: str
-
-
-class NotificationListResponse(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    items: list[NotificationResponseItem]
-    total: int
-
-
 class ClinicalSignOffRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1532,7 +1417,7 @@ class ClinicalSignOffRequest(BaseModel):
     iota_adnex_risk: float | None = Field(
         default=None, ge=0.0, le=100.0, description="Nguy cơ ác tính theo IOTA ADNEX (%)"
     )
-    final_status: Literal["SIGNED_PRELIM", "APPROVED"] = Field(default="APPROVED", description="Trạng thái ký duyệt")
+    final_status: Literal["APPROVED", "SIGNED_PRELIM"] = Field(default="APPROVED", description="Trạng thái ký duyệt")
 
 
 class ClinicalSignOffResponse(BaseModel):

@@ -5,12 +5,11 @@ import io
 import threading
 from pathlib import Path
 
-import cv2
-import numpy as np
 import torch
 from torchvision.models import resnet34
 
 from backend.core.vinmec_labels import DANH_SACH_LOP_VINMEC_8
+from backend.services.pcos_classifier import tensor_pcos_letterbox
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKPOINT = (
@@ -18,6 +17,26 @@ CHECKPOINT = (
     / "checkpoints/vinmec_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/vinmec_resnet34_8class_best.pth"
 )
 CHECKSUM = "35737b75c89b983a5b51846aba45aebea3144b8d09f70f1e3cfc1f08b1118a92"
+# Label arm (recipe v2 + flip TTA). The checkpoint above stays the HGSC safety arm, so every
+# confident HGSC call it makes is kept; evidence: checkpoints/vinmec_8class_recipe_v2_20261123/evidence.json.
+LABEL_CHECKPOINT = ROOT / "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth"
+LABEL_CHECKSUM = "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45"
+HGSC = "high_grade_serous_cystadenocarcinoma"
+
+
+def _load_resnet34_8class(path: Path, checksum: str) -> torch.nn.Module:
+    snapshot = path.read_bytes()
+    if hashlib.sha256(snapshot).hexdigest() != checksum:
+        raise ValueError("Checkpoint checksum mismatch")
+    mo_hinh = resnet34(weights=None)
+    mo_hinh.fc = torch.nn.Linear(mo_hinh.fc.in_features, 8)
+    mo_hinh.load_state_dict(torch.load(io.BytesIO(snapshot), map_location="cpu", weights_only=True), strict=True)
+    return mo_hinh.eval()
+
+
+def _abstains(probs: torch.Tensor) -> bool:
+    values, _ = probs.topk(2)
+    return values[0].item() < 0.60 or (values[0] - values[1]).item() < 0.15
 
 
 def withhold_normal_ovary_suggestion(result: dict | None) -> dict | None:
@@ -34,35 +53,14 @@ def withhold_normal_ovary_suggestion(result: dict | None) -> dict | None:
 
 
 def tensor_phan_loai(image):
-    if not isinstance(image, np.ndarray) or image.size == 0 or image.dtype != np.uint8:
-        raise ValueError("Expected nonempty uint8 image")
-    if image.ndim == 2:
-        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    elif image.ndim == 3 and image.shape[2] == 4:
-        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
-    elif image.ndim != 3 or image.shape[2] != 3:
-        raise ValueError("Unsupported image channels")
-    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
-    lab[:, :, 0] = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(lab[:, :, 0])
-    rgb = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
-    h, w = rgb.shape[:2]
-    scale = min(256 / w, 256 / h)
-    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
-    resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-    canvas = np.zeros((256, 256, 3), dtype=np.uint8)
-    x, y = (256 - nw) // 2, (256 - nh) // 2
-    canvas[y : y + nh, x : x + nw] = resized
-    tensor = torch.from_numpy(canvas.transpose(2, 0, 1).copy()).float() / 255
-    return (
-        (tensor - torch.tensor([0.485, 0.456, 0.406])[:, None, None])
-        / torch.tensor([0.229, 0.224, 0.225])[:, None, None]
-    ).unsqueeze(0)
+    return tensor_pcos_letterbox(image)
 
 
 class ResearchImageClassifier:
     def __init__(self, checkpoint_path=None):
         self.checkpoint_path = Path(checkpoint_path) if checkpoint_path is not None else None
         self.model = None
+        self.label_model = None
         self.lock = threading.Lock()
 
     def predict(self, image):
@@ -71,31 +69,35 @@ class ResearchImageClassifier:
             return {"status": "UNAVAILABLE", "reason": "CLASSIFIER_BUSY", "research_use_only": True}
         try:
             if self.model is None:
-                snapshot = (self.checkpoint_path or CHECKPOINT).read_bytes()
-                if hashlib.sha256(snapshot).hexdigest() != CHECKSUM:
-                    raise ValueError("Checkpoint checksum mismatch")
-                mo_hinh = resnet34(weights=None)
-                mo_hinh.fc = torch.nn.Linear(mo_hinh.fc.in_features, 8)
-                mo_hinh.load_state_dict(
-                    torch.load(io.BytesIO(snapshot), map_location="cpu", weights_only=True), strict=True
-                )
-                self.model = mo_hinh.eval()
+                self.model = _load_resnet34_8class(self.checkpoint_path or CHECKPOINT, CHECKSUM)
+            if self.label_model is None:
+                self.label_model = _load_resnet34_8class(LABEL_CHECKPOINT, LABEL_CHECKSUM)
+            tensor = tensor_phan_loai(image)
             with torch.inference_mode():
-                probs = self.model(tensor_phan_loai(image)).softmax(dim=1)[0]
-            if not torch.isfinite(probs).all():
+                safety_probs = self.model(tensor).softmax(dim=1)[0]
+                label_probs = (
+                    self.label_model(tensor).softmax(dim=1)[0]
+                    + self.label_model(torch.flip(tensor, dims=[3])).softmax(dim=1)[0]
+                ) / 2
+            if not (torch.isfinite(safety_probs).all() and torch.isfinite(label_probs).all()):
                 raise ValueError("Nonfinite classifier output")
-            values, indices = probs.topk(2)
-            abstain = values[0].item() < 0.60 or (values[0] - values[1]).item() < 0.15
+            # Safety arm decides first: a confident HGSC call from the served model is never overridden.
+            safety_hgsc = not _abstains(safety_probs) and DANH_SACH_LOP_VINMEC_8[int(safety_probs.argmax())] == HGSC
+            probs = safety_probs if safety_hgsc else label_probs
+            abstain = _abstains(probs)
             result = {
                 "status": "ABSTAIN" if abstain else "PREDICTED",
-                "suggested_label": None if abstain else DANH_SACH_LOP_VINMEC_8[indices[0].item()],
+                "suggested_label": None if abstain else DANH_SACH_LOP_VINMEC_8[int(probs.argmax())],
                 "probabilities": dict(zip(DANH_SACH_LOP_VINMEC_8, probs.tolist(), strict=True)),
+                "decision_source": "hgsc_safety_arm" if safety_hgsc else "label_arm",
                 "research_use_only": True,
                 "score_type": "uncalibrated_image_class_probability",
                 "requires_clinician_confirmation": True,
                 "provenance": {
                     "model": "VINMEC ResNet34 8-class",
+                    "arms": "HGSC safety arm (checkpoint_sha256) + recipe-v2 flip-TTA label arm",
                     "checkpoint_sha256": CHECKSUM,
+                    "label_checkpoint_sha256": LABEL_CHECKSUM,
                     "preprocessing": "rgb-lab-clahe-letterbox256-imagenet-v1",
                     "device": "cpu",
                 },

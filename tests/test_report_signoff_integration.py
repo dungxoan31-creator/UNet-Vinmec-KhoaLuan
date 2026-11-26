@@ -5,10 +5,12 @@ Validates strict 2-actor architecture (DOCTOR/ADMIN), case isolation, WORM audit
 
 import hashlib
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -20,9 +22,9 @@ from backend.db.database import (
     Base,
     FacilityModel,
     ImageModel,
-    PatientDirectoryModel,
     PatientModel,
     PredictionModel,
+    ReviewModel,
     StudyModel,
     UserModel,
     UserRoleGrantModel,
@@ -74,7 +76,6 @@ def fixture_clinical_setup(db_session: Session):
 
     doc_assigned = UserModel(
         id="doc-rep-assigned",
-        username="bs_hoang_lan",
         full_name="BS. Hoàng Thị Lan",
         role="DOCTOR",
         title="ThS. BS",
@@ -87,7 +88,6 @@ def fixture_clinical_setup(db_session: Session):
 
     doc_other = UserModel(
         id="doc-rep-other",
-        username="bs_nguyen_an",
         full_name="BS. Nguyễn Văn An",
         role="DOCTOR",
         title="BS. CKI",
@@ -100,7 +100,6 @@ def fixture_clinical_setup(db_session: Session):
 
     admin_doctor = UserModel(
         id="admin-rep-dual",
-        username="admin_doctor_lead",
         full_name="PGS. TS. Trần Văn Minh",
         role="ADMIN",
         title="PGS. TS",
@@ -112,10 +111,10 @@ def fixture_clinical_setup(db_session: Session):
     db_session.add(UserRoleGrantModel(user_id=admin_doctor.id, role="ADMIN"))
     db_session.add(UserRoleGrantModel(user_id=admin_doctor.id, role="DOCTOR"))
 
-    p_dir = PatientDirectoryModel(
+    p_dir = PatientModel(
         id="pdir-rep-1",
         display_name="Đặng Thị Cúc",
-        birth_year=1990,
+        birth_date="1990-01-01",
         gender="F",
         facility_id="fac-report-1",
     )
@@ -123,15 +122,14 @@ def fixture_clinical_setup(db_session: Session):
 
     p_core = PatientModel(
         id="pcore-rep-1",
-        anonymized_pid="ANON-PID-REP1",
+        display_name="ANON-PID-REP1", patient_code="ANON-PID-REP1",
     )
     db_session.add(p_core)
     db_session.flush()
 
     study = StudyModel(
         id="study-rep-1",
-        patient_id=p_core.id,
-        patient_directory_id=p_dir.id,
+        patient_id=p_dir.id,
         study_date="2026-03-20",
         status="ANALYZED",
         facility_id="fac-report-1",
@@ -168,6 +166,16 @@ def fixture_clinical_setup(db_session: Session):
         "doc_assigned_id": doc_assigned.id,
         "doc_assigned_name": doc_assigned.full_name,
     }
+
+
+def _record_completed_review(db: Session, study_id: str) -> None:
+    visit = db.get(StudyModel, study_id)
+    db.add(ReviewModel(
+        image_id=visit.images[0].id, id=f"review-{study_id}", doctor_user_id=visit.assignee_id,
+        doctor_action="MODIFIED", verified_mask_rle={"shape": [512, 512], "first_val": 0, "counts": [262144]},
+        hitl_feedback={"review_status": "COMPLETED"},
+    ))
+    db.commit()
 
 
 def test_legacy_generate_report_endpoint_remains_501_ruo_gate(client: TestClient, clinical_setup: dict):
@@ -213,28 +221,10 @@ def test_report_preview_unverified_draft_contains_ruo_draft_headers(
         .first()
     )
     assert audit is not None
-    assert audit.actor_id == "bs_hoang_lan"
+    assert audit.actor_id == "doc-rep-assigned"
 
 
-@pytest.mark.parametrize("status", ["ANALYZED", "REVIEWED", "APPROVED"])
-def test_report_pdf_requires_persisted_signature(client: TestClient, clinical_setup: dict, db_session: Session, status):
-    """
-    Attempting to download finalized report PDF before sign-off returns HTTP 400.
-    """
-    token = clinical_setup["token_assigned"]
-    study_id = clinical_setup["study_id"]
-    db_session.get(StudyModel, study_id).status = status
-    db_session.commit()
-
-    res = client.get(
-        f"/api/cases/{study_id}/report-pdf",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert res.status_code in {400, 409}
-    assert res.headers["content-type"] == "application/json"
-
-
-def test_preliminary_can_be_approved_but_cannot_be_signed_again(
+def test_new_preliminary_signoffs_are_rejected_without_writes(
     client: TestClient, clinical_setup: dict, db_session: Session
 ):
     study_id = clinical_setup["study_id"]
@@ -253,18 +243,21 @@ def test_preliminary_can_be_approved_but_cannot_be_signed_again(
             },
         )
 
-    assert sign("SIGNED_PRELIM").status_code == 200
-    assert sign("SIGNED_PRELIM").status_code == 409
-    assert sign("APPROVED").status_code == 200
-    assert sign("APPROVED").status_code == 409
+    assert sign("SIGNED_PRELIM").status_code == 422
+    db_session.expire_all()
+    study = db_session.get(StudyModel, study_id)
+    assert (study.report_status, study.review_revision) == ("REVIEWED", 0)
+    assert db_session.query(AuditLogModel).filter_by(entity_id=study_id, action_type="CLINICAL_CASE_SIGNOFF").count() == 0
 
 
-def test_report_can_use_a_valid_legacy_signoff(client: TestClient, clinical_setup: dict, db_session: Session):
+@pytest.mark.parametrize("status", ["SIGNED_PRELIM", "APPROVED"])
+def test_report_can_use_a_valid_legacy_signoff(client: TestClient, clinical_setup: dict, db_session: Session, status):
     study_id = clinical_setup["study_id"]
+    _record_completed_review(db_session, study_id)
     doctor_id = clinical_setup["doc_assigned_id"]
     timestamp = datetime(2026, 4, 2, 8, 45, 12, 345678, tzinfo=UTC)
     conclusion = "Kết luận đã ký."
-    db_session.get(StudyModel, study_id).status = "APPROVED"
+    db_session.get(StudyModel, study_id).status = status
     db_session.add(
         AuditLogModel(
             entity_name="study",
@@ -277,22 +270,33 @@ def test_report_can_use_a_valid_legacy_signoff(client: TestClient, clinical_setu
                 "doctor_username": "bs_hoang_lan",
                 "doctor_name": clinical_setup["doc_assigned_name"],
                 "doctor_title": "ThS. BS",
-                "status": "APPROVED",
+                "status": status,
                 "conclusion": conclusion,
                 "signed_at": timestamp.strftime("%d/%m/%Y %H:%M"),
                 "signoff_digest": hashlib.sha256(
-                    f"{study_id}|{doctor_id}|APPROVED|{conclusion}|||{timestamp.isoformat()}".encode()
+                    f"{study_id}|{doctor_id}|{status}|{conclusion}|||{timestamp.isoformat()}".encode()
                 ).hexdigest(),
             },
         )
     )
     db_session.commit()
     response = client.get(
-        f"/api/cases/{study_id}/report-pdf",
+        f"/api/cases/{study_id}/report-preview",
         headers={"Authorization": f"Bearer {clinical_setup['token_assigned']}"},
     )
     assert response.status_code == 200
     assert response.content.startswith(b"%PDF-")
+
+    auth = {"Authorization": f"Bearer {clinical_setup['token_assigned']}"}
+    detail = client.get(f"/api/cases/{study_id}", headers=auth)
+    assert detail.json()["report_signoff"]["status"] == status
+    if status == "SIGNED_PRELIM":
+        approval = client.post(
+            f"/api/cases/{study_id}/sign-off", headers=auth,
+            json={"final_status": "APPROVED", "conclusion": conclusion, "expected_revision": 0},
+        )
+        assert approval.status_code == 200, approval.text
+        assert approval.json()["status"] == "APPROVED"
 
 
 def test_pdf_uses_report_metadata_from_case_facility(
@@ -360,6 +364,45 @@ def test_pdf_preview_does_not_promote_legacy_ai_label_or_follicle_count(
     assert "O-RADS 1" not in str(captured)
 
 
+def test_clinical_pdf_images_use_only_confirmed_originals_and_prefer_both_sides(tmp_path: Path):
+    from types import SimpleNamespace
+
+    from backend.app.routers.cases import _report_pdf_images
+
+    snapshots = []
+    stored_images = []
+    for index, (side, status, disposition) in enumerate([
+        ("R", "DRAFT", "INCLUDED"),
+        ("L", "COMPLETED", "EXCLUDED"),
+        ("R", "COMPLETED", "INCLUDED"),
+        ("R", "COMPLETED", "INCLUDED"),
+        ("L", "COMPLETED", "INCLUDED"),
+    ], 1):
+        image_id = str(index)
+        source_path = tmp_path / f"{image_id}.png"
+        Image.new("RGB", (64, 64), (index, index, index)).save(source_path)
+        stored_images.append(SimpleNamespace(id=image_id, raw_path=str(source_path)))
+        snapshots.append({
+            "image_id": image_id, "laterality": side,
+            "review": {
+                "review_id": f"review-{image_id}", "doctor_id": "doctor",
+                "review_status": status, "disposition": disposition,
+                "hitl_feedback": {"manual_calipers": [{
+                    "label": "D1", "points": [[12, 20], [42, 20]], "coordinate_space": "decoded-source-image",
+                }]},
+            },
+        })
+    study = SimpleNamespace(images=stored_images)
+    assets = _report_pdf_images(study, snapshots)
+    assert [asset["laterality"] for asset in assets] == ["R", "L"]
+    for asset, index in zip(assets, (3, 5)):
+        assert set(asset) == {"laterality", "raw"}
+        with Image.open(BytesIO(asset["raw"])) as original:
+            assert original.getpixel((25, 20)) == (index, index, index)
+    assert len(_report_pdf_images(study, snapshots[:3])) == 1
+    assert _report_pdf_images(study, snapshots[:2]) == []
+
+
 def test_unassigned_doctor_cannot_sign_off_or_view_cross_case(client: TestClient, clinical_setup: dict):
     """
     Case isolation: A different doctor cannot sign off on another doctor's assigned case.
@@ -386,6 +429,7 @@ def test_doctor_sign_off_success_and_worm_audit_log(client: TestClient, clinical
     """
     token = clinical_setup["token_assigned"]
     study_id = clinical_setup["study_id"]
+    _record_completed_review(db_session, study_id)
     db_session.get(StudyModel, study_id).status = "REVIEWED"
     db_session.commit()
 
@@ -426,7 +470,7 @@ def test_doctor_sign_off_success_and_worm_audit_log(client: TestClient, clinical
         .first()
     )
     assert audit is not None
-    assert audit.actor_id == "bs_hoang_lan"
+    assert audit.actor_id == "doc-rep-assigned"
     details = audit.details
     assert isinstance(details, dict)
     assert details["status"] == "APPROVED"
@@ -439,11 +483,12 @@ def test_report_pdf_after_signoff_emits_doctor_signature_and_worm_digest(
     client: TestClient, clinical_setup: dict, db_session: Session
 ):
     """
-    After sign-off, doctor can download verified report PDF.
+    After sign-off, doctor can preview the verified report PDF.
     Contains doctor title, name, conclusion, and WORM audit record.
     """
     token = clinical_setup["token_assigned"]
     study_id = clinical_setup["study_id"]
+    _record_completed_review(db_session, study_id)
     db_session.get(StudyModel, study_id).status = "REVIEWED"
     db_session.commit()
 
@@ -461,27 +506,88 @@ def test_report_pdf_after_signoff_emits_doctor_signature_and_worm_digest(
     )
     assert signoff_res.status_code == 200
 
-    # 2. Download report PDF
+    # 2. Preview the report PDF
     pdf_res = client.get(
-        f"/api/cases/{study_id}/report-pdf",
+        f"/api/cases/{study_id}/report-preview",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert pdf_res.content.startswith(b"%PDF-")
 
-    # 3. Verify CLINICAL_REPORT_EXPORT audit log
+    # 3. Verify CLINICAL_REPORT_PREVIEW audit log
     audit = (
         db_session.query(AuditLogModel)
         .filter(
             AuditLogModel.entity_name == "study",
             AuditLogModel.entity_id == study_id,
-            AuditLogModel.action_type == "CLINICAL_REPORT_EXPORT",
+            AuditLogModel.action_type == "CLINICAL_REPORT_PREVIEW",
         )
         .first()
     )
     assert audit is not None
-    assert audit.actor_id == "bs_hoang_lan"
+    assert audit.actor_id == "doc-rep-assigned"
+
+
+def test_case_detail_and_pdf_use_same_verified_signer_and_review(
+    client: TestClient, clinical_setup: dict, db_session: Session, monkeypatch,
+):
+    from backend.app.routers import cases
+
+    study = db_session.get(StudyModel, clinical_setup["study_id"])
+    study.status = "REVIEWED"
+    study.patient_age = None
+    study.patient.birth_date = "1990-12-14"
+    study.patient.patient_code = "PID-REPORT-TEST"
+    image = db_session.get(ImageModel, "img-rep-1")
+    image.laterality = "R"
+    db_session.add(ReviewModel(
+        id="saved-report-review", image_id=image.id, doctor_id="bs_hoang_lan",
+        doctor_user_id=study.assignee_id,
+        verified_mask_rle={"shape": [512, 512], "counts": [512 * 512], "first_val": 0},
+        clinical_notes="Ghi chú bác sĩ đã lưu",
+        hitl_feedback={"review_status": "COMPLETED", "disposition": "INCLUDED"},
+    ))
+    db_session.commit()
+    by_doctor = {"Authorization": f"Bearer {clinical_setup['token_assigned']}"}
+    by_admin = {"Authorization": f"Bearer {clinical_setup['token_admin_dual']}"}
+    path = f"/api/cases/{study.id}"
+    unsigned = client.get(path, headers=by_doctor).json()
+    assert unsigned["report_signoff"] is None
+    assert unsigned["patient_age"] == "35"
+    assert unsigned["patient_code"] == "PID-REPORT-TEST"
+    assert unsigned["patient_id"] == unsigned["patient_code"]
+
+    signed = client.post(path + "/sign-off", headers=by_doctor, json={
+        "conclusion": "Kết luận bác sĩ đã ký", "recommendations": "Đề nghị đã ký",
+        "expected_revision": 0, "final_status": "APPROVED",
+    })
+    assert signed.status_code == 200
+    detail = client.get(path, headers=by_admin).json()
+    assert detail["report_signoff"]["doctor_name"] == signed.json()["signed_by"]
+    assert detail["report_signoff"]["conclusion"] == "Kết luận bác sĩ đã ký"
+    assert detail["report_signoff"]["recommendations"] == "Đề nghị đã ký"
+    assert detail["images"][0]["review"]["review_id"] == "saved-report-review"
+
+    captured = {}
+    generate_pdf = cases.MedicalReportGenerator.sinh_bao_cao_pdf
+
+    def capture(generator, data, *args, **kwargs):
+        captured.update(data=data, signoff=kwargs["verified_signoff"])
+        return generate_pdf(generator, data, *args, **kwargs)
+
+    monkeypatch.setattr(cases.MedicalReportGenerator, "sinh_bao_cao_pdf", capture)
+    pdf = client.get(path + "/report-preview", headers=by_admin)
+    assert pdf.status_code == 200
+    assert captured["signoff"].doctor_name == detail["report_signoff"]["doctor_name"]
+    assert captured["data"]["imageMeasurements"][0]["notes"] == "Ghi chú bác sĩ đã lưu"
+    assert captured["data"]["imageMeasurements"][0]["laterality"] == "R"
+    assert captured["data"]["orderDate"] == detail["study_date"] == "2026-03-20"
+    # A signed case cannot silently mix in a different image/review snapshot.
+    image.laterality = "L"
+    db_session.commit()
+    assert client.get(path, headers=by_admin).json()["report_signoff"] is None
+    assert client.get(path + "/report-preview", headers=by_admin).status_code == 409
 
 
 def test_dual_role_admin_doctor_can_sign_off_supervisory(client: TestClient, clinical_setup: dict, db_session: Session):
@@ -490,6 +596,7 @@ def test_dual_role_admin_doctor_can_sign_off_supervisory(client: TestClient, cli
     """
     token_admin_dual = clinical_setup["token_admin_dual"]
     study_id = clinical_setup["study_id"]
+    _record_completed_review(db_session, study_id)
     db_session.get(StudyModel, study_id).status = "REVIEWED"
     db_session.commit()
 
@@ -544,7 +651,7 @@ def test_sign_off_requires_expected_revision(client: TestClient, clinical_setup:
     study_id = clinical_setup["study_id"]
     db_session.get(StudyModel, study_id).status = "REVIEWED"
     db_session.commit()
-    res = _sign(client, clinical_setup["token_assigned"], study_id, conclusion="Kết luận.", final_status="SIGNED_PRELIM")
+    res = _sign(client, clinical_setup["token_assigned"], study_id, conclusion="Kết luận.", final_status="APPROVED")
     assert res.status_code == 422
     assert db_session.get(StudyModel, study_id).status == "REVIEWED"
 
@@ -556,7 +663,7 @@ def test_sign_off_rejects_stale_revision(client: TestClient, clinical_setup: dic
     db_session.commit()
     res = _sign(
         client, clinical_setup["token_assigned"], study_id,
-        conclusion="Kết luận.", final_status="SIGNED_PRELIM", expected_revision=2,
+        conclusion="Kết luận.", final_status="APPROVED", expected_revision=2,
     )
     assert res.status_code == 409
     assert db_session.get(StudyModel, study_id).status == "REVIEWED"
@@ -575,3 +682,19 @@ def test_approval_requires_saved_complete_review(
     )
     assert res.status_code == 409
     assert db_session.get(StudyModel, study_id).status == status
+
+
+def test_unsigned_report_pdf_names_assigned_physician_like_the_preview(clinical_setup: dict, db_session: Session):
+    """'Bác sĩ phụ trách' on an unsigned report is the assignee (same rule as the browser preview), even when
+    another doctor saved the review; the assignee's own title is used, never the reviewer's."""
+    from backend.app.routers.cases import _extract_report_data_for_study
+    from backend.db.database import ReviewModel, StudyModel
+
+    db_session.add(ReviewModel(id="rev-other-doctor", image_id="img-rep-1", doctor_id="doc-rep-other",
+                               verified_mask_rle={}, hitl_feedback={"review_status": "COMPLETED"}))
+    db_session.commit()
+    study = db_session.get(StudyModel, clinical_setup["study_id"])
+    report = _extract_report_data_for_study(study, db_session)
+    assert report["doctorName"] == "BS. Hoàng Thị Lan"
+    assert report["doctorTitle"] == "ThS. BS"
+    assert "Nguyễn Văn An" not in (report["doctorName"] or "")

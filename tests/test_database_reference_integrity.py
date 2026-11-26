@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -13,32 +14,37 @@ def _co_so_du_lieu_moi(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'reference-integrity.sqlite3'}")
     Base.metadata.create_all(engine)
     with engine.begin() as connection:
-        connection.execute(text("INSERT INTO patients (id, anonymized_pid) VALUES ('patient-1', 'pid-1')"))
+        connection.execute(
+            text("INSERT INTO co_so_y_te (co_so_y_te_id, ma_co_so_viet_tat, ten, kich_hoat) VALUES ('fac-1', 'FAC-1', 'Facility', 1)")
+        )
+        connection.execute(
+            text("INSERT INTO benh_nhan (benh_nhan_id, ten_hien_thi, ma_benh_nhan, co_so_y_te_id) VALUES ('patient-1', 'pid-1', 'pid-1', 'fac-1')")
+        )
         connection.execute(
             text(
-                "INSERT INTO studies "
-                "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-1', 'patient-1', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "INSERT INTO ca_kham "
+                "(ca_kham_id, benh_nhan_id, ngay_kham, trang_thai_kham, ben_buong_trung, trang_thai_doi_ben, phien_ban_danh_gia, co_so_y_te_id) "
+                "VALUES ('study-1', 'patient-1', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0, 'fac-1')"
             )
         )
         connection.execute(
             text(
-                "INSERT INTO images (id, study_id, filename, raw_path) VALUES "
+                "INSERT INTO hinh_anh (hinh_anh_id, ca_kham_id, ten_tep, duong_dan_goc) VALUES "
                 "('image-1', 'study-1', 'right.png', 'right.png'), "
                 "('image-2', 'study-1', 'left.png', 'left.png')"
             )
         )
         connection.execute(
             text(
-                "INSERT INTO predictions (id, image_id, raw_mask_rle, measurements) "
+                "INSERT INTO ket_qua_ai (ket_qua_ai_id, hinh_anh_id, mat_na_rle_goc, thong_so_do_dac_json) "
                 "VALUES ('prediction-1', 'image-1', '[]', '{}')"
             )
         )
         connection.execute(
             text(
-                "INSERT INTO hitl_sessions "
-                "(id, study_id, actor_id, participant_code, participant_role, data_origin, status) "
-                "VALUES ('session-1', 'study-1', 'doctor-1', 'participant-1', 'clinician', 'live', 'IN_PROGRESS')"
+                "INSERT INTO phien_tuong_tac "
+                "(phien_tuong_tac_id, ca_kham_id, nguoi_thao_tac_id, vai_tro_nguoi_tham_gia, nguon_goc_du_lieu, trang_thai) "
+                "VALUES ('session-1', 'study-1', 'doctor-1', 'clinician', 'live', 'IN_PROGRESS')"
             )
         )
     return engine
@@ -50,40 +56,32 @@ def _khang_dinh_loi_toan_ven(engine, sql, parameters):
             connection.execute(text(sql), parameters)
 
 
-def test_region_assessment_keeps_snapshot_when_source_caliper_is_removed(tmp_path):
+def test_region_caliper_removal_leaves_no_dangling_references(tmp_path):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
             connection.exec_driver_sql(
-                "INSERT INTO reviews (id, image_id, doctor_action, verified_mask_rle) "
+                "INSERT INTO danh_gia (danh_gia_id, hinh_anh_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) "
                 "VALUES ('review-1', 'image-1', 'MODIFIED', '{}')"
             )
+            connection.exec_driver_sql(
+                "INSERT INTO nguoi_dung (nguoi_dung_id, ho_va_ten, kich_hoat, phien_ban_token) "
+                "VALUES ('actor', 'Actor', 1, 1)"
+            )
             connection.exec_driver_sql("""
-                INSERT INTO region_assignment_batches
-                    (request_id, study_id, image_id, review_id, actor_id, request_hash, review_revision,
-                     response_json, created_at)
-                VALUES ('assignment', 'study-1', 'image-1', 'review-1', 'actor', 'hash', 1, '{}', CURRENT_TIMESTAMP)
+                INSERT INTO dot_gan_vung
+                    (dot_gan_vung_id, danh_gia_id, nguoi_thao_tac_id, ma_bam_yeu_cau, phien_ban_danh_gia, du_lieu_phan_hoi_json, tao_luc)
+                VALUES ('assignment', 'review-1', 'actor', 'hash', 1, '{}', CURRENT_TIMESTAMP)
             """)
             connection.exec_driver_sql("""
-                INSERT INTO region_caliper_events
-                    (request_id, assignment_request_id, study_id, image_id, review_id, region_id, review_revision,
-                     mask_sha256, label, measurement_revision, coordinate_space, points_json, source_width,
-                     source_height, diameter_px, calibration_source, calibration_hash, actor_id, request_hash, created_at)
-                VALUES ('caliper', 'assignment', 'study-1', 'image-1', 'review-1', 'region', 1, 'mask', 'D1', 1,
-                        'source', '[]', 512, 512, 42, 'NONE', 'spacing', 'actor', 'hash', CURRENT_TIMESTAMP)
+                INSERT INTO su_kien_do_vung
+                    (su_kien_do_vung_id, dot_gan_vung_id, vung_id,
+                     ma_bam_mat_na_sha256, nhan, phien_ban_do, toa_do_diem_json,
+                     duong_kinh_pixel, nguon_hieu_chuan, ma_bam_hieu_chuan, nguoi_thao_tac_id, ma_bam_yeu_cau, tao_luc)
+                VALUES ('caliper', 'assignment', 'region', 'mask', 'D1', 1,
+                        '[]', 42, 'NONE', 'spacing', 'actor', 'hash', CURRENT_TIMESTAMP)
             """)
-            connection.exec_driver_sql("""
-                INSERT INTO region_cdss_assessments
-                    (request_id, assignment_request_id, study_id, image_id, review_id, region_id, review_revision,
-                     mask_sha256, assessment_revision, vision_findings_json, patient_context_json,
-                     source_caliper_event_id, source_caliper_revision, result_json, actor_id, request_hash, created_at)
-                VALUES ('assessment', 'assignment', 'study-1', 'image-1', 'review-1', 'region', 1,
-                        'mask', 1, '{}', '{}', 'caliper', 1, '{"state":"saved"}', 'actor', 'hash', CURRENT_TIMESTAMP)
-            """)
-            connection.exec_driver_sql("DELETE FROM region_caliper_events WHERE request_id = 'caliper'")
-            assert connection.exec_driver_sql(
-                "SELECT source_caliper_event_id, source_caliper_revision, result_json FROM region_cdss_assessments"
-            ).one() == (None, 1, '{"state":"saved"}')
+            connection.exec_driver_sql("DELETE FROM su_kien_do_vung WHERE su_kien_do_vung_id = 'caliper'")
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     finally:
         engine.dispose()
@@ -93,7 +91,7 @@ def test_image_quality_status_defaults_at_the_database_boundary(tmp_path):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.connect() as connection:
-            statuses = connection.execute(text("SELECT quality_status FROM images ORDER BY id")).scalars().all()
+            statuses = connection.execute(text("SELECT trang_thai_chat_luong FROM hinh_anh ORDER BY hinh_anh_id")).scalars().all()
         assert statuses == ["PENDING_REVIEW", "PENDING_REVIEW"]
     finally:
         engine.dispose()
@@ -109,8 +107,8 @@ def test_review_prediction_reference_must_match_image(tmp_path, image_id, predic
     try:
         _khang_dinh_loi_toan_ven(
             engine,
-            "INSERT INTO reviews (id, image_id, prediction_id, verified_mask_rle) "
-            "VALUES (:id, :image_id, :prediction_id, '[]')",
+            "INSERT INTO danh_gia (danh_gia_id, hinh_anh_id, ket_qua_ai_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) "
+            "VALUES (:id, :image_id, :prediction_id, 'ACCEPTED_RAW', '[]')",
             {"id": str(uuid4()), "image_id": image_id, "prediction_id": prediction_id},
         )
     finally:
@@ -123,7 +121,7 @@ def test_review_may_have_no_prediction_reference(tmp_path):
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO reviews (id, image_id, prediction_id, doctor_action, verified_mask_rle) "
+                    "INSERT INTO danh_gia (danh_gia_id, hinh_anh_id, ket_qua_ai_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) "
                     "VALUES (:id, 'image-1', NULL, 'ACCEPTED_RAW', '[]')"
                 ),
                 {"id": str(uuid4())},
@@ -139,87 +137,41 @@ def test_review_action_database_constraint_matches_api_contract(tmp_path, invali
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO reviews (id, image_id, doctor_action, verified_mask_rle) "
+                    "INSERT INTO danh_gia (danh_gia_id, hinh_anh_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) "
                     "VALUES ('review-action', 'image-1', 'ACCEPTED_RAW', '[]')"
                 )
             )
 
         _khang_dinh_loi_toan_ven(
             engine,
-            "UPDATE reviews SET doctor_action = :action WHERE id = 'review-action'",
+            "UPDATE danh_gia SET hanh_dong_bac_si = :action WHERE danh_gia_id = 'review-action'",
             {"action": invalid_action},
         )
 
         with engine.connect() as connection:
             action = connection.execute(
-                text("SELECT doctor_action FROM reviews WHERE id = 'review-action'")
+                text("SELECT hanh_dong_bac_si FROM danh_gia WHERE danh_gia_id = 'review-action'")
             ).scalar_one()
         assert action == "ACCEPTED_RAW"
     finally:
         engine.dispose()
 
 
-def test_review_action_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
-    from backend.db.database import _ensure_review_action_domain
-
-    connection = sqlite3.connect(tmp_path / "legacy-review-actions.sqlite3")
-    connection.execute("CREATE TABLE reviews (id TEXT PRIMARY KEY, doctor_action TEXT)")
-    connection.execute("INSERT INTO reviews (id, doctor_action) VALUES ('review-1', 'ACCEPTED_RAW')")
-    connection.commit()
-    try:
-        _ensure_review_action_domain(connection)
-        connection.commit()
-        _ensure_review_action_domain(connection)
-        connection.commit()
-
-        with pytest.raises(sqlite3.IntegrityError, match="doctor_action is not supported"):
-            connection.execute("INSERT INTO reviews (id, doctor_action) VALUES ('review-2', 'CONFIRMED')")
-        with pytest.raises(sqlite3.IntegrityError, match="doctor_action is not supported"):
-            connection.execute("UPDATE reviews SET doctor_action = 'REJECTED' WHERE id = 'review-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="doctor_action is not supported"):
-            connection.execute("UPDATE reviews SET doctor_action = NULL WHERE id = 'review-1'")
-        connection.rollback()
-
-        assert connection.execute("SELECT id, doctor_action FROM reviews").fetchall() == [("review-1", "ACCEPTED_RAW")]
-    finally:
-        connection.close()
-
-
-@pytest.mark.parametrize("legacy_action", ["CONFIRMED", None])
-def test_review_action_migration_refuses_invalid_legacy_rows_without_rewriting_them(tmp_path, legacy_action):
-    from backend.db.database import _ensure_review_action_domain
-
-    connection = sqlite3.connect(tmp_path / "invalid-legacy-review-actions.sqlite3")
-    connection.execute("CREATE TABLE reviews (id TEXT PRIMARY KEY, doctor_action TEXT)")
-    connection.execute(
-        "INSERT INTO reviews (id, doctor_action) VALUES ('review-1', ?)",
-        (legacy_action,),
-    )
-    connection.commit()
-    try:
-        with pytest.raises(RuntimeError, match="unsupported doctor action"):
-            _ensure_review_action_domain(connection)
-        connection.rollback()
-        assert connection.execute("SELECT id, doctor_action FROM reviews").fetchall() == [("review-1", legacy_action)]
-    finally:
-        connection.close()
-
-
 def test_image_laterality_database_constraint_allows_only_right_left_or_null(tmp_path):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
-            connection.execute(text("UPDATE images SET laterality = 'R' WHERE id = 'image-1'"))
-            connection.execute(text("UPDATE images SET laterality = 'L' WHERE id = 'image-2'"))
+            connection.execute(text("UPDATE hinh_anh SET ben_ton_thuong = 'R' WHERE hinh_anh_id = 'image-1'"))
+            connection.execute(text("UPDATE hinh_anh SET ben_ton_thuong = 'L' WHERE hinh_anh_id = 'image-2'"))
 
         _khang_dinh_loi_toan_ven(
             engine,
-            "UPDATE images SET laterality = 'B' WHERE id = 'image-1'",
+            "UPDATE hinh_anh SET ben_ton_thuong = 'B' WHERE hinh_anh_id = 'image-1'",
             {},
         )
 
         with engine.connect() as connection:
-            laterality = connection.execute(text("SELECT laterality FROM images ORDER BY id")).scalars().all()
+            laterality = connection.execute(text("SELECT ben_ton_thuong FROM hinh_anh ORDER BY hinh_anh_id")).scalars().all()
         assert laterality == ["R", "L"]
     finally:
         engine.dispose()
@@ -228,9 +180,9 @@ def test_image_laterality_database_constraint_allows_only_right_left_or_null(tmp
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [
-        ("status", "SIGNED"),
-        ("ovary_side", "UNKNOWN_SIDE"),
-        ("contralateral_status", "MALIGNANT"),
+        ("trang_thai_kham", "SIGNED"),
+        ("ben_buong_trung", "UNKNOWN_SIDE"),
+        ("trang_thai_doi_ben", "MALIGNANT"),
     ],
 )
 def test_study_clinical_context_database_constraints_match_api_and_workflow(tmp_path, field, invalid_value):
@@ -238,13 +190,13 @@ def test_study_clinical_context_database_constraints_match_api_and_workflow(tmp_
     try:
         _khang_dinh_loi_toan_ven(
             engine,
-            f"UPDATE studies SET {field} = :value WHERE id = 'study-1'",
+            f"UPDATE ca_kham SET {field} = :value WHERE ca_kham_id = 'study-1'",
             {"value": invalid_value},
         )
 
         with engine.connect() as connection:
             study = connection.execute(
-                text("SELECT status, ovary_side, contralateral_status FROM studies WHERE id = 'study-1'")
+                text("SELECT trang_thai_kham, ben_buong_trung, trang_thai_doi_ben FROM ca_kham WHERE ca_kham_id = 'study-1'")
             ).one()
         assert tuple(study) == ("WAITING", "BOTH", "NOT_VISUALIZED")
     finally:
@@ -255,11 +207,11 @@ def test_study_clinical_context_database_allows_explicit_unknown_side(tmp_path):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
-            connection.execute(text("UPDATE studies SET ovary_side = 'UNKNOWN' WHERE id = 'study-1'"))
-            connection.execute(text("UPDATE studies SET contralateral_status = 'UNKNOWN' WHERE id = 'study-1'"))
+            connection.execute(text("UPDATE ca_kham SET ben_buong_trung = 'UNKNOWN' WHERE ca_kham_id = 'study-1'"))
+            connection.execute(text("UPDATE ca_kham SET trang_thai_doi_ben = 'UNKNOWN' WHERE ca_kham_id = 'study-1'"))
         with engine.connect() as connection:
             context = connection.execute(
-                text("SELECT ovary_side, contralateral_status FROM studies WHERE id = 'study-1'")
+                text("SELECT ben_buong_trung, trang_thai_doi_ben FROM ca_kham WHERE ca_kham_id = 'study-1'")
             ).one()
         assert tuple(context) == ("UNKNOWN", "UNKNOWN")
     finally:
@@ -276,44 +228,6 @@ def test_study_clinical_context_domains_match_api_contract():
     properties = CreateCaseRequest.model_json_schema()["properties"]
     assert set(properties["active_ovary_side"]["enum"]) == DANH_SACH_BEN_BUONG_TRUNG_CA_CHUP
     assert set(properties["contralateral_status"]["enum"]) == DANH_SACH_TRANG_THAI_DOI_BEN
-
-
-def test_study_domain_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
-    from backend.db.database import _ensure_study_domains
-
-    connection = sqlite3.connect(tmp_path / "legacy-study-domains.sqlite3")
-    connection.execute(
-        "CREATE TABLE studies (id TEXT PRIMARY KEY, status TEXT, ovary_side TEXT, contralateral_status TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO studies (id, status, ovary_side, contralateral_status) "
-        "VALUES ('study-1', 'PENDING', 'BOTH', 'NOT_VISUALIZED')"
-    )
-    connection.commit()
-    try:
-        _ensure_study_domains(connection)
-        connection.commit()
-        _ensure_study_domains(connection)
-        connection.commit()
-
-        with pytest.raises(sqlite3.IntegrityError, match="study domain value is not supported"):
-            connection.execute(
-                "INSERT INTO studies (id, status, ovary_side, contralateral_status) "
-                "VALUES ('study-2', 'SIGNED', 'RIGHT', 'NORMAL')"
-            )
-        with pytest.raises(sqlite3.IntegrityError, match="study domain value is not supported"):
-            connection.execute("UPDATE studies SET ovary_side = 'UNKNOWN_SIDE' WHERE id = 'study-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="study domain value is not supported"):
-            connection.execute("UPDATE studies SET contralateral_status = 'MALIGNANT' WHERE id = 'study-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="study domain value is not supported"):
-            connection.execute("UPDATE studies SET status = NULL WHERE id = 'study-1'")
-        connection.rollback()
-
-        assert connection.execute("SELECT id, status, ovary_side, contralateral_status FROM studies").fetchall() == [
-            ("study-1", "PENDING", "BOTH", "NOT_VISUALIZED")
-        ]
-    finally:
-        connection.close()
 
 
 def test_migration_extends_surgical_absence_check_without_losing_study_references(tmp_path):
@@ -352,124 +266,8 @@ def test_migration_extends_surgical_absence_check_without_losing_study_reference
         connection.close()
 
 
-def test_study_domain_migration_replaces_stale_legacy_triggers(tmp_path):
-    from backend.db.database import _ensure_study_domains
-
-    connection = sqlite3.connect(tmp_path / "stale-study-domain-triggers.sqlite3")
-    connection.execute(
-        "CREATE TABLE studies (id TEXT PRIMARY KEY, status TEXT, ovary_side TEXT, contralateral_status TEXT)"
-    )
-    connection.execute("INSERT INTO studies VALUES ('study-1', 'PENDING', 'BOTH', 'NOT_VISUALIZED')")
-    old_predicate = (
-        "NEW.status IS NULL OR NEW.status NOT IN "
-        "('PENDING','ANALYZED','PARTIALLY_REVIEWED','REVIEWED','SIGNED_PRELIM','APPROVED','LOCKED') "
-        "OR NEW.ovary_side IS NULL OR NEW.ovary_side NOT IN ('RIGHT','LEFT','BOTH','UNKNOWN') "
-        "OR NEW.contralateral_status IS NULL OR NEW.contralateral_status NOT IN "
-        "('NOT_VISUALIZED','NORMAL','SUSPECTED')"
-    )
-    connection.execute(
-        "CREATE TRIGGER trg_studies_domain_insert BEFORE INSERT ON studies "
-        f"WHEN {old_predicate} "
-        "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END"
-    )
-    connection.execute(
-        "CREATE TRIGGER trg_studies_domain_update "
-        "BEFORE UPDATE OF status, ovary_side, contralateral_status ON studies "
-        f"WHEN {old_predicate} "
-        "BEGIN SELECT RAISE(ABORT, 'study domain value is not supported'); END"
-    )
-    connection.commit()
-    try:
-        _ensure_study_domains(connection)
-        connection.execute("INSERT INTO studies VALUES ('study-2', 'PENDING', 'UNKNOWN', 'UNKNOWN')")
-        connection.execute("UPDATE studies SET contralateral_status = 'UNKNOWN' WHERE id = 'study-1'")
-        assert connection.execute(
-            "SELECT id, ovary_side, contralateral_status FROM studies ORDER BY id"
-        ).fetchall() == [
-            ("study-1", "BOTH", "UNKNOWN"),
-            ("study-2", "UNKNOWN", "UNKNOWN"),
-        ]
-    finally:
-        connection.close()
-
-
 @pytest.mark.parametrize(
-    ("status", "ovary_side", "contralateral_status"),
-    [
-        ("SIGNED", "RIGHT", "NORMAL"),
-        ("PENDING", "UNKNOWN_SIDE", "NORMAL"),
-        ("PENDING", "RIGHT", "MALIGNANT"),
-        (None, "RIGHT", "NORMAL"),
-    ],
-)
-def test_study_domain_migration_refuses_invalid_legacy_rows_without_rewriting_them(
-    tmp_path, status, ovary_side, contralateral_status
-):
-    from backend.db.database import _ensure_study_domains
-
-    connection = sqlite3.connect(tmp_path / "invalid-legacy-study-domains.sqlite3")
-    connection.execute(
-        "CREATE TABLE studies (id TEXT PRIMARY KEY, status TEXT, ovary_side TEXT, contralateral_status TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO studies (id, status, ovary_side, contralateral_status) VALUES ('study-1', ?, ?, ?)",
-        (status, ovary_side, contralateral_status),
-    )
-    connection.commit()
-    try:
-        with pytest.raises(RuntimeError, match="unsupported study status, side, or contralateral status"):
-            _ensure_study_domains(connection)
-        connection.rollback()
-        assert connection.execute("SELECT id, status, ovary_side, contralateral_status FROM studies").fetchall() == [
-            ("study-1", status, ovary_side, contralateral_status)
-        ]
-    finally:
-        connection.close()
-
-
-def test_laterality_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
-    from backend.db.database import _ensure_image_laterality_domain
-
-    duong_dan = tmp_path / "legacy-laterality.sqlite3"
-    connection = sqlite3.connect(duong_dan)
-    connection.execute("CREATE TABLE images (id TEXT PRIMARY KEY, laterality TEXT)")
-    connection.execute("INSERT INTO images (id, laterality) VALUES ('image-1', 'R')")
-    connection.commit()
-    try:
-        _ensure_image_laterality_domain(connection)
-        connection.commit()
-        _ensure_image_laterality_domain(connection)
-        connection.commit()
-
-        with pytest.raises(sqlite3.IntegrityError, match="laterality must be R or L"):
-            connection.execute("INSERT INTO images (id, laterality) VALUES ('image-2', 'B')")
-        with pytest.raises(sqlite3.IntegrityError, match="laterality must be R or L"):
-            connection.execute("UPDATE images SET laterality = 'B' WHERE id = 'image-1'")
-        connection.rollback()
-
-        assert connection.execute("SELECT id, laterality FROM images ORDER BY id").fetchall() == [("image-1", "R")]
-    finally:
-        connection.close()
-
-
-def test_laterality_migration_refuses_invalid_legacy_rows_without_rewriting_them(tmp_path):
-    from backend.db.database import _ensure_image_laterality_domain
-
-    connection = sqlite3.connect(tmp_path / "invalid-legacy-laterality.sqlite3")
-    connection.execute("CREATE TABLE images (id TEXT PRIMARY KEY, laterality TEXT)")
-    connection.execute("INSERT INTO images (id, laterality) VALUES ('image-1', 'B')")
-    connection.commit()
-    try:
-        with pytest.raises(RuntimeError, match="laterality other than R, L, or NULL"):
-            _ensure_image_laterality_domain(connection)
-        connection.rollback()
-        assert connection.execute("SELECT id, laterality FROM images").fetchall() == [("image-1", "B")]
-    finally:
-        connection.close()
-
-
-@pytest.mark.parametrize(
-    ("image_id", "prediction_id"),
+    ("hinh_anh_id", "ket_qua_ai_id"),
     [
         ("missing-image", None),
         ("image-1", "missing-prediction"),
@@ -477,22 +275,21 @@ def test_laterality_migration_refuses_invalid_legacy_rows_without_rewriting_them
     ],
     ids=["missing-image", "missing-prediction", "prediction-from-other-image"],
 )
-def test_hitl_event_references_must_exist_and_match(tmp_path, image_id, prediction_id):
+def test_hitl_event_references_must_exist_and_match(tmp_path, hinh_anh_id, ket_qua_ai_id):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         _khang_dinh_loi_toan_ven(
             engine,
-            "INSERT INTO hitl_events "
-            "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
-            "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
-            "VALUES (:id, :event_id, 'session-1', :task_id, :image_id, :prediction_id, 1, "
+            "INSERT INTO su_kien_tuong_tac "
+            "(su_kien_tuong_tac_id, phien_tuong_tac_id, nhiem_vu_id, hinh_anh_id, ket_qua_ai_id, so_thu_tu, loai_su_kien, "
+            "thoi_gian_client_utc, thoi_gian_troi_qua_ms, thoi_gian_phien_ms, ma_bam_payload, nguoi_thao_tac_id) "
+            "VALUES (:id, 'session-1', :nhiem_vu_id, :hinh_anh_id, :ket_qua_ai_id, 1, "
             "'SESSION_START', '2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')",
             {
                 "id": str(uuid4()),
-                "event_id": str(uuid4()),
-                "task_id": str(uuid4()),
-                "image_id": image_id,
-                "prediction_id": prediction_id,
+                "nhiem_vu_id": str(uuid4()),
+                "hinh_anh_id": hinh_anh_id,
+                "ket_qua_ai_id": ket_qua_ai_id,
             },
         )
     finally:
@@ -505,13 +302,13 @@ def test_hitl_event_may_have_no_prediction_reference(tmp_path):
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO hitl_events "
-                    "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
-                    "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
-                    "VALUES (:id, :event_id, 'session-1', :task_id, 'image-1', NULL, 1, 'SESSION_START', "
+                    "INSERT INTO su_kien_tuong_tac "
+                    "(su_kien_tuong_tac_id, phien_tuong_tac_id, nhiem_vu_id, hinh_anh_id, ket_qua_ai_id, so_thu_tu, loai_su_kien, "
+                    "thoi_gian_client_utc, thoi_gian_troi_qua_ms, thoi_gian_phien_ms, ma_bam_payload, nguoi_thao_tac_id) "
+                    "VALUES (:id, 'session-1', :nhiem_vu_id, 'image-1', NULL, 1, 'SESSION_START', "
                     "'2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')"
                 ),
-                {"id": str(uuid4()), "event_id": str(uuid4()), "task_id": str(uuid4())},
+                {"id": str(uuid4()), "nhiem_vu_id": str(uuid4())},
             )
     finally:
         engine.dispose()
@@ -520,9 +317,9 @@ def test_hitl_event_may_have_no_prediction_reference(tmp_path):
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [
-        ("participant_role", "administrator"),
-        ("data_origin", "verified_clinical"),
-        ("status", "SIGNED"),
+        ("vai_tro_nguoi_tham_gia", "administrator"),
+        ("nguon_goc_du_lieu", "verified_clinical"),
+        ("trang_thai", "SIGNED"),
     ],
 )
 def test_hitl_session_domain_database_constraints_match_api_and_state_machine(tmp_path, field, invalid_value):
@@ -530,13 +327,13 @@ def test_hitl_session_domain_database_constraints_match_api_and_state_machine(tm
     try:
         _khang_dinh_loi_toan_ven(
             engine,
-            f"UPDATE hitl_sessions SET {field} = :value WHERE id = 'session-1'",
+            f"UPDATE phien_tuong_tac SET {field} = :value WHERE phien_tuong_tac_id = 'session-1'",
             {"value": invalid_value},
         )
 
         with engine.connect() as connection:
             session = connection.execute(
-                text("SELECT participant_role, data_origin, status FROM hitl_sessions WHERE id = 'session-1'")
+                text("SELECT vai_tro_nguoi_tham_gia, nguon_goc_du_lieu, trang_thai FROM phien_tuong_tac WHERE phien_tuong_tac_id = 'session-1'")
             ).one()
         assert tuple(session) == ("clinician", "live", "IN_PROGRESS")
     finally:
@@ -547,10 +344,10 @@ def test_hitl_session_domain_preserves_legacy_active_status(tmp_path):
     engine = _co_so_du_lieu_moi(tmp_path)
     try:
         with engine.begin() as connection:
-            connection.execute(text("UPDATE hitl_sessions SET status = 'ACTIVE' WHERE id = 'session-1'"))
+            connection.execute(text("UPDATE phien_tuong_tac SET trang_thai = 'ACTIVE' WHERE phien_tuong_tac_id = 'session-1'"))
         with engine.connect() as connection:
-            status = connection.execute(text("SELECT status FROM hitl_sessions WHERE id = 'session-1'")).scalar_one()
-        assert status == "ACTIVE"
+            trang_thai = connection.execute(text("SELECT trang_thai FROM phien_tuong_tac WHERE phien_tuong_tac_id = 'session-1'")).scalar_one()
+        assert trang_thai == "ACTIVE"
     finally:
         engine.dispose()
 
@@ -567,80 +364,6 @@ def test_hitl_session_domains_match_api_literal_contract():
     assert set(properties["data_origin"]["enum"]) == HITL_SESSION_DATA_ORIGINS
 
 
-def test_hitl_session_domain_migration_installs_insert_and_update_guards_on_legacy_table(
-    tmp_path,
-):
-    from backend.db.database import _ensure_hitl_session_domains
-
-    connection = sqlite3.connect(tmp_path / "legacy-hitl-session-domains.sqlite3")
-    connection.execute(
-        "CREATE TABLE hitl_sessions (id TEXT PRIMARY KEY, participant_role TEXT, data_origin TEXT, status TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO hitl_sessions (id, participant_role, data_origin, status) "
-        "VALUES ('session-1', 'technical_tester', 'live', 'ACTIVE')"
-    )
-    connection.commit()
-    try:
-        _ensure_hitl_session_domains(connection)
-        connection.commit()
-        _ensure_hitl_session_domains(connection)
-        connection.commit()
-
-        with pytest.raises(sqlite3.IntegrityError, match="domain value is not supported"):
-            connection.execute(
-                "INSERT INTO hitl_sessions (id, participant_role, data_origin, status) "
-                "VALUES ('session-2', 'administrator', 'live', 'IN_PROGRESS')"
-            )
-        with pytest.raises(sqlite3.IntegrityError, match="domain value is not supported"):
-            connection.execute("UPDATE hitl_sessions SET data_origin = 'verified_clinical' WHERE id = 'session-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="domain value is not supported"):
-            connection.execute("UPDATE hitl_sessions SET status = 'SIGNED' WHERE id = 'session-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="domain value is not supported"):
-            connection.execute("UPDATE hitl_sessions SET status = NULL WHERE id = 'session-1'")
-        connection.rollback()
-
-        assert connection.execute("SELECT id, participant_role, data_origin, status FROM hitl_sessions").fetchall() == [
-            ("session-1", "technical_tester", "live", "ACTIVE")
-        ]
-    finally:
-        connection.close()
-
-
-@pytest.mark.parametrize(
-    ("participant_role", "data_origin", "status"),
-    [
-        ("administrator", "live", "IN_PROGRESS"),
-        ("clinician", "verified_clinical", "IN_PROGRESS"),
-        ("clinician", "live", "SIGNED"),
-        ("clinician", "live", None),
-    ],
-)
-def test_hitl_session_domain_migration_refuses_invalid_legacy_rows_without_rewriting_them(
-    tmp_path, participant_role, data_origin, status
-):
-    from backend.db.database import _ensure_hitl_session_domains
-
-    connection = sqlite3.connect(tmp_path / "invalid-legacy-hitl-session-domains.sqlite3")
-    connection.execute(
-        "CREATE TABLE hitl_sessions (id TEXT PRIMARY KEY, participant_role TEXT, data_origin TEXT, status TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO hitl_sessions (id, participant_role, data_origin, status) VALUES ('session-1', ?, ?, ?)",
-        (participant_role, data_origin, status),
-    )
-    connection.commit()
-    try:
-        with pytest.raises(RuntimeError, match="unsupported role, data origin, or status"):
-            _ensure_hitl_session_domains(connection)
-        connection.rollback()
-        assert connection.execute("SELECT id, participant_role, data_origin, status FROM hitl_sessions").fetchall() == [
-            ("session-1", participant_role, data_origin, status)
-        ]
-    finally:
-        connection.close()
-
-
 @pytest.mark.parametrize("invalid_event_type", ["OPENED", "", "session_start"])
 def test_hitl_event_type_database_constraint_matches_api_contract(tmp_path, invalid_event_type):
     engine = _co_so_du_lieu_moi(tmp_path)
@@ -648,75 +371,27 @@ def test_hitl_event_type_database_constraint_matches_api_contract(tmp_path, inva
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO hitl_events "
-                    "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
-                    "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
-                    "VALUES ('event-type', 'event-key', 'session-1', 'task-1', 'image-1', NULL, "
+                    "INSERT INTO su_kien_tuong_tac "
+                    "(su_kien_tuong_tac_id, phien_tuong_tac_id, nhiem_vu_id, hinh_anh_id, ket_qua_ai_id, so_thu_tu, loai_su_kien, "
+                    "thoi_gian_client_utc, thoi_gian_troi_qua_ms, thoi_gian_phien_ms, ma_bam_payload, nguoi_thao_tac_id) "
+                    "VALUES ('event-type', 'session-1', 'task-1', 'image-1', NULL, "
                     "1, 'SESSION_START', '2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')"
                 )
             )
 
         _khang_dinh_loi_toan_ven(
             engine,
-            "UPDATE hitl_events SET event_type = :event_type WHERE id = 'event-type'",
-            {"event_type": invalid_event_type},
+            "UPDATE su_kien_tuong_tac SET loai_su_kien = :loai_su_kien WHERE su_kien_tuong_tac_id = 'event-type'",
+            {"loai_su_kien": invalid_event_type},
         )
 
         with engine.connect() as connection:
-            event_type = connection.execute(
-                text("SELECT event_type FROM hitl_events WHERE id = 'event-type'")
+            loai_su_kien = connection.execute(
+                text("SELECT loai_su_kien FROM su_kien_tuong_tac WHERE su_kien_tuong_tac_id = 'event-type'")
             ).scalar_one()
-        assert event_type == "SESSION_START"
+        assert loai_su_kien == "SESSION_START"
     finally:
         engine.dispose()
-
-
-def test_hitl_event_type_migration_installs_insert_and_update_guards_on_legacy_table(tmp_path):
-    from backend.db.database import _ensure_hitl_event_type_domain
-
-    connection = sqlite3.connect(tmp_path / "legacy-hitl-event-types.sqlite3")
-    connection.execute("CREATE TABLE hitl_events (id TEXT PRIMARY KEY, event_type TEXT)")
-    connection.execute("INSERT INTO hitl_events (id, event_type) VALUES ('event-1', 'SESSION_START')")
-    connection.commit()
-    try:
-        _ensure_hitl_event_type_domain(connection)
-        connection.commit()
-        _ensure_hitl_event_type_domain(connection)
-        connection.commit()
-
-        with pytest.raises(sqlite3.IntegrityError, match="event type is not supported"):
-            connection.execute("INSERT INTO hitl_events (id, event_type) VALUES ('event-2', 'OPENED')")
-        with pytest.raises(sqlite3.IntegrityError, match="event type is not supported"):
-            connection.execute("UPDATE hitl_events SET event_type = 'OPENED' WHERE id = 'event-1'")
-        with pytest.raises(sqlite3.IntegrityError, match="event type is not supported"):
-            connection.execute("UPDATE hitl_events SET event_type = NULL WHERE id = 'event-1'")
-        connection.rollback()
-
-        assert connection.execute("SELECT id, event_type FROM hitl_events").fetchall() == [("event-1", "SESSION_START")]
-    finally:
-        connection.close()
-
-
-@pytest.mark.parametrize("legacy_event_type", ["OPENED", None])
-def test_hitl_event_type_migration_refuses_invalid_legacy_rows_without_rewriting_them(tmp_path, legacy_event_type):
-    from backend.db.database import _ensure_hitl_event_type_domain
-
-    connection = sqlite3.connect(tmp_path / "invalid-legacy-hitl-event-types.sqlite3")
-    connection.execute("CREATE TABLE hitl_events (id TEXT PRIMARY KEY, event_type TEXT)")
-    connection.execute(
-        "INSERT INTO hitl_events (id, event_type) VALUES ('event-1', ?)",
-        (legacy_event_type,),
-    )
-    connection.commit()
-    try:
-        with pytest.raises(RuntimeError, match="unsupported event type"):
-            _ensure_hitl_event_type_domain(connection)
-        connection.rollback()
-        assert connection.execute("SELECT id, event_type FROM hitl_events").fetchall() == [
-            ("event-1", legacy_event_type)
-        ]
-    finally:
-        connection.close()
 
 
 def test_hitl_event_cannot_link_image_from_another_study(tmp_path, monkeypatch):
@@ -728,12 +403,12 @@ def test_hitl_event_cannot_link_image_from_another_study(tmp_path, monkeypatch):
 
         _khang_dinh_loi_toan_ven(
             engine,
-            "INSERT INTO hitl_events "
-            "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
-            "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
-            "VALUES (:id, :event_id, 'session-1', :task_id, 'image-3', NULL, 1, 'SESSION_START', "
+            "INSERT INTO su_kien_tuong_tac "
+            "(su_kien_tuong_tac_id, phien_tuong_tac_id, nhiem_vu_id, hinh_anh_id, ket_qua_ai_id, so_thu_tu, loai_su_kien, "
+            "thoi_gian_client_utc, thoi_gian_troi_qua_ms, thoi_gian_phien_ms, ma_bam_payload, nguoi_thao_tac_id) "
+            "VALUES (:id, 'session-1', :nhiem_vu_id, 'image-3', NULL, 1, 'SESSION_START', "
             "'2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')",
-            {"id": str(uuid4()), "event_id": str(uuid4()), "task_id": str(uuid4())},
+            {"id": str(uuid4()), "nhiem_vu_id": str(uuid4())},
         )
     finally:
         engine.dispose()
@@ -749,18 +424,18 @@ def test_hitl_study_guard_prevents_invalidating_existing_events(tmp_path, monkey
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT INTO hitl_events "
-                    "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
-                    "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
-                    "VALUES ('guard-event', 'guard-key', 'session-1', 'guard-task', 'image-1', NULL, "
+                    "INSERT INTO su_kien_tuong_tac "
+                    "(su_kien_tuong_tac_id, phien_tuong_tac_id, nhiem_vu_id, hinh_anh_id, ket_qua_ai_id, so_thu_tu, loai_su_kien, "
+                    "thoi_gian_client_utc, thoi_gian_troi_qua_ms, thoi_gian_phien_ms, ma_bam_payload, nguoi_thao_tac_id) "
+                    "VALUES ('guard-event', 'session-1', 'guard-task', 'image-1', NULL, "
                     "1, 'SESSION_START', '2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')"
                 )
             )
 
         updates = {
-            "event": "UPDATE hitl_events SET image_id = 'image-3' WHERE id = 'guard-event'",
-            "session": "UPDATE hitl_sessions SET study_id = 'study-2' WHERE id = 'session-1'",
-            "image": "UPDATE images SET study_id = 'study-2' WHERE id = 'image-1'",
+            "event": "UPDATE su_kien_tuong_tac SET hinh_anh_id = 'image-3' WHERE su_kien_tuong_tac_id = 'guard-event'",
+            "session": "UPDATE phien_tuong_tac SET ca_kham_id = 'study-2' WHERE phien_tuong_tac_id = 'session-1'",
+            "image": "UPDATE hinh_anh SET ca_kham_id = 'study-2' WHERE hinh_anh_id = 'image-1'",
         }
         _khang_dinh_loi_toan_ven(engine, updates[target], {})
     finally:
@@ -769,17 +444,19 @@ def test_hitl_study_guard_prevents_invalidating_existing_events(tmp_path, monkey
 
 def _add_other_study_image(engine):
     with engine.begin() as connection:
-        connection.execute(text("INSERT INTO patients (id, anonymized_pid) VALUES ('patient-2', 'pid-2')"))
+        connection.execute(text(
+            "INSERT INTO benh_nhan (benh_nhan_id, ten_hien_thi, ma_benh_nhan, co_so_y_te_id) VALUES ('patient-2', 'pid-2', 'pid-2', 'fac-1')"
+        ))
         connection.execute(
             text(
-                "INSERT INTO studies "
-                "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-2', 'patient-2', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "INSERT INTO ca_kham "
+                "(ca_kham_id, benh_nhan_id, ngay_kham, trang_thai_kham, ben_buong_trung, trang_thai_doi_ben, phien_ban_danh_gia, co_so_y_te_id) "
+                "VALUES ('study-2', 'patient-2', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0, 'fac-1')"
             )
         )
         connection.execute(
             text(
-                "INSERT INTO images (id, study_id, filename, raw_path) "
+                "INSERT INTO hinh_anh (hinh_anh_id, ca_kham_id, ten_tep, duong_dan_goc) "
                 "VALUES ('image-3', 'study-2', 'other.png', 'other.png')"
             )
         )
@@ -810,24 +487,22 @@ def test_partial_prediction_index_does_not_satisfy_composite_reference_key(tmp_p
 
 
 def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=False):
-    from backend.db.database import HITLEventModel, PredictionModel, ReviewModel
-
-    engine = create_engine(f"sqlite:///{tmp_path / 'legacy-reference-integrity.sqlite3'}")
-    legacy_tables = {
-        PredictionModel.__tablename__,
-        ReviewModel.__tablename__,
-        HITLEventModel.__tablename__,
-    }
-    for table in Base.metadata.sorted_tables:
-        if table.name not in legacy_tables:
-            table.create(engine, checkfirst=True)
+    database_path = tmp_path / "legacy-reference-integrity.sqlite3"
+    engine = create_engine(f"sqlite:///{database_path}")
+    with sqlite3.connect(database_path) as raw_connection:
+        legacy_schema = Path(__file__).parent / "fixtures" / "schema_pre_20261124.sql"
+        raw_connection.executescript(legacy_schema.read_text(encoding="utf-8"))
+        raw_connection.executescript(
+            "DROP TABLE hitl_events; DROP TABLE reviews; DROP TABLE predictions;"
+        )
 
     with engine.begin() as connection:
         connection.exec_driver_sql(
             "CREATE TABLE predictions ("
             "id VARCHAR(36) NOT NULL PRIMARY KEY, image_id VARCHAR(36) NOT NULL, "
             "model_version VARCHAR(100), inference_time_ms INTEGER, confidence_score FLOAT, iqa_score FLOAT, "
-            "raw_mask_rle JSON NOT NULL, measurements JSON NOT NULL, provenance_json JSON, created_at DATETIME)"
+            "raw_mask_rle JSON NOT NULL, measurements JSON NOT NULL, provenance_json JSON, "
+            "created_at DATETIME, uncertainty_map_png BLOB)"
         )
         connection.exec_driver_sql(
             "CREATE TABLE reviews ("
@@ -849,11 +524,20 @@ def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=Fa
         connection.exec_driver_sql("CREATE INDEX ix_hitl_events_session_id ON hitl_events(session_id)")
         connection.exec_driver_sql("CREATE INDEX ix_hitl_events_task_id ON hitl_events(task_id)")
         connection.exec_driver_sql("CREATE UNIQUE INDEX ix_hitl_events_event_id ON hitl_events(event_id)")
-        connection.exec_driver_sql("INSERT INTO patients (id, anonymized_pid) VALUES ('patient-1', 'pid-1')")
+        connection.exec_driver_sql(
+            "INSERT INTO facilities (id, facility_code, name, is_active) VALUES ('fac-1', 'FAC-1', 'Facility', 1)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO patients (id, anonymized_pid, facility_id) VALUES ('patient-legacy-1', 'pid-1', 'fac-1')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO patient_directory (id, facility_id, display_name, version, is_active, patient_code, created_at, updated_at) "
+            "VALUES ('patient-1', 'fac-1', 'pid-1', 1, 1, 'pid-1', '2026-10-21 00:00:00', '2026-10-21 00:00:00')"
+        )
         connection.exec_driver_sql(
             "INSERT INTO studies "
-            "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-            "VALUES ('study-1', 'patient-1', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
+            "(id, patient_id, patient_directory_id, study_date, status, report_status, ovary_side, contralateral_status, review_revision, facility_id) "
+            "VALUES ('study-1', 'patient-legacy-1', 'patient-1', '2026-10-21', 'WAITING', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0, 'fac-1')"
         )
         connection.exec_driver_sql(
             "INSERT INTO images (id, study_id, filename, raw_path) VALUES "
@@ -861,28 +545,38 @@ def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=Fa
             "('image-2', 'study-1', 'left.png', 'left.png')"
         )
         connection.exec_driver_sql(
-            "INSERT INTO predictions (id, image_id, raw_mask_rle, measurements) "
-            "VALUES ('prediction-1', 'image-1', '[]', '{}')"
+            "INSERT INTO predictions (id, image_id, raw_mask_rle, measurements, uncertainty_map_png) "
+            "VALUES ('prediction-1', 'image-1', '[]', '{}', X'1234')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO users (id, username, full_name, facility_id, is_active, email_verified, must_change_password, token_version) "
+            "VALUES ('doctor-user', 'doctor-user', 'Synthetic doctor', 'fac-1', 1, 1, 0, 1)"
         )
         connection.exec_driver_sql(
             "INSERT INTO hitl_sessions "
             "(id, study_id, actor_id, participant_code, participant_role, data_origin, status) "
-            "VALUES ('session-1', 'study-1', 'doctor-1', 'participant-1', 'clinician', 'live', 'IN_PROGRESS')"
+            "VALUES ('session-1', 'study-1', 'doctor-user', 'doctor-user', 'clinician', 'live', 'IN_PROGRESS')"
         )
         if cross_study_event:
-            connection.exec_driver_sql("INSERT INTO patients (id, anonymized_pid) VALUES ('patient-2', 'pid-2')")
+            connection.exec_driver_sql(
+                "INSERT INTO patients (id, anonymized_pid, facility_id) VALUES ('patient-legacy-2', 'pid-2', 'fac-1')"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO patient_directory (id, facility_id, display_name, version, is_active, patient_code, created_at, updated_at) "
+                "VALUES ('patient-2', 'fac-1', 'pid-2', 1, 1, 'pid-2', '2026-10-21 00:00:00', '2026-10-21 00:00:00')"
+            )
             connection.exec_driver_sql(
                 "INSERT INTO studies "
-                "(id, patient_id, study_date, status, ovary_side, contralateral_status, review_revision) "
-                "VALUES ('study-2', 'patient-2', '2026-10-21', 'WAITING', 'BOTH', 'NOT_VISUALIZED', 0)"
+                "(id, patient_id, patient_directory_id, study_date, status, report_status, ovary_side, contralateral_status, review_revision, facility_id) "
+                "VALUES ('study-2', 'patient-legacy-2', 'patient-2', '2026-10-21', 'WAITING', 'PENDING', 'BOTH', 'NOT_VISUALIZED', 0, 'fac-1')"
             )
             connection.exec_driver_sql(
                 "INSERT INTO images (id, study_id, filename, raw_path) "
                 "VALUES ('image-3', 'study-2', 'other.png', 'other.png')"
             )
         connection.exec_driver_sql(
-            "INSERT INTO reviews (id, image_id, prediction_id, doctor_action, verified_mask_rle) "
-            "VALUES ('review-1', ?, 'prediction-1', 'ACCEPTED_RAW', '[]')",
+            "INSERT INTO reviews (id, image_id, prediction_id, doctor_id, doctor_action, verified_mask_rle) "
+            "VALUES ('review-1', ?, 'prediction-1', 'doctor-user', 'ACCEPTED_RAW', '[]')",
             ("image-2" if mismatched_review else "image-1",),
         )
         connection.exec_driver_sql(
@@ -890,7 +584,7 @@ def _co_so_du_lieu_cu(tmp_path, *, mismatched_review=False, cross_study_event=Fa
             "(id, event_id, session_id, task_id, image_id, prediction_id, seq, event_type, "
             "client_utc, elapsed_ms, session_elapsed_ms, payload_hash, actor_id) "
             "VALUES ('event-1', 'event-key-1', 'session-1', 'task-1', ?, ?, "
-            "1, 'SESSION_START', '2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-1')",
+            "1, 'SESSION_START', '2026-10-21T00:00:00Z', 0, 0, 'hash', 'doctor-user')",
             ("image-3" if cross_study_event else "image-1", None if cross_study_event else "prediction-1"),
         )
     return engine
@@ -907,38 +601,32 @@ def _khoi_tao_engine(engine, tmp_path, monkeypatch, ten_tep_co_so_du_lieu="legac
     return database
 
 
-def test_init_db_migrates_legacy_reference_keys_without_losing_rows(tmp_path, monkeypatch):
+def test_init_db_refuses_pre_20261124_schema_without_changing_rows(tmp_path, monkeypatch):
+    from backend.db.schema_normalization import LoiChuanHoa
+
     engine = _co_so_du_lieu_cu(tmp_path)
     database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
-        database.init_db()
-        database.init_db()
+        with pytest.raises(LoiChuanHoa, match="predates the 2026-11-24 normalization"):
+            database.init_db()
 
         with engine.connect() as connection:
             assert connection.execute(text("SELECT id FROM reviews")).scalar_one() == "review-1"
             assert connection.execute(text("SELECT id FROM hitl_events")).scalar_one() == "event-1"
+            assert connection.execute(text("SELECT id FROM predictions")).scalar_one() == "prediction-1"
             assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
 
-            event_indexes = {row[1] for row in connection.exec_driver_sql("PRAGMA index_list(hitl_events)")}
-            assert {"ix_hitl_events_event_id", "ix_hitl_events_session_id", "ix_hitl_events_task_id"} <= event_indexes
-            prediction_indexes = connection.exec_driver_sql("PRAGMA index_list(predictions)").all()
-            prediction_fks = connection.exec_driver_sql("PRAGMA foreign_key_list(predictions)").all()
-            assert any(row[2] == "images" and row[3] == "image_id" and row[4] == "id" for row in prediction_fks)
-            assert any(
-                row[2]
-                and [column[2] for column in connection.exec_driver_sql(f'PRAGMA index_info("{row[1]}")')]
-                == ["id", "image_id"]
-                for row in prediction_indexes
-            )
     finally:
         engine.dispose()
 
 
-def test_init_db_rolls_back_legacy_table_rebuild_on_cross_image_reference(tmp_path, monkeypatch):
+def test_init_db_refuses_pre_20261124_schema_with_cross_image_review_unchanged(tmp_path, monkeypatch):
+    from backend.db.schema_normalization import LoiChuanHoa
+
     engine = _co_so_du_lieu_cu(tmp_path, mismatched_review=True)
     database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
-        with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
+        with pytest.raises(LoiChuanHoa, match="predates the 2026-11-24 normalization"):
             database.init_db()
 
         with engine.connect() as connection:
@@ -946,23 +634,17 @@ def test_init_db_rolls_back_legacy_table_rebuild_on_cross_image_reference(tmp_pa
                 connection.execute(text("SELECT image_id FROM reviews WHERE id = 'review-1'")).scalar_one() == "image-2"
             )
             assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
-            prediction_indexes = connection.execute(
-                text("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'uq_prediction_id_image'")
-            ).all()
-            assert prediction_indexes == []
-            review_fks = connection.exec_driver_sql("PRAGMA foreign_key_list(reviews)").all()
-            assert not any(row[2] == "predictions" for row in review_fks)
-            prediction_fks = connection.exec_driver_sql("PRAGMA foreign_key_list(predictions)").all()
-            assert not any(row[2] == "images" for row in prediction_fks)
     finally:
         engine.dispose()
 
 
-def test_init_db_rejects_legacy_cross_study_hitl_events(tmp_path, monkeypatch):
+def test_init_db_refuses_pre_20261124_schema_with_cross_study_event_unchanged(tmp_path, monkeypatch):
+    from backend.db.schema_normalization import LoiChuanHoa
+
     engine = _co_so_du_lieu_cu(tmp_path, cross_study_event=True)
     database = _khoi_tao_engine(engine, tmp_path, monkeypatch)
     try:
-        with pytest.raises(RuntimeError, match="SQLite schema migration failed"):
+        with pytest.raises(LoiChuanHoa, match="predates the 2026-11-24 normalization"):
             database.init_db()
 
         with engine.connect() as connection:
@@ -970,10 +652,7 @@ def test_init_db_rejects_legacy_cross_study_hitl_events(tmp_path, monkeypatch):
                 connection.execute(text("SELECT image_id FROM hitl_events WHERE id = 'event-1'")).scalar_one()
                 == "image-3"
             )
-            triggers = connection.execute(
-                text("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_hitl_%'")
-            ).all()
-            assert triggers == []
+            assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
     finally:
         engine.dispose()
 
@@ -985,7 +664,7 @@ def test_init_db_rejects_existing_rows_that_violate_declared_foreign_keys(tmp_pa
     try:
         raw_connection.execute("PRAGMA foreign_keys=OFF")
         raw_connection.execute(
-            "INSERT INTO reviews (id, image_id, prediction_id, doctor_action, verified_mask_rle) "
+            "INSERT INTO danh_gia (danh_gia_id, hinh_anh_id, ket_qua_ai_id, hanh_dong_bac_si, mat_na_rle_xac_nhan) "
             "VALUES ('legacy-bad-review', 'image-2', 'prediction-1', 'ACCEPTED_RAW', '[]')"
         )
         raw_connection.commit()
@@ -999,9 +678,9 @@ def test_init_db_rejects_existing_rows_that_violate_declared_foreign_keys(tmp_pa
 
         with engine.connect() as connection:
             assert (
-                connection.execute(text("SELECT id FROM reviews WHERE id = 'legacy-bad-review'")).scalar_one()
+                connection.execute(text("SELECT danh_gia_id FROM danh_gia WHERE danh_gia_id = 'legacy-bad-review'")).scalar_one()
                 == "legacy-bad-review"
             )
-            assert connection.execute(text("PRAGMA foreign_key_check(reviews)")).all()
+            assert connection.execute(text("PRAGMA foreign_key_check(danh_gia)")).all()
     finally:
         engine.dispose()
