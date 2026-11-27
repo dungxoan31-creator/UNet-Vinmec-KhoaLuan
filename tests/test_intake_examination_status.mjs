@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
-import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
+import { openBusinessSession } from "./helpers/business_session.cjs";
 
 test("intake filter offers two business statuses and matches the actions to the current exam", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
-    await signInWithGoogle(page, server.base, "doctor");
+    await openBusinessSession(page, server, "doctor");
     await page.route("**/api/patient-directory?*", route => route.fulfill({
       json: {
         total: 3,

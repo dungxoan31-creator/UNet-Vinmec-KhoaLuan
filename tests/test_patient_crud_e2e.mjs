@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
-import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
+import { openBusinessSession } from "./helpers/business_session.cjs";
 
 test("patient directory demographics persist across browser sessions without local PID or demographic cache", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
@@ -9,7 +9,7 @@ test("patient directory demographics persist across browser sessions without loc
     const first = await server.browser.newPage();
     const firstErrors = [];
     first.on("pageerror", error => firstErrors.push(error.message));
-    await signInWithGoogle(first, server.base, "doctor");
+    await openBusinessSession(first, server, "doctor");
     await first.evaluate(() => { location.hash = "#intake"; });
     await first.locator(".intake-patient-list").waitFor();
     assert.equal(await first.locator("[data-select]").count(), 0, "a new facility has an empty directory");
@@ -60,7 +60,7 @@ test("patient directory demographics persist across browser sessions without loc
     const second = await server.browser.newPage();
     const secondErrors = [];
     second.on("pageerror", error => secondErrors.push(error.message));
-    await signInWithGoogle(second, server.base, "doctor");
+    await openBusinessSession(second, server, "doctor");
     await second.evaluate(() => { location.hash = "#intake"; });
     const patientRow = second.locator(".intake-patient-list tr").filter({ hasText: "Synthetic Directory Patient" });
     await patientRow.waitFor();

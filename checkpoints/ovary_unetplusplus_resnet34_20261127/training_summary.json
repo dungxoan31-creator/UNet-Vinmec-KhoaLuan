@@ -1,0 +1,71 @@
+{
+  "model_architecture": "U-Net++ ResNet34 scSE",
+  "task": "ovary_anatomical_segmentation",
+  "loss": "0.5 BCEWithLogits + 0.5 SoftDice",
+  "candidate_only": true,
+  "source_patient_identity_verified": false,
+  "split_level": "source-provided image split; patient identity unavailable",
+  "cohort": "ai_training\\datasets\\pcos_ovary_segmentation_20261127",
+  "label_provenance_manifest": "ai_training\\datasets\\pcos_ovary_segmentation_20261127\\manifest.json",
+  "train_samples": 390,
+  "val_samples": 45,
+  "test_samples": 23,
+  "initialization": "ImageNet-pretrained encoder",
+  "preprocessing": "grayscale decode, letterbox 512, CLAHE, grayscale normalization mean=0.449 std=0.226",
+  "training_configuration": {
+    "epochs": 4,
+    "batch_size": 2,
+    "gradient_accumulation": 4,
+    "learning_rate": 0.0001,
+    "seed": 42,
+    "device": "cuda",
+    "validation_threshold": 0.4
+  },
+  "code_version": "uncommitted-worktree",
+  "epochs": 4,
+  "best_epoch": 4,
+  "best_val_dice": 0.98943,
+  "test_metrics": {
+    "dice": 0.9889763852824336,
+    "iou": 0.9783033780429674,
+    "precision": 0.9891335394071497,
+    "recall": 0.9890121299287548
+  },
+  "total_training_sec": 1300.15,
+  "best_checkpoint": "checkpoints\\ovary_unetplusplus_resnet34_20261127\\ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth",
+  "checkpoint_sha256": "abc7e4329c7002581567d7a51fbc7aac629c4e98703e8024533049593492e7c9",
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.44512,
+      "val_loss": 0.31551,
+      "val_dice": 0.98442,
+      "val_iou": 0.96943,
+      "duration_sec": 928.14
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.2897,
+      "val_loss": 0.2551,
+      "val_dice": 0.98786,
+      "val_iou": 0.97615,
+      "duration_sec": 135.63
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.24569,
+      "val_loss": 0.22891,
+      "val_dice": 0.98907,
+      "val_iou": 0.97845,
+      "duration_sec": 114.35
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.22914,
+      "val_loss": 0.21909,
+      "val_dice": 0.98943,
+      "val_iou": 0.97915,
+      "duration_sec": 120.65
+    }
+  ]
+}

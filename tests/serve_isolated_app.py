@@ -25,11 +25,6 @@ if (
 ):
     raise RuntimeError("Browser E2E requires a disposable SQLite runtime in the system temp directory")
 
-if not DB.exists():
-    with closing(sqlite3.connect(":memory:")) as seed, closing(sqlite3.connect(DB)) as target:
-        seed.executescript((ROOT / "backend/db/schema_tieng_viet.sql").read_text(encoding="utf-8"))
-        seed.backup(target)
-
 os.environ["APP_DATA_DIR"] = str(RUNTIME)
 os.environ["APP_DB_PATH"] = str(DB)
 os.environ["APP_BACKUP_DIR"] = str(RUNTIME / "backups")
@@ -42,6 +37,12 @@ os.environ["APP_ADMIN_FULL_NAME"] = "Synthetic Test Administrator"
 os.environ["GOOGLE_CLIENT_ID"] = "isolated-e2e-google-client"
 
 from backend.app import config
+
+if not DB.exists():
+    with closing(sqlite3.connect(":memory:")) as seed, closing(sqlite3.connect(DB)) as target:
+        seed.executescript((ROOT / "backend/db/schema_tieng_viet.sql").read_text(encoding="utf-8"))
+        seed.backup(target)
+
 from backend.db import database
 
 database.DB_PATH = str(Path(os.environ["APP_DB_PATH"]).resolve())

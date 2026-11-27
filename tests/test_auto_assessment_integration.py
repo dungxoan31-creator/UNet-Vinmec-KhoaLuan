@@ -262,12 +262,29 @@ def test_get_assessment_suggestions_endpoint(assessment_env):
     assert sug["requires_clinician_confirmation"] is True
 
 
+def _write_snapshot(engine, study_id):
+    """Row counts a stateless suggestion/volume call must leave unchanged."""
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        tables = [r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))]
+        counts = {t: conn.execute(text(f'SELECT count(*) FROM "{t}"')).scalar() for t in tables}
+    from sqlalchemy.orm import Session
+
+    from backend.db.database import StudyModel
+
+    with Session(engine) as db:
+        study = db.get(StudyModel, study_id)
+        return counts, (study.review_revision or 0, study.report_status)
+
+
 def test_post_assessment_suggestion_endpoint_override(assessment_env):
     client = assessment_env["client"]
     study_id = assessment_env["study_id"]
     headers = assessment_env["headers"]
 
     # Doctor overrides menopausal status to POST and sets D1 = 120 mm (>=100 mm -> O-RADS 3)
+    before_writes = _write_snapshot(assessment_env["engine"], study_id)
     resp = client.post(
         f"/api/cases/{study_id}/assessment-suggestions",
         json={
@@ -292,6 +309,8 @@ def test_post_assessment_suggestion_endpoint_override(assessment_env):
     assert data["patient_context"]["menopausal_status"] == "POST"
     sug = data["suggestion"]
     assert sug["suggested_orads"] == "O-RADS 3"
+    # Stateless endpoint: nothing may be persisted.
+    assert _write_snapshot(assessment_env["engine"], study_id) == before_writes
 
 
 @pytest.mark.parametrize("version", ["", "/v1"])

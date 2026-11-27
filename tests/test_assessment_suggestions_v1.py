@@ -136,6 +136,37 @@ def test_draft_clinical_notes_ollama_offline_handles_gracefully():
         assert "35 × 25 mm" in text
 
 
+def test_draft_clinical_notes_logs_ollama_load_failure_and_falls_back(monkeypatch, caplog):
+    # Ollama answers 500 when llama-server cannot load the model (seen on 2026-11-27 with
+    # host RAM exhausted); the draft must fall back safely and the cause must be logged.
+    from backend.services import llm_assessment_service
+
+    monkeypatch.setattr(llm_assessment_service, "ASSESSMENT_LLM_ENABLED", True)
+    monkeypatch.setattr(llm_assessment_service, "ASSESSMENT_LLM_PROVIDER", "ollama")
+    generate_calls = []
+
+    def ollama(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": llm_assessment_service.ASSESSMENT_LLM_MODEL}]})
+        generate_calls.append(request)
+        return httpx.Response(500, json={"error": "llama-server reported out-of-memory during startup"})
+
+    caplog.set_level("WARNING", logger="backend.services.llm_assessment_service")
+    with httpx.Client(transport=httpx.MockTransport(ollama)) as client:
+        text, status = draft_clinical_notes(
+            "L",
+            {"calibrated": True, "max_diameter_mm": 35.0, "ortho_diameter_mm": 25.0},
+            {"status": "PREDICTED", "suggested_label": "simple_cyst"},
+            "Nang đơn thùy dịch trong",
+            "O-RADS 2",
+            client=client,
+        )
+    assert status == "template_fallback"
+    assert text and "35 × 25 mm" in text
+    assert len(generate_calls) == 1
+    assert "HTTP 500" in caplog.text and "out-of-memory" in caplog.text
+
+
 def test_draft_clinical_notes_ollama_mock_success():
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -434,6 +465,7 @@ def v1_test_env(tmp_path, monkeypatch):
     )
 
     yield {
+        "engine": engine,
         "client": client,
         "study_id": "STU-V1-1",
         "image_id": "IMG-V1-1",
@@ -444,12 +476,49 @@ def v1_test_env(tmp_path, monkeypatch):
     app.dependency_overrides.pop(lay_db, None)
 
 
-def test_post_v1_assessment_suggestions_success(v1_test_env):
+def _write_snapshot(engine, study_id):
+    """Row counts a stateless suggestion/volume call must leave unchanged."""
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        tables = [r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))]
+        counts = {t: conn.execute(text(f'SELECT count(*) FROM "{t}"')).scalar() for t in tables}
+    from sqlalchemy.orm import Session
+
+    from backend.db.database import StudyModel
+
+    with Session(engine) as db:
+        study = db.get(StudyModel, study_id)
+        return counts, (study.review_revision or 0, study.report_status)
+
+
+def test_post_v1_assessment_suggestions_success(v1_test_env, monkeypatch):
+    from backend.services import assessment_suggestion_service, llm_assessment_service
+
+    def ollama(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": llm_assessment_service.ASSESSMENT_LLM_MODEL}]})
+        assert request.url.path == "/api/generate"
+        body = json.loads(request.content)
+        prompt = json.loads(body["prompt"])
+        return httpx.Response(200, json={"response": json.dumps({
+            "findings": prompt["cau_do_da_xac_nhan"],
+            "diagnostic_impression": body["format"]["properties"]["diagnostic_impression"]["enum"][0],
+        })})
+
+    def draft_with_test_transport(*args, **kwargs):
+        with httpx.Client(transport=httpx.MockTransport(ollama)) as client:
+            return llm_assessment_service.draft_clinical_notes(*args, **kwargs, client=client)
+
+    monkeypatch.setattr(llm_assessment_service, "ASSESSMENT_LLM_ENABLED", True)
+    monkeypatch.setattr(llm_assessment_service, "ASSESSMENT_LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(assessment_suggestion_service, "draft_clinical_notes", draft_with_test_transport)
     client = v1_test_env["client"]
     study_id = v1_test_env["study_id"]
     image_id = v1_test_env["image_id"]
     headers = v1_test_env["headers_assigned"]
 
+    before_writes = _write_snapshot(v1_test_env["engine"], study_id)
     resp = client.post(
         f"/api/v1/cases/{study_id}/assessment-suggestions",
         json={"image_id": image_id},
@@ -485,6 +554,8 @@ def test_post_v1_assessment_suggestions_success(v1_test_env):
     assert notes["status"] == "suggested"
     assert notes["text"] is not None
     assert notes["is_ai_draft"] is True
+    # Stateless endpoint: nothing may be persisted.
+    assert _write_snapshot(v1_test_env["engine"], study_id) == before_writes
 
 
 def test_post_v1_assessment_suggestions_doctor_isolation_404(v1_test_env):

@@ -638,6 +638,7 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
         "model_registry",
         SimpleNamespace(
             lay_bo_chuyen_doi_chinh=lambda: adapter,
+            get_adapter=lambda _key: None,
             lua_chon_mo_hinh={},
             predict=tracked_predict,
         ),
@@ -691,7 +692,11 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
     assert len(prediction_calls) == 1
     assert predicted.json()["ai_diagnosis"]["status"] in {"PREDICTED", "ABSTAIN", "UNAVAILABLE"}
     assert predicted.json()["ai_diagnosis"]["research_use_only"] is True
-    assert predicted.json()["unified_findings"] is None
+    # Since c4ab355 every prediction carries the 7-tier summary; it must stay an
+    # unconfirmed AI suggestion until a physician confirms it.
+    unified = predicted.json()["unified_findings"]
+    assert unified["physician_confirmed"] is False
+    assert unified["requires_clinician_confirmation"] is True
     assert "uncertainty_map_base64" not in predicted.json()
     with test_session() as db:
         du_doan = db.query(PredictionModel).filter_by(image_id=ma_anh).one()
@@ -734,6 +739,27 @@ def test_upload_iqa_and_prediction_writes_require_the_active_lease(lease_api, mo
     with test_session() as db:
         assert db.query(PredictionModel).filter_by(image_id=ma_anh).count() == 1
         assert db.get(StudyModel, "lease-study").review_revision == 3
+        assert db.query(AuditLogModel).filter_by(action_type="RUN_PREDICTION").count() == 1
+
+    # The writer lock is released while models run; a revision committed by another
+    # writer during inference must still make the final CAS reject the result.
+    def competing_write_during_inference(*_args, **_kwargs):
+        prediction_calls.append(True)
+        with test_session() as db:
+            db.get(StudyModel, "lease-study").review_revision = 4
+            db.commit()
+        return inference_result
+
+    monkeypatch.setattr(inference.model_registry, "predict", competing_write_during_inference)
+    raced = client.post(
+        prediction_url,
+        headers={**current_headers, "X-Case-Expected-Revision": "3", "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert raced.status_code == 409, raced.text
+    assert len(prediction_calls) == 2
+    with test_session() as db:
+        assert db.query(PredictionModel).filter_by(image_id=ma_anh).count() == 1
+        assert db.get(StudyModel, "lease-study").review_revision == 4
         assert db.query(AuditLogModel).filter_by(action_type="RUN_PREDICTION").count() == 1
 
     case_detail = client.get("/api/cases/lease-study")

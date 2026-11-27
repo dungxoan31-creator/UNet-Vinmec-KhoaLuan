@@ -3,13 +3,13 @@ import test from "node:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
-import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
+import { openBusinessSession } from "./helpers/business_session.cjs";
 
 test("patient directory fits its container and retains all fields and actions", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
-    await signInWithGoogle(page, server.base, "doctor");
+    await openBusinessSession(page, server, "doctor");
     const name = "Nguyễn Thị Hoàng Phương Anh";
     const doctor = "PGS.TS.BS. Nguyễn Thị Thanh Huyền Trang";
     const items = [

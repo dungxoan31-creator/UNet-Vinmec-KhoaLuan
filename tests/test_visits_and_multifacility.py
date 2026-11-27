@@ -95,14 +95,15 @@ def auth_client():
         test_db.close()
 
 
-def test_create_and_get_visit(auth_client):
+@pytest.mark.parametrize("visit_prefix", ["/api/v1", ""])  # legacy alias shares the handler
+def test_create_and_get_visit(auth_client, visit_prefix):
     client = auth_client["client"]
     token = auth_client["token_a"]
     headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid.uuid4())}
 
     # 1. Create visit
     resp = client.post(
-        "/api/v1/visits",
+        f"{visit_prefix}/visits",
         json={"status": "ACTIVE"},
         headers=headers,
     )
@@ -116,13 +117,13 @@ def test_create_and_get_visit(auth_client):
     assert data["status"] == "ACTIVE"
     assert data["is_locked"] is False
     assert data["facility_id"] == auth_client["fac_a"].id
-    retried = client.post("/api/v1/visits", json={"status": "ACTIVE"}, headers=headers)
+    retried = client.post(f"{visit_prefix}/visits", json={"status": "ACTIVE"}, headers=headers)
     assert retried.status_code == 201
     assert retried.json()["id"] == data["id"]
 
     # 2. Retrieve visit
     resp_get = client.get(
-        f"/api/v1/visits/{visit_code}",
+        f"{visit_prefix}/visits/{visit_code}",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp_get.status_code == 200
@@ -130,13 +131,14 @@ def test_create_and_get_visit(auth_client):
 
     # 3. Lock visit
     resp_lock = client.post(
-        f"/api/v1/visits/{visit_code}/lock",
+        f"{visit_prefix}/visits/{visit_code}/lock",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp_lock.status_code == 422
 
 
-def test_tenant_isolation_between_facilities(auth_client):
+@pytest.mark.parametrize("visit_prefix", ["/api/v1", ""])  # legacy alias shares the handler
+def test_tenant_isolation_between_facilities(auth_client, visit_prefix):
     client = auth_client["client"]
     token_a = auth_client["token_a"]
     token_b = auth_client["token_b"]
@@ -152,14 +154,14 @@ def test_tenant_isolation_between_facilities(auth_client):
 
     # Doctor B (Facility B) attempts to read Facility A visit -> Must be blocked (404 per Rule 4)
     resp_cross = client.get(
-        f"/api/v1/visits/{visit_code}",
+        f"{visit_prefix}/visits/{visit_code}",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_cross.status_code == 404
 
     # Doctor B attempts to lock Facility A visit -> Must be blocked (403)
     resp_lock_cross = client.post(
-        f"/api/v1/visits/{visit_code}/lock",
+        f"{visit_prefix}/visits/{visit_code}/lock",
         headers={"Authorization": f"Bearer {token_b}"},
     )
     assert resp_lock_cross.status_code == 403
@@ -298,7 +300,8 @@ def test_facility_creation_and_listing(auth_client):
     assert facilities["FAC-C"] == resp_ok.json()
 
 
-def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):
+@pytest.mark.parametrize("visit_prefix", ["/api/v1", ""])  # legacy alias shares the handler
+def test_visit_access_is_readonly_for_another_physicians_studies(auth_client, visit_prefix):
     client = auth_client["client"]
     db = auth_client["db"]
     headers = {"Authorization": f"Bearer {auth_client['token_a']}"}
@@ -325,8 +328,8 @@ def test_visit_access_is_readonly_for_another_physicians_studies(auth_client):
     assert listed.status_code == 200, listed.text
     assert luot_kham["visit_code"] not in {item["visit_code"] for item in listed.json()["items"]}
 
-    detail = client.get(f"/api/v1/visits/{luot_kham['visit_code']}", headers=headers)
+    detail = client.get(f"{visit_prefix}/visits/{luot_kham['visit_code']}", headers=headers)
     assert detail.status_code == 404
 
-    locked = client.post(f"/api/v1/visits/{luot_kham['visit_code']}/lock", headers=headers)
+    locked = client.post(f"{visit_prefix}/visits/{luot_kham['visit_code']}/lock", headers=headers)
     assert locked.status_code == 404

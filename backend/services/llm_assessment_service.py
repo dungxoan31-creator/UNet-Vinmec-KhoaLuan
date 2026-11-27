@@ -604,6 +604,9 @@ def draft_clinical_notes(
                         timeout=ASSESSMENT_LLM_TIMEOUT,
                     )
                     if resp.status_code != 200:
+                        # e.g. 500 when llama-server cannot load the model (host out of memory);
+                        # log the cause, then fall back to the safe template.
+                        logger.warning("Ollama generate returned HTTP %s: %.200s", resp.status_code, resp.text)
                         break
                     raw = resp.json().get("response", "")
                     try:

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { startIsolatedBrowser } = require('./helpers/isolated_browser.cjs');
 const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_e2e.cjs');
@@ -27,8 +27,12 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
       return body;
     };
     const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    // Completing an exam requires a linked patient record, so the case starts from a synthetic directory entry.
+    const patient = await api('/api/patient-directory', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ display_name: 'Người bệnh tổng hợp rà soát thủ công', birth_date: '1991-03-02',
+        gender: 'female', phone: '0000000000', national_id: '000000000002' }) });
     const study = await api('/api/cases', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
-      body: JSON.stringify({ study_date: '2026-11-13', active_ovary_side: 'BOTH', patient_id: null }) });
+      body: JSON.stringify({ patient_directory_id: patient.id, study_date: '2026-11-13', active_ovary_side: 'BOTH' }) });
     const id = study.study_id;
     // The assigned doctor starts the exam explicitly; WAITING cases open read-only.
     const started = await post(`/api/cases/${id}/exam-status`, { action: 'start', expected_revision: study.review_revision || 0 });
@@ -40,8 +44,10 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
     const images = [];
     for (const [side, file] of [['L', fixtures.left], ['R', fixtures.right]]) {
       const form = new FormData();
-      form.append('file', new Blob([fs.readFileSync(file)], { type: 'image/png' }), path.basename(file));
+      const buffer = fs.readFileSync(file);
+      form.append('file', new Blob([buffer], { type: 'image/png' }), path.basename(file));
       form.append('study_id', id); form.append('laterality', side);
+      form.append('laterality_confirmation', side + ':' + createHash('sha256').update(buffer).digest('hex'));
       const image = await api('/api/upload', { method: 'POST', body: form, headers: { ...leaseHeaders,
         'Idempotency-Key': randomUUID(), 'X-Case-Expected-Revision': String(revision) } });
       revision = image.review_revision; images.push(image);
@@ -73,6 +79,28 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
     const canvas = await page.locator('#viewport').boundingBox();
     await page.mouse.move(canvas.x + canvas.width * .5, canvas.y + canvas.height * .5);
     await page.mouse.down(); await page.mouse.move(canvas.x + canvas.width * .55, canvas.y + canvas.height * .52, { steps: 8 }); await page.mouse.up();
+    const leftImage = () => page.evaluate(async imageId => {
+      const image = (await import('/static/app/state.js')).state.case.images.find(i => i.image_id === imageId);
+      return { pixels: image.mask ? Array.prototype.reduce.call(image.mask, (n, v) => n + (v ? 1 : 0), 0) : 0,
+        calipers: JSON.parse(JSON.stringify(image.manualCalipers || [])) };
+    }, images[0].image_id);
+    const brushed = (await leftImage()).pixels;
+    assert.ok(brushed > 0, 'brush stroke must paint mask pixels');
+    // Eraser over the first part of the brush stroke removes pixels but not the whole mask.
+    await page.locator('[data-tool=erase]').click();
+    await page.mouse.move(canvas.x + canvas.width * .5, canvas.y + canvas.height * .5);
+    await page.mouse.down(); await page.mouse.move(canvas.x + canvas.width * .52, canvas.y + canvas.height * .51, { steps: 6 }); await page.mouse.up();
+    const erased = (await leftImage()).pixels;
+    assert.ok(erased < brushed && erased > 0, `eraser must remove part of the mask (${brushed} -> ${erased})`);
+    // Pixel caliper D1: two clicks inside the image store source-image coordinates.
+    await page.locator('[data-tool=caliper-d1]').click();
+    await page.mouse.click(canvas.x + canvas.width * .4, canvas.y + canvas.height * .4);
+    await page.mouse.click(canvas.x + canvas.width * .6, canvas.y + canvas.height * .4);
+    const placed = (await leftImage()).calipers.filter(c => c.label === 'D1');
+    assert.equal(placed.length, 1, 'one D1 caliper placed');
+    assert.equal(placed[0].points.length, 2);
+    assert.ok(Math.hypot(placed[0].points[1][0] - placed[0].points[0][0], placed[0].points[1][1] - placed[0].points[0][1]) >= 1);
+    results.push({ scenario: 'UI eraser removes mask pixels and pixel caliper D1 is placed', status: 'PASS', brushed, erased });
     const draftResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reviews/batch' && r.request().method() === 'POST');
     await page.locator('[data-action=save-draft]').click();
     const draft = await draftResponse; assert.equal(draft.status(), 200, await draft.text());
@@ -85,9 +113,14 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
     assert.equal(left.review.result_source, 'MANUAL');
     assert.equal(left.review.prediction_id, null);
     assert.ok(left.review.verified_mask_rle.counts.length > 1, 'drawn mask must persist');
+    assert.deepEqual((left.review.hitl_feedback?.manual_calipers || []).filter(c => c.label === 'D1').map(c => c.points), [placed[0].points],
+      'D1 caliper persists with its source coordinates');
     results.push({ scenario: 'draw/manual draft persisted and read via HTTP', status: 'PASS', revision: draftBody.review_revision });
     await page.reload(); await page.locator('#viewport').waitFor();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Ghi chú thủ công E2E thật');
+    await waitForAppState(page, s => s.dom.selected_image_id === images[0].image_id && !s.busy, { message: 'left image restored' });
+    assert.deepEqual((await leftImage()).calipers.filter(c => c.label === 'D1').map(c => c.points), [placed[0].points],
+      'D1 caliper restored after reload');
     // Real server 409, without intercepting or mocking the write API.
     await notesReady(page);
     await page.locator('#notes').fill('Giữ hiệu chỉnh sau xung đột');
@@ -164,14 +197,14 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
     await page.locator('[data-action=save-review]').click();
     assert.match(await page.locator('#modal').innerText(), /Hoàn tất ca khám/);
     await page.locator('#modal button[type=submit]').click();
-    assert.equal((await finishResponse).status(), 200);
+    const finish = await finishResponse; assert.equal(finish.status(), 200, await finish.text());
     assert.equal((await api('/api/cases/' + id)).exam_status, 'COMPLETED');
     results.push({ scenario: 'completing the exam ends editing only after confirmation', status: 'PASS' });
     // Known, explicitly test-only stored AI inputs. No inference readiness bypass,
     // no mocked HTTP response, no fake predictions in application code or user DB.
     for (const mode of ['AI', 'MIXED']) {
       const next = await api('/api/cases', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
-        body: JSON.stringify({ study_date: '2026-11-13', active_ovary_side: 'BOTH', patient_id: null }) });
+        body: JSON.stringify({ patient_directory_id: patient.id, study_date: '2026-11-13', active_ovary_side: 'BOTH' }) });
       const nextId = next.study_id, nextPage = randomUUID();
       next.review_revision = (await post(`/api/cases/${nextId}/exam-status`,
         { action: 'start', expected_revision: next.review_revision || 0 })).review_revision;
@@ -180,8 +213,10 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
       let nextRevision = next.review_revision || 0;
       const nextImages = [];
       for (const [side, file] of [['L', fixtures.left], ['R', fixtures.right]]) {
-        const form = new FormData(); form.append('file', new Blob([fs.readFileSync(file)], { type: 'image/png' }), path.basename(file));
+        const buffer = fs.readFileSync(file);
+        const form = new FormData(); form.append('file', new Blob([buffer], { type: 'image/png' }), path.basename(file));
         form.append('study_id', nextId); form.append('laterality', side);
+        form.append('laterality_confirmation', side + ':' + createHash('sha256').update(buffer).digest('hex'));
         const uploaded = await api('/api/upload', { method: 'POST', body: form, headers: { ...nextHeaders,
           'Idempotency-Key': randomUUID(), 'X-Case-Expected-Revision': String(nextRevision) } });
         nextRevision = uploaded.review_revision; nextImages.push(uploaded.image_id);
@@ -197,13 +232,17 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
         'db.execute("PRAGMA foreign_keys=ON")',
         'mask=json.dumps({"shape":[512,512],"first_val":0,"counts":[1000,200,260944]})',
         'for image_id in data["images"]:',
-        '    db.execute("INSERT INTO predictions (prediction_id,image_id,model_version,raw_mask_rle,measurements,created_at) VALUES (?,?,?,?,?,?)", (str(uuid.uuid4()),image_id,"TEST-ONLY-STORED-AI-INPUT",mask,"{}",datetime.now(UTC).isoformat()))',
+        '    db.execute("INSERT INTO ket_qua_ai (ket_qua_ai_id,hinh_anh_id,phien_ban_mo_hinh,mat_na_rle_goc,thong_so_do_dac_json,tao_luc) VALUES (?,?,?,?,?,?)", (str(uuid.uuid4()),image_id,"TEST-ONLY-STORED-AI-INPUT",mask,"{}",datetime.now(UTC).replace(tzinfo=None).isoformat(sep=" ")))',
         'db.commit(); db.close()',
       ].join('\n')], { input: JSON.stringify({ runtime: server.runtime, images: mode === 'AI' ? nextImages : nextImages.slice(0, 1) }) });
       await api(`/api/workspace/cases/${nextId}/lease`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lease_token: nextLease.lease_token, page_instance_id: nextPage }) });
       await page.goto(`${server.base}/#viewer/${nextId}`); await page.locator('#viewport').waitFor();
-      await waitForAppState(page, s => s.editing?.allowed, { message: 'editing allowed' });
+      await waitForAppState(page, s => s.editing?.allowed && !s.busy && s.dom.selected_image_id === nextImages[0] && !s.dom.selector_disabled,
+        { message: 'left image selected and editable' });
+      // Saving requires a clinical note on every reviewed image, including the left one.
+      await notesReady(page);
+      await page.locator('#notes').fill(`Ảnh trái ${mode} đã rà soát với dữ liệu AI fixture`);
       await page.locator('[data-action=side-R]').click();
       await notesReady(page);
     await page.locator('#notes').fill(`Rà soát ${mode} với dữ liệu AI fixture đã lưu`);

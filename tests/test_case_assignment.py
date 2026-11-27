@@ -325,7 +325,8 @@ def test_assign_blocked_by_live_lease_names_holder(assignment_env):
     assert "hết hạn lúc" in detail
 
 
-def test_doctor_self_claim_unassigned_case(assignment_env):
+@pytest.mark.parametrize("claim_prefix", ["/api/workspace/cases", "/api/cases"])  # legacy alias shares the handler
+def test_doctor_self_claim_unassigned_case(assignment_env, claim_prefix):
     """Doctor self-claims an unassigned case -> 200 OK, no notification to self."""
     client = assignment_env["client"]
     db = assignment_env["db"]
@@ -335,7 +336,7 @@ def test_doctor_self_claim_unassigned_case(assignment_env):
     prefix = assignment_env["prefix"]
 
     study = StudyModel(
-        id=f"study-cl-1-{prefix}",
+        id=f"study-cl-1-{prefix}-{len(claim_prefix)}",
         study_date="2026-11-01",
         facility_id=fac_a.id,
         status="PENDING",
@@ -345,7 +346,7 @@ def test_doctor_self_claim_unassigned_case(assignment_env):
     db.commit()
 
     resp = client.post(
-        f"/api/workspace/cases/{study.id}/claim",
+        f"{claim_prefix}/{study.id}/claim",
         headers={"Authorization": f"Bearer {token_doc_a1}"},
     )
     assert resp.status_code == 200, resp.text

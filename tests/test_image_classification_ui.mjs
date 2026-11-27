@@ -54,5 +54,7 @@ assert.equal(viewerCode.includes('btnApplyAutoAssessment'), false, 'no redundant
 console.log('PASS: AI-2 classification text shown; no redundant auto-apply button');
 assert.match(viewerCode, /Mô tả và nhận định lâm sàng/);
 assert.match(viewerCode, /<h4 id="doctorAssessmentHeading">Chẩn đoán<\/h4>/);
-assert.match(viewerCode, /reference\.textContent = score \? `O-RADS tự tính: \$\{score\} · chờ bác sĩ duyệt` : ""/);
+assert.match(viewerCode, /if \(score\)\s*\{\s*reference\.textContent = `O-RADS tự tính: \$\{score\} · chờ bác sĩ duyệt`/);
+assert.match(viewerCode, /missing\.includes\("calibrated_max_diameter_mm"\)[\s\S]*?reference\.textContent = "O-RADS tự tính: cần hiệu chuẩn mm/);
+assert.match(viewerCode, /missing\.includes\("menopausal_status"\)[\s\S]*?reference\.textContent = "O-RADS tự tính: nang ≤30 mm, cần ghi nhận tình trạng mãn kinh"/);
 

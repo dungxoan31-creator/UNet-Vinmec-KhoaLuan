@@ -16,12 +16,33 @@ const surfaces = {
 };
 const viewports = [[1280, 720], [1366, 768], [1920, 1080], [2560, 1440]];
 let server;
+let operations = [];
+const verifiedContracts = new Map();
+
+function verifyApi(method, route, testcase, response, persistence) {
+  verifiedContracts.set(method.toLowerCase() + ' ' + route, { testcase, response, persistence });
+}
 
 before(async () => {
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   server = await startIsolatedBrowser();
 });
-after(async () => { await server?.close(); });
+after(async () => {
+  try {
+    if (evidence && operations.length) {
+      const matrix = operations.map(({ method, route, operationId, responses }) => {
+        const proof = verifiedContracts.get(method + ' ' + route);
+        return { method, route, operationId, schemaStatuses: Object.keys(responses || {}),
+          status: proof ? 'PASS' : 'UNVERIFIED', ...(proof || {}) };
+      });
+      fs.writeFileSync(path.join(evidence, 'api-assertion-matrix.json'), JSON.stringify({
+        total: matrix.length, verified: matrix.filter(row => row.status === 'PASS').length, operations: matrix,
+      }, null, 2));
+    }
+  } finally {
+    await server?.close();
+  }
+});
 
 async function inBrowser(id, actor, viewport, run) {
   const context = await server.browser.newContext({ viewport });
@@ -147,9 +168,33 @@ test('TC-FORM-feedback-required-and-escape', () => inBrowser(
     await main.getByRole('button', { name: 'Gửi góp ý' }).click();
     assert.equal(await dialog.getByLabel('Tiêu đề').inputValue(), '');
     assert.equal(await dialog.getByLabel('Mô tả').inputValue(), '');
+    const title = 'Góp ý QA ' + randomUUID();
+    const message = 'Nội dung tổng hợp để kiểm tra nhật ký.';
+    await dialog.getByLabel('Tiêu đề').fill(title);
+    await dialog.getByLabel('Mô tả').fill(message);
+    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/feedback' &&
+      response.request().method() === 'POST');
+    await send.click();
+    const response = await submitted;
+    assert.equal(response.status(), 200);
+    const body = await response.json();
+    assert.equal(body.status, 'SUCCESS');
+    assert.equal(typeof body.message, 'string');
+    assert.match(body.feedback_id, /^\d+$/);
+    await dialog.waitFor({ state: 'hidden' });
+    const audit = readTestDatabase(`
+rows = db.execute("SELECT nguoi_thao_tac_id, json_extract(chi_tiet_json, '$.title'), json_extract(chi_tiet_json, '$.message') FROM nhat_ky_kiem_toan WHERE loai_hanh_dong = 'USER_FEEDBACK' AND json_extract(chi_tiet_json, '$.title') = ?", (sys.argv[2],)).fetchall()
+print(json.dumps(rows))
+`, title);
+    assert.deepEqual(audit, [['e2e-doctor-user', title, message]]);
+    verifyApi('POST', '/api/feedback', 'TC-FORM-feedback-required-and-escape', '200, status/message/feedback_id', 'exactly one audit row');
   }));
 
 test('TC-API-admin-department-read-with-valid-business-roles', async () => {
+  const facilityState = () => readTestDatabase(`
+print(json.dumps(db.execute("SELECT * FROM co_so_y_te ORDER BY co_so_y_te_id").fetchall()))
+`);
+  const initial = facilityState();
   for (const [actor, expected] of [['doctor', 403], ['admin', 200]]) {
     await inBrowser('TC-API-admin-departments-' + actor, actor, { width: 1280, height: 720 }, async page => {
       const response = await page.request.get(server.base + '/api/admin/departments');
@@ -166,7 +211,77 @@ test('TC-API-admin-department-read-with-valid-business-roles', async () => {
       }
     });
   }
+  assert.deepEqual(facilityState(), initial);
+  verifyApi('GET', '/api/admin/departments', 'TC-API-admin-department-read-with-valid-business-roles',
+    '200 and typed rows for administrator, 403 and error for doctor', 'facility rows unchanged for both roles');
 });
+
+test('TC-FLOW-admin-department-create-edit-and-delete', () => inBrowser(
+  'TC-FLOW-admin-department-create-edit-and-delete', 'admin', { width: 1366, height: 768 }, async page => {
+    const main = await navigate(page, 'admin/departments');
+    const facility = await main.getByLabel('Bệnh viện / Cơ sở').inputValue();
+    const id = 'qa-' + randomUUID();
+    const name = 'Khoa tổng hợp ' + id.slice(-8);
+    const storage = () => readTestDatabase(`
+rows = db.execute("SELECT json_extract(d.value, '$.name') FROM co_so_y_te f, json_each(f.cau_hinh_json, '$.departments') d WHERE f.co_so_y_te_id = ? AND json_extract(d.value, '$.id') = ?", sys.argv[2:]).fetchall()
+print(json.dumps(rows))
+`, facility, id);
+    const endpoint = '/api/admin/departments';
+    const dialog = page.getByRole('dialog');
+    const ready = (method, route) => page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === method && url.pathname === route &&
+        url.searchParams.get('facility_id') === facility;
+    });
+    const editButton = main.locator('[data-edit-dept="' + id + '"]');
+    const deleteButton = main.locator('[data-delete-dept="' + id + '"]');
+
+    assert.deepEqual(storage(), []);
+    await main.getByRole('button', { name: 'Thêm khoa / phòng' }).click();
+    await dialog.getByLabel('Mã khoa').fill(id);
+    await dialog.getByLabel('Tên khoa').fill(name);
+    const adding = ready('POST', endpoint);
+    await dialog.getByRole('button', { name: 'Lưu', exact: true }).click();
+    const created = await adding;
+    assert.equal(created.status(), 200, await created.text());
+    const result = await created.json();
+    assert.equal(result.status, 'SUCCESS');
+    assert.deepEqual([result.department.id, result.department.name, result.department.facility_id], [id, name, facility]);
+    assert.deepEqual(storage(), [[name]]);
+    await editButton.waitFor();
+
+    await editButton.click();
+    assert.notEqual(await dialog.getByLabel('Mã khoa').getAttribute('readonly'), null);
+    const revised = name + ' đã sửa';
+    await dialog.getByLabel('Tên khoa').fill(revised);
+    const editing = ready('PATCH', endpoint + '/' + id);
+    await dialog.getByRole('button', { name: 'Lưu', exact: true }).click();
+    const updated = await editing;
+    assert.equal(updated.status(), 200, await updated.text());
+    const changed = await updated.json();
+    assert.equal(changed.status, 'SUCCESS');
+    assert.deepEqual([changed.department.id, changed.department.name], [id, revised]);
+    assert.deepEqual(storage(), [[revised]]);
+
+    const summary = main.locator('.list-row').filter({ hasText: revised }).locator('summary');
+    await summary.click();
+    await deleteButton.click();
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).last().click();
+    assert.deepEqual(storage(), [[revised]]);
+    await summary.click();
+    await deleteButton.click();
+    const deleting = ready('DELETE', endpoint + '/' + id);
+    await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+    const deleted = await deleting;
+    assert.equal(deleted.status(), 200, await deleted.text());
+    assert.deepEqual(await deleted.json(), { status: 'SUCCESS' });
+    await editButton.waitFor({ state: 'hidden' });
+    assert.deepEqual(storage(), []);
+    const testcase = 'TC-FLOW-admin-department-create-edit-and-delete';
+    verifyApi('POST', endpoint, testcase, '200 with the department ID, name and facility', 'one configuration entry');
+    verifyApi('PATCH', endpoint + '/{dept_id}', testcase, '200 with unchanged ID and updated name', 'same entry updated');
+    verifyApi('DELETE', endpoint + '/{dept_id}', testcase, '200 with status SUCCESS', 'cancel keeps row and confirm removes it');
+  }));
 
 test('TC-FLOW-worklist-filter-sort-and-view', () => inBrowser(
   'TC-FLOW-worklist-filter-sort-and-view', 'doctor', { width: 1366, height: 768 }, async (page, { headers }) => {
@@ -202,14 +317,26 @@ test('TC-FLOW-worklist-filter-sort-and-view', () => inBrowser(
     }
     const response = page.waitForResponse(item => new URL(item.url()).pathname === '/api/workspace/cases/search' &&
       item.request().postDataJSON()?.date === dates[0]);
+    const caseState = () => readTestDatabase(`
+print(json.dumps(db.execute("SELECT ca_kham_id, ngay_kham, phien_ban_danh_gia FROM ca_kham WHERE ca_kham_id IN (?, ?) ORDER BY ngay_kham", sys.argv[2:]).fetchall()))
+`, ...ids);
+    const persisted = caseState();
+    assert.deepEqual(persisted.map(row => row.slice(0, 2)), ids.map((id, index) => [id, dates[index]]));
     await main.getByLabel('Ngày khám', { exact: true }).fill(dates[0]);
     const filtered = await response;
     assert.equal(filtered.status(), 200);
-    assert.deepEqual((await filtered.json()).items.map(item => item.study_id), [ids[0]]);
+    const result = await filtered.json();
+    assert.equal(result.total, 1);
+    assert.deepEqual(result.items.map(item => item.study_id), [ids[0]]);
     await main.locator('[data-exam-row="' + ids[1] + '"]').waitFor({ state: 'hidden' });
     assert.deepEqual(await visibleIds(), [ids[0]]);
     await main.getByRole('checkbox', { name: 'Tự làm mới mỗi phút' }).uncheck();
     assert.equal(await main.getByRole('checkbox', { name: 'Tự làm mới mỗi phút' }).isChecked(), false);
+    assert.deepEqual(caseState(), persisted);
+    verifyApi('POST', '/api/cases', 'TC-FLOW-worklist-filter-sort-and-view',
+      '200 with study_id', 'two new studies match submitted dates and distinct IDs');
+    verifyApi('POST', '/api/workspace/cases/search', 'TC-FLOW-worklist-filter-sort-and-view',
+      '200 with total and exact filtered study ID', 'clinical revisions unchanged');
   }));
 
 function readTestDatabase(script, ...args) {
@@ -279,6 +406,8 @@ print(json.dumps(rows))
     assert.equal((await response.json()).id, second.id);
     await dialog.getByText('Chọn ca khám', { exact: true }).waitFor();
     assert.match(await dialog.innerText(), /22\/09\/1994/);
+    verifyApi('POST', '/api/patient-directory', 'TC-SAFE-intake-same-name-retains-the-selected-patient',
+      '201 with matching name and distinct IDs, 409 duplicate, 422 malformed date', 'exactly two valid directory rows');
   }));
 
 test('TC-DB-isolated-sqlite-integrity-and-foreign-keys', () => {
@@ -298,12 +427,12 @@ test('TC-API-openapi-inventory', async () => {
   const response = await fetch(server.base + '/openapi.json');
   assert.equal(response.status, 200);
   const spec = await response.json();
-  const inventory = Object.entries(spec.paths).flatMap(([route, methods]) =>
+  operations = Object.entries(spec.paths).flatMap(([route, methods]) =>
     excludedApiPath(route) || !/^\/(api\/|visits(?:\/|$))/.test(route) ? [] :
       Object.entries(methods).map(([method, operation]) => ({ route, method, ...operation })));
-  assert.ok(inventory.some(entry => entry.route === '/api/cases/{study_id}/sign-off' && entry.method === 'post'));
-  assert.ok(inventory.some(entry => entry.route === '/api/admin/departments' && entry.method === 'get'));
-  if (evidence) fs.writeFileSync(path.join(evidence, 'openapi-business.json'), JSON.stringify(inventory, null, 2));
+  assert.ok(operations.some(entry => entry.route === '/api/cases/{study_id}/sign-off' && entry.method === 'post'));
+  assert.ok(operations.some(entry => entry.route === '/api/admin/departments' && entry.method === 'get'));
+  if (evidence) fs.writeFileSync(path.join(evidence, 'openapi-business.json'), JSON.stringify(operations, null, 2));
 });
 
 test('TC-PERF-worklist-refresh-and-response-samples', () => inBrowser(

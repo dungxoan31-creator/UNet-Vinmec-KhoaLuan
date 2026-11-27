@@ -1,0 +1,27 @@
+{
+  "is_pseudo_label": true,
+  "excluded_from_ground_truth_and_test": true,
+  "vinmec_preannotated_samples": 1469,
+  "active_learning_flagged_samples": 695,
+  "follicle_preannotated_samples": 441,
+  "missing_data_only_labels": [
+    "non_ovarian_image",
+    "corpus_luteum",
+    "extraovarian_structure",
+    "bilocular",
+    "bilocular_solid",
+    "hemorrhagic_cyst",
+    "papillary_projection",
+    "ascites",
+    "peritoneal_nodule",
+    "color_score_1",
+    "color_score_2",
+    "color_score_3",
+    "color_score_4"
+  ],
+  "outputs": {
+    "tier4_tier5": "ai_training/splits/preannotations_20261127/pseudo_labels_tier4_tier5_20261127.jsonl",
+    "active_learning_queue": "ai_training/splits/preannotations_20261127/active_learning_priority_queue_20261127.jsonl",
+    "follicle_cues": "ai_training/splits/preannotations_20261127/pseudo_labels_follicles_20261127.jsonl"
+  }
+}

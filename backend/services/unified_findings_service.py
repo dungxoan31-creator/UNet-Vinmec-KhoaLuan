@@ -56,26 +56,63 @@ def build_unified_findings(
     ovary_anatomy: dict[str, Any] | None = None,
     auto_assessment: dict[str, Any] | None = None,
     routed_model_key: str | None = None,
+    coexisting_follicles: dict[str, Any] | None = None,
+    non_ovarian_check: dict[str, Any] | None = None,
+    workbook_check: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble the canonical 7-tier summary for a single inference run."""
     # Tầng 1 — Chất lượng ảnh
     iqa = iqa_report if isinstance(iqa_report, dict) else {}
-    if iqa.get("is_acceptable") is True:
+    non_ov = non_ovarian_check if isinstance(non_ovarian_check, dict) else {}
+    if non_ov.get("status") == "AVAILABLE" and non_ov.get("non_ovarian_detected") is True:
+        t1_code = "non_ovarian_image"
+    elif iqa.get("is_acceptable") is True:
         t1_code = "diagnostic_quality"
     elif iqa.get("is_acceptable") is False:
         t1_code = "poor_quality"
     else:
         t1_code = "uncertain_image"
 
+    non_ov_summary: Any = "NOT_ASSESSED"
+    if non_ov.get("status") == "AVAILABLE":
+        non_ov_summary = {
+            "status": "AVAILABLE",
+            "non_ovarian_detected": bool(non_ov.get("non_ovarian_detected")),
+            "non_ovarian_probability": non_ov.get("non_ovarian_probability"),
+            "warning_only": True,
+            "clinical_validation_status": "TECHNICAL_VALIDATION_ONLY",
+        }
+    elif non_ov.get("status"):
+        non_ov_summary = {"status": non_ov.get("status"), "reason": non_ov.get("reason")}
+
     tier_1 = {
-        **_entry(t1_code, detected=True, details={"iqa_score": iqa.get("iqa_score"), "flags": iqa.get("flags", [])}),
-        "non_ovarian_ultrasound_check": "MISSING_DATA",
+        **_entry(
+            t1_code,
+            detected=True,
+            details={
+                "iqa_score": iqa.get("iqa_score"),
+                "flags": iqa.get("flags", []),
+                "non_ovarian_probability": non_ov.get("non_ovarian_probability"),
+            },
+        ),
+        "non_ovarian_ultrasound_check": non_ov_summary,
     }
 
     # Tầng 2 — Giải phẫu & sinh lý
     meas = measurements if isinstance(measurements, dict) else {}
     follicles = meas.get("follicles") if isinstance(meas.get("follicles"), dict) else {}
     follicle_count = follicles.get("count") if isinstance(follicles.get("count"), int) else None
+    follicle_in_range = follicles.get("count_in_range")
+    follicle_source = "primary_or_routed"
+    if (
+        (follicle_count is None or follicle_count == 0)
+        and isinstance(coexisting_follicles, dict)
+        and isinstance(coexisting_follicles.get("count"), int)
+        and coexisting_follicles.get("count", 0) > 0
+    ):
+        follicle_count = coexisting_follicles["count"]
+        follicle_in_range = coexisting_follicles.get("count_in_range")
+        follicle_source = "coexisting_follicle_unet"
     has_lesion = bool(meas.get("has_lesion"))
     total_lesions = int(meas.get("total_lesions") or 0)
 
@@ -101,8 +138,9 @@ def build_unified_findings(
                 detected=True,
                 details={
                     "count": follicle_count,
-                    "count_in_range_2_9mm": follicles.get("count_in_range"),
+                    "count_in_range_2_9mm": follicle_in_range,
                     "region_semantics": follicles.get("region_semantics", "UNCONFIRMED"),
+                    "source": follicle_source,
                 },
             )
         )
@@ -130,6 +168,15 @@ def build_unified_findings(
         }
     else:
         tier_3 = _entry("indeterminate_morphology", detected=None, details={"reason": "NO_VERIFIED_MORPHOLOGY_CALL"})
+    if isinstance(workbook_check, dict) and workbook_check.get("status") == "AVAILABLE":
+        tier_3["details"]["workbook_screening"] = {
+            "appears_abnormal": workbook_check.get("appears_abnormal"),
+            "appears_abnormal_probability": workbook_check.get("appears_abnormal_probability"),
+            "morphology_visible": workbook_check.get("morphology_visible"),
+            "morphology_visible_probability": workbook_check.get("morphology_visible_probability"),
+            "research_use_only": True,
+            "model": workbook_check.get("model"),
+        }
 
     # Tầng 4 — Hình thái tổn thương (IOTA)
     morph = evaluate_clinical_morphology(ai_diagnosis)

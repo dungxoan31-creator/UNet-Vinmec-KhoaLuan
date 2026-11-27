@@ -230,12 +230,29 @@ def test_ovarian_volume_calculation():
     assert vol == 6.28
 
 
+def _write_snapshot(engine, study_id):
+    """Row counts a stateless suggestion/volume call must leave unchanged."""
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        tables = [r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))]
+        counts = {t: conn.execute(text(f'SELECT count(*) FROM "{t}"')).scalar() for t in tables}
+    from sqlalchemy.orm import Session
+
+    from backend.db.database import StudyModel
+
+    with Session(engine) as db:
+        study = db.get(StudyModel, study_id)
+        return counts, (study.review_revision or 0, study.report_status)
+
+
 def test_ovarian_volume_endpoint_and_pcom_criteria(clinical_env):
     client = clinical_env["client"]
     study_id = clinical_env["study_id"]
     headers = clinical_env["headers"]
 
     # Test case 1: Normal volume (< 10 mL), Monash 2018/2023
+    before_writes = _write_snapshot(clinical_env["engine"], study_id)
     resp1 = client.post(
         f"/api/cases/{study_id}/ovarian-volume",
         json={
@@ -274,3 +291,5 @@ def test_ovarian_volume_endpoint_and_pcom_criteria(clinical_env):
     assert data2["volume_ml"] == 18.85
     assert data2["pcom_morphology"]["status"] == "PCOM_CRITERIA_MET"
     assert data2["pcom_morphology"]["criteria_met"]["volume_threshold_met"] is True
+    # Stateless endpoint: nothing may be persisted.
+    assert _write_snapshot(clinical_env["engine"], study_id) == before_writes

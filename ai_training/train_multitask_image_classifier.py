@@ -160,21 +160,32 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _tune_threshold_on_val(targets: Sequence[int], probabilities: Sequence[float]) -> tuple[float, dict[str, Any]]:
-    """Select threshold on validation only to maximize macro-F1 (ties broken toward 0.5)."""
+def _tune_threshold_on_val(
+    targets: Sequence[int],
+    probabilities: Sequence[float],
+    min_positive_recall: float = 0.0,
+) -> tuple[float, dict[str, Any]]:
+    """Select threshold on validation only to maximize macro-F1 (respecting recall floor if feasible)."""
     best_thr = 0.5
     best_metrics = binary_metrics(targets, [int(p >= 0.5) for p in probabilities], probabilities)
-    best_f1 = best_metrics["macro_f1"] or 0.0
-    for step in range(15, 91, 5):
+    best_f1 = -1.0
+    fallback_thr = 0.5
+    fallback_metrics = best_metrics
+    fallback_f1 = best_metrics["macro_f1"] or 0.0
+    for step in range(5, 96, 5):
         thr = round(step / 100.0, 2)
         preds = [int(p >= thr) for p in probabilities]
         m = binary_metrics(targets, preds, probabilities)
         mf1 = m["macro_f1"] or 0.0
-        if mf1 > best_f1 + 1e-6 or (abs(mf1 - best_f1) <= 1e-6 and abs(thr - 0.5) < abs(best_thr - 0.5)):
-            best_f1 = mf1
-            best_thr = thr
-            best_metrics = m
-    return best_thr, best_metrics
+        pos_rec = m["class_metrics"]["1"]["recall"]
+        if mf1 > fallback_f1 + 1e-6 or (abs(mf1 - fallback_f1) <= 1e-6 and abs(thr - 0.5) < abs(fallback_thr - 0.5)):
+            fallback_f1, fallback_thr, fallback_metrics = mf1, thr, m
+        if pos_rec + 1e-9 >= min_positive_recall:
+            if mf1 > best_f1 + 1e-6 or (abs(mf1 - best_f1) <= 1e-6 and abs(thr - 0.5) < abs(best_thr - 0.5)):
+                best_f1, best_thr, best_metrics = mf1, thr, m
+    if best_f1 >= 0.0:
+        return best_thr, best_metrics
+    return fallback_thr, fallback_metrics
 
 
 def _evaluate(
@@ -235,6 +246,7 @@ def train_multitask_classifier(
     pos_weight_mode: str = "linear",
     focal_gamma: float = 0.0,
     tune_thresholds: bool = False,
+    min_positive_recall: float = 0.0,
 ) -> dict[str, Any]:
     random.seed(seed)
     np.random.seed(seed)
@@ -277,7 +289,7 @@ def train_multitask_classifier(
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     criterion = nn.BCEWithLogitsLoss(reduction="none")
-    scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
+    scaler = torch.amp.GradScaler("cuda", init_scale=2.0**10, enabled=(device.type == "cuda"))
     out_dir.mkdir(parents=True, exist_ok=True)
     checkpoint = out_dir / "multitask_resnet34_best.pth"
     best_score = -1.0
@@ -295,28 +307,30 @@ def train_multitask_classifier(
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=(device.type == "cuda")):
                 logits = model(images)
-                task_losses = []
-                for index, task in enumerate(task_fields):
-                    known = labels[:, index] >= 0
-                    if known.any():
-                        t_logits = logits[known, index]
-                        t_labels = labels[known, index]
-                        raw = criterion(t_logits, t_labels)
-                        if focal_gamma > 0:
-                            probs = torch.sigmoid(t_logits)
-                            p_t = probs * t_labels + (1.0 - probs) * (1.0 - t_labels)
-                            raw = raw * ((1.0 - p_t) ** focal_gamma)
-                        weights = torch.where(t_labels > 0.5, positive_weights[task], 1.0)
-                        task_losses.append((raw * weights).mean())
-                if not task_losses:
-                    continue
-                loss = torch.stack(task_losses).mean()
+            logits_fp32 = logits.float()
+            task_losses = []
+            for index, task in enumerate(task_fields):
+                known = labels[:, index] >= 0
+                if known.any():
+                    t_logits = logits_fp32[known, index]
+                    t_labels = labels[known, index].float()
+                    raw = criterion(t_logits, t_labels)
+                    if focal_gamma > 0:
+                        probs = torch.sigmoid(t_logits)
+                        p_t = (probs * t_labels + (1.0 - probs) * (1.0 - t_labels)).clamp(1e-6, 1.0)
+                        raw = raw * ((1.0 - p_t) ** focal_gamma)
+                    weights = torch.where(t_labels > 0.5, positive_weights[task], 1.0)
+                    task_losses.append((raw * weights).mean())
+            if not task_losses:
+                continue
+            loss = torch.stack(task_losses).mean()
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Nonfinite loss in multi-task classifier")
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
-            if not all(
-                parameter.grad is None or torch.isfinite(parameter.grad).all() for parameter in model.parameters()
-            ):
-                raise FloatingPointError("Nonfinite gradient in multi-task classifier")
+            if any(parameter.grad is not None and torch.isnan(parameter.grad).any() for parameter in model.parameters()):
+                raise FloatingPointError("NaN gradient in multi-task classifier")
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             scaler.step(optimizer)
             scaler.update()
             loss_sum += float(loss.item())
@@ -342,7 +356,7 @@ def train_multitask_classifier(
     selected_thresholds = {task: 0.5 for task in task_fields}
     if tune_thresholds:
         for task in task_fields:
-            thr, _ = _tune_threshold_on_val(val_targets[task], val_probs[task])
+            thr, _ = _tune_threshold_on_val(val_targets[task], val_probs[task], min_positive_recall=min_positive_recall)
             selected_thresholds[task] = thr
     val_metrics, _, _ = _evaluate(model, val_loader, task_fields, device, thresholds=selected_thresholds)
     test_metrics, _, _ = _evaluate(model, test_loader, task_fields, device, thresholds=selected_thresholds)
@@ -404,6 +418,7 @@ def main() -> None:
     parser.add_argument("--pos-weight-mode", choices=("linear", "sqrt", "none"), default="linear")
     parser.add_argument("--focal-gamma", type=float, default=0.0)
     parser.add_argument("--tune-thresholds", action="store_true")
+    parser.add_argument("--min-positive-recall", type=float, default=0.0)
     args = parser.parse_args()
     manifest_path = args.split_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -420,6 +435,7 @@ def main() -> None:
         pos_weight_mode=args.pos_weight_mode,
         focal_gamma=args.focal_gamma,
         tune_thresholds=args.tune_thresholds,
+        min_positive_recall=args.min_positive_recall,
     )
 
 

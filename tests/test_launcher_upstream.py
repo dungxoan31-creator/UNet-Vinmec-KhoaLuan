@@ -44,7 +44,8 @@ def upstream(tmp_path):
 
 def test_launcher_restarts_with_updated_code_and_forwards_exit(upstream):
     source, clone, _ = upstream
-    output = _run(clone, "cmd.exe", "/d", "/c", "start.bat verify", expected=37)
+    # Explicit path: with NoDefaultCurrentDirectoryInExePath set, CMD does not search the cwd.
+    output = _run(clone, "cmd.exe", "/d", "/c", r".\start.bat verify", expected=37)
     assert "MODE=verify ARG=--updated" in output
     assert _git(clone, "rev-parse", "HEAD") == _git(source, "rev-parse", "HEAD")
 

@@ -415,17 +415,16 @@ class TestE2EWorkflow:
 
     def test_step11_ui_only_note(self):
         """
-        Step 11: Các bước UI-only chưa tự động hóa qua API pytest.
+        Step 11: Các bước UI-only không kiểm được qua API pytest.
 
-        Các bước sau yêu cầu kiểm thử thủ công theo docs/E2E_CHECKLIST.md:
         - Bước 5: Hiệu chỉnh mask cọ/tẩy trên HTML5 Canvas
-        - Bước 6: Đo caliper D1/D2 bằng pixel trên UI
+        - Bước 6: Đo caliper D1 bằng pixel trên UI
 
-        Đánh dấu: "Chưa kiểm UI" trong E2E_CHECKLIST.md
+        Hai bước này được kiểm trên trình duyệt thật bởi tests/manual_review_real_e2e.cjs
+        (cọ, tẩy giảm pixel mask, caliper D1 lưu và khôi phục sau reload).
         """
         # Đây là test ghi nhận, không thể fail.
-        # Nếu cần automation UI, dùng tests/e2e/test_comprehensive_workstation.js (Playwright).
         pytest.skip(
-            "UI-only steps (canvas brush/eraser, pixel caliper) chưa tự động hóa qua pytest API. "
-            "Xem docs/E2E_CHECKLIST.md → cột 'Đã tự động hóa ở API?'"
+            "UI-only steps (canvas brush/eraser, pixel caliper) are covered in the browser by "
+            "tests/manual_review_real_e2e.cjs, not by pytest API."
         )

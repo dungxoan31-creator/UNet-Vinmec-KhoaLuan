@@ -250,6 +250,7 @@ class AttentionUNetAdapter(BaseModelAdapter):
             scale=scale,
             generate_overlay=generate_overlay,
             use_gradient_watershed=use_gradient_watershed,
+            follicle_mask=kwargs.get("follicle_mask"),
         )
         self.device = self.engine.device
         return result
@@ -647,7 +648,7 @@ class OvaryUNetAdapter(BaseModelAdapter):
     ):
         super().__init__(
             name="Ovary Anatomy U-Net++ (Shadow Candidate)",
-            version="20261118",
+            version="20261127",
             architecture="U-Net++ ResNet34 scSE (Ovary Anatomy)",
         )
         from pathlib import Path
@@ -655,10 +656,10 @@ class OvaryUNetAdapter(BaseModelAdapter):
         root = Path(__file__).resolve().parents[2]
         default_weights = (
             root
-            / "checkpoints/ovary_unetplusplus_resnet34_20261118/ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth"
+            / "checkpoints/ovary_unetplusplus_resnet34_20261127/ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth"
         )
         self.weights_path = str(weights_path) if weights_path else str(default_weights)
-        self.expected_checkpoint_sha256 = "cff9281c0a09fdd4449309ad88fc12b01566ddff3c2f346c30dcc911640edcc2"
+        self.expected_checkpoint_sha256 = "abc7e4329c7002581567d7a51fbc7aac629c4e98703e8024533049593492e7c9"
         self.device = device if device else "cpu"
         self.threshold = threshold
         self.input_normalization = {"mean": 0.449, "std": 0.226}

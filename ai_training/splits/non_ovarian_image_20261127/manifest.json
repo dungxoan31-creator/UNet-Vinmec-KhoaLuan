@@ -1,0 +1,67 @@
+{
+  "task": "tier_1_non_ovarian_image_detection",
+  "tasks": {
+    "non_ovarian_image": {
+      "label_field": "non_ovarian_image",
+      "class_names": [
+        "Ovarian Ultrasound",
+        "Non-Ovarian Ultrasound (Liver & Breast CC BY 4.0)"
+      ],
+      "unknown_value": -1
+    }
+  },
+  "patient_level_identity_verified": false,
+  "split_level": "SHA-256 deduplicated image split preserving existing train/val/test boundaries",
+  "splits": {
+    "train": {
+      "total": 1525,
+      "class_counts": {
+        "0": 770,
+        "1": 755
+      },
+      "source_counts": {
+        "pcos_image_classification_folder": 171,
+        "pcos_detection_multiclass": 149,
+        "hf_busi_breast_benign": 303,
+        "hf_busi_breast_malignant": 146,
+        "vinmec_2d_ovary": 450,
+        "hf_busi_breast_normal": 100,
+        "zenodo_7272660_liver_benign": 144,
+        "zenodo_7272660_liver_normal": 62
+      }
+    },
+    "val": {
+      "total": 327,
+      "class_counts": {
+        "0": 165,
+        "1": 162
+      },
+      "source_counts": {
+        "pcos_detection_multiclass": 46,
+        "zenodo_7272660_liver_benign": 30,
+        "hf_busi_breast_benign": 68,
+        "vinmec_2d_ovary": 90,
+        "pcos_image_classification_folder": 29,
+        "hf_busi_breast_malignant": 34,
+        "zenodo_7272660_liver_normal": 19,
+        "hf_busi_breast_normal": 11
+      }
+    },
+    "test": {
+      "total": 327,
+      "class_counts": {
+        "0": 165,
+        "1": 162
+      },
+      "source_counts": {
+        "pcos_detection_multiclass": 41,
+        "pcos_image_classification_folder": 124,
+        "zenodo_7272660_liver_benign": 26,
+        "hf_busi_breast_malignant": 30,
+        "hf_busi_breast_benign": 65,
+        "zenodo_7272660_liver_normal": 19,
+        "hf_busi_breast_normal": 22
+      }
+    }
+  }
+}

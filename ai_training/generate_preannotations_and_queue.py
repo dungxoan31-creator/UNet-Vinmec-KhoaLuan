@@ -40,25 +40,37 @@ def _read_vinmec_list(path: Path) -> list[dict[str, Any]]:
 
 
 def generate_preannotations(
-    max_vinmec_samples: int = 200,
-    max_follicle_samples: int = 100,
+    max_vinmec_samples: int | None = None,
+    max_follicle_samples: int | None = None,
     output_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Create pseudo-labels from existing masks, pixel statistics, and verified models."""
+    """Create pseudo-labels across all eligible non-test images, deduplicated by SHA-256."""
+    import hashlib
+
     out_dir = output_dir or (ROOT / "ai_training/splits/preannotations_20261127")
     out_dir.mkdir(parents=True, exist_ok=True)
     extractor = MorphologicalFeatureExtractor()
 
-    vinmec_train = _read_vinmec_list(ROOT / "dataset/metadata/vinmec_2d_train_cls.txt")[:max_vinmec_samples]
+    vinmec_train = _read_vinmec_list(ROOT / "dataset/metadata/vinmec_2d_train_cls.txt")
+    vinmec_val = _read_vinmec_list(ROOT / "dataset/metadata/vinmec_2d_val_cls.txt")
+    vinmec_rows = [(r, "vinmec_2d_train") for r in vinmec_train] + [(r, "vinmec_2d_val") for r in vinmec_val]
+    if max_vinmec_samples is not None:
+        vinmec_rows = vinmec_rows[:max_vinmec_samples]
+
+    seen_hashes: set[str] = set()
     records: list[dict[str, Any]] = []
     active_learning_queue: list[dict[str, Any]] = []
 
-    for row in vinmec_train:
+    for row, src_split in vinmec_rows:
         fn = row["filename"]
         img_path = ROOT / "dataset/2d/images" / fn
         mask_path = ROOT / "dataset/2d/masks" / f"{Path(fn).stem}.PNG"
         if not img_path.is_file() or not mask_path.is_file():
             continue
+        digest = hashlib.sha256(img_path.read_bytes()).hexdigest()
+        if digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
         bgr = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
@@ -84,7 +96,9 @@ def generate_preannotations(
         # Active learning priority: model abstains or disagrees with source VINMEC label
         pred_lbl = diag.get("suggested_label")
         probs = diag.get("probabilities") or {}
-        top_prob = max(probs.values()) if probs else 0.0
+        sorted_p = sorted(probs.values(), reverse=True)
+        top_prob = sorted_p[0] if sorted_p else 0.0
+        margin = (sorted_p[0] - sorted_p[1]) if len(sorted_p) >= 2 else top_prob
         disagrees = pred_lbl is not None and pred_lbl != lbl
         abstained = diag.get("status") == "ABSTAIN"
         priority = 0.0
@@ -95,6 +109,9 @@ def generate_preannotations(
         if abstained:
             priority += 1.5
             reasons.append("model_abstained_low_margin_or_conf")
+        if margin < 0.20:
+            priority += 0.5
+            reasons.append("low_margin_uncertainty")
         if lbl in ("theca_cell_tumor", "simple_cyst", "high_grade_serous_cystadenocarcinoma", "mucinous_cystadenoma"):
             priority += 1.0
             reasons.append("rare_or_critical_class")
@@ -104,7 +121,8 @@ def generate_preannotations(
 
         rec = {
             "sample_id": Path(fn).stem,
-            "source_split": "vinmec_2d_train",
+            "image_sha256": digest,
+            "source_split": src_split,
             "image_path": str(img_path.relative_to(ROOT)).replace("\\", "/"),
             "mask_path": str(mask_path.relative_to(ROOT)).replace("\\", "/"),
             "ground_truth_vinmec_label": lbl,
@@ -121,6 +139,7 @@ def generate_preannotations(
             },
             "classifier_prediction": pred_lbl,
             "classifier_top_probability": round(float(top_prob), 4),
+            "classifier_margin": round(float(margin), 4),
         }
         records.append(rec)
         if reasons:
@@ -129,6 +148,8 @@ def generate_preannotations(
                     "priority_score": round(priority, 2),
                     "reasons": reasons,
                     "sample_id": rec["sample_id"],
+                    "image_sha256": digest,
+                    "source_split": src_split,
                     "image_path": rec["image_path"],
                     "ground_truth_vinmec_label": lbl,
                     "classifier_prediction": pred_lbl,
@@ -138,31 +159,63 @@ def generate_preannotations(
                 }
             )
 
-    # Also add follicle-slice pre-annotations (dominant_follicle / multiple_follicles candidate cues)
-    follicle_csv = ROOT / "dataset/processed_pcos_follicles/splits/train.csv"
+    # Also add ALL non-test follicle-slice pre-annotations (train + val)
     follicle_records: list[dict[str, Any]] = []
-    if follicle_csv.is_file():
+    for sp_name, csv_rel in (("train", "dataset/processed_pcos_follicles/splits/train.csv"), ("val", "dataset/processed_pcos_follicles/splits/val.csv")):
+        follicle_csv = ROOT / csv_rel
+        if not follicle_csv.is_file():
+            continue
         with follicle_csv.open(newline="", encoding="utf-8") as fh:
-            for row in list(csv.DictReader(fh))[:max_follicle_samples]:
-                inst_path = ROOT / str(row["instance_path"])
-                if not inst_path.is_file():
-                    continue
-                inst = cv2.imread(str(inst_path), cv2.IMREAD_UNCHANGED)
-                if inst is None:
-                    continue
-                ids = [int(v) for v in np.unique(inst) if v > 0]
-                areas = [int(np.count_nonzero(inst == i)) for i in ids]
-                max_area = max(areas) if areas else 0
-                follicle_records.append(
+            rows = list(csv.DictReader(fh))
+        if max_follicle_samples is not None:
+            rows = rows[:max_follicle_samples]
+        for row in rows:
+            inst_path = ROOT / str(row["instance_path"])
+            img_p = ROOT / str(row["image_path"])
+            if not inst_path.is_file() or not img_p.is_file():
+                continue
+            digest = hashlib.sha256(img_p.read_bytes()).hexdigest()
+            if digest in seen_hashes:
+                continue
+            seen_hashes.add(digest)
+            inst = cv2.imread(str(inst_path), cv2.IMREAD_UNCHANGED)
+            if inst is None:
+                continue
+            ids = [int(v) for v in np.unique(inst) if v > 0]
+            areas = [int(np.count_nonzero(inst == i)) for i in ids]
+            max_area = max(areas) if areas else 0
+            follicle_records.append(
+                {
+                    "case_id": row["case_id"],
+                    "source_split": f"processed_pcos_follicles_{sp_name}",
+                    "image_sha256": digest,
+                    "image_path": str(row["image_path"]).replace("\\", "/"),
+                    "follicle_instance_count": len(ids),
+                    "max_follicle_area_px": max_area,
+                    "is_pseudo_label": True,
+                    "requires_expert_confirmation": True,
+                    "pseudo_tier3_morphology": "multiple_follicles" if len(ids) >= 6 else "indeterminate_morphology",
+                    "note": "Needs physical mm calibration to distinguish dominant_follicle (>=10-14 mm) and PCOM (>=20 follicles/ovary).",
+                }
+            )
+
+    # Include the 36 workbook conflict groups in active learning priority queue for expert arbitration
+    audit_path = ROOT / "ai_training/splits/dataset_audit_and_quarantine_20261127.json"
+    if audit_path.is_file():
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        wb_q = audit.get("workbook_quarantine", {})
+        for c_kind, key in (("appears_abnormal_conflict", "appears_abnormal_conflicts"), ("morphology_visible_conflict", "morphology_visible_conflicts")):
+            for item in wb_q.get(key, []):
+                active_learning_queue.append(
                     {
-                        "case_id": row["case_id"],
-                        "image_path": str(row["image_path"]).replace("\\", "/"),
-                        "follicle_instance_count": len(ids),
-                        "max_follicle_area_px": max_area,
-                        "is_pseudo_label": True,
+                        "priority_score": 4.0,
+                        "reasons": [c_kind],
+                        "sample_id": f"workbook_conflict_{item['image_sha256'][:12]}",
+                        "image_sha256": item["image_sha256"],
+                        "source_split": f"workbook_{item.get('split')}",
+                        "conflicting_rows": item.get("conflicting_rows"),
+                        "is_pseudo_label": False,
                         "requires_expert_confirmation": True,
-                        "pseudo_tier3_morphology": "multiple_follicles" if len(ids) >= 6 else "indeterminate_morphology",
-                        "note": "Needs physical mm calibration to distinguish dominant_follicle (>=10-14 mm) and PCOM (>=20 follicles/ovary).",
                     }
                 )
 

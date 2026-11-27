@@ -24,9 +24,9 @@ from backend.services.inference_engine import InferenceEngine
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 OVARY_CHECKPOINT = (
-    ROOT / "checkpoints/ovary_unetplusplus_resnet34_20261118/ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth"
+    ROOT / "checkpoints/ovary_unetplusplus_resnet34_20261127/ovary_anatomical_segmentation_unetplusplus_resnet34_best.pth"
 )
-OVARY_CHECKSUM = "cff9281c0a09fdd4449309ad88fc12b01566ddff3c2f346c30dcc911640edcc2"
+OVARY_CHECKSUM = "abc7e4329c7002581567d7a51fbc7aac629c4e98703e8024533049593492e7c9"
 
 
 def compare_ovary_anatomy(
@@ -102,7 +102,7 @@ def compare_ovary_anatomy(
         "follicles_total": follicles_total,
         "follicles_inside_ovary": follicles_inside,
         "follicles_inside_ovary_ratio": follicles_ratio,
-        "model": "ovary_unetplusplus_resnet34_20261118",
+        "model": "ovary_unetplusplus_resnet34_20261127",
         "checkpoint_sha256": OVARY_CHECKSUM,
     }
 
@@ -125,7 +125,7 @@ class OvaryAnatomyShadow:
                 input_normalization={"mean": 0.449, "std": 0.226},
                 horizontal_flip_tta=False,
                 expected_checkpoint_sha256=OVARY_CHECKSUM,
-                model_version="ovary_unetplusplus_resnet34_20261118",
+                model_version="ovary_unetplusplus_resnet34_20261127",
             )
             if not eng.la_mo_hinh_san_sang:
                 raise RuntimeError("Ovary shadow engine failed readiness check")
@@ -170,7 +170,7 @@ class OvaryAnatomyShadow:
             self.engine = None
             logger.warning("ovary_shadow outcome=failed reason=memory")
             return {"status": "UNAVAILABLE", "reason": "OVARY_SHADOW_MEMORY", "shadow_only": True}
-        except (OSError, ValueError, RuntimeError) as exc:
+        except (OSError, ValueError, RuntimeError, AttributeError, TypeError) as exc:  # shadow-only: never break the primary result
             logger.warning("ovary_shadow outcome=unavailable reason=%s", exc)
             return {"status": "UNAVAILABLE", "reason": "OVARY_SHADOW_UNAVAILABLE", "shadow_only": True}
         finally:

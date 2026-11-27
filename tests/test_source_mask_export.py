@@ -78,6 +78,10 @@ def test_export_reviewed_mask_at_original_resolution(tmp_path, active_case_lease
         assert uncalibrated.status_code == 200, uncalibrated.text
         assert uncalibrated.json()["provenance"]["pixel_spacing_mm"] is None
         assert uncalibrated.json()["measurements"]["max_diameter_mm"] is None
+        # /api/v1/segment is a stateless preview: it must not add predictions or reviews.
+        with Session(engine) as db:
+            assert db.query(PredictionModel).count() == 1 and db.query(ReviewModel).count() == 1
+            assert (db.get(StudyModel, "study").review_revision or 0) == 0
         with zipfile.ZipFile(io.BytesIO(reviewed.content)) as bundle:
             reviewed_png = cv2.imdecode(np.frombuffer(bundle.read("reviewed_mask.png"), dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
         with zipfile.ZipFile(io.BytesIO(raw.content)) as bundle:

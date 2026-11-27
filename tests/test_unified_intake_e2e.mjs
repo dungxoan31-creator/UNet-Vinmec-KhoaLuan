@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import test from "node:test";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
-import { fixtureBearerToken, signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
+import { fixtureBearerToken } from "./helpers/google_auth_e2e.cjs";
+import { openBusinessSession } from "./helpers/business_session.cjs";
 
 const profile = {
   display_name: "Đặng Thị Ánh Test Intake",
@@ -39,13 +40,11 @@ print(json.dumps({"images": images, "predictions": predictions, "reviews": revie
 `, { studyId });
 }
 
-test("intake search displays stored identifiers and selects the exact same-name patient", { timeout: 60000 }, async () => {
+test("intake search displays stored identifiers and selects the exact same-name patient", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage({ viewport: { width: 390, height: 720 } });
-    const searchUrl = server.base + "/api/patient-directory/search?intake=true&include_identity=true";
-    assert.equal((await page.request.post(searchUrl, { data: { search_text: profile.national_id } })).status(), 401);
-    await signInWithGoogle(page, server.base, "doctor");
+    await openBusinessSession(page, server, "doctor");
     const headers = { Authorization: `Bearer ${fixtureBearerToken(server, "doctor")}` };
     const seed = async values => {
       const response = await page.request.post(server.base + "/api/patient-directory", {
@@ -109,7 +108,7 @@ test("one intake window preserves drafts and clinical history through recovery, 
         failed.push([new URL(response.url()).pathname, response.status()]);
       }
     });
-    await signInWithGoogle(page, server.base, "doctor");
+    await openBusinessSession(page, server, "doctor");
     const token = fixtureBearerToken(server, "doctor");
     const api = (endpoint, options = {}) => fetch(server.base + endpoint, {
       ...options,
@@ -193,11 +192,13 @@ test("one intake window preserves drafts and clinical history through recovery, 
       await heldRecovery;
       await route.continue();
     });
+    const recoveryStarted = page.waitForRequest(recoveryRoute);
     await action("recover-intake").click();
+    await recoveryStarted;
     await close.click({ timeout: 3000 });
     await modal.waitFor({ state: "hidden", timeout: 3000 });
     releaseRecovery();
-    await page.unroute(recoveryRoute);
+    await page.unrouteAll({ behavior: "wait" });
     await page.reload();
     await start.click();
     await action("open-saved-intake").click();

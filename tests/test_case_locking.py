@@ -284,3 +284,32 @@ def test_lock_requires_completed_exam_so_case_cannot_be_stuck(case_locking_env):
         study = db.get(StudyModel, "study-lock-open-exam")
         assert (study.exam_status, study.report_status) == ("IN_PROGRESS", "REVIEWED")
         assert not db.query(AuditLogModel).filter_by(entity_id=study.id, action_type="CASE_LOCKED").count()
+
+
+@pytest.mark.parametrize("visit_prefix", ["/api/v1", ""])  # legacy alias shares the handler
+def test_doctor_can_lock_reviewed_visit_by_visit_code(case_locking_env, visit_prefix):
+    env = case_locking_env
+    study_id = f"study-visit-lock-{len(visit_prefix)}"
+    visit_code = "731" + str(len(visit_prefix)).zfill(3)
+    _seed_study(env["engine"], study_id=study_id, status="REVIEWED")
+    with Session(env["engine"]) as db:
+        db.get(StudyModel, study_id).visit_no = visit_code
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {env['token_doctor']}"}
+    admin = env["client"].post(f"{visit_prefix}/visits/{visit_code}/lock",
+                               headers={"Authorization": f"Bearer {env['token_admin']}"})
+    assert admin.status_code == 403, admin.text
+    with Session(env["engine"]) as db:
+        assert db.get(StudyModel, study_id).status == "REVIEWED"
+
+    response = env["client"].post(f"{visit_prefix}/visits/{visit_code}/lock", headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["id"] == study_id and data["visit_code"] == visit_code
+    assert data["is_locked"] is True
+
+    with Session(env["engine"]) as db:
+        assert db.get(StudyModel, study_id).status == "LOCKED"
+        audits = db.query(AuditLogModel).filter_by(entity_id=study_id, action_type="CASE_LOCKED").all()
+        assert [a.actor_id for a in audits] == ["doc-1"]

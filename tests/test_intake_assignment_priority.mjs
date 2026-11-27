@@ -4,13 +4,13 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { startIsolatedBrowser } from "./helpers/isolated_browser.cjs";
-import { signInWithGoogle } from "./helpers/google_auth_e2e.cjs";
+import { openBusinessSession } from "./helpers/business_session.cjs";
 
 test("intake defaults to my newest-first queue, then sorts the full queue before pagination", { timeout: 120000 }, async () => {
   const server = await startIsolatedBrowser();
   try {
     const page = await server.browser.newPage();
-    await signInWithGoogle(page, server.base, "doctor");
+    await openBusinessSession(page, server, "doctor");
     const python = process.env.PYTHON || path.resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
     execFileSync(python, ["-c", `
 from datetime import datetime, timedelta

@@ -79,8 +79,10 @@ from backend.services.facility_service import is_global_admin
 from backend.services.file_deletion_service import enqueue_upload_deletions, retry_pending_file_deletions
 from backend.services.follicle_shadow import FollicleShadow
 from backend.services.image_classifier import image_classifier, withhold_normal_ovary_suggestion
+from backend.services.non_ovarian_classifier import non_ovarian_classifier
 from backend.services.ovary_anatomy_service import ovary_anatomy_shadow
 from backend.services.unified_findings_service import build_unified_findings
+from backend.services.workbook_multitask_classifier import workbook_multitask_classifier
 from backend.services.image_service import (
     decode_ultrasound_image,
     la_dicom_sieu_am_khung_don,
@@ -1959,6 +1961,10 @@ def run_ai_prediction(
             )
         if _has_iqa_warning(validation) and _iqa_warning_override(db, img_record) is None:
             raise HTTPException(status_code=409, detail="Cần xác nhận cảnh báo chất lượng ảnh trước khi phân tích AI.")
+        # Persist the lease renewal and release the SQLite writer lock before the
+        # multi-model inference below; holding it would block every other case's
+        # write past busy_timeout. The write step re-checks lease and revision (CAS).
+        db.commit()
 
     pipeline_start = time.perf_counter()
     start_time = datetime.now()
@@ -1999,8 +2005,34 @@ def run_ai_prediction(
     except Exception:
         logger.exception("PCOS screening prior to inference failed [image_id=%s]", image_id)
 
-    # 3. Run Pure Neural Network Inference via SoDangKyMoHinh
+    # 3. Coexisting Follicle + Lesion Routing:
+    # Do not rely solely on PCOS probability >= 0.90 (catches false-negative PCOS e.g. p=0.13
+    # and supports coexisting follicles alongside an ovarian lesion).
     scale = float(transform_params.get("scale", 1.0))
+    coexisting_follicles = None
+    follicle_co_mask = None
+    follicle_ad = model_registry.get_adapter("follicle_unet")
+    if (
+        model_key is None
+        and auto_model_key is None
+        and _adapter_available_for_serving(follicle_ad)
+        and getattr(follicle_ad, "engine", None) is not None
+    ):
+        try:
+            co_res = follicle_ad.predict(
+                tensor,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing,
+                scale=scale,
+                generate_overlay=False,
+                use_gradient_watershed=use_gradient_watershed,
+            )
+            coexisting_follicles = (co_res.get("measurements") or {}).get("follicles")
+            follicle_co_mask = co_res.get("binary_mask_np")
+        except Exception:
+            logger.warning("Coexisting follicle_unet pre-check failed [image_id=%s]", image_id)
+
+    # 4. Run Pure Neural Network Inference via SoDangKyMoHinh
     primary_start = time.perf_counter()
     try:
         inference_result = model_registry.predict(
@@ -2011,6 +2043,7 @@ def run_ai_prediction(
             scale=scale,
             generate_overlay=should_generate_overlay,
             use_gradient_watershed=use_gradient_watershed,
+            follicle_mask=follicle_co_mask,
         )
     except InferenceBusyError:
         raise
@@ -2030,6 +2063,32 @@ def run_ai_prediction(
         )
 
     primary_ms = (time.perf_counter() - primary_start) * 1000
+    routed_follicle_count = ((inference_result.get("measurements") or {}).get("follicles") or {}).get("count")
+    if (
+        model_key is None
+        and auto_model_key == "follicle_unet"
+        and isinstance(routed_follicle_count, int)
+        and routed_follicle_count == 0
+    ):
+        try:
+            fallback_result = model_registry.predict(
+                tensor,
+                padded_gray,
+                pixel_spacing_mm=pixel_spacing,
+                model_key=None,
+                scale=scale,
+                generate_overlay=should_generate_overlay,
+                use_gradient_watershed=use_gradient_watershed,
+            )
+            logger.info(
+                "Auto-routed follicle_unet found 0 follicles; fell back to primary lesion model [image_id=%s]",
+                image_id,
+            )
+            inference_result = fallback_result
+            auto_model_key = None
+        except (InferenceBusyError, InvalidModelOutputError, RuntimeError):
+            logger.warning("Primary lesion fallback after 0-follicle auto-routing failed [image_id=%s]", image_id)
+
     if isinstance(inference_result.get("measurements"), dict):
         inference_result["measurements"]["calibration_source"] = nguon_hieu_chuan
 
@@ -2093,6 +2152,8 @@ def run_ai_prediction(
     if primary_mask_np is None and inference_result.get("rle_mask"):
         primary_mask_np = InferenceEngine.rle_to_mask(inference_result["rle_mask"])
     follicle_items = ((inference_result.get("measurements") or {}).get("follicles") or {}).get("items")
+    if not follicle_items and isinstance(coexisting_follicles, dict):
+        follicle_items = coexisting_follicles.get("items")
     ovary_anatomy = ovary_anatomy_shadow.analyze(
         tensor,
         padded_gray,
@@ -2100,6 +2161,8 @@ def run_ai_prediction(
         follicle_items=follicle_items,
         pixel_spacing_mm=pixel_spacing if nguon_hieu_chuan in TRUSTED_CALIBRATION_SOURCES else None,
     )
+    non_ovarian_check = non_ovarian_classifier.predict(img_np)
+    workbook_check = workbook_multitask_classifier.predict(img_np)
 
     patient_ctx = {"menopausal_status": img_record.study.menopausal_status if img_record.study else None}
     auto_assessment_payload = generate_auto_assessment(
@@ -2115,6 +2178,9 @@ def run_ai_prediction(
         ovary_anatomy=ovary_anatomy,
         auto_assessment=auto_assessment_payload,
         routed_model_key=auto_model_key,
+        coexisting_follicles=coexisting_follicles,
+        non_ovarian_check=non_ovarian_check,
+        workbook_check=workbook_check,
     )
 
     pipeline_duration_ms = (time.perf_counter() - pipeline_start) * 1000.0

@@ -1511,12 +1511,20 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       }
     };
     const updateViewerWarnings = () => {
+      const uf = anh?.prediction?.unified_findings;
+      const ufOvary = (uf?.tier_2_anatomy_physiology?.structures || [])
+        .find((item) => item?.code === "ovary");
+      const nonOvCheck = uf?.tier_1_image_quality?.non_ovarian_ultrasound_check;
       const warnings = [
         anh.iqa?.is_acceptable === false ? "Chất lượng ảnh thấp" : "",
+        nonOvCheck?.non_ovarian_detected === true
+          ? "Cảnh báo nghiên cứu: ảnh có thể không thuộc vùng siêu âm buồng trứng — bác sĩ vui lòng kiểm tra lại" : "",
         typeof anh.measurements?.warning === "string" ? anh.measurements.warning : "",
         anh.workerMeas?.touches ? "Mask chạm biên ảnh" : "",
         anh.measurements?.lesion_caliper_reliability?.status === "MANUAL_CALIPER_RECOMMENDED" && !anh.manualCalipers?.length
           ? "Nên đặt caliper thủ công: mask kém tin cậy cho đo D1/D2" : "",
+        ufOvary?.details?.outlier_lesion_warning
+          ? "Vùng phân đoạn nằm ngoài ranh giới buồng trứng dự đoán (tham khảo giải phẫu)" : "",
       ].filter((value, index, all) => value && all.indexOf(value) === index);
       const host = $("#viewerWarnings");
       const html = warnings.length
@@ -1679,11 +1687,19 @@ export async function renderViewer(root, id, { readonly = false } = {}) {
       const regionCount = anh?.regionCount ?? 0;
       const follicleText = follicles.available ? `${follicles.count} · bác sĩ đã xác nhận`
         : working.count ? `${working.count} · ${working.source}` : "";
+      const ufFollicle = !follicleText
+        ? (anh?.prediction?.unified_findings?.tier_2_anatomy_physiology?.structures || [])
+            .find((item) => item?.code === "follicle" && item?.details?.count > 0)
+        : null;
+      const coexistingFollicleText = ufFollicle
+        ? `${ufFollicle.details.count} · gợi ý đi kèm`
+        : "";
       // Rows without data are omitted rather than shown as "missing".
       const rows = !anh ? [] : [
         ["Kích thước", size && size + sizeSource],
         ["Vùng phân đoạn", hasMask ? (regionCount ? String(regionCount) : "Có") : "Không có"],
         ["Số nang trên ảnh", follicleText],
+        ["Nang noãn đi kèm", coexistingFollicleText],
       ].filter(([, value]) => value);
       const html = rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("");
       if (list.dataset.html !== html) {

@@ -1131,9 +1131,13 @@
   break-inside: avoid;
 }
 
-#printRoot .vinmec-concl,
-#printRoot .conclusion {
-  break-after: avoid;
+/* Keep the final conclusion lines on the signature page without forbidding the
+   only legal break before the unbreakable signature block. */
+#printRoot .vinmec-concl p,
+#printRoot .conclusion p {
+  line-height: 1.45;
+  orphans: 3;
+  widows: 3;
 }
 
 @page {
@@ -1164,16 +1168,24 @@
     width: 210mm !important;
     min-height: 297mm !important;
     margin: 0 !important;
-    break-inside: avoid;
+    /* The sheet may span pages. "avoid" here makes every inner break an equal
+       violation, so Chromium picks the latest one and splits the sign block. */
+    break-inside: auto;
   }
   .patient-box,
   .finding,
   .image-block,
-  .conclusion,
   .sign-row,
   .vinmec-sign {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+  /* A long conclusion must flow across pages; keeping it whole pushes it
+     to a new page and leaves the first page mostly blank. */
+  .conclusion,
+  .vinmec-concl {
+    break-inside: auto;
+    page-break-inside: auto;
   }
   * {
     -webkit-print-color-adjust: exact;

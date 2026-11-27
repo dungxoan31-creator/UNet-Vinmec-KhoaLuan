@@ -92,3 +92,231 @@ def test_unified_findings_preserves_scope_withholding_and_unassessed_state():
     assert uf["tier_3_ovarian_morphology"]["details"]["withheld_reason"] == "PCOM_OUTSIDE_CLINICAL_SCOPE"
     assert uf["tier_6_typical_lesions"]["code"] == "indeterminate_pathology"
     assert uf["tier_7_doppler"]["code"] == "doppler_not_assessed"
+
+
+def test_unified_findings_coexisting_lesion_and_follicles():
+    uf = build_unified_findings(
+        iqa_report={"is_acceptable": True, "iqa_score": 1.0, "flags": []},
+        measurements={"has_lesion": True, "total_lesions": 1, "follicles": {"count": 0}},
+        ai_diagnosis={"status": "PREDICTED", "suggested_label": "simple_cyst", "probabilities": {"simple_cyst": 0.9}},
+        pcos_raw={"pcos_probability": 0.65},
+        coexisting_follicles={"count": 5, "count_in_range": 4},
+    )
+    structures = {s["code"]: s for s in uf["tier_2_anatomy_physiology"]["structures"]}
+    assert "follicle" in structures
+    assert structures["follicle"]["details"]["count"] == 5
+    assert structures["follicle"]["details"]["source"] == "coexisting_follicle_unet"
+    assert uf["tier_3_ovarian_morphology"]["code"] == "ovarian_lesion"
+    assert uf["tier_4_lesion_morphology"]["code"] == "unilocular"
+    assert uf["tier_6_typical_lesions"]["code"] == "simple_cyst"
+
+
+def test_dataset_audit_coco_and_workbook_quarantine():
+    from ai_training.audit_and_normalize_datasets import run_audit
+
+    report = run_audit(output_path=None)
+    coco = report["coco_ovary_audit"]["splits"]
+    assert coco["train"]["unused_placeholder_ids"] == [0]
+    assert coco["train"]["canonical_mapping"] == {"follicle": 1, "ovary": 2}
+    wb = report["workbook_quarantine"]
+    assert wb["appears_abnormal_conflict_count"] == 32
+    assert wb["morphology_visible_conflict_count"] == 4
+    assert wb["all_conflicts_masked_as_unknown_in_manifest"] is True
+
+
+def test_suppress_follicle_explained_regions_and_low_pcos_co_check():
+    from backend.services.inference_engine import suppress_follicle_explained_regions
+
+    # Simulate an ovary full of 5 follicles outlined as 1 large lesion by primary lesion model
+    lesion_mask = np.zeros((512, 512), dtype=np.uint8)
+    lesion_mask[100:260, 100:260] = 1
+    # Plus a separate true lesion outside that follicle cluster
+    lesion_mask[350:420, 350:420] = 1
+
+    follicle_mask = np.zeros((512, 512), dtype=np.uint8)
+    for x0, y0 in ((110, 110), (170, 110), (110, 170), (170, 170), (140, 210)):
+        follicle_mask[y0 : y0 + 35, x0 : x0 + 35] = 1
+
+    kept, removed = suppress_follicle_explained_regions(lesion_mask, follicle_mask)
+    assert removed == 1
+    assert np.count_nonzero(kept[100:260, 100:260]) == 0
+    assert np.count_nonzero(kept[350:420, 350:420]) > 0
+
+
+def test_real_restored_ovary_shadow_checkpoint_and_non_ovarian_gate(tmp_path):
+    from pathlib import Path
+    import cv2
+    import torch
+    from backend.services.non_ovarian_classifier import NonOvarianClassifierService, NON_OVARIAN_CHECKPOINT
+    from backend.services.ovary_anatomy_service import OvaryAnatomyShadow, OVARY_CHECKPOINT
+
+    if OVARY_CHECKPOINT.is_file():
+        shadow = OvaryAnatomyShadow()
+        gray = np.full((512, 512), 95, dtype=np.uint8)
+        cv2.ellipse(gray, (256, 256), (95, 70), 0, 0, 360, 35, -1)
+        tensor = torch.from_numpy(((gray.astype(np.float32) / 255.0 - 0.449) / 0.226)).unsqueeze(0).unsqueeze(0)
+        res = shadow.analyze(tensor, gray, primary_mask=np.zeros((512, 512), dtype=np.uint8))
+        assert res["status"] == "AVAILABLE"
+        assert res["shadow_only"] is True
+        assert res["model"] == "ovary_unetplusplus_resnet34_20261127"
+
+    if NON_OVARIAN_CHECKPOINT.is_file():
+        svc = NonOvarianClassifierService()
+        ov_dir = Path("dataset/2d/images")
+        lv_dir = Path("dataset/external_non_ovarian_liver_ccby4/Normal/Normal/image")
+        if ov_dir.is_dir() and lv_dir.is_dir():
+            ov_img = cv2.imread(str(sorted(ov_dir.iterdir())[0]), cv2.IMREAD_COLOR)
+            lv_img = cv2.imread(str(sorted(lv_dir.iterdir())[0]), cv2.IMREAD_COLOR)
+            ov_res = svc.predict(ov_img)
+            lv_res = svc.predict(lv_img)
+            assert ov_res["status"] == "AVAILABLE"
+            assert ov_res["non_ovarian_detected"] is False
+            assert lv_res["status"] == "AVAILABLE"
+            assert lv_res["non_ovarian_detected"] is True
+            uf = build_unified_findings(
+                iqa_report={"is_acceptable": True, "iqa_score": 1.0, "flags": []},
+                non_ovarian_check=lv_res,
+            )
+            assert uf["tier_1_image_quality"]["code"] == "non_ovarian_image"
+            assert uf["tier_1_image_quality"]["non_ovarian_ultrasound_check"]["non_ovarian_detected"] is True
+
+        # Checksum mismatch must fail closed without crashing
+        bad = NonOvarianClassifierService(checkpoint_path=NON_OVARIAN_CHECKPOINT, expected_sha256="0" * 64)
+        bad_res = bad.predict(np.zeros((64, 64, 3), dtype=np.uint8))
+        assert bad_res["status"] == "UNAVAILABLE"
+        assert bad_res["non_ovarian_detected"] is None
+
+
+def test_workbook_multitask_service_and_zero_follicle_routing_fallback(
+    doctor_access,
+    active_case_lease,
+    monkeypatch,
+    tmp_path,
+):
+    from uuid import uuid4
+    import cv2
+    from fastapi.testclient import TestClient
+
+    from backend.app.config import model_registry
+    from backend.app.main import app
+    from backend.db.database import SessionLocal
+    from backend.services.pcos_classifier import pcos_classifier
+    from backend.services.workbook_multitask_classifier import (
+        WORKBOOK_MULTITASK_CHECKPOINT,
+        WorkbookMultitaskClassifierService,
+    )
+    from tests.helpers.fixture_factory import create_test_image, create_test_study
+    from tests.helpers.synthetic_inference import bat_suy_luan_tong_hop
+
+    if WORKBOOK_MULTITASK_CHECKPOINT.is_file():
+        wb_svc = WorkbookMultitaskClassifierService()
+        wb_res = wb_svc.predict(np.full((128, 128, 3), 90, dtype=np.uint8))
+        assert wb_res["status"] == "AVAILABLE"
+        assert wb_res["research_use_only"] is True
+        assert 0.0 <= wb_res["appears_abnormal_probability"] <= 1.0
+        assert 0.0 <= wb_res["morphology_visible_probability"] <= 1.0
+        uf = build_unified_findings(
+            iqa_report={"is_acceptable": True, "iqa_score": 1.0, "flags": []},
+            pcos_raw={"pcos_probability": 0.95},
+            routed_model_key="follicle_unet",
+            workbook_check=wb_res,
+        )
+        assert uf["tier_3_ovarian_morphology"]["details"]["workbook_screening"]["research_use_only"] is True
+        assert uf["tier_3_ovarian_morphology"]["details"]["withheld_reason"] == "PCOM_OUTSIDE_CLINICAL_SCOPE"
+
+        bad_wb = WorkbookMultitaskClassifierService(
+            checkpoint_path=WORKBOOK_MULTITASK_CHECKPOINT,
+            expected_sha256="0" * 64,
+        )
+        assert bad_wb.predict(np.zeros((64, 64, 3), dtype=np.uint8))["status"] == "UNAVAILABLE"
+
+    # End-to-end API test: when p_pcos >= 0.90 routes to follicle_unet and it finds 0 follicles,
+    # router falls back cleanly to primary lesion segmentation.
+    bat_suy_luan_tong_hop(monkeypatch, model_registry)
+    follicle_ad = model_registry.get_adapter("follicle_unet")
+    lesion_ad = model_registry.lay_bo_chuyen_doi_chinh()
+    monkeypatch.setattr(follicle_ad, "is_loaded", True)
+    monkeypatch.setattr(follicle_ad, "engine", object())
+    monkeypatch.setattr(lesion_ad, "is_loaded", True)
+
+    monkeypatch.setattr(pcos_classifier, "predict", lambda _img: {"suggested_label": "PCOS", "pcos_probability": 0.99})
+
+    routed_calls = []
+    orig_predict = model_registry.predict
+
+    def fake_predict(tensor, padded_gray, *, model_key=None, **kwargs):
+        routed_calls.append(model_key)
+        res = orig_predict(tensor, padded_gray, model_key=None, **kwargs)
+        if model_key == "follicle_unet":
+            res = dict(res)
+            res["binary_mask_np"] = np.zeros((512, 512), dtype=np.uint8)
+            res["rle_mask"] = None
+            res["measurements"] = {"has_lesion": False, "total_lesions": 0, "follicles": {"count": 0, "items": []}}
+            return res
+        res = dict(res)
+        meas = dict(res.get("measurements") or {})
+        meas["has_lesion"] = True
+        meas["total_lesions"] = 1
+        meas["follicles"] = {"count": 0, "items": []}
+        res["measurements"] = meas
+        return res
+
+    monkeypatch.setattr(model_registry, "predict", fake_predict)
+
+    pixels = np.random.default_rng(314).integers(30, 190, (256, 256, 3), dtype=np.uint8)
+    cv2.circle(pixels, (128, 128), 35, (25, 25, 25), -1)
+    img_path = tmp_path / "lesion_fallback.png"
+    assert cv2.imwrite(str(img_path), pixels)
+
+    with SessionLocal() as db:
+        study = create_test_study(db, ma_co_so="FAC-DEFAULT-TEST")
+        image = create_test_image(db, study.id, duong_dan_tho=str(img_path))
+        study_id, image_id = study.id, image.id
+
+    with TestClient(app) as client:
+        lease = active_case_lease(client, study_id)
+        resp = client.post(
+            f"/api/predict/{image_id}",
+            headers={
+                "X-Case-Lease-Token": lease["lease_token"],
+                "X-Case-Page-Instance-Id": lease["page_instance_id"],
+                "X-Case-Expected-Revision": "0",
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert "follicle_unet" in routed_calls and None in routed_calls
+        assert body["measurements"]["has_lesion"] is True
+        assert body["unified_findings"]["tier_3_ovarian_morphology"]["code"] == "ovarian_lesion"
+
+
+def test_shadow_services_fail_closed_on_programming_errors(monkeypatch):
+    """A broken shadow model must report UNAVAILABLE, never fail the primary prediction."""
+    import pytest
+
+    from backend.services.non_ovarian_classifier import NonOvarianClassifierService
+    from backend.services.workbook_multitask_classifier import WorkbookMultitaskClassifierService
+
+    for env in ("APP_OVARY_SHADOW_ENABLED", "APP_NON_OVARIAN_GATE_ENABLED"):
+        monkeypatch.delenv(env, raising=False)
+
+    for error in (AttributeError("'NoneType' object has no attribute 'to'"), TypeError("bad tensor")):
+        def broken(*_args, _error=error, **_kwargs):
+            raise _error
+
+        shadow = OvaryAnatomyShadow()
+        monkeypatch.setattr(shadow, "_ensure_engine", broken)
+        result = shadow.analyze(None, np.zeros((512, 512), dtype=np.uint8))
+        assert result["status"] == "UNAVAILABLE" and result["shadow_only"] is True
+        assert shadow.lock.acquire(blocking=False)
+        shadow.lock.release()
+
+        for service in (NonOvarianClassifierService(), WorkbookMultitaskClassifierService()):
+            monkeypatch.setattr(service, "_ensure_loaded", broken)
+            outcome = service.predict(np.zeros((64, 64, 3), dtype=np.uint8))
+            if outcome["status"] == "DISABLED":
+                pytest.skip("shadow service disabled by environment")
+            assert outcome["status"] == "UNAVAILABLE", outcome
+            assert service.lock.acquire(blocking=False)
+            service.lock.release()

@@ -189,7 +189,10 @@ def test_model_registry_passes_manifest_hash_to_inference_engine(monkeypatch, tm
 
     class FakeEngine:
         def __init__(self, **kwargs):
-            captured.update(kwargs)
+            # The registry also builds the follicle specialist engine with its own
+            # pinned hash; keep only the primary model's engine arguments.
+            if "follicle_segmentation" not in str(kwargs.get("duong_dan_trong_so_mo_hinh", "")):
+                captured.setdefault("primary", kwargs)
             self.device = kwargs.get("device", "cpu")
             self.model_name = "U-Net test"
             self.ten_kien_truc = "U-Net test"
@@ -201,7 +204,7 @@ def test_model_registry_passes_manifest_hash_to_inference_engine(monkeypatch, tm
         lua_chon_mo_hinh={"checkpoint_sha256": "a" * 64},
     )
 
-    assert captured["expected_checkpoint_sha256"] == "a" * 64
+    assert captured["primary"]["expected_checkpoint_sha256"] == "a" * 64
 
 
 def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch):
@@ -211,7 +214,10 @@ def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch)
 
     class FakeEngine:
         def __init__(self, **kwargs):
-            captured.update(kwargs)
+            # The registry also builds the follicle specialist engine with its own
+            # pinned hash; keep only the primary model's engine arguments.
+            if "follicle_segmentation" not in str(kwargs.get("duong_dan_trong_so_mo_hinh", "")):
+                captured.setdefault("primary", kwargs)
             self.device = kwargs.get("device", "cpu")
             self.model_name = "U-Net++ test"
             self.ten_kien_truc = "U-Net++ test"
@@ -222,7 +228,7 @@ def test_model_registry_passes_manifest_version_to_inference_engine(monkeypatch)
         lua_chon_mo_hinh={"architecture": "unetplusplus_resnet34", "model_version": "candidate-build-2026-10-19"}
     )
 
-    assert captured["model_version"] == "candidate-build-2026-10-19"
+    assert captured["primary"]["model_version"] == "candidate-build-2026-10-19"
 
 
 def test_inference_provenance_uses_selected_model_version(monkeypatch):

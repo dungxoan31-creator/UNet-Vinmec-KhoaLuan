@@ -52,7 +52,11 @@ def test_inference_failure_is_classified_and_writes_nothing(lease_api, monkeypat
     monkeypatch.setattr(
         inference,
         "model_registry",
-        SimpleNamespace(lay_bo_chuyen_doi_chinh=lambda: SimpleNamespace(is_loaded=True), predict=failing_predict),
+        SimpleNamespace(
+            lay_bo_chuyen_doi_chinh=lambda: SimpleNamespace(is_loaded=True),
+            get_adapter=lambda _key: None,  # no follicle co-routing in this contract test
+            predict=failing_predict,
+        ),
     )
     lease = client.post(duong_dan_quyen_giu(), json=OWNER).json()
     headers = {

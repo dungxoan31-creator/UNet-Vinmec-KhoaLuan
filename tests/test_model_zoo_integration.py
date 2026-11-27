@@ -67,6 +67,11 @@ def test_clinical_route_rejects_unavailable_adapter_even_on_replay(
         # the same research-only exclusion as explicit selection.
         monkeypatch.setitem(model_registry.adapters, "follicle_unet", research)
     else:
+        # The hash-verified follicle checkpoint may be installed; force the
+        # unavailable state under test instead of depending on the workstation.
+        follicle = model_registry.get_adapter("follicle_unet")
+        monkeypatch.setattr(follicle, "is_loaded", False)
+        monkeypatch.setattr(follicle, "engine", None)
         assert model_registry.get_adapter("follicle_unet").is_loaded is False
     monkeypatch.setattr(
         pcos_classifier, "predict",

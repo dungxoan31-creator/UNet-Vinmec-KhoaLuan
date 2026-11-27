@@ -143,22 +143,26 @@ def test_unimplemented_registered_models_do_not_become_loaded_from_file_presence
 
     from backend.services import model_service
 
-    monkeypatch.setattr(
-        model_service,
-        "InferenceEngine",
-        lambda **_: SimpleNamespace(
-            device="cpu",
-            model_name="test",
-            ten_kien_truc="test",
-            la_mo_hinh_san_sang=True,
-        ),
-    )
+    engine_calls = []
+
+    def fake_engine(**kwargs):
+        engine_calls.append(kwargs)
+        return SimpleNamespace(device="cpu", model_name="test", ten_kien_truc="test", la_mo_hinh_san_sang=True)
+
+    monkeypatch.setattr(model_service, "InferenceEngine", fake_engine)
     monkeypatch.setattr(model_service.SoDangKyMoHinh, "tai_danh_sach_ung_vien_da_luu_ben_vung", lambda _: None)
     monkeypatch.setattr(model_service.os.path, "isfile", lambda _: True)
     registry = model_service.SoDangKyMoHinh()
     assert registry.lay_bo_chuyen_doi_chinh().is_loaded
+    # follicle_unet has a native loader; it may only load through an engine
+    # pinned to its checkpoint hash, never from file presence alone.
+    follicle = registry.adapters["follicle_unet"]
+    follicle_calls = [c for c in engine_calls if c.get("duong_dan_trong_so_mo_hinh") == follicle.weights_path]
+    assert follicle_calls and all(
+        c["expected_checkpoint_sha256"] == follicle.expected_checkpoint_sha256 for c in follicle_calls
+    )
     for key, adapter in registry.adapters.items():
-        if key == "attention_unet":
+        if key in {"attention_unet", "follicle_unet"}:
             continue
         assert adapter.is_loaded is False
         assert adapter.get_info()["checksum"] is None
