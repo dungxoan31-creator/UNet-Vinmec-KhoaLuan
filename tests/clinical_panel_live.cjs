@@ -13,7 +13,7 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     const token = fixtureBearerToken(server, 'doctor');
     assert.ok(token, 'The non-browser API bearer contract remains available to trusted test clients.');
     const headers = {Authorization:'Bearer '+token, 'Idempotency-Key':crypto.randomUUID()};
-    const created = await page.request.post(server.base+'/api/cases',{headers,data:{patient_id:'123456789',study_date:'2026-11-02',active_ovary_side:'LEFT',contralateral_status:'NOT_VISUALIZED'}});
+    const created = await page.request.post(server.base+'/api/cases',{headers,data:{patient_id:null,study_date:'2026-11-02',active_ovary_side:'LEFT',contralateral_status:'NOT_VISUALIZED'}});
     assert.equal(created.status(),200,await created.text());
     const createdCase = await created.json();
     const id = createdCase.study_id;
@@ -24,7 +24,8 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     const leaseResponse = await page.request.post(server.base+`/api/workspace/cases/${id}/lease`,{headers,data:{tab_id,page_instance_id}});
     const lease = await leaseResponse.json(); assert.equal(lease.granted,true);
     const writeHeaders = {...headers,'Idempotency-Key':crypto.randomUUID(),'X-Case-Lease-Token':lease.lease_token,'X-Case-Page-Instance-Id':page_instance_id};
-    const uploaded = await page.request.post(server.base+'/api/upload',{headers:{...writeHeaders,'X-Case-Expected-Revision':String(lease.expected_review_revision)},multipart:{study_id:id,laterality:'L',file:{name:'synthetic.png',mimeType:'image/png',buffer:fs.readFileSync(ensureSyntheticFixtures().left)}}});
+    const source = fs.readFileSync(ensureSyntheticFixtures().left);
+    const uploaded = await page.request.post(server.base+'/api/upload',{headers:{...writeHeaders,'X-Case-Expected-Revision':String(lease.expected_review_revision)},multipart:{study_id:id,laterality:'L',laterality_confirmation:'L:'+crypto.createHash('sha256').update(source).digest('hex'),file:{name:'synthetic.png',mimeType:'image/png',buffer:source}}});
     assert.equal(uploaded.status(),200,await uploaded.text());
     const { image_id: imageId, review_revision: revisionAfterUpload } = await uploaded.json();
     const predictionHeaders = {
@@ -144,11 +145,17 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     assert.match(await page.locator('#iotaSelectedDetail').textContent(), /Unilocular anechoic/);
     await page.locator('#additionalTools > summary').click();
     await page.locator('#additionalTabFeatures').click();
-    await page.locator('.clinical-morphology-chips [data-chip="Dạng nang"]').click();
-    assert.equal(await page.locator('#notes').inputValue(),'Mô tả lưu khi đổi công cụ; Dạng nang');
+    const cysticChip = page.locator('.clinical-morphology-chips [data-chip="Dạng nang"]');
+    const featureField = page.locator('#morphology');
+    const priorFeatures = (await featureField.inputValue()).split('; ').filter(Boolean);
+    assert.equal(priorFeatures.includes('Dạng nang'), false);
+    await cysticChip.click();
+    assert.equal(await page.locator('#notes').inputValue(),'Mô tả lưu khi đổi công cụ');
+    const savedFeatures = [...priorFeatures, 'Dạng nang'].join('; ');
+    assert.equal(await featureField.inputValue(), savedFeatures);
     await page.locator('#notes').fill('Nhận định độc lập của bác sĩ');
 
-    assert.equal(await page.locator('#assessmentSaveStatus').textContent(),'Chưa lưu');
+    assert.equal(await page.locator('#assessmentSaveStatus').textContent(),'Chưa lưu trên máy chủ');
     // A failed save (connection reset) must keep the draft and never claim success; the case stays editable.
     await page.route('**/api/reviews/batch', route => route.abort('connectionreset'));
     await page.locator('[data-action=save-review]').click();
@@ -162,9 +169,11 @@ const { fixtureBearerToken, signInWithGoogle } = require('./helpers/google_auth_
     await page.locator('[data-action=save-review]').click();
     await page.locator('#modal button[type=submit]').click();
     const ack=await saved; assert.equal(ack.status(),200,await ack.text());
-    await page.goto(server.base+'/#viewer/'+id);
+    await page.waitForFunction(() => document.querySelector('#assessmentSaveStatus')?.textContent === 'Đã hoàn tất rà soát');
+    await page.reload();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Nhận định độc lập của bác sĩ');
     assert.equal(await page.locator('#oradsScore').inputValue(),'O-RADS 2');
+    assert.equal(await featureField.inputValue(), savedFeatures);
     // On reopen a non-draft review is reported as completed (drafts read "Bản nháp đã lưu trên máy chủ").
     assert.equal(await page.locator('#assessmentSaveStatus').textContent(),'Đã hoàn tất rà soát');
     assert.deepEqual(errors,[]);

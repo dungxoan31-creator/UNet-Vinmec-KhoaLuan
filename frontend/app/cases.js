@@ -14,6 +14,7 @@ import {
   modal,
   errorBox,
   toast,
+  xacNhanHanhDong,
   csv,
   download,
   field,
@@ -25,6 +26,155 @@ export const hasCaseWriteAccess = (study) =>
 
 export const isReportFinal = (study) =>
   ["SIGNED_PRELIM", "APPROVED", "LOCKED"].includes(study.report_status);
+
+export function hasCompletedImageReviews(study) {
+  return Array.isArray(study?.images) && study.images.length > 0 && study.images.every((image) => {
+    const review = image?.review;
+    return Boolean(
+      review?.review_id &&
+      review.doctor_id &&
+      review.doctor_id !== "UNVERIFIED_REVIEWER" &&
+      (review.review_status || review.hitl_feedback?.review_status) !== "DRAFT" &&
+      (review.disposition !== "EXCLUDED" || Boolean(review.exclusion_reason?.trim())),
+    );
+  });
+}
+
+export function canApproveReport(study) {
+  return Boolean(
+    study &&
+    hasCaseWriteAccess(study) &&
+    ["REVIEWED", "SIGNED_PRELIM"].includes(study.report_status) &&
+    hasCompletedImageReviews(study),
+  );
+}
+
+export function canLockReport(study) {
+  return Boolean(
+    study &&
+    hasCaseWriteAccess(study) &&
+    study.exam_status === "COMPLETED" &&
+    ["REVIEWED", "SIGNED_PRELIM", "APPROVED"].includes(study.report_status) &&
+    hasCompletedImageReviews(study),
+  );
+}
+
+export function defaultSignOffSummary(study) {
+  const images = Array.isArray(study?.images) ? study.images : [];
+  const notes = [];
+  let oradsCategory = "";
+  for (const image of images) {
+    const review = image?.review;
+    if (!review || review.disposition === "EXCLUDED") continue;
+    const sideLabel = image.laterality === "L" ? "Buồng trứng trái" : image.laterality === "R" ? "Buồng trứng phải" : "";
+    const text = String(review.clinical_notes || image.notes || "").trim();
+    if (text) notes.push(sideLabel && !text.toLowerCase().startsWith(sideLabel.toLowerCase()) ? `${sideLabel}: ${text}` : text);
+    const orads = String(review.orads || review.orads_score || image.orads || "").trim();
+    if (orads && !oradsCategory) oradsCategory = orads;
+  }
+  return {
+    conclusion: notes.join(" "),
+    oradsCategory,
+  };
+}
+
+export async function submitCaseSignOff(study, { conclusion, recommendations = "", oradsCategory = "" } = {}) {
+  const cleanConclusion = String(conclusion || "").trim();
+  if (!cleanConclusion) throw new Error("Cần nhập kết luận chuyên môn trước khi phê duyệt.");
+  const cleanRecommendations = String(recommendations || "").trim();
+  const cleanOrads = String(oradsCategory || "").trim();
+  return request(`/api/cases/${encodeURIComponent(study.study_id)}/sign-off`, {
+    method: "POST",
+    body: {
+      expected_revision: study.review_revision,
+      conclusion: cleanConclusion,
+      ...(cleanRecommendations ? { recommendations: cleanRecommendations } : {}),
+      ...(cleanOrads ? { orads_category: cleanOrads } : {}),
+      final_status: "APPROVED",
+    },
+  });
+}
+
+export async function submitCaseLock(study) {
+  return request(`/api/cases/${encodeURIComponent(study.study_id)}/lock`, {
+    method: "POST",
+  });
+}
+
+export function openSignOffModal(study, { defaultConclusion, defaultOrads, onSuccess } = {}) {
+  const defaults = defaultSignOffSummary(study);
+  const initialConclusion = (defaultConclusion ?? defaults.conclusion) || "";
+  const initialOrads = (defaultOrads ?? defaults.oradsCategory) || "";
+  modal(
+    "Phê duyệt phiếu kết quả",
+    `<p class="muted small">Xác nhận ký duyệt phiên bản rà soát <strong>${esc(study.review_revision ?? 0)}</strong>. Sau khi phê duyệt, phiếu chuyển sang trạng thái <strong>Đã duyệt (APPROVED)</strong>.</p>` +
+    `<label class="field"><span>Kết luận chuyên môn <span class="required-mark" aria-hidden="true">*</span></span><textarea name="conclusion" rows="3" maxlength="2000" required>${esc(initialConclusion)}</textarea></label>` +
+    `<label class="field"><span>Đề nghị theo dõi / xử trí</span><textarea name="recommendations" rows="2" maxlength="1000" placeholder="Ví dụ: Theo dõi định kỳ hoặc khám chuyên khoa theo chỉ định..."></textarea></label>` +
+    `<p class="form-error" role="alert" hidden></p>` +
+    `<div class="actions"><button class="btn" value="cancel">Hủy</button><button class="btn primary" type="submit">Xác nhận phê duyệt</button></div>`,
+    async (event, dialog) => {
+      const errNode = dialog.querySelector("[role=alert]");
+      const submitBtn = event.submitter;
+      const formData = new FormData(event.target);
+      submitBtn.disabled = true;
+      errNode.hidden = true;
+      try {
+        const result = await submitCaseSignOff(study, {
+          conclusion: formData.get("conclusion"),
+          recommendations: formData.get("recommendations"),
+          oradsCategory: initialOrads,
+        });
+        if (dialog.open) dialog.close("approved");
+        toast("Đã phê duyệt phiếu kết quả.");
+        onSuccess?.(result);
+      } catch (error) {
+        errNode.textContent = error.message;
+        errNode.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    },
+  );
+}
+
+export async function openLockCaseModal(study, { onSuccess } = {}) {
+  const confirmed = await xacNhanHanhDong(
+    "Khóa hồ sơ lâm sàng",
+    "Sau khi khóa (LOCKED), toàn bộ hình ảnh, đường viền và rà soát của ca khám sẽ chuyển sang chế độ chỉ đọc vĩnh viễn và không thể chỉnh sửa hay ký duyệt lại. Bạn có chắc chắn muốn khóa hồ sơ?",
+  );
+  if (!confirmed) return;
+  const result = await submitCaseLock(study);
+  toast("Ca khám đã được khóa hồ sơ lâm sàng.");
+  onSuccess?.(result);
+}
+
+export function reportGovernanceActions(study) {
+  return [
+    canApproveReport(study) ? button("Phê duyệt phiếu", "approve-report", "secondary") : "",
+    canLockReport(study) ? button("Khóa hồ sơ", "lock-case", "secondary") : "",
+  ].filter(Boolean).join("");
+}
+
+export function bindReportGovernanceActions(container, study, onSuccess, { defaultConclusion, defaultOrads } = {}) {
+  const approveBtn = container.querySelector("[data-action=approve-report]");
+  if (approveBtn) {
+    approveBtn.onclick = () => openSignOffModal(study, {
+      defaultConclusion,
+      defaultOrads,
+      onSuccess: (result) => onSuccess?.("approve", result),
+    });
+  }
+  const lockBtn = container.querySelector("[data-action=lock-case]");
+  if (lockBtn) {
+    lockBtn.onclick = () => {
+      lockBtn.disabled = true;
+      void openLockCaseModal(study, {
+        onSuccess: (result) => onSuccess?.("lock", result),
+      }).catch((error) => toast(error.message, true))
+        .finally(() => { if (lockBtn.isConnected) lockBtn.disabled = false; });
+    };
+  }
+}
 
 export async function changeExamStatus(study, action, { reason, headers } = {}) {
   const result = await request(`/api/cases/${encodeURIComponent(study.study_id)}/exam-status`, {
@@ -345,13 +495,16 @@ export async function renderCaseDetail(root, id) {
       pageHead(
         c.visit_no || "Chưa cấp",
         patientSummary,
-        `<div class="actions">${c.images.length ? `<a class="btn" href="#report/${encodeURIComponent(c.study_id)}">Phiếu kết quả</a>` : ""}${caseActions(c)}</div>`,
+        `<div class="actions">${c.images.length ? `<a class="btn" href="#report/${encodeURIComponent(c.study_id)}">Phiếu kết quả</a>` : ""}${reportGovernanceActions(c)}${caseActions(c)}</div>`,
       ) +
-      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Thông tin khám</h2>${badge(c.exam_status)}</div><div class="panel-body"><div class="grid-2"><div><p class="muted">Hồ sơ tại cơ sở</p><h2>${esc(c.patient_name || "Không gắn hồ sơ")}</h2></div><div><p class="muted">Mã nghiên cứu (giả danh)</p><h2>${esc(c.patient_id || "Chưa cấp")}</h2></div><div><p class="muted">Ngày khám</p><h2>${esc(c.study_date)}</h2></div><div><p class="muted">Tuổi đã ghi nhận</p><h2>${esc(c.patient_age || "Chưa ghi nhận")}</h2></div><div><p class="muted">Tình trạng mãn kinh</p><h2>${esc({ PRE: "Tiền mãn kinh", POST: "Sau mãn kinh" }[c.menopausal_status] || "Chưa rõ")}</h2></div></div><p>${esc(c.clinical_indication || "Chưa ghi nhận lý do")}</p><p>Phiên bản ${c.review_revision ?? 0}</p>${c.reason ? `<div class="banner warning">${esc(c.reason)}</div>` : ""}</div></section><section class="panel"><div class="panel-head"><h2>Dòng thời gian</h2></div><div class="panel-body"><ol class="timeline">${timeline || "<li>Chưa có mốc thời gian.</li>"}</ol></div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử phiên bản rà soát</h2></div><div class="panel-body">${versions || empty("Chưa lưu phiên bản rà soát")}</div></section>`;
+      `<div class="two-col"><section class="panel"><div class="panel-head"><h2>Thông tin khám</h2><div class="actions">${badge(c.exam_status)}${badge(c.report_status)}</div></div><div class="panel-body"><div class="grid-2"><div><p class="muted">Hồ sơ tại cơ sở</p><h2>${esc(c.patient_name || "Không gắn hồ sơ")}</h2></div><div><p class="muted">Mã nghiên cứu (giả danh)</p><h2>${esc(c.patient_id || "Chưa cấp")}</h2></div><div><p class="muted">Ngày khám</p><h2>${esc(c.study_date)}</h2></div><div><p class="muted">Tuổi đã ghi nhận</p><h2>${esc(c.patient_age || "Chưa ghi nhận")}</h2></div><div><p class="muted">Tình trạng mãn kinh</p><h2>${esc({ PRE: "Tiền mãn kinh", POST: "Sau mãn kinh" }[c.menopausal_status] || "Chưa rõ")}</h2></div></div><p>${esc(c.clinical_indication || "Chưa ghi nhận lý do")}</p><p>Phiên bản ${c.review_revision ?? 0}</p>${c.reason ? `<div class="banner warning">${esc(c.reason)}</div>` : ""}</div></section><section class="panel"><div class="panel-head"><h2>Dòng thời gian</h2></div><div class="panel-body"><ol class="timeline">${timeline || "<li>Chưa có mốc thời gian.</li>"}</ol></div></section></div><section class="panel" style="margin-top:24px"><div class="panel-head"><h2>Lịch sử phiên bản rà soát</h2></div><div class="panel-body">${versions || empty("Chưa lưu phiên bản rà soát")}</div></section>`;
     bindExamActions(root, c, (action) => {
       if (!root.isConnected) return;
       if (action === "start" || action === "reopen") location.hash = `#viewer/${encodeURIComponent(c.study_id)}`;
       else void renderCaseDetail(root, id);
+    });
+    bindReportGovernanceActions(root, c, () => {
+      if (root.isConnected) void renderCaseDetail(root, id);
     });
   } catch (e) {
     root.innerHTML = errorBox(e.message);

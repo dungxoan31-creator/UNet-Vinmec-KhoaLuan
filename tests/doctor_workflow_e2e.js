@@ -453,6 +453,7 @@ async function main() {
       `Initial image selector and laterality must agree: ${JSON.stringify(initialSelection)}`);
     assert.equal(initialSelection.seen, true,
       'The initially displayed synthetic image must be marked as viewed.');
+    await page.locator('#notes').fill('Reviewed first synthetic image.');
     const otherImage = danhSachMaAnh.find(anh => anh.imageId !== initialSelection.imageId);
     assert.ok(otherImage, 'The synthetic case must expose a second image for review.');
     await page.locator('#viewerImageSelect').selectOption(otherImage.imageId);
@@ -467,6 +468,7 @@ async function main() {
       snapshot.editing.allowed && !snapshot.busy && snapshot.case?.images?.every(anh => anh.seen) &&
       snapshot.dom.selector_disabled === false && snapshot.dom.save_review_disabled === false,
     { timeout: 30000, stableMs: 250, message: 'stable bilateral review readiness' });
+    await page.locator('#notes').fill('Reviewed second synthetic image.');
     const overlayVisibility = page.locator('[data-action="overlay-visibility"]');
     const initialOverlayState = await overlayVisibility.getAttribute('aria-pressed');
     assert.ok(['true', 'false'].includes(initialOverlayState));

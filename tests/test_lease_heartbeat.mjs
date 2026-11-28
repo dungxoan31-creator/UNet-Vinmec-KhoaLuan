@@ -190,7 +190,8 @@ test("case lease exposes its server revision and accepts a write acknowledgement
   const originalInterval = globalThis.setInterval;
   const originalClear = globalThis.clearInterval;
   const originalFetch = globalThis.fetch;
-  globalThis.setInterval = () => 1;
+  let heartbeat;
+  globalThis.setInterval = callback => { heartbeat = callback; return 1; };
   globalThis.clearInterval = () => {};
   globalThis.fetch = async (_url, options) => options.method === "DELETE"
     ? new Response(null, { status: 204 })
@@ -208,10 +209,14 @@ test("case lease exposes its server revision and accepts a write acknowledgement
     const lease = await acquireLease("revision-aware-case", () => {});
 
     assert.equal(lease.expectedRevision(), 9);
+    const pending = heartbeat();
     assert.equal(lease.acknowledgeRevision(10), true);
+    await pending;
     assert.equal(lease.expectedRevision(), 10);
     assert.equal(lease.acknowledgeRevision(-1), false);
-    lease.release();
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    await lease.release();
+    assert.equal(sessionStorage.getItem("ova.server-lease.revision-aware-case"), "revision-aware-lease-token");
   } finally {
     globalThis.setInterval = originalInterval;
     globalThis.clearInterval = originalClear;

@@ -1,5 +1,5 @@
 import { state, hasRole, clearDraft, saveDraft, setBusy } from "./state.js";
-import { request } from "./api.js";
+import { request, writeOutcomeUncertain } from "./api.js";
 
 import { encode } from "./coordinates.js";
 import { toast } from "./ui.js";
@@ -28,6 +28,10 @@ export function savedReviewMessage(danhSachAnh) {
 }
 
 export async function saveResearchReview({ draft = false, completeExam = false } = {}) {
+  function notifySaved(images, clean) {
+    const message = draft ? "Đã lưu bản nháp trên máy chủ." : savedReviewMessage(images);
+    toast(clean ? message : message + " Có thay đổi mới chưa lưu.");
+  }
   const c = state.case,
     identity = state.user?.id,
     sessionVersion = state.sessionVersion,
@@ -99,7 +103,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
         study_id: c.study_id,
         image_id: i.image_id,
         prediction_id: i.manualReview ? null : (i.prediction?.prediction_id ?? null),
-        doctor_id: tenDangNhap,
+        doctor_id: identity,
         doctor_action: i.manualReview || !i.prediction?.prediction_id ? "MODIFIED" : i.mask.every((v, n) => v === i.aiMask[n])
           ? "ACCEPTED_RAW"
           : i.mask.some(Boolean)
@@ -254,7 +258,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
       const rev = result.reviews.find((r) => r.image_id === anh.image_id);
       anh.review = {
         ...rev,
-        doctor_id: tenDangNhap,
+        doctor_id: rev.doctor_id || identity,
         verified_mask_rle: body.verified_mask_rle,
         clinical_notes: body.clinical_notes,
         lesion_type: body.lesion_type,
@@ -284,14 +288,13 @@ export async function saveResearchReview({ draft = false, completeExam = false }
         state.lastReviewTimeSpent = null;
         c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
-        toast(draft ? "Đã lưu bản nháp trên máy chủ." : savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
       } else {
         // Retain unpersisted edits made after snapshot
         state.dirty = true;
         c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
         notifyReviewDraftStateChanged();
-        toast("Đã lưu bản rà soát trước đó. Có thay đổi mới chưa lưu.");
       }
+      notifySaved(snapshots.map(({ image }) => image), !hasPendingChangesAfterSnapshot);
     }
 
     // The committed review is the clinical write. Keep telemetry queued/retryable
@@ -299,16 +302,19 @@ export async function saveResearchReview({ draft = false, completeExam = false }
     if (!draft) void flushReviewAcknowledgements();
     return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean: !state.dirty };
   } catch (e) {
-    if (e?.status === 409 || !e?.status || e?.status === 0 || e?.name === "TypeError" || e?.name === "ApiError") {
+    if (sameSession() && requestId && (e?.status === 409 || writeOutcomeUncertain(e))) {
       try {
         const fresh = await request("/api/cases/" + encodeURIComponent(c.study_id));
         const persistedImages = new Map(
           (Array.isArray(fresh?.images) ? fresh.images : []).map((img) => [img.image_id, img]),
         );
         if (
-          fresh?.latest_review_request_id === requestId &&
+          sameSession() && fresh?.latest_review_request_id === requestId &&
           fresh.review_revision === expectedRevision + 1 &&
-          snapshots.every(({ image: anh }) => persistedImages.get(anh.image_id)?.review?.doctor_id === tenDangNhap)
+          snapshots.every(({ image: anh }) => {
+            const doctor = persistedImages.get(anh.image_id)?.review?.doctor_id;
+            return Boolean(doctor && (doctor === identity || doctor === tenDangNhap));
+          })
         ) {
             c.review_revision = fresh.review_revision;
             if (fresh.exam_status) c.exam_status = fresh.exam_status;
@@ -330,7 +336,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
               state.lastReviewTimeSpent = null;
               c.report_status = draft ? "PARTIALLY_REVIEWED" : "REVIEWED";
               notifyReviewDraftStateChanged();
-              toast(savedReviewMessage(snapshots.map(({ image: anh }) => anh)));
+              notifySaved(snapshots.map(({ image }) => image), clean);
               if (!draft) void flushReviewAcknowledgements();
               return { status: "saved", studyId: c.study_id, revision: c.review_revision, clean };
             }
@@ -348,7 +354,7 @@ export async function saveResearchReview({ draft = false, completeExam = false }
     await tracker.flush().catch(() => {});
     if (draft && sameSession() && (!navigator.onLine || e?.status === 0 || e?.name === "TypeError"))
       return keepOfflineDraft();
-    if (draft && sameSession() && e?.status >= 400 && e.status < 500 &&
+    if (draft && sameSession() && e?.status >= 400 && e.status < 500 && e.status !== 408 &&
         state.pendingReview?.requestId === requestId) {
       state.pendingReview = null;
       saveDraft();

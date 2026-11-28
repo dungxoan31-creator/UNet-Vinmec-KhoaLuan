@@ -36,7 +36,6 @@ function clinicalMutationCount(requests) {
 async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, studyId, reviewedStudy, requests) {
   const gridButton = page.locator('#caseGridView');
   assert.equal(await gridButton.count(), 1, 'the worklist grid view control is present');
-  const writesBefore = clinicalWriteCount(requests);
   const studyImageIds = new Set(reviewedStudy.images.map(anh => anh.image_id));
   const thumbnailReadCount = () => requests.filter(({ method, path: pathname }) =>
     method === 'GET' && [...studyImageIds].some(id => pathname === `/api/images/${id}/source.png`),
@@ -45,6 +44,8 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
     const danhSachAnh = [...document.querySelectorAll('#caseResults .table-wrap img[data-thumb]')];
     return danhSachAnh.length === ids.length && danhSachAnh.every(anh => anh.complete && anh.naturalWidth > 0);
   }, [...studyImageIds], { timeout: 15000 });
+  const requestsBefore = requests.length;
+  const writesBefore = clinicalWriteCount(requests);
   const readsBeforeViewSwitch = thumbnailReadCount();
   await gridButton.click();
   await page.waitForFunction(() => document.querySelectorAll('#caseResults [data-worklist-card]').length === 1);
@@ -61,7 +62,7 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
     'switching from table to grid reuses already loaded thumbnail images');
   assert.match(await card.innerText(), new RegExp(reviewedStudy.visit_no));
 
-  await page.locator('#caseStatus').selectOption('ANALYZED');
+  await page.locator('#caseStatus').selectOption('COMPLETED');
   await page.waitForFunction(() => document.querySelector('#caseResults .pagination span')?.textContent.startsWith('0 ca'));
   assert.equal(await page.locator('#caseResults [data-worklist-card]').count(), 0,
     'status filtering removes cards outside the current API result');
@@ -77,10 +78,13 @@ async function test_grid_reuses_filtered_rows_thumbnails_and_case_route(page, st
   assert.match(await page.locator('[data-export-status="disabled"]').innerText(), /đang bị khóa trên máy chủ/i);
   await gridButton.click();
   await page.locator(`#caseResults [data-worklist-card="${studyId}"]`).waitFor();
-  assert.equal(await card.locator('.worklist-grid-open').getAttribute('href'), `#viewer/${studyId}`);
+  assert.equal(await card.getByRole('link', { name: 'Tiếp tục khám' }).getAttribute('href'), `#viewer/${studyId}`);
   assert.equal(thumbnailReadCount(), readsBeforeViewSwitch,
     'filter restore and repeated view switches do not reload the same thumbnails');
-  assert.equal(clinicalWriteCount(requests), writesBefore, 'grid, filters and selection do not submit clinical writes');
+  const worklistRequests = requests.slice(requestsBefore).filter(({ method, path }) =>
+    !(method === 'DELETE' && path === `/api/workspace/cases/${studyId}/lease`));
+  assert.equal(clinicalWriteCount(worklistRequests), 0,
+    'grid, filters and selection do not submit clinical writes: ' + JSON.stringify(worklistRequests));
   return { writesBefore, status: reviewedStudy.status, revision: reviewedStudy.review_revision };
 }
 
@@ -131,8 +135,8 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     return route.continue();
   });
 
-  await page.evaluate(id => { location.hash = `#viewer/${encodeURIComponent(id)}`; }, studyId);
-  await page.locator('#viewport').waitFor({ timeout: 15000 });
+  await page.evaluate(() => { location.hash = '#dashboard'; });
+  await page.locator('#dashData .metrics').waitFor({ timeout: 15000 });
   await page.evaluate(() => { location.hash = '#cases'; });
   await page.locator('[data-action="refresh-cases"]').waitFor({ timeout: 15000 });
   await page.waitForFunction(() =>
@@ -355,6 +359,8 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     assert.equal(initialCaseResponse.status(), 200);
     const initialCase = await initialCaseResponse.json();
     const expectedReviewRevision = (initialCase.review_revision || 0) + 1;
+    await page.locator('[data-action="side-L"]').click();
+    await page.locator('#notes').fill('Reviewed synthetic left ovary.');
 
     await page.locator('[data-action="side-R"]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
@@ -412,6 +418,7 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     const reviewBatchCountBeforePlaceholderSave = browserRequests.filter(request =>
       request.method === 'POST' && request.path === '/api/reviews/batch').length;
     await page.locator('[data-action="save-review"]').click();
+    await page.locator('#modal button[type=submit]').click();
     await page.locator('#toasts .toast').filter({ hasText: 'hoàn tất các chỗ trống' }).waitFor({ timeout: 5000 });
     assert.equal(await page.locator('#reviewContentWarning').isVisible(), true,
       'an unresolved dot-phrase must display the review warning');
@@ -426,7 +433,6 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
       'kích thước 24 mm, nội dung trống và thành mỏng trong dữ liệu tổng hợp',
     );
     await page.locator('#notes').fill(`${completedNotes}\nBác sĩ ghi nhận mô tả trên ảnh tổng hợp. <img src=x onerror=alert(1)>`);
-    await page.locator('#notes').dispatchEvent('input');
 
     await page.evaluate(async id => {
       const { state } = await import('/static/app/state.js');
@@ -440,18 +446,21 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     });
     const batchResponseWait = page.waitForResponse(phanHoi =>
       new URL(phanHoi.url()).pathname === '/api/reviews/batch', { timeout: 30000 });
-    await page.locator('[data-action="save-review"]').click();
+    await page.locator('#viewport').focus();
+    await page.keyboard.press('Control+s');
     const batchResponse = await batchResponseWait;
     assert.equal(batchResponse.status(), 200, await batchResponse.text());
     const batchBody = await batchResponse.json();
     assert.equal(batchBody.status, 'SUCCESS');
     assert.equal(batchBody.review_revision, expectedReviewRevision);
-    await waitForAppState(page, snapshot => snapshot.case?.status === 'REVIEWED' &&
+    await waitForAppState(page, snapshot => snapshot.case?.report_status === 'REVIEWED' &&
       snapshot.case.review_revision > 0 && !snapshot.busy,
     { timeout: 30000, message: 'review persisted in frontend state' });
     await waitForAppState(page, snapshot => snapshot.case?.study_id === studyId &&
       snapshot.route === 'viewer' && !snapshot.busy,
     { timeout: 10000, message: 'viewer route restored after review' });
+    await page.locator('#viewport').focus();
+    await page.keyboard.press('n');
     await page.waitForFunction(() => window.__reviewNextCaseDispatched === true, null, { timeout: 10000 });
 
     const reviewedResponse = await page.request.get(base + '/api/cases/' + studyId, {
@@ -459,6 +468,7 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     });
     assert.equal(reviewedResponse.status(), 200);
     const reviewedStudy = await reviewedResponse.json();
+    assert.equal(reviewedStudy.exam_status, 'IN_PROGRESS', 'Saving a review with Ctrl+S leaves the exam open');
     assert.equal(reviewedStudy.review_revision, expectedReviewRevision, JSON.stringify({
       studyId,
       batchResponse: batchBody,
@@ -467,7 +477,8 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
       reviews: reviewedStudy.images.map(anh => Boolean(anh.review)),
     }));
     assert.equal(reviewedStudy.images.length, 2);
-    assert.ok(reviewedStudy.images.every(anh => anh.review?.doctor_id === 'doctor'));
+    assert.ok(initialCase.assignee_id, 'The case must be assigned to its reviewing doctor.');
+    assert.ok(reviewedStudy.images.every(anh => anh.review?.doctor_id === initialCase.assignee_id));
     console.log('[Test Live UI] Bilateral research review persisted with doctor attribution.');
 
     await page.evaluate(() => { location.hash = '#cases'; });
@@ -498,7 +509,7 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     await test_grid_display_never_marks_reviewed_or_bulk_signs(
       page, studyId, doctorToken, browserRequests, gridState,
     );
-    const openCaseLink = page.locator(`#caseResults .worklist-grid-open[href="#viewer/${studyId}"]`);
+    const openCaseLink = page.locator(`#caseResults [data-worklist-card] a[href="#viewer/${studyId}"]`);
     await openCaseLink.waitFor({ timeout: 15000 });
     await openCaseLink.click();
     await page.locator('#viewport').waitFor({ timeout: 30000 });
@@ -508,20 +519,19 @@ async function test_worklist_thumbnail_failure_recovers_after_refresh(page, stud
     console.log('[Test Live UI] Worklist search reopened the persisted case under an active lease.');
 
     await page.evaluate(id => { location.hash = `#report/${id}`; }, studyId);
-    await page.locator('#reportData .report').waitFor({ timeout: 30000 });
-    assert.equal(await page.locator('#reportData .report-image-pair img').count(), 4);
-    const reportText = await page.locator('#reportData .report').innerText();
-    assert.match(reportText, /THÔNG TIN NGHIÊN CỨU RUO/i);
-    assert.match(reportText, /Xác thực chữ ký số:?\s*ngoài phạm vi tài liệu này/i);
-    assert.match(reportText, /Đơn vị hiển thị: pixel/i);
-    assert.doesNotMatch(reportText, /Không dùng cho chăm sóc bệnh nhân|Chưa được xác thực lâm sàng|Không thay thế đánh giá của bác sĩ/i);
+    const report = page.locator('#reportData #vinmecPage');
+    await report.waitFor({ timeout: 30000 });
+    assert.equal(await report.locator('[data-card-kind=raw] img').count(), 2);
+    assert.match(await report.innerText(), /Bác sĩ ghi nhận mô tả trên ảnh tổng hợp/);
+    assert.equal(await report.locator('img[src="x"]').count(), 0, 'Report escapes clinician text');
     assert.equal(await page.locator('.research-report-draft').count(), 0, 'research report draft panel is permanently removed from preview');
     await page.evaluate(() => {
       window.print = () => { window.__e2ePrintCalled = true; };
     });
     await page.locator('[data-action="print"]').click();
     await page.waitForFunction(() => window.__e2ePrintCalled === true);
-    assert.equal(await page.locator('#printRoot .report').count(), 1);
+    assert.equal(await page.locator('#printRoot .vinmec-page').count(), 1);
+    assert.match(await page.locator('#printRoot').innerText(), /CHỈ DÙNG CHO NGHIÊN CỨU.*KHÔNG PHÁT HÀNH LÂM SÀNG/i);
     console.log('[Test Live UI] Report preview and browser print path remain research-only.');
 
     assert.deepEqual(errors, [], JSON.stringify(httpFailures));

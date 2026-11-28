@@ -181,7 +181,7 @@ a:hover {
   font-size: 13px;
   font-weight: 500;
   letter-spacing: -0.01em;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--control-border);

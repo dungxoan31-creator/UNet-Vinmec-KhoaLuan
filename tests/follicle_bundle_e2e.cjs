@@ -26,9 +26,13 @@ const { sampleServer } = require('./helpers/pilot_process_metrics.cjs');
     const post = (url, body) => api(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
+    const patient = await post('/api/patient-directory', {
+      display_name: 'Hồ sơ tổng hợp kiểm thử nang', birth_date: '1991-03-02',
+      gender: 'female', phone: '0000000000', national_id: '000000000003',
+    });
     const study = await api('/api/cases', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
-      body: JSON.stringify({ study_date: '2026-11-15', active_ovary_side: 'LEFT', patient_id: null }),
+      body: JSON.stringify({ study_date: '2026-11-15', active_ovary_side: 'LEFT', patient_directory_id: patient.id }),
     });
     const started = await post(`/api/cases/${study.study_id}/exam-status`, {
       action: 'start', expected_revision: study.review_revision || 0,
@@ -37,7 +41,9 @@ const { sampleServer } = require('./helpers/pilot_process_metrics.cjs');
     const lease = await post(`/api/workspace/cases/${study.study_id}/lease`, { tab_id: randomUUID(), page_instance_id: pageId });
     const leaseHeaders = { 'X-Case-Lease-Token': lease.lease_token, 'X-Case-Page-Instance-Id': pageId };
     const form = new FormData();
-    form.append('file', new Blob([fs.readFileSync(fixtures.left)], { type: 'image/png' }), path.basename(fixtures.left));
+    const source = fs.readFileSync(fixtures.left);
+    form.append('laterality_confirmation', 'L:' + createHash('sha256').update(source).digest('hex'));
+    form.append('file', new Blob([source], { type: 'image/png' }), path.basename(fixtures.left));
     form.append('study_id', study.study_id);
     form.append('laterality', 'L');
     const image = await api('/api/upload', {
@@ -233,7 +239,8 @@ const { sampleServer } = require('./helpers/pilot_process_metrics.cjs');
     await page.locator('[data-follicle-delete="1"]').click();
     assert.equal(await page.locator('[data-follicle-edit]').count(), 1);
     assert.doesNotMatch(await page.locator('#folliclePanelTotal').textContent(), /^\s*1\s*$/);
-    assert.equal(await page.locator('#assessmentSaveStatus').textContent(), 'Chưa lưu');
+    assert.equal(await page.locator('#assessmentSaveStatus').textContent(), 'Chưa lưu trên máy chủ');
+    await page.locator('#notes').fill('Đã rà soát các dấu nang trên ảnh tổng hợp.');
     await page.locator('#confirmFollicleMarks').check();
     const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/reviews/batch');
     await page.locator('[data-action=save-review]').click();
@@ -245,6 +252,8 @@ const { sampleServer } = require('./helpers/pilot_process_metrics.cjs');
     });
     assert.equal(savedResponse.status(), 200, await savedResponse.text());
     assert.equal((await savedResponse.json()).exam_status, 'COMPLETED');
+    await waitForAppState(page, s => !s.busy && s.case?.exam_status === 'COMPLETED' && !s.editing?.allowed,
+      { message: 'completed follicle review acknowledged' });
     const reopened = await api('/api/cases/' + study.study_id);
     const review = reopened.images.find(row => row.image_id === image.image_id).review;
     assert.equal(review.hitl_feedback.follicle_review.confirmed, true);

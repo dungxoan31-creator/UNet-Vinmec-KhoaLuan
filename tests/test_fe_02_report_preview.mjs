@@ -794,6 +794,13 @@ test('Vinmec prints at most two selected source images and omits unconfirmed fin
   assert.doesNotMatch(selected, /src="right-original"|src="left-original"|Ảnh số 02/);
 });
 
+test('Vinmec omits the notice under the title when the preview suppresses it', () => {
+  const data = buildVinmecReportData({ study_id: 'reviewed-research-report' });
+  assert.doesNotMatch(renderVinmecReportMarkup({ ...data, documentStatus: '' }), /vinmec-report-disclosure/);
+  assert.match(renderVinmecReportMarkup({ ...data, documentStatus: 'DỮ LIỆU TỔNG HỢP' }),
+    /<strong>DỮ LIỆU TỔNG HỢP<\/strong>/);
+});
+
 test('Vinmec distinguishes missing results from documented contralateral findings', () => {
   for (const [status, expected] of [
     ['UNKNOWN', 'Chưa ghi nhận kết quả'],
@@ -952,4 +959,117 @@ test('unsigned report names the assigned physician with that physician\'s own ti
   }, [], []);
   assert.equal(reportData.doctorName, 'Trần Thị B');
   assert.equal(reportData.doctorTitle, 'ThS.BS', 'the reviewer\'s title must not be attached to the assignee');
+});
+
+test('report sign-off and lock guards match backend state and role preconditions', async () => {
+  const {
+    canApproveReport,
+    canLockReport,
+    defaultSignOffSummary,
+    submitCaseSignOff,
+    submitCaseLock,
+  } = await import('../frontend/app/cases.js');
+
+  const prevUser = state.user;
+  const prevFetch = globalThis.fetch;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { onLine: true },
+      configurable: true,
+    });
+    state.user = { id: 'doc-1', roles: ['DOCTOR'] };
+    const completedReview = {
+      study_id: 'study-gov-1',
+      assignee_id: 'doc-1',
+      exam_status: 'COMPLETED',
+      report_status: 'REVIEWED',
+      review_revision: 4,
+      images: [
+        {
+          image_id: 'img-l',
+          laterality: 'L',
+          review: {
+            review_id: 'rev-l',
+            doctor_id: 'doc-1',
+            review_status: 'COMPLETED',
+            clinical_notes: 'Nang đơn thùy dịch trong.',
+            orads_score: 'O-RADS 2',
+          },
+        },
+        {
+          image_id: 'img-r',
+          laterality: 'R',
+          review: {
+            review_id: 'rev-r',
+            doctor_id: 'doc-1',
+            review_status: 'COMPLETED',
+            clinical_notes: 'Buồng trứng phải bình thường.',
+          },
+        },
+      ],
+    };
+
+    assert.equal(canApproveReport(completedReview), true);
+    assert.equal(canLockReport(completedReview), true);
+    assert.deepEqual(defaultSignOffSummary(completedReview), {
+      conclusion: 'Buồng trứng trái: Nang đơn thùy dịch trong. Buồng trứng phải bình thường.',
+      oradsCategory: 'O-RADS 2',
+    });
+
+    assert.equal(canApproveReport({ ...completedReview, report_status: 'APPROVED' }), false);
+    assert.equal(canLockReport({ ...completedReview, report_status: 'APPROVED' }), true);
+    assert.equal(canLockReport({ ...completedReview, exam_status: 'IN_PROGRESS' }), false);
+    assert.equal(canApproveReport({ ...completedReview, report_status: 'LOCKED' }), false);
+    assert.equal(canLockReport({ ...completedReview, report_status: 'LOCKED' }), false);
+    assert.equal(canApproveReport({ ...completedReview, assignee_id: 'doc-other' }), false);
+    assert.equal(canApproveReport({
+      ...completedReview,
+      images: [{ image_id: 'img-l', review: { review_id: 'r', doctor_id: 'doc-1', review_status: 'DRAFT' } }],
+    }), false);
+
+    const calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+      return new Response(JSON.stringify({ status: 'APPROVED', review_revision: 5 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    await assert.rejects(() => submitCaseSignOff(completedReview, { conclusion: '   ' }), /kết luận chuyên môn/i);
+    await submitCaseSignOff(completedReview, {
+      conclusion: 'Kết luận chính thức.',
+      recommendations: 'Tái khám sau 3 tháng.',
+      oradsCategory: 'O-RADS 2',
+    });
+    await submitCaseLock(completedReview);
+
+    assert.deepEqual(calls, [
+      {
+        url: '/api/cases/study-gov-1/sign-off',
+        method: 'POST',
+        body: {
+          expected_revision: 4,
+          conclusion: 'Kết luận chính thức.',
+          recommendations: 'Tái khám sau 3 tháng.',
+          orads_category: 'O-RADS 2',
+          final_status: 'APPROVED',
+        },
+      },
+      {
+        url: '/api/cases/study-gov-1/lock',
+        method: 'POST',
+        body: null,
+      },
+    ]);
+
+    assert.match(content, /data-action="approve-report"/);
+    assert.match(content, /data-action="lock-case"/);
+  } finally {
+    state.user = prevUser;
+    globalThis.fetch = prevFetch;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
 });

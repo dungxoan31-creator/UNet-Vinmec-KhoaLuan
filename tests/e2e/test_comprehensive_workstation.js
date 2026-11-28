@@ -283,6 +283,11 @@ async function runComprehensiveTests() {
       const parts = location.hash.split("/");
       return parts[1] ? parts[1].split("?")[0] : null;
     });
+    linkSyntheticPatient(isolated, createdStudyId);
+    await page.reload();
+    await waitForAppState(page, snapshot => snapshot.editing?.allowed && !snapshot.busy &&
+      snapshot.dom.selected_image_id && !snapshot.dom.selector_disabled,
+    { message: 'linked case reloaded before editing' });
     console.log(`  [PASS] Viewer loaded with study ID: ${createdStudyId}`);
 
     // 4.1 Verify Canvas Bounding Box
@@ -361,7 +366,6 @@ async function runComprehensiveTests() {
     }
 
     // 4.9 Save Bilateral Review with a physician note on each image.
-    linkSyntheticPatient(isolated, createdStudyId);
     for (const side of ["L", "R"]) {
       await page.locator(`[data-action="side-${side}"]`).click();
       await page.locator("#notes").fill("Synthetic clinical observation for the selected image.");

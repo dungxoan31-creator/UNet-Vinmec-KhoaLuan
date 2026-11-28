@@ -27,6 +27,7 @@ const pageInstanceId = (() => {
 })();
 const reloadGraceMs = 10000;
 const MAX_CONSECUTIVE_RENEW_FAILURES = 2;
+const pendingReleases = new Map();
 
 // sessionStorage survives reloads and may also be cloned when a tab is duplicated.
 // The page instance id and local lease record distinguish those live documents.
@@ -46,6 +47,7 @@ const heldByAnotherPage = (banGhi) =>
   );
 // A cross-tab guard supplements a server lease; it cannot protect other devices.
 export async function acquireLease(maCaBenh, onLost) {
+  if (pendingReleases.has(maCaBenh)) await pendingReleases.get(maCaBenh);
   const key = "ova.lease." + "live." + maCaBenh,
     existing = read(key);
   if (heldByAnotherPage(existing))
@@ -193,7 +195,7 @@ export async function acquireLease(maCaBenh, onLost) {
           return;
         }
         consecutiveRenewFailures = 0;
-        serverLease = next;
+        serverLease = { ...next, expected_review_revision: serverLease.expected_review_revision };
         try {
           sessionStorage.setItem("ova.server-lease." + maCaBenh, next.lease_token);
         } catch {}
@@ -210,6 +212,7 @@ export async function acquireLease(maCaBenh, onLost) {
     }
   }, 15000);
   function release() {
+    if (pendingReleases.has(maCaBenh)) return pendingReleases.get(maCaBenh);
     stopped = true;
     clearInterval(timer);
     window.removeEventListener("storage", storage);
@@ -221,8 +224,8 @@ export async function acquireLease(maCaBenh, onLost) {
       currentLease?.instance_id === pageInstanceId
     )
       localStorage.removeItem(key);
-    if (remote && serverLease)
-      fetch("/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease", {
+    if (remote && serverLease) {
+      const releaseRequest = fetch("/api/workspace/cases/" + encodeURIComponent(maCaBenh) + "/lease", {
         method: "DELETE",
         headers: {
           ...cookieSessionHeaders("DELETE"),
@@ -233,13 +236,16 @@ export async function acquireLease(maCaBenh, onLost) {
           page_instance_id: pageInstanceId,
         }),
         keepalive: true,
-      }).catch(() => {});
-    if (remote && serverLease)
-      try {
+        signal: AbortSignal.timeout(10000),
+      }).then(response => {
+        if (!response.ok) return;
         const key = "ova.server-lease." + maCaBenh;
         if (sessionStorage.getItem(key) === serverLease.lease_token)
           sessionStorage.removeItem(key);
-      } catch {}
+      }).catch(() => {}).finally(() => pendingReleases.delete(maCaBenh));
+      pendingReleases.set(maCaBenh, releaseRequest);
+      return releaseRequest;
+    }
   }
   function handoff() {
     stopped = true;

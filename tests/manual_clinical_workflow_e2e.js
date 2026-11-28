@@ -172,6 +172,72 @@ async function main() {
     assert.ok(opened.images.every(anh => anh.predictionId === null && anh.manual && anh.aiMaskPixels === 0),
       'Manual review must not show or fabricate an AI result: ' + JSON.stringify(opened));
     const studyId = opened.studyId;
+    if (process.argv.includes('--review-gateway-error')) {
+      const receipts = [];
+      await page.route('**/api/reviews/batch', async route => {
+        const response = await route.fetch({ maxRetries: 0 });
+        const payload = route.request().postDataJSON();
+        receipts.push({ status: response.status(), body: await response.json(), requestId: payload.request_id,
+          submittedDoctor: payload.reviews[0].doctor_id });
+        await route.fulfill({ status: 502, body: 'Synthetic gateway response loss' });
+      });
+      await page.locator('#notes').fill('Synthetic review recovery.');
+      await page.locator('[data-action="save-draft"]').click();
+      await waitForAppState(page, s => !s.busy && !s.dirty && !s.pendingReview &&
+          s.case.review_revision === opened.revision + 1, { message: 'draft confirmed after gateway error' }).catch(async error => {
+        const remote = await (await page.request.get(server.base + '/api/cases/' + studyId)).json();
+        throw new Error(JSON.stringify({ posted: receipts.map(({ status, body, requestId, submittedDoctor }) => ({
+          status, detail: body.detail, revision: body.review_revision, requestId, submittedDoctor })),
+          remoteRevision: remote.review_revision, request: remote.latest_review_request_id,
+          reviews: remote.images.map(row => row.review?.doctor_id),
+          ui: await page.locator('#toasts').innerText() }), { cause: error });
+      });
+      assert.deepEqual(receipts.map(item => item.status), [200]);
+      const fresh = await (await page.request.get(server.base + '/api/cases/' + studyId)).json();
+      assert.equal(fresh.review_revision, receipts[0].body.review_revision);
+      assert.ok(fresh.images.some(image => image.review?.clinical_notes === 'Synthetic review recovery.'));
+      assert.deepEqual(pageErrors, []);
+      console.log('PASS: committed review returned 502 to browser, reconciled without a second write');
+      return;
+    }
+    if (process.argv.includes('--lost-write-response')) {
+      const selected = await page.locator('#viewerImageSelect').inputValue();
+      const caseUrl = server.base + '/api/cases/' + encodeURIComponent(studyId);
+      const before = await (await page.request.get(caseUrl)).json();
+      let committed;
+      const writes = [];
+      await page.route(url => url.pathname.endsWith('/calibrate'), async route => {
+        const saved = await route.fetch({ maxRetries: 0 });
+        writes.push(saved.status());
+        committed = await saved.json();
+        await route.abort('connectionreset');
+      });
+      await page.locator('[data-tool="fit"]').click();
+      await page.locator('[data-action="calibrate"]').click();
+      const box = await page.locator('#viewport').boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.click(x, y);
+      await page.mouse.click(x + 50, y);
+      await page.locator('#modal input[name=mm]').fill('10');
+      await page.locator('#modal button[type=submit]').click();
+      await waitForAppState(page, s => !s.busy && s.case?.review_revision === before.review_revision + 1,
+        { message: 'browser reconciled the committed calibration' });
+      assert.deepEqual(writes, [200]);
+      const persisted = await (await page.request.get(caseUrl)).json();
+      const image = persisted.images.find(row => row.image_id === committed.image_id);
+      assert.equal(committed.image_id, selected);
+      assert.equal(persisted.review_revision, before.review_revision + 1);
+      const ui = await page.evaluate(async id => {
+        const { state } = await import('/static/app/state.js');
+        const row = state.case.images.find(item => item.image_id === id);
+        return [row.pixel_spacing_mm, row.calibration_source, state.editing.allowed];
+      }, image.image_id);
+      assert.deepEqual(ui, [image.pixel_spacing_mm, 'manual_caliper', true]);
+      assert.equal(image.pixel_spacing_mm, committed.pixel_spacing_mm);
+      assert.deepEqual(pageErrors, []);
+      console.log('PASS: real calibration commit, lost browser response, matching UI scale and revision');
+      return;
+    }
     const right = opened.images.find(anh => anh.side === 'R');
     await page.locator('#viewerImageSelect').selectOption(right.imageId);
     await waitForAppState(page, s => !s.busy && s.case?.images?.every(anh => anh.seen),
@@ -360,7 +426,7 @@ async function main() {
     assert.match(await page.locator('#vm_patientGender').innerText(), /Nữ/);
     assert.match(reportText, /O-RADS 2/);
     assert.equal(await page.locator('#vinmecPage [data-card-kind=raw]').count(), 2);
-    assert.match(reportText, /CHỈ DÙNG CHO NGHIÊN CỨU.*CHƯA DUYỆT CHUYÊN MÔN/i);
+    assert.equal(await page.locator('#vinmecPage .vinmec-report-disclosure').count(), 0);
     await page.locator('[data-report-overlay]').check();
     assert.equal(await page.locator('#vinmecPage [data-card-kind=verified][data-card-side=right]').count(), 1);
     assert.doesNotMatch(reportText, /Lớp phủ đã rà soát|Mask AI/);
@@ -376,6 +442,7 @@ async function main() {
     assert.equal(await page.locator('#printRoot [data-card-kind=raw]').count(), 1);
     assert.equal(await page.locator('#printRoot [data-card-kind=verified][data-card-side=right]').count(), 1);
     assert.match(printed, /CHỈ DÙNG CHO NGHIÊN CỨU.*KHÔNG PHÁT HÀNH LÂM SÀNG/i);
+    assert.equal(await page.locator('#printRoot .vinmec-report-disclosure').count(), 0);
     assert.doesNotMatch(printed, /STALE-IN-MEMORY-NOTE|Lớp phủ đã rà soát|Mask AI/);
     assert.equal(silentInference, 0, 'Opening, changing side and reloading must not retry AI after choosing manual review.');
     if (evidenceDir) {

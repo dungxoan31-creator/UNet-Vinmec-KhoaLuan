@@ -624,14 +624,15 @@ async function main() {
 
     const quotaPage = await server.browser.newPage({ viewport: { width: 1366, height: 768 } });
     quotaPage.on('pageerror', error => errors.push(error.message));
-    await quotaPage.addInitScript(() => {
+    await quotaPage.addInitScript(appOrigin => {
+      if (location.origin !== appOrigin || window.top !== window) return;
       for (const key of Object.keys(localStorage)) if (key.startsWith('ova.demo-patients.')) localStorage.removeItem(key);
       const original = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
         if (String(key).startsWith('ova.demo-patients.')) throw new DOMException('Synthetic quota exhaustion', 'QuotaExceededError');
         return original.call(this, key, value);
       };
-    });
+    }, new URL(server.base).origin);
     await login(quotaPage, server);
     await quotaPage.evaluate(() => { location.hash = '#intake'; });
     await quotaPage.locator('[data-select="0"]').waitFor();

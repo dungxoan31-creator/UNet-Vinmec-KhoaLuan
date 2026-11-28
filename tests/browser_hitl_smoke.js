@@ -61,6 +61,9 @@ async function main() {
         await page.locator('[name="study-date"]').fill('');
         await page.locator('[data-file="R"]').setInputFiles(rightImage);
         await page.locator('#stage-R').getByText('Ảnh sẵn sàng').waitFor();
+        for (const side of ['L', 'R']) {
+            await page.locator(`#files-${side} [data-confirm-file]`).check();
+        }
         await intakeHint.getByText(/ngày giờ khám hợp lệ/i).waitFor();
 
         const confirmations = page.locator('[data-confirm-file]');

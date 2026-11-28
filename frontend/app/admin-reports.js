@@ -178,7 +178,6 @@ export async function hienThiDanhSachBaoCao(target) {
       facility_id: "",
     };
     let doctorRows = initialDoctors;
-    let lastDoctorStatsSnapshot = JSON.stringify(initialDoctors);
 
     // Build Base Layout
     target.innerHTML = `
@@ -322,13 +321,14 @@ export async function hienThiDanhSachBaoCao(target) {
 
     // Same rows as the table (ignores the doctor filter so the ranking stays visible); % = share of all sign-offs.
     const renderTopDoctors = () => {
+      if (doctorRows === null) return '<div id="topDoctorsPanel"></div>';
       const active = doctorRows.filter(d => d.signed_count > 0);
       const total = active.reduce((sum, d) => sum + d.signed_count, 0);
       const top = [...active].sort((a, b) => b.signed_count - a.signed_count).slice(0, 10)
         .map(d => ({ key: d.doctor_name, count: d.signed_count }));
       return `<div id="topDoctorsPanel">${renderChartPanel(
         "6. Top 10 Bác sĩ theo Lượt rà soát",
-        `Cùng phạm vi lọc với bảng năng suất; % là tỷ trọng trên ${total} lượt rà soát.`,
+        `Xếp hạng tất cả bác sĩ theo cơ sở, thời gian và trạng thái đã chọn. Tỷ trọng tính trên ${total} lượt rà soát, kể cả khi chọn riêng một bác sĩ.`,
         renderLollipop(top, total, "lượt"),
         renderTableView(["Hạng", "Bác sĩ", "Lượt rà soát"], top.map((d, i) => [i + 1, d.key, d.count])),
       )}</div>`;
@@ -349,13 +349,23 @@ export async function hienThiDanhSachBaoCao(target) {
     let doctorStatsRequestId = 0;
     const refreshDoctorStats = async () => {
       const requestId = ++doctorStatsRequestId;
+      doctorRows = null;
+      $("#filterDoctor", target).disabled = true;
+      $('a[download="doctor_productivity.csv"]', target).removeAttribute("href");
+      $("#doctorCountBadge", target).textContent = "";
+      const topPanel = $("#topDoctorsPanel", target);
+      if (topPanel) topPanel.outerHTML = renderTopDoctors();
+      if (state.start_date && state.end_date && state.start_date > state.end_date) {
+        $("#doctorsTableContainer", target).textContent = "";
+        return;
+      }
+      $("#doctorsTableContainer", target).innerHTML = loading();
       let danhSachBacSi;
       try {
         danhSachBacSi = await request(`/api/admin/doctor-stats${reportQuery({ withDoctor: false })}`);
         if (requestId !== doctorStatsRequestId) return;
       } catch (error) {
         if (requestId !== doctorStatsRequestId) return;
-        lastDoctorStatsSnapshot = null;
         const table = $("#doctorsTableContainer", target);
         const badge = $("#doctorCountBadge", target);
         if (table) {
@@ -368,9 +378,6 @@ export async function hienThiDanhSachBaoCao(target) {
         doctorFilter.disabled = true;
         throw error;
       }
-      const snapshot = JSON.stringify(danhSachBacSi);
-      if (snapshot === lastDoctorStatsSnapshot) return renderDoctorRows();
-      lastDoctorStatsSnapshot = snapshot;
       doctorRows = danhSachBacSi;
 
       const doctorFilter = $("#filterDoctor", target);
@@ -399,11 +406,16 @@ export async function hienThiDanhSachBaoCao(target) {
       dateError.textContent = invalidRange ? "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu." : "";
       startInput.setAttribute("aria-invalid", String(Boolean(invalidRange)));
       endInput.setAttribute("aria-invalid", String(Boolean(invalidRange)));
-      if (invalidRange) return;
       const requestId = ++dashboardRequestId;
       const metricsContainer = $("#metricsContainer", target);
       const chartsContainer = $("#chartsContainer", target);
       const lastUpdateText = $("#lastUpdateText", target);
+      if (invalidRange) {
+        metricsContainer.textContent = "";
+        chartsContainer.textContent = "";
+        lastUpdateText.textContent = "";
+        return;
+      }
 
       metricsContainer.innerHTML = loading();
       chartsContainer.innerHTML = loading();
@@ -486,9 +498,6 @@ export async function hienThiDanhSachBaoCao(target) {
     for (const [id, key] of [["filterStartDate", "start_date"], ["filterEndDate", "end_date"]]) {
       $("#" + id, target).onchange = (e) => {
         state[key] = e.target.value;
-        const start = $("#filterStartDate", target).value;
-        const end = $("#filterEndDate", target).value;
-        if (start && end && start > end) return refreshDashboard();
         refreshReports();
       };
     }
@@ -507,12 +516,10 @@ export async function hienThiDanhSachBaoCao(target) {
     };
 
     const updateFacilityReports = () => {
-      lastDoctorStatsSnapshot = null;
       const doctorFilter = $("#filterDoctor", target);
       doctorFilter.innerHTML = '<option value="">Đang tải bác sĩ…</option>';
       doctorFilter.disabled = true;
       doctorFilter.title = "Đang tải bác sĩ…";
-      $('a[download="doctor_productivity.csv"]', target).href = `/api/admin/reports/doctor-productivity/export-csv${reportQuery()}`;
       return refreshReports();
     };
     $("#filterFacility", target).onchange = (e) => {

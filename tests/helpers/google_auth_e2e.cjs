@@ -126,13 +126,23 @@ function googleIdentityScript(fixture) {
   })();`;
 }
 
+const activePageStubs = new WeakMap();
+
 async function installGoogleIdentityStub(page, baseURL, name = 'doctor', csrfToken) {
   assertIsolatedBaseURL(baseURL);
   const fixture = buildGoogleCallbackFixture(baseURL, name, csrfToken);
+  const existing = activePageStubs.get(page);
+  if (existing) {
+    existing.fixture = fixture;
+    return fixture;
+  }
+  const entry = { fixture };
+  activePageStubs.set(page, entry);
   await page.route(GOOGLE_GIS_SCRIPT, (route) => route.fulfill({
     status: 200,
+    headers: { 'Cache-Control': 'no-store' },
     contentType: 'application/javascript; charset=utf-8',
-    body: googleIdentityScript(fixture),
+    body: googleIdentityScript(entry.fixture),
   }));
   return fixture;
 }
@@ -140,7 +150,11 @@ async function installGoogleIdentityStub(page, baseURL, name = 'doctor', csrfTok
 async function signInWithGoogle(page, baseURL, name = 'doctor') {
   const fixture = await installGoogleIdentityStub(page, baseURL, name);
   const origin = assertIsolatedBaseURL(baseURL).origin;
-  await page.goto(`${origin}/#login`, { waitUntil: 'domcontentloaded' });
+  const loginUrl = `${origin}/#login`;
+  if (page.url() === loginUrl || page.url().startsWith(`${origin}/#`)) {
+    await page.goto('about:blank', { waitUntil: 'domcontentloaded' });
+  }
+  await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
   const button = page.locator('#googleSignInMount [data-google-e2e-signin="true"]');
   await button.waitFor({ state: 'visible', timeout: 45000 });
   const callbackResponses = [];

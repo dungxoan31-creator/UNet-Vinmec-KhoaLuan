@@ -116,6 +116,7 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
     assert.deepEqual((left.review.hitl_feedback?.manual_calipers || []).filter(c => c.label === 'D1').map(c => c.points), [placed[0].points],
       'D1 caliper persists with its source coordinates');
     results.push({ scenario: 'draw/manual draft persisted and read via HTTP', status: 'PASS', revision: draftBody.review_revision });
+    await waitForAppState(page, s => !s.busy && !s.dirty && s.case?.review_revision === draftBody.review_revision, { message: 'draft acknowledged before reload' });
     await page.reload(); await page.locator('#viewport').waitFor();
     await page.waitForFunction(() => document.querySelector('#notes')?.value === 'Ghi chú thủ công E2E thật');
     await waitForAppState(page, s => s.dom.selected_image_id === images[0].image_id && !s.busy, { message: 'left image restored' });
@@ -267,7 +268,7 @@ const notesReady = page => page.waitForFunction(() => { const n = document.query
       assert.equal(await page.locator('[data-action=print]').isEnabled(), true);
       results.push({ scenario: `${mode}: stored AI fixtures, brush edit, real save/read/reload/print`, status: 'PASS' });
     }
-    const out = path.resolve('artifacts/manual-review-p0'); fs.mkdirSync(out, { recursive: true });
+    const out = path.resolve(process.env.MANUAL_REVIEW_EVIDENCE_DIR || 'artifacts/manual-review-p0'); fs.mkdirSync(out, { recursive: true });
     await page.screenshot({ path: path.join(out, 'completed-report.png'), fullPage: true });
     fs.writeFileSync(path.join(out, 'real-e2e.json'), JSON.stringify({ results, pageErrors: errors }, null, 2));
     assert.deepEqual(errors, [], 'No uncaught JavaScript exceptions across the full workflow');

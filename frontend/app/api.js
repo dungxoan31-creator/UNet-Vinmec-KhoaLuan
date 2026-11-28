@@ -34,6 +34,12 @@ export class ApiError extends Error {
   }
 }
 
+export function writeOutcomeUncertain(error) {
+  const status = error?.status;
+  return error?.name !== "AbortError" &&
+    (status == null || status === 0 || status === 408 || status >= 500 || (status >= 200 && status < 300));
+}
+
 async function fetchWithNetworkErrors(duongDan, options, message) {
   try {
     return await fetch(duongDan, options);

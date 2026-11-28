@@ -357,3 +357,68 @@ test('lost network response reconciles via GET case when server already committe
   assert.equal(state.dirty, false);
   assert.equal(state.case.review_revision, 1);
 });
+
+for (const edited of [false, true]) {
+  test(`timeout reconciles a committed draft with later edits = ${edited}`, async () => {
+    let requestId;
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push(url);
+      if (url === '/api/reviews/batch') {
+        requestId = JSON.parse(options.body).request_id;
+        if (edited) state.case.images[0].notes += ' New observation.';
+        return new Response('{}', { status: 408 });
+      }
+      return response({ latest_review_request_id: requestId, review_revision: 1,
+        images: state.case.images.map(({ image_id }) => ({ image_id, review: { doctor_id: 'doctor' } })) });
+    };
+    const result = await saveResearchReview({ draft: true });
+    assert.deepEqual(calls, ['/api/reviews/batch', '/api/cases/study']);
+    assert.equal(result.status, 'saved');
+    assert.equal(state.dirty, edited);
+    assert.match(toasts.at(-1), /bản nháp/);
+    assert.equal(toasts.at(-1).includes('chưa lưu'), edited);
+  });
+}
+
+for (const status of [200, 502, 504]) {
+  test(`review reconciles an ambiguous HTTP ${status} acknowledgement`, async () => {
+    let requestId;
+    globalThis.fetch = async (url, options) => {
+      if (url === '/api/reviews/batch') {
+        const batch = JSON.parse(options.body);
+        requestId = batch.request_id;
+        assert.ok(batch.reviews.every(row => row.doctor_id === state.user.id));
+        return new Response('invalid JSON', { status });
+      }
+      assert.equal(url, '/api/cases/study');
+      return response({ latest_review_request_id: requestId, review_revision: 1,
+        images: state.case.images.map(({ image_id }) => ({ image_id, review: { doctor_id: state.user.id } })) });
+    };
+    assert.equal((await saveResearchReview()).status, 'saved');
+  });
+}
+
+test('prediction retry retains the key for the same image and revision', () => {
+  const attempts = new WeakMap();
+  const image = {};
+  const first = viewer.predictionRetryKey(attempts, image, 0);
+  assert.equal(viewer.predictionRetryKey(attempts, image, 0), first);
+  assert.notEqual(viewer.predictionRetryKey(attempts, {}, 0), first);
+  assert.notEqual(viewer.predictionRetryKey(attempts, image, 1), first);
+});
+
+test('calibration recovery requires the committed image, scale, source and next revision', () => {
+  const image = { image_id: 'L', calibrated: true, pixel_spacing_mm: 0.1, calibration_source: 'DICOM' };
+  const fresh = { study_id: 'study', review_revision: 4, images: [image] };
+  const read = () => viewer.recoveredCalibration(fresh, 'study', 'L', 3, 0.1, 'DICOM');
+  assert.equal(read().review_revision, 4);
+  for (const field of ['pixel_spacing_mm', 'calibration_source', 'image_id', 'calibrated']) {
+    const previous = image[field];
+    image[field] = null;
+    assert.equal(read(), null);
+    image[field] = previous;
+  }
+  fresh.review_revision++;
+  assert.equal(read(), null);
+});

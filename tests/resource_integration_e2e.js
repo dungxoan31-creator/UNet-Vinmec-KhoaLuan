@@ -35,21 +35,21 @@ async function main() {
     assert.equal(await page.locator('[data-action=create-visit]').count(), 0);
     assert.equal(await page.locator('[name=study-date]').isDisabled(), false);
     const fixtures = ensureSyntheticFixtures();
-    const inferenceResponsePromise = page.waitForResponse(phanHoi =>
-      phanHoi.request().method() === 'POST' && new URL(phanHoi.url()).pathname.startsWith('/api/predict/'),
-    );
     await page.locator('[data-file=L]').setInputFiles(fixtures.letterbox);
     await page.locator('[data-file=R]').setInputFiles(fixtures.right);
+    await page.locator('[data-action=start-segmentation]').click();
     await page.locator('[data-action=retry-upload-error]').waitFor();
     assert.equal(intakeAttempts.length, 1);
     assert.equal(intakeAttempts[0].status, 200, JSON.stringify(intakeAttempts[0].body));
     const reservedVisit = intakeAttempts[0].body;
     assert.equal(reservedVisit.visit_no, confirmedVisit);
-    const retryResponse = page.waitForResponse(response => response.request().method() === "POST" &&
-      new URL(response.url()).pathname === "/api/intake/cases");
-    await page.locator('[data-action=retry-upload-error]').click();
-    await retryResponse;
-    const inferenceResponse = await inferenceResponsePromise;
+    const [, inferenceResponse] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/intake/cases'),
+      page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.startsWith('/api/predict/'), { timeout: 120000 }),
+      page.locator('[data-action=retry-upload-error]').click(),
+    ]);
     assert.equal(intakeAttempts.length, 2);
     assert.equal(intakeAttempts[1].body.study_id, reservedVisit.study_id);
     assert.equal(intakeAttempts[1].body.visit_no, confirmedVisit);
@@ -69,7 +69,8 @@ async function main() {
       const detail = await detailResponse.json();
       assert.equal(detail.visit_no, reservedVisit.visit_no);
       assert.equal(detail.ovary_side, 'BOTH');
-      assert.equal(detail.patient_id, null, 'Directory intake must not create a fake source PID');
+      assert.equal(detail.patient_linked, true, 'The reserved visit must remain linked to the directory patient');
+      assert.match(detail.patient_id, /^PID-\d{4}-[A-Z0-9]+$/, 'Case detail exposes a pseudonym for the linked patient');
       assert.equal(detail.patient_directory_id, reservedVisit.patient_directory_id);
       assert.equal(detail.images.length, 2);
       assert.equal(detail.images.some(anh => anh.prediction_id || anh.prediction), false,
@@ -128,13 +129,15 @@ async function main() {
     const detail = await detailResponse.json();
     assert.equal(detail.visit_no, reservedVisit.visit_no);
     assert.equal(detail.ovary_side, 'BOTH');
-    assert.equal(detail.patient_id, null, 'Directory intake must not create a fake source PID');
+    assert.equal(detail.patient_linked, true, 'The reserved visit must remain linked to the directory patient');
+    assert.match(detail.patient_id, /^PID-\d{4}-[A-Z0-9]+$/, 'Case detail exposes a pseudonym for the linked patient');
     assert.equal(detail.patient_directory_id, reservedVisit.patient_directory_id);
     assert.equal(detail.images.length, 2);
     assert.equal(await page.locator('#selectModelZoo').count(), 0);
     assert.equal(await page.locator('#btnCaliperDenoise').count(), 0);
     assert.equal(await page.locator('#assessmentAdvanced').count(), 0);
-    assert.doesNotMatch(await page.locator('#clinicalPanel').innerText(), /Chi tiết nâng cao|Nguồn mô hình|Lịch sử chỉnh sửa|Điều kiện áp dụng/);
+    assert.doesNotMatch(await page.locator('#clinicalPanel').innerText(), /Chi tiết nâng cao|Nguồn mô hình|Lịch sử chỉnh sửa/);
+    assert.equal(await page.locator('#follicleReference').evaluate(reference => reference.open), false);
     assert.equal(await page.locator('#viewerInternalData').isVisible(), false);
     assert.equal(await page.locator('#regionReviewMount').isVisible(), false);
     assert.equal(await page.locator('#researchCandidateMount').isVisible(), false);
@@ -182,47 +185,54 @@ async function main() {
     await page.locator('[data-action=side-L]').click();
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái') && !document.querySelector('#notes').disabled);
 
-    // Real synthetic classifier may abstain. This labelled fixture tests only
-    // reviewer interaction; it is not an accuracy result or stored prediction.
+    // Inject a synthetic assessment response to test the current note workflow.
+    const suggestedNote = 'Nang đơn giản trên ảnh tổng hợp, chờ bác sĩ xác nhận.';
+    await page.route('**/assessment-suggestions**', route => route.fulfill({
+      json: { status: 'suggested', notes: { text: suggestedNote }, orads: { value: 'O-RADS 2' } },
+    }));
     await page.locator('#notes').fill('Ghi chú của bác sĩ trên ảnh tổng hợp.');
-    if (await page.locator('#additionalTools').evaluate(el => !el.open)) await page.locator('#additionalTools > summary').click();
-    await page.locator('#additionalTabFeatures').click();
-    await page.locator('#morphology').fill('Mô tả hình thái đã nhập.');
-    await page.evaluate(async () => {
-      const { state } = await import('/static/app/state.js');
-      const { currentViewer } = await import('/static/app/viewer.js');
-      const anh = state.case.images.find(row => row.laterality === 'L');
-      anh.prediction.ai_diagnosis = {
-        status:'PREDICTED', suggested_label:'simple_cyst',
-        probabilities:{simple_cyst:.85, normal_ovary:.1, teratoma:.05},
-        research_use_only:true, requires_clinician_confirmation:true,
-      };
-      anh.prediction.auto_assessment = {
-        label:'simple_cyst',
-        suggested_notes:'Nang đơn giản.',
-        suggested_morphology_desc:'Mô tả gợi ý AI.',
-        suggested_orads:'O-RADS 2',
-      };
-      await currentViewer().select('L', anh.image_id);
-    });
-    const apply = page.locator('#btnApplyAutoAssessment');
-    await apply.click();
+    const customFeature = 'Đặc điểm do bác sĩ nhập';
+    await page.locator('[data-action=add-chip]').click();
+    await page.locator('#modal input[name=custom_tag]').fill(customFeature);
+    await page.locator('#modal button[type=submit]').click();
+    await page.locator(`#customChipsWrap [data-chip="${customFeature}"]`).click();
+    const savedFeatures = await page.locator('#morphology').inputValue();
+    assert.ok(savedFeatures.includes(customFeature));
+    const refreshSuggestion = async () => {
+      await page.locator('[data-action=side-R]').click();
+      await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('phải'));
+      await page.evaluate(() => {
+        window.__ovaState.case.images.find(row => row.laterality === 'L')._autoAssessmentApplied = null;
+      });
+      await page.locator('[data-action=side-L]').click();
+    };
+    const getSuggestion = () => page.waitForResponse(r => r.request().method() === 'GET' &&
+      new URL(r.url()).searchParams.get('image_id') === detail.images.find(image => image.laterality === 'L').image_id &&
+      new URL(r.url()).pathname.endsWith('/assessment-suggestions'));
+    await Promise.all([getSuggestion(), refreshSuggestion()]);
+    await page.waitForFunction(() => window.__ovaState.case.images.find(row => row.laterality === 'L')._autoAssessmentApplied);
     assert.match(await page.locator('#notes').inputValue(), /^Ghi chú của bác sĩ/);
-    assert.equal(await page.locator('#morphology').inputValue(), 'Mô tả hình thái đã nhập.');
-    const orads = await page.locator('#oradsScore').inputValue();
+    assert.equal(await page.locator('#morphology').inputValue(), savedFeatures);
+    await page.locator('#oradsScore').selectOption('O-RADS 3');
     await page.locator('#notes').fill('');
-    await apply.click();
+    await page.evaluate(() => {
+      window.__ovaState.case.images.find(row => row.laterality === 'L').autoNotesDesc = null;
+    });
+    await page.locator('.clinical-morphology-chips [data-chip="Có vách"]').click();
+    await page.waitForFunction(expected => document.querySelector('#notes').value === expected, suggestedNote);
     const notes = await page.locator('#notes').inputValue();
-    assert.match(notes, /Nang đơn giản/);
-    assert.equal(await page.locator('#morphology').inputValue(), 'Mô tả hình thái đã nhập.');
-    assert.equal(await page.locator('#oradsScore').inputValue(), orads);
-    await apply.click();
+    assert.equal(notes, suggestedNote);
+    assert.ok((await page.locator('#morphology').inputValue()).includes(customFeature));
+    assert.equal(await page.locator('#oradsScore').inputValue(), 'O-RADS 3');
+    await Promise.all([getSuggestion(), refreshSuggestion()]);
     assert.equal(await page.locator('#notes').inputValue(), notes, 'Repeated insertion is idempotent');
     assert.equal(await page.locator('#btnRerunAI').isDisabled(), true, 'Rerun protects edited drafts');
-    assert.equal(await page.locator('#assessmentSaveStatus').textContent(), 'Chưa lưu');
+    assert.equal(await page.locator('#assessmentSaveStatus').textContent(), 'Chưa lưu trên máy chủ');
     assert.equal(await page.evaluate(async () => (await import('/static/app/state.js')).state.dirty), true);
+    const reviewedNote = notes + '\nBác sĩ đã đối chiếu với ảnh.';
+    await page.locator('#notes').fill(reviewedNote);
     const drafts = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ova.draft.')).map(key => localStorage.getItem(key)));
-    assert.ok(drafts.some(value => value.includes('Nang đơn giản')));
+    assert.ok(drafts.some(value => JSON.parse(value).images.some(image => image.notes === reviewedNote)));
 
     await page.screenshot({ path: path.join(out, 'viewer-desktop.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -230,7 +240,7 @@ async function main() {
     const layout = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
     assert.ok(layout.scrollWidth <= layout.width + 1, JSON.stringify(layout));
     await page.setViewportSize({ width: 1440, height: 900 });
-    console.log('READY_FOR_GUI_INSPECTION: synthetic patientless viewer (UI-only AI proposal fixture)');
+    console.log('READY_FOR_GUI_INSPECTION: synthetic linked case (UI-only AI proposal fixture)');
     if (process.env.E2E_HEADED === 'true') await page.waitForTimeout(60000);
     assert.equal(errors.length, 0, errors.join('\n'));
     console.log(JSON.stringify({status:'PASS', reservedVisitReused:true, lostUploadResponseReplayed:true, uploadAttempts:intakeAttempts.length, linkedDirectoryStudy:true, liveRerun:true,

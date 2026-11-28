@@ -31,7 +31,9 @@ const summary = {
   const doctorFixture = (id, facility) => ({ doctor_id: id, doctor_name: id, facility_id: facility,
     department: 'CĐHA', signed_count: 0, raw_accepted_count: 0, modified_count: 0,
     rejected_count: 0, consensus_rate_pct: null, avg_review_seconds: null, last_active: 'Chưa hoạt động' });
+  let failDoctorStats = false;
   await page.route('**/api/admin/doctor-stats**', async route => {
+    if (failDoctorStats) return route.fulfill({ status: 503, body: '{}' });
     if (new URL(route.request().url()).searchParams.has('facility_id')) {
       await new Promise(resolve => setTimeout(resolve, 300));
     }
@@ -127,6 +129,7 @@ const summary = {
       return url.pathname === path && url.searchParams.get('facility_id') === 'fac-vinmec-times-city';
     }));
     await page.locator('#filterDoctor').selectOption('doctor-other');
+    await page.getByText(/Tỷ trọng tính trên .*kể cả khi chọn riêng một bác sĩ/).waitFor();
     await facilityFilter.selectOption('fac-vinmec-times-city');
     assert.equal(await page.locator('#filterDoctor').isDisabled(), true);
     assert.equal(await page.locator('#filterDoctor').inputValue(), '');
@@ -146,6 +149,8 @@ const summary = {
     await dateRequest;
     await page.getByLabel('Ngày bắt đầu', { exact: true }).fill('2026-11-08');
     assert.equal(await page.locator('#adminDateError').isVisible(), true);
+    assert.equal(await page.locator('a[download="doctor_productivity.csv"]').getAttribute('href'), null);
+    assert.equal(await page.locator('#doctorsTableContainer tbody tr').count(), 0);
     await page.locator('#resetFiltersBtn').click();
     await page.waitForFunction(() => !document.querySelector('#filterDoctor').disabled);
     assert.equal(await page.locator('#filterDoctor option[value="doctor-other"]').count(), 1);
@@ -154,6 +159,15 @@ const summary = {
     assert.equal(await page.locator('#filterStartDate').inputValue(), '');
     assert.equal(await page.locator('#filterEndDate').inputValue(), '');
     assert.equal(await page.locator('#adminDateError').isVisible(), false);
+    failDoctorStats = true;
+    await facilityFilter.selectOption('fac-vinmec-times-city');
+    await page.locator('#doctorCountBadge').getByText('Không tải được').waitFor();
+    await page.locator('#topDoctorsPanel').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#topDoctorsPanel').innerText(), '');
+    assert.equal(await page.locator('a[download="doctor_productivity.csv"]').getAttribute('href'), null);
+    failDoctorStats = false;
+    await page.locator('#resetFiltersBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#filterDoctor').disabled);
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const fields = await page.locator('.admin-report-filter input, .admin-report-filter select').evaluateAll(elements =>

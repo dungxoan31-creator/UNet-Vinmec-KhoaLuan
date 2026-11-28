@@ -6,6 +6,7 @@ import { hasTrustedCalibrationSource } from "./measurement-fallback.js";
 import { physicianOrads } from "./review-content.js";
 import { esc, loading, toast } from "./ui.js";
 import { isVerifiedResearchEnvironment, updateEnvironmentNotices } from "./environment-notices.js";
+import { canApproveReport, canLockReport, bindReportGovernanceActions } from "./cases.js";
 
 // Thông tin nghiên cứu RUO phục vụ đối chiếu kỹ thuật; bác sĩ phụ trách hoàn thiện.
 
@@ -854,7 +855,7 @@ export function renderVinmecReportMarkup(data, selectedImages, showVerifiedOverl
 
     <div class="document-title vinmec-times">
       <h1 id="vm_reportTitle">${esc(data.reportTitle)}</h1>
-      <p class="vinmec-report-disclosure"><strong>${esc(data.documentStatus || "BẢN XEM TRƯỚC · CHƯA PHÁT HÀNH")}</strong></p>
+      ${data.documentStatus === "" ? "" : `<p class="vinmec-report-disclosure"><strong>${esc(data.documentStatus ?? "BẢN XEM TRƯỚC · CHƯA PHÁT HÀNH")}</strong></p>`}
       <p class="secondary">Ngày siêu âm: <strong id="vm_orderDate">${esc(data.orderDate)}</strong></p>
     </div>
 
@@ -949,6 +950,22 @@ export async function hienThiBaoCao(root, id) {
           </button>
           <button
             type="button"
+            class="btn secondary report-approve-btn"
+            data-action="approve-report"
+            hidden
+          >
+            Phê duyệt phiếu
+          </button>
+          <button
+            type="button"
+            class="btn secondary report-lock-btn"
+            data-action="lock-case"
+            hidden
+          >
+            Khóa hồ sơ
+          </button>
+          <button
+            type="button"
             class="btn primary report-print-btn"
             data-action="print"
             disabled
@@ -996,6 +1013,8 @@ export async function hienThiBaoCao(root, id) {
     target.isConnected && root.contains(target) && identity === state.user?.id && sessionVersion === state.sessionVersion;
   const printBtn = root.querySelector("[data-action=print]");
   const backBtn = root.querySelector("[data-action=back-to-viewer]");
+  const approveBtn = root.querySelector("[data-action=approve-report]");
+  const lockBtn = root.querySelector("[data-action=lock-case]");
   const exportNotice = root.querySelector(".report-export-notice");
   if (backBtn) {
     backBtn.onclick = () => {
@@ -1025,6 +1044,8 @@ export async function hienThiBaoCao(root, id) {
 
   const showEnvironmentBlock = () => {
     printBtn.disabled = true;
+    if (approveBtn) approveBtn.hidden = true;
+    if (lockBtn) lockBtn.hidden = true;
     if (exportNotice) exportNotice.hidden = false;
     target.innerHTML = `<section class="banner warning report-environment-block" role="alert">
       <strong>Đã khóa phiếu vì chưa xác minh được môi trường dữ liệu.</strong>
@@ -1098,8 +1119,9 @@ export async function hienThiBaoCao(root, id) {
     const initialVinmecData = buildVinmecReportData(c, assets, orderedImages);
     const researchNotice = syntheticReport ? "DỮ LIỆU TỔNG HỢP · CHỈ DÙNG CHO NGHIÊN CỨU"
       : "CHỈ DÙNG CHO NGHIÊN CỨU · KHÔNG PHÁT HÀNH LÂM SÀNG";
-    initialVinmecData.documentStatus = researchNotice +
-      (initialVinmecData.isApproved || initialVinmecData.isPreliminary ? "" : " · CHƯA DUYỆT CHUYÊN MÔN");
+    initialVinmecData.documentStatus = initialVinmecData.isApproved || initialVinmecData.isPreliminary
+      ? researchNotice
+      : syntheticReport ? researchNotice + " · CHƯA DUYỆT CHUYÊN MÔN" : "";
     const imageCandidates = vinmecImageCandidates(initialVinmecData);
     const selectedImages = new Set(imageCandidates.slice(0, 2).map(entry => entry.imageId));
     let showVerifiedOverlay = false;
@@ -1253,6 +1275,21 @@ export async function hienThiBaoCao(root, id) {
     printBtn.disabled = !readiness.canPrint;
     if (exportNotice) exportNotice.hidden = readiness.canPrint;
     printBtn.onclick = triggerPrint;
+
+    const unsavedChanges = hasUnsavedReportChanges(c);
+    const revisionMismatch = readiness.code === "revision-conflict";
+    if (approveBtn) approveBtn.hidden = unsavedChanges || revisionMismatch || !canApproveReport(c);
+    if (lockBtn) lockBtn.hidden = unsavedChanges || revisionMismatch || !canLockReport(c);
+    bindReportGovernanceActions(root, c, (action, result) => {
+      if (!active()) return;
+      if (action === "approve" && options.has("revision") && Number.isInteger(result?.review_revision)) {
+        const nextOptions = new URLSearchParams(options);
+        nextOptions.set("revision", String(result.review_revision));
+        location.hash = `#report/${encodeURIComponent(c.study_id)}?${nextOptions.toString()}`;
+        return;
+      }
+      window.dispatchEvent(new Event("ova:rerender"));
+    });
 
     if (shouldAutoPrint) {
       printTimer = setTimeout(() => {

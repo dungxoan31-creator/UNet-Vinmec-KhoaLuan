@@ -316,12 +316,20 @@ async function main() {
     await page.evaluate(id => { location.hash = '#viewer/' + id; }, bilateral.study_id);
     await waitForAppState(page, snapshot => snapshot.case?.study_id === bilateral.study_id &&
       snapshot.editing?.allowed && !snapshot.busy, { stableMs: 250, message: 'bilateral review ready' });
+    const pcomNote = 'Buồng trứng phải có hình thái đa nang.';
+    const pcomLabel = 'Hình thái buồng trứng đa nang';
+    await page.locator('[data-action=side-R]').click();
+    await page.locator('[data-action=add-chip]').click();
+    await page.getByLabel('Tên đặc điểm mới').fill(pcomLabel);
+    await page.getByRole('button', { name: 'Thêm đặc điểm', exact: true }).click();
+    await page.getByRole('button', { name: pcomLabel, exact: true }).click();
+    await page.waitForFunction(text => document.querySelector('#notes')?.value.includes(text), pcomNote);
     const completedReview = await page.evaluate(async () => {
       const { state, saveDraft } = await import('/static/app/state.js');
       const { saveResearchReview } = await import('/static/app/review.js');
       for (const image of state.case.images) {
         image.seen = true;
-        image.notes = image.laterality === 'R' ? 'Nhận xét phải P0' : 'Nhận xét trái P0';
+        if (image.laterality === 'L') image.notes = 'Nhận xét trái P0';
         if (image.laterality === 'R') {
           image.mask = new Uint8Array(512 * 512);
           for (let y = 180; y < 230; y++) image.mask.fill(1, y * 512 + 180, y * 512 + 240);
@@ -331,7 +339,9 @@ async function main() {
       return saveResearchReview();
     });
     assert.equal(completedReview.status, 'saved', JSON.stringify(completedReview));
-    revision = (await (await page.request.get(bilateralUrl, { headers })).json()).review_revision;
+    const savedBilateral = await (await page.request.get(bilateralUrl, { headers })).json();
+    assert.ok(savedBilateral.images.find(image => image.laterality === 'R').review.clinical_notes.includes(pcomNote));
+    revision = savedBilateral.review_revision;
     // Release the workstation's lease before using the legacy sign-off endpoint.
     await page.evaluate(id => { location.hash = '#report/' + id; }, bilateral.study_id);
     await page.locator('[data-report-state=ready]').waitFor();
@@ -355,6 +365,7 @@ async function main() {
     await page.evaluate(() => { window.__reportP0Prints = 0; window.print = () => { window.__reportP0Prints++; }; });
     await page.locator('[data-action=print]').click();
     await page.waitForFunction(() => window.__reportP0Prints === 1);
+    assert.ok((await page.locator('#printRoot .vinmec-page').textContent()).includes(pcomNote));
     await page.emulateMedia({ media: 'print' });
     const printLayout = await page.locator('#printRoot .vinmec-page').evaluate(el => ({
       height: el.getBoundingClientRect().height,

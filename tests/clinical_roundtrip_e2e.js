@@ -249,6 +249,33 @@ async function main() {
       return state.case?.review_revision;
     });
     assert.ok(Number.isInteger(currentReviewRevision), 'The live case must expose its current review revision.');
+    if (process.argv.includes('--viewer-prediction-replay')) {
+      const receipts = [];
+      await page.route('**/api/predict/**', async route => {
+        const saved = await route.fetch({ maxRetries: 0 });
+        const body = await saved.json();
+        receipts.push({ status: saved.status(), key: route.request().headers()['idempotency-key'],
+          prediction: body.prediction_id, revision: body.review_revision });
+        if (receipts.length === 1) await route.abort('connectionreset');
+        else await route.fulfill({ response: saved });
+      });
+      const rerun = page.locator('#btnRerunAI');
+      await rerun.click();
+      await page.waitForFunction(() => !document.querySelector('#btnRerunAI').disabled &&
+        document.querySelector('#viewerAiStatus').textContent.includes('kết nối'));
+      await rerun.click();
+      await page.waitForFunction(() => document.querySelector('#viewerAiStatus').textContent.includes('đã cập nhật'));
+      assert.equal(receipts.length, 2);
+      assert.equal(receipts[0].status, 200);
+      assert.ok(receipts[0].prediction && receipts[0].key);
+      assert.deepEqual(receipts[1], receipts[0]);
+      const fresh = await (await page.request.get(server.base + '/api/cases/' + id)).json();
+      assert.equal(fresh.review_revision, currentReviewRevision + 1);
+      assert.ok(fresh.images.some(row => row.prediction?.prediction_id === receipts[0].prediction));
+      assert.deepEqual(errors, []);
+      console.log('PASS: viewer rerun after lost committed response returns the same prediction and increments revision once');
+      return;
+    }
     const reusedForOtherImage = await page.request.post(
       server.base + `/api/predict/${rightImageId}`,
       { headers: {
@@ -924,8 +951,8 @@ async function main() {
     await page.context().setOffline(true);
     await waitForAppState(page, snapshot => snapshot.dom.navigator_online === false &&
       snapshot.online === false, { message: 'offline state propagated to app' });
-    await saveWithoutCompleting();
-    await page.locator('#toasts .toast').filter({ hasText: 'Chưa đồng bộ. Bản rà soát sẽ gửi lại khi có mạng trong phiên này.' })
+    await page.locator('[data-action=save-draft]').click();
+    await page.locator('#toasts .toast').filter({ hasText: 'Bản nháp chờ đồng bộ.' })
       .waitFor({ state: 'visible', timeout: 5000 });
     const offlineSaveState = await page.evaluate(async studyId => {
       const { state, draftKey } = await import('/static/app/state.js');
@@ -937,17 +964,17 @@ async function main() {
         dirty: state.dirty,
         reviewRevision: state.case?.review_revision,
         note: left?.notes,
-        liveDraft: localStorage.getItem(draftKey(studyId)),
+        liveDraft: JSON.parse(localStorage.getItem(draftKey(studyId))),
         maskDraft: localStorage.getItem(maskKey),
       };
     }, id);
     assert.deepEqual(offlineSaveState, {
       online: false,
-      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, draft: false },
+      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, revision: currentReviewRevision, draft: true },
       dirty: true,
       reviewRevision: currentReviewRevision,
       note: draftBeforeNavigation.leftNotes,
-      liveDraft: logoutDraftKeys.liveValue,
+      liveDraft: { ...JSON.parse(logoutDraftKeys.liveValue), pending_sync: true, updated_at: offlineSaveState.liveDraft.updated_at },
       maskDraft: logoutDraftKeys.maskValue,
     }, 'an offline review attempt must keep both owner-scoped drafts, leave the server revision untouched, and queue only this user/case');
     assert.equal(reviewBatchRequests, reviewRequestsBeforeOffline,
@@ -966,16 +993,17 @@ async function main() {
     assert.equal(automaticRetryPayload.expected_revision, currentReviewRevision);
     assert.equal(automaticRetryPayload.reviews.length, 2);
     await waitForAppState(page, snapshot => !snapshot.busy, { message: 'failed reconnect retry settled' });
-    await page.unroute('**/api/reviews/batch');
     const offlineRecoveryState = await page.evaluate(async () => {
       const { state } = await import('/static/app/state.js');
       return { dirty: state.dirty, reviewRevision: state.case?.review_revision,
-        pendingReview: state.pendingReview, online: state.online };
+        pendingReview: state.pendingReview && { caseId: state.pendingReview.caseId, userId: state.pendingReview.userId,
+          revision: state.pendingReview.revision, draft: state.pendingReview.draft, requestId: state.pendingReview.requestId }, online: state.online };
     });
     assert.deepEqual(offlineRecoveryState, {
       dirty: true,
       reviewRevision: currentReviewRevision,
-      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, draft: false },
+      pendingReview: { caseId: id, userId: logoutDraftKeys.userId, revision: currentReviewRevision,
+        draft: true, requestId: automaticRetryPayload.request_id },
       online: true,
     }, 'a failed automatic reconnect attempt must leave the draft pending for a visible/manual retry');
     const serverReviewAfterOfflineFailure = await page.request.get(`${server.base}/api/cases/${encodeURIComponent(id)}`, {
@@ -985,6 +1013,9 @@ async function main() {
     assert.equal((await serverReviewAfterOfflineFailure.json()).review_revision, currentReviewRevision,
       'An aborted reconnect attempt must not advance the persisted review revision.');
     let offlineReloadDialogType = null;
+    const reloadRetryFailure = page.waitForEvent('requestfailed', {
+      predicate: request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/reviews/batch',
+    });
     page.once('dialog', async dialog => {
       offlineReloadDialogType = dialog.type();
       await dialog.accept();
@@ -992,6 +1023,9 @@ async function main() {
     await page.reload();
     assert.equal(offlineReloadDialogType, 'beforeunload',
       'Reloading a dirty case after an offline save attempt must warn before leaving the editor.');
+    await reloadRetryFailure;
+    await waitForAppState(page, s => !s.busy && s.pendingReview && s.dirty, { message: 'reload retry still pending' });
+    await page.unroute('**/api/reviews/batch');
     await page.waitForFunction(({ studyId, notes }) =>
       location.hash === '#viewer/' + studyId &&
       document.querySelector('#notes')?.value === notes &&
@@ -1024,7 +1058,7 @@ async function main() {
       rightNotes: draftBeforeNavigation.rightNotes,
       leftMaskPixels: draftBeforeNavigation.leftMaskPixels,
     }, 'the same user must recover the offline review draft from local storage after a confirmed reload and receive a fresh lease');
-    assert.equal(await page.locator('#assessmentSaveStatus').innerText(), 'Chưa lưu',
+    assert.equal(await page.locator('#assessmentSaveStatus').innerText(), 'Bản nháp chờ đồng bộ',
       'A restored but uncommitted review must remain marked unsaved after the transient recovery toast disappears.');
     await page.waitForFunction(() => document.querySelector('#sideLabel')?.textContent.includes('trái'));
     await page.locator('[data-action=side-R]').click();
@@ -1304,7 +1338,7 @@ async function main() {
     const supportIndex = baoCao.indexOf('THÔNG TIN HỖ TRỢ');
     assert.ok(baoCao.includes(`Revision: ${persisted.review_revision}`),
       'The report must show the revision actually persisted by the enabled workflow.');
-    assert.match(baoCao, new RegExp(`Visit:\\s*${visitNo}`));
+    assert.match(baoCao, new RegExp(`Mã ca khám\\s+${visitNo}`));
     assert.match(baoCao, /Trạng thái lưu rà soát\s+Đã lưu rà soát cho các ảnh trong hồ sơ/);
     assert.match(baoCao, /Mask đã được bác sĩ rà soát/);
     assert.ok(supportIndex > 0, 'Technical metadata belongs in the lower support block.');
