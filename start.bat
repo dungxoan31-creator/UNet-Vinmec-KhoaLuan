@@ -4,7 +4,10 @@ setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 set "LAUNCH_MODE="
 if /i "%~1"=="test" set "LAUNCH_MODE=test"
-if /i "%~1"=="verify" set "LAUNCH_MODE=verify"
+if not "%~1"=="" if /i not "%~1"=="test" (
+    echo Usage: start.bat [test]
+    exit /b 2
+)
 if /i "%~2"=="--updated" goto :chon_che_do
 REM CMD parses the entire block before the updater can replace this file.
 (
@@ -17,7 +20,6 @@ REM CMD parses the entire block before the updater can replace this file.
 )
 :chon_che_do
 if /i "%LAUNCH_MODE%"=="test" goto :thu_nghiem_thu_cong
-if /i "%LAUNCH_MODE%"=="verify" goto :xac_minh
 title Sieu am Buong trung AI - Vinmec HITL Workstation
 
 REM 1. Kiem tra va xac dinh moi truong Python
@@ -79,14 +81,3 @@ echo.
 echo [LOI] May chu thu nghiem da dung. Ma thoat: %EXIT_CODE%
 pause
 exit /b %EXIT_CODE%
-
-
-:xac_minh
-if not exist "%~dp0.venv\Scripts\python.exe" (
-    echo [LOI] Khong tim thay .venv\Scripts\python.exe.
-    exit /b 1
-)
-(
-    "%~dp0.venv\Scripts\python.exe" -B "%~dp0scripts\run_all_verifications.py"
-    call exit /b %%errorlevel%%
-)
