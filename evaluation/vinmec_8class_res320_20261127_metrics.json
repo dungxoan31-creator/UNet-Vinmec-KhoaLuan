@@ -1,0 +1,58 @@
+{
+  "task": "VINMEC 8-class image classification (ResNet34 320px + recipe_v2 256px ensemble candidate)",
+  "candidate_only": true,
+  "research_use_only": true,
+  "checkpoint_320": "checkpoints/vinmec_8class_res320_20261127/vinmec_resnet34_8class_last.pth",
+  "checkpoint_320_sha256": "c5ff0bea7fecbcfc0ccf9cc2b3178e2da17d3b60033e276cf09dcad7d7ca5a42",
+  "checkpoint_256_label_arm": "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth",
+  "checkpoint_256_sha256": "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45",
+  "validation_469": {
+    "served_combined_current": {
+      "acc": 0.7292,
+      "macro_f1": 0.6717,
+      "bal_acc": 0.6447,
+      "hgsc_alert_hits": "5/15"
+    },
+    "recipe_v2_256_standalone": {
+      "acc": 0.7292,
+      "macro_f1": 0.6717,
+      "bal_acc": 0.6447,
+      "acc_when_shown": 0.8424,
+      "abstain": 0.2559,
+      "hgsc_argmax": "8/15",
+      "hgsc_p25": "9/15 (fp=6)"
+    },
+    "res320_standalone": {
+      "acc": 0.7313,
+      "macro_f1": 0.6626,
+      "bal_acc": 0.6368,
+      "acc_when_shown": 0.8156,
+      "abstain": 0.2367,
+      "hgsc_argmax": "7/15"
+    },
+    "ensemble_256_320": {
+      "acc": 0.7356,
+      "macro_f1": 0.6767,
+      "bal_acc": 0.6472,
+      "acc_when_shown": 0.8538,
+      "abstain": 0.2708,
+      "hgsc_argmax": "8/15",
+      "hgsc_p20": "9/15 (fp=8)",
+      "hgsc_p30": "8/15 (fp=3)"
+    }
+  },
+  "validation_clean_425_non_near_dup": {
+    "recipe_v2_256_standalone": {
+      "acc": 0.7082,
+      "macro_f1": 0.6459
+    },
+    "res320_standalone": {
+      "acc": 0.7106,
+      "macro_f1": 0.6352
+    },
+    "ensemble_256_320": {
+      "acc": 0.7153,
+      "macro_f1": 0.6511
+    }
+  }
+}

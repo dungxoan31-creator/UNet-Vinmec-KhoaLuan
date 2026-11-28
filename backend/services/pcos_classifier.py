@@ -24,7 +24,7 @@ from torchvision.models import resnet34  # noqa: E402
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Path | None = None
-EXPECTED_PCOS_CHECKSUM = "6b082728f696160d9eac04e2485119af8e055349c6eed8b47e24a3d1327d8783"
+EXPECTED_PCOS_CHECKSUM = "6ceda2dae45a15ba6f0b503485d55d4d1e8f6b04be80ba88cd7fa015663c5e56"
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -146,6 +146,6 @@ def withhold_pcos_suggestion(result: dict[str, Any] | None) -> dict[str, Any] | 
 # APP_PCOS_CHECKPOINT overrides the path; an empty value disables screening.
 _SERVING_CHECKPOINT = os.getenv(
     "APP_PCOS_CHECKPOINT",
-    str(ROOT / "checkpoints/pcos_classifier_verified_20261118/pcos_resnet34_best.pth"),
+    str(ROOT / "checkpoints/pcos_classifier_borna_20261127/pcos_resnet34_borna_best.pth"),
 )
 pcos_classifier = PCOSPatternClassifier(_SERVING_CHECKPOINT or None)

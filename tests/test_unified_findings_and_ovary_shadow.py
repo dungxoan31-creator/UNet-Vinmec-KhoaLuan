@@ -320,3 +320,158 @@ def test_shadow_services_fail_closed_on_programming_errors(monkeypatch):
             assert outcome["status"] == "UNAVAILABLE", outcome
             assert service.lock.acquire(blocking=False)
             service.lock.release()
+
+
+def test_expanded_medical_taxonomy_distinctions_and_safety():
+    from backend.core.label_taxonomy import resolve_taxonomy_code
+
+    summary = taxonomy_summary()
+    assert summary["total_labels"] >= 100
+    assert summary["status_counts"]["AVAILABLE"] == 14
+
+    # Medical non-conflation rules
+    assert resolve_taxonomy_code("PCOS") is None
+    assert resolve_taxonomy_code("endometrioma") == "chocolate_cyst"
+    assert resolve_taxonomy_code("dermoid_cyst") == "mature_cystic_teratoma"
+    assert LABEL_BY_CODE["mature_cystic_teratoma"].parent_code == "teratoma"
+    assert LABEL_BY_CODE["immature_teratoma"].parent_code == "teratoma"
+    assert LABEL_BY_CODE["physiological_follicle"].parent_code == "follicle"
+    assert LABEL_BY_CODE["high_grade_serous_cystadenocarcinoma"].parent_code == "serous_carcinoma"
+    assert LABEL_BY_CODE["thin_smooth_wall"].parent_code == "smooth_wall"
+    assert LABEL_BY_CODE["serous_carcinoma"].availability_status == "MISSING_DATA"
+    assert LABEL_BY_CODE["suspected_ovarian_torsion"].availability_status == "MISSING_DATA"
+    assert LABEL_BY_CODE["whirlpool_sign"].availability_status == "MISSING_DATA"
+
+
+def test_multi_follicle_ca000003_pattern_without_hardcoding():
+    # When routed to follicle_unet, InferenceEngine populates has_lesion=True from the 13 segmented
+    # follicle contours; tier_3 must report polycystic_ovarian_morphology (withheld), NOT ovarian_lesion,
+    # and never equate detected_region_count (13) with confirmed_follicle_count.
+    uf_routed_follicles = build_unified_findings(
+        iqa_report={"is_acceptable": True, "iqa_score": 1.0, "flags": []},
+        measurements={
+            "has_lesion": True,
+            "total_lesions": 13,
+            "follicles": {"count": 13, "count_in_range": None, "region_semantics": "UNCONFIRMED"},
+        },
+        ai_diagnosis={"status": "ABSTAIN", "suggested_label": None},
+        pcos_raw={"status": "PREDICTED", "suggested_label": "PCOS", "pcos_probability": 1.0},
+        ovary_anatomy={"status": "AVAILABLE", "ovary_detected": True, "follicles_inside_ovary": 13},
+        routed_model_key="follicle_unet",
+    )
+    fol_entry = next(s for s in uf_routed_follicles["tier_2_anatomy_physiology"]["structures"] if s["code"] == "follicle")
+    assert fol_entry["details"]["detected_region_count"] == 13
+    assert fol_entry["details"]["confirmed_follicle_count"] is None
+    assert uf_routed_follicles["tier_3_ovarian_morphology"]["code"] == "polycystic_ovarian_morphology"
+    assert uf_routed_follicles["tier_3_ovarian_morphology"]["details"]["detected_region_count"] == 13
+    assert uf_routed_follicles["tier_3_ovarian_morphology"]["details"]["confirmed_follicle_count"] is None
+    assert uf_routed_follicles["tier_3_ovarian_morphology"]["details"]["follicles_inside_ovary"] == 13
+    assert uf_routed_follicles["tier_3_ovarian_morphology"]["details"]["withheld_reason"] == "PCOM_OUTSIDE_CLINICAL_SCOPE"
+    assert uf_routed_follicles["tier_7_doppler"]["code"] == "doppler_not_assessed"
+
+    # Without follicle_unet routing or high PCOS score, unconfirmed regions must not auto-label multiple_follicles
+    uf_unrouted = build_unified_findings(
+        iqa_report={"is_acceptable": True, "iqa_score": 0.9, "flags": []},
+        measurements={"has_lesion": False, "total_lesions": 0, "follicles": {"count": 7, "count_in_range": None}},
+        ai_diagnosis={"status": "ABSTAIN", "suggested_label": None},
+        pcos_raw={"status": "PREDICTED", "suggested_label": "Normal", "pcos_probability": 0.42},
+        routed_model_key=None,
+    )
+    assert uf_unrouted["tier_3_ovarian_morphology"]["code"] == "indeterminate_morphology"
+
+    # Safety priority: malignant/suspicious diagnosis is NEVER overridden by PCOM or follicle routing
+    uf_malignant = build_unified_findings(
+        iqa_report={"is_acceptable": True, "iqa_score": 1.0, "flags": []},
+        measurements={"has_lesion": True, "total_lesions": 1, "follicles": {"count": 8, "count_in_range": None}},
+        ai_diagnosis={
+            "status": "PREDICTED",
+            "suggested_label": "high_grade_serous_cystadenocarcinoma",
+            "probabilities": {"high_grade_serous_cystadenocarcinoma": 0.85},
+        },
+        pcos_raw={"status": "PREDICTED", "suggested_label": "PCOS", "pcos_probability": 0.95},
+        routed_model_key="follicle_unet",
+    )
+    assert uf_malignant["tier_3_ovarian_morphology"]["code"] == "ovarian_lesion"
+    assert uf_malignant["tier_3_ovarian_morphology"]["details"]["malignant_priority_guard"] is True
+    assert uf_malignant["tier_6_typical_lesions"]["code"] == "high_grade_serous_cystadenocarcinoma"
+
+
+def test_vision_ai_preannotation_pipeline_dedup_resume_and_eval(tmp_path):
+    import json
+    import httpx
+    from ai_training.generate_preannotations_and_queue import (
+        evaluate_vision_ai_records,
+        normalize_vision_ai_output,
+        run_vision_preannotation_batch,
+    )
+
+    img1 = tmp_path / "a.png"
+    img2 = tmp_path / "b.png"
+    img3_test = tmp_path / "c_test.png"
+    img1.write_bytes(b"fake-img-1")
+    img2.write_bytes(b"fake-img-2")
+    img3_test.write_bytes(b"fake-img-3")
+    img1_dup = tmp_path / "a_dup.png"
+    img1_dup.write_bytes(b"fake-img-1")
+
+    def mock_ollama(request):
+        return httpx.Response(
+            200,
+            json={
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "is_ovarian_ultrasound": True,
+                            "image_quality": "diagnostic_quality",
+                            "ovarian_morphology": "ovarian_lesion",
+                            "lesion_morphology": "unilocular_cyst",
+                            "observed_features": ["anechoic", "thin_smooth_wall", "color_score_2"],
+                            "primary_label_candidate": "simple_cyst",
+                            "secondary_labels": [],
+                            "differential_labels": ["functional_cyst"],
+                            "evidence": "Anechoic unilocular cyst",
+                            "uncertainty": "low",
+                        }
+                    )
+                }
+            },
+        )
+
+    out_jsonl = tmp_path / "vision.jsonl"
+    samples = [
+        {"image_id": "a", "image_path": str(img1), "split": "val", "existing_labels": {"vinmec_label": "simple_cyst", "non_ovarian": False}},
+        {"image_id": "a_dup", "image_path": str(img1_dup), "split": "val", "existing_labels": {"vinmec_label": "simple_cyst"}},
+        {"image_id": "b", "image_path": str(img2), "split": "val", "existing_labels": {"vinmec_label": "teratoma", "non_ovarian": False}},
+        {"image_id": "c_test", "image_path": str(img3_test), "split": "test", "existing_labels": {"vinmec_label": "simple_cyst"}},
+    ]
+    with httpx.Client(transport=httpx.MockTransport(mock_ollama)) as client:
+        res1 = run_vision_preannotation_batch(samples, out_jsonl, batch_size=1, client=client)
+        assert res1["processed_now"] == 2
+        assert res1["skipped_locked_test"] == 1
+        # Resume skips already processed SHA-256 + model
+        res2 = run_vision_preannotation_batch(samples, out_jsonl, batch_size=1, client=client)
+        assert res2["processed_now"] == 0
+        assert res2["skipped_resume"] == 2
+
+    rec = res1["records"][0]
+    assert rec["label_type"] == "pseudo_label"
+    assert "color_score_2" not in rec["observed_features"]
+    assert "forbidden_static_claim:color_score_2" in rec["hallucination_flags"]
+    assert "unilocular" in rec["secondary_labels"]
+
+    metrics = evaluate_vision_ai_records(res1["records"])
+    assert metrics["vinmec_evaluated"] == 2
+    assert metrics["accuracy"] == 0.5
+    assert metrics["eligible_for_auto_training"] is False
+
+    # Normal ovary maps cleanly without hallucinating non-ovarian
+    norm_rec = normalize_vision_ai_output(
+        {"is_ovarian_ultrasound": True, "primary_label_candidate": "normal_ovary", "uncertainty": "low"},
+        image_id="n",
+        image_sha256="0" * 64,
+        model_name="qwen3-vl:2b",
+        model_version="v1",
+        existing_labels={"vinmec_label": "normal_ovary"},
+    )
+    assert norm_rec["primary_label_candidate"] == "normal_ovarian_morphology"
+    assert norm_rec["label_conflicts"] == []

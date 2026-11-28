@@ -138,6 +138,8 @@ def build_unified_findings(
                 detected=True,
                 details={
                     "count": follicle_count,
+                    "detected_region_count": follicle_count,
+                    "confirmed_follicle_count": None,
                     "count_in_range_2_9mm": follicle_in_range,
                     "region_semantics": follicles.get("region_semantics", "UNCONFIRMED"),
                     "source": follicle_source,
@@ -146,14 +148,43 @@ def build_unified_findings(
         )
 
     # Tầng 3 — Hình thái buồng trứng (không biến lỗi/chưa đánh giá thành bình thường; không xuất PCOS lâm sàng)
+    # Bảo toàn an toàn: không để PCOM/bình thường ghi đè tổn thương nghi ác tính hoặc tổn thương khu trú thật sự.
+    diag = ai_diagnosis if isinstance(ai_diagnosis, dict) else {}
+    diag_label = diag.get("suggested_label") if diag.get("status") == "PREDICTED" else None
+    malignant_or_suspicious = diag_label in {
+        "high_grade_serous_cystadenocarcinoma",
+        "suspected_ovarian_malignancy",
+        "serous_carcinoma",
+        "mucinous_carcinoma",
+        "endometrioid_carcinoma",
+        "clear_cell_carcinoma",
+        "suspected_borderline_tumor",
+        "suspected_serous_borderline_tumor",
+        "suspected_mucinous_borderline_tumor",
+    }
     pcos_prob = pcos_raw.get("pcos_probability") if isinstance(pcos_raw, dict) else None
-    if has_lesion:
+    follicle_model_active = routed_model_key == "follicle_unet"
+    # When follicle_unet is the routed model, InferenceEngine marks every segmented follicle contour in
+    # measurements["has_lesion"]; treat those contours as follicle regions unless a malignant/suspicious
+    # diagnosis was predicted.
+    true_focal_lesion = malignant_or_suspicious or (has_lesion and not follicle_model_active)
+    ovary_inside_count = (
+        ovary_anatomy.get("follicles_inside_ovary")
+        if isinstance(ovary_anatomy, dict) and ovary_anatomy.get("status") == "AVAILABLE"
+        else None
+    )
+
+    if true_focal_lesion:
         tier_3 = _entry(
             "ovarian_lesion",
             detected=True,
-            details={"total_lesions": total_lesions, "routed_model": routed_model_key or "primary"},
+            details={
+                "total_lesions": total_lesions,
+                "routed_model": routed_model_key or "primary",
+                "malignant_priority_guard": malignant_or_suspicious,
+            },
         )
-    elif routed_model_key == "follicle_unet" or (isinstance(pcos_prob, (int, float)) and pcos_prob >= 0.9):
+    elif follicle_model_active or (isinstance(pcos_prob, (int, float)) and pcos_prob >= 0.9):
         tier_3 = {
             **_entry(
                 "polycystic_ovarian_morphology",
@@ -161,6 +192,10 @@ def build_unified_findings(
                 details={
                     "internal_routing_signal": True,
                     "pcos_pattern_probability": pcos_prob,
+                    "detected_region_count": follicle_count,
+                    "confirmed_follicle_count": None,
+                    "follicles_inside_ovary": ovary_inside_count,
+                    "region_semantics": follicles.get("region_semantics", "UNCONFIRMED"),
                     "withheld_reason": "PCOM_OUTSIDE_CLINICAL_SCOPE",
                 },
             ),

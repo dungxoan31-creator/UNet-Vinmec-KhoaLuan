@@ -42,8 +42,8 @@ def test_serving_singleton_names_verified_checkpoint_for_auto_routing():
     from backend.services.pcos_classifier import pcos_classifier
 
     assert pcos_classifier.checkpoint_path is not None
-    assert pcos_classifier.checkpoint_path.name == "pcos_resnet34_best.pth"
-    assert pcos_classifier.checkpoint_path.parent.name == "pcos_classifier_verified_20261118"
+    assert pcos_classifier.checkpoint_path.name == "pcos_resnet34_borna_best.pth"
+    assert pcos_classifier.checkpoint_path.parent.name == "pcos_classifier_borna_20261127"
 
 
 def test_withhold_pcos_suggestion_withholds_predicted_pcos_and_normal():

@@ -12,15 +12,12 @@ from backend.core.vinmec_labels import DANH_SACH_LOP_VINMEC_8
 from backend.services.pcos_classifier import tensor_pcos_letterbox
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECKPOINT = (
-    ROOT
-    / "checkpoints/vinmec_8class_accuracy_search_2026-10-27/trial_02_balanced_256_finetune_lr5e5/vinmec_resnet34_8class_best.pth"
-)
-CHECKSUM = "5cf3f25a9ea7d3bbbb16d2307ee9177d48bc1935c5eaa1a92b9d7fac3f0ca664"
-# Label arm (recipe v2 + flip TTA). The checkpoint above stays the HGSC safety arm, so every
-# confident HGSC call it makes is kept; evidence: checkpoints/vinmec_8class_recipe_v2_20261123/evidence.json.
-LABEL_CHECKPOINT = ROOT / "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth"
-LABEL_CHECKSUM = "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45"
+# HGSC safety arm (recipe_v2 256px + flip TTA; higher HGSC recall and AUC than trial_02).
+CHECKPOINT = ROOT / "checkpoints/vinmec_8class_recipe_v2_20261123/vinmec_resnet34_8class_last.pth"
+CHECKSUM = "9dd33c0283f9a5d19d77674f2d84a93987ba453caf6c6849dce52007a50afc45"
+# Label arm (ResNet34 320px + flip TTA); evidence: evaluation/vinmec_8class_res320_20261127_metrics.json.
+LABEL_CHECKPOINT = ROOT / "checkpoints/vinmec_8class_res320_20261127/vinmec_resnet34_8class_last.pth"
+LABEL_CHECKSUM = "c5ff0bea7fecbcfc0ccf9cc2b3178e2da17d3b60033e276cf09dcad7d7ca5a42"
 HGSC = "high_grade_serous_cystadenocarcinoma"
 
 
@@ -72,12 +69,16 @@ class ResearchImageClassifier:
                 self.model = _load_resnet34_8class(self.checkpoint_path or CHECKPOINT, CHECKSUM)
             if self.label_model is None:
                 self.label_model = _load_resnet34_8class(LABEL_CHECKPOINT, LABEL_CHECKSUM)
-            tensor = tensor_phan_loai(image)
+            tensor_256 = tensor_pcos_letterbox(image, target_size=256)
+            tensor_320 = tensor_pcos_letterbox(image, target_size=320)
             with torch.inference_mode():
-                safety_probs = self.model(tensor).softmax(dim=1)[0]
+                safety_probs = (
+                    self.model(tensor_256).softmax(dim=1)[0]
+                    + self.model(torch.flip(tensor_256, dims=[3])).softmax(dim=1)[0]
+                ) / 2
                 label_probs = (
-                    self.label_model(tensor).softmax(dim=1)[0]
-                    + self.label_model(torch.flip(tensor, dims=[3])).softmax(dim=1)[0]
+                    self.label_model(tensor_320).softmax(dim=1)[0]
+                    + self.label_model(torch.flip(tensor_320, dims=[3])).softmax(dim=1)[0]
                 ) / 2
             if not (torch.isfinite(safety_probs).all() and torch.isfinite(label_probs).all()):
                 raise ValueError("Nonfinite classifier output")
@@ -95,10 +96,10 @@ class ResearchImageClassifier:
                 "requires_clinician_confirmation": True,
                 "provenance": {
                     "model": "VINMEC ResNet34 8-class",
-                    "arms": "HGSC safety arm (checkpoint_sha256) + recipe-v2 flip-TTA label arm",
+                    "arms": "HGSC safety arm (recipe-v2 256px flip-TTA) + ResNet34-320px flip-TTA label arm",
                     "checkpoint_sha256": CHECKSUM,
                     "label_checkpoint_sha256": LABEL_CHECKSUM,
-                    "preprocessing": "rgb-lab-clahe-letterbox256-imagenet-v1",
+                    "preprocessing": "rgb-lab-clahe-letterbox256/320-imagenet-v1",
                     "device": "cpu",
                 },
             }

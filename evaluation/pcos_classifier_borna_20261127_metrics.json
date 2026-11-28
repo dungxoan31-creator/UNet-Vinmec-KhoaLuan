@@ -1,0 +1,86 @@
+{
+  "task": "source-labelled binary PCOS/PCO image classification (internal verified + external Borna 2025)",
+  "candidate_only": true,
+  "research_use_only": true,
+  "checkpoint": "checkpoints/pcos_classifier_borna_20261127/pcos_resnet34_borna_best.pth",
+  "checkpoint_sha256": "6ceda2dae45a15ba6f0b503485d55d4d1e8f6b04be80ba88cd7fa015663c5e56",
+  "datasets": {
+    "internal": "ai_training/splits/pcos_classification_verified_20261118 (train=1738, val=358, test=393)",
+    "external_borna_2025": "E:/AI-Core-state/UNet-Vinmec-KhoaLuan/research_data/borna_2025_pco (train=209, val=44, test=46; DOI 10.3389/fphys.2025.1520898)"
+  },
+  "limitation": "Image-level splits; Borna PCO label reflects source paper PCOS/PCO grouping, not adjudicated PCOM.",
+  "baseline_vs_candidate": {
+    "internal_test_393": {
+      "baseline": {
+        "acc": 0.9796,
+        "prec": 0.9894,
+        "rec": 0.9688,
+        "f1": 0.9789,
+        "cm": [
+          [
+            199,
+            2
+          ],
+          [
+            6,
+            186
+          ]
+        ]
+      },
+      "candidate": {
+        "acc": 0.9746,
+        "prec": 0.9946,
+        "rec": 0.9531,
+        "f1": 0.9734,
+        "cm": [
+          [
+            200,
+            1
+          ],
+          [
+            9,
+            183
+          ]
+        ]
+      }
+    },
+    "external_borna_test_46": {
+      "baseline": {
+        "acc": 0.4565,
+        "prec": 0.4186,
+        "rec": 1.0,
+        "f1": 0.5902,
+        "cm": [
+          [
+            3,
+            25
+          ],
+          [
+            0,
+            18
+          ]
+        ]
+      },
+      "candidate": {
+        "acc": 0.8913,
+        "prec": 1.0,
+        "rec": 0.7222,
+        "f1": 0.8387,
+        "cm": [
+          [
+            28,
+            0
+          ],
+          [
+            5,
+            13
+          ]
+        ]
+      }
+    },
+    "ca_000003_check": {
+      "right_1470_pcos_prob": 0.9955,
+      "left_1_pcos_prob": 0.0491
+    }
+  }
+}
