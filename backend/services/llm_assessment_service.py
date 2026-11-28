@@ -13,6 +13,7 @@ import logging
 import os
 import re
 from typing import Any
+from unicodedata import normalize
 
 import httpx
 
@@ -116,6 +117,14 @@ _ECHO_PHRASES = {
 }
 _COMPOSITION_CHIPS = {"Dạng nang", "Dạng đặc", "Hỗn hợp"}
 _ORADS_VALUE = re.compile(r"^O-RADS [0-5]$")
+_PCOM_LABEL = "hình thái buồng trứng đa nang"
+_PCOS_DIAGNOSIS = re.compile(r"\b(?:pcos|hội chứng (?:buồng trứng )?đa nang)\b", re.IGNORECASE)
+_MENOPAUSE_MENTION = re.compile(r"\b(?:mãn\s+kinh|mạn\s+kinh|\w*menopaus\w*)\b", re.IGNORECASE)
+_AGE_MENTION = re.compile(r"\b(?:tuổi|cao tuổi|trẻ tuổi|lớn tuổi|tuổi sinh sản)\b", re.IGNORECASE)
+_MENOPAUSE_WORDING = {
+    "PRE": re.compile(r"\b(?:trước|tiền)\s+mãn\s+kinh\b", re.IGNORECASE),
+    "POST": re.compile(r"\b(?:sau|hậu)\s+mãn\s+kinh\b", re.IGNORECASE),
+}
 
 # Clinical concepts a draft may only state when the eligible evidence (rendered by the template) states them.
 # A positive allowlist: the LLM may rephrase, never add a diagnosis, lesion type or feature.
@@ -203,7 +212,7 @@ def _echo_features(values: Any) -> list[str]:
     out: list[str] = []
     for value in values if isinstance(values, list) else []:
         if isinstance(value, str):
-            tag = re.sub(r"\s+", " ", value).strip()
+            tag = re.sub(r"\s+", " ", normalize("NFC", value)).strip()
             if 0 < len(tag) <= 40 and not re.search(r"[<>{}\[\]\d]", tag) and tag not in out:
                 out.append(tag)
     return out[:10]
@@ -275,6 +284,14 @@ def build_sanitized_llm_payload(
     volume = _safe_float(extra.get("ovary_volume_ml"), 500) if ovary_dims else None
 
     features = _echo_features(extra.get("echo_features"))
+    physician_pcom = lat_code in ("L", "R") and extra.get("physician_pcom_confirmed") is True and any(
+        feature.casefold() == _PCOM_LABEL for feature in features
+    )
+    # Menopause comes from clinical context; PCOM is a separate clinician finding, not an echo descriptor.
+    features = [
+        feature for feature in features
+        if not _MENOPAUSE_MENTION.search(feature) and not _CLINICAL_CONCEPT_PATTERNS["đa nang"].search(feature)
+    ]
     if morphology:
         features = [f for f in features if f not in _COMPOSITION_CHIPS]
 
@@ -289,10 +306,12 @@ def build_sanitized_llm_payload(
         "confidence": confidence,
         "verified_morphology": morphology,
         "verified_orads": orads,
+        "physician_pcom_confirmed": physician_pcom,
         "echo_features": features,
         "menopausal_status": menopausal,
         "patient_age": patient_age,
         "region_count": region_count if region_count and region_count > 1 else None,
+        "has_segmented_region": region_count == 1,
         "follicle_count": follicle_count or None,
         "follicles_2_9mm": in_range,
         "ovary_dims_mm": ovary_dims,
@@ -364,7 +383,7 @@ def validate_llm_notes(notes: str | None, sanitized: dict[str, Any]) -> tuple[bo
     if not isinstance(notes, str):
         return False, "Notes output is not a string."
 
-    cleaned = notes.strip()
+    cleaned = normalize("NFC", notes.strip())
     if not cleaned:
         return True, None
 
@@ -386,6 +405,14 @@ def validate_llm_notes(notes: str | None, sanitized: dict[str, Any]) -> tuple[bo
             return False, "Laterality mismatch: image is right ovary but notes mention left ovary."
     elif _SIDE_PATTERNS.search(cleaned):
         return False, "Laterality mismatch: laterality is unknown but notes name a side."
+
+    menopause = _MENOPAUSE_WORDING.get(sanitized.get("menopausal_status"))
+    if _MENOPAUSE_MENTION.search(menopause.sub("", cleaned) if menopause else cleaned):
+        return False, "Menopause status is missing or differs from the recorded clinical context."
+    if sanitized.get("patient_age") is None and _AGE_MENTION.search(cleaned):
+        return False, "Patient age is missing from the recorded clinical context."
+    if _PCOS_DIAGNOSIS.search(cleaned):
+        return False, "An ultrasound morphology finding cannot establish the PCOS syndrome."
 
     # Uncalibrated sizes are pixels; a mm/cm unit would present them as physical lengths.
     calibrated = sanitized.get("calibrated") is True or bool(sanitized.get("ovary_dims_mm"))
@@ -483,6 +510,8 @@ def generate_template_notes(sanitized: dict[str, Any]) -> str | None:
         size = None
 
     sentences = []
+    if sanitized.get("physician_pcom_confirmed") is True:
+        sentences.append(f"{side_cap} có hình thái đa nang.")
     if dims:
         sentences.append(
             f"{side_cap} kích thước {' × '.join(_fmt(v) for v in dims)} mm"
@@ -501,6 +530,10 @@ def generate_template_notes(sanitized: dict[str, Any]) -> str | None:
         sentences.append(
             f"Trên lát cắt {side_vi} ghi nhận {follicles} nang noãn"
             + (f", trong đó có {in_range} nang đường kính 2–9 mm." if in_range is not None else ".")
+        )
+    if not sentences and sanitized.get("has_segmented_region"):
+        sentences.append(
+            f"Trên lát cắt {side_vi} ghi nhận cấu trúc khu trú, cần rà soát hình thái và hiệu chuẩn kích thước."
         )
     if orads and sentences:
         sentences.append(f"{orads}.")
@@ -567,6 +600,8 @@ def draft_clinical_notes(
     template_notes = generate_template_notes(sanitized)
     if not template_notes:
         return None, "insufficient_data"
+    if sanitized["physician_pcom_confirmed"]:
+        return template_notes, "suggested"
 
     if ASSESSMENT_LLM_ENABLED and ASSESSMENT_LLM_PROVIDER == "ollama":
         try:

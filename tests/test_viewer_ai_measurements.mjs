@@ -85,3 +85,23 @@ test("uncalibrated measurements fall back to pixels; unverified physical values 
   assert.equal(aiMeasurementsMarkup({ measurements: {} }), "");
   assert.equal(aiMeasurementsMarkup(null), "");
 });
+
+test("auto_scalebar provides provisional mm estimates labeled pending confirmation", () => {
+  const html = aiMeasurementsMarkup({
+    confidence_score: 0.95,
+    measurements: {
+      total_lesions: 1,
+      calibrated: false,
+      calibration_source: "auto_scalebar",
+      detected_pixel_spacing_mm: 0.2,
+      total_area_px: 5000,
+      lesions: [{ max_diameter_px: 200, ortho_diameter_px: 150, area_px: 5000, perimeter_px: 300 }],
+      follicles: { count: 2, items: [{ diameter_px: 25 }, { diameter_px: 30 }] },
+    },
+  });
+  assert.match(html, /Thước đo AI \(chờ xác nhận\)/);
+  assert.match(html, /Nang noãn 2–9 mm \(thước AI ước tính\)<\/dt><dd>2</);
+  assert.match(html, /40 mm/);
+  assert.match(html, /30 mm/);
+  assert.doesNotMatch(html, /\d px\b/);
+});

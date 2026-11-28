@@ -11,12 +11,34 @@ export const FOLLICLE_MAX_MM = 10;
 
 export const trustedCalibration = (m) => m?.calibrated === true && hasTrustedCalibrationSource(m.calibration_source);
 
+export function resolvedScale(measurements, image = null) {
+  if (trustedCalibration(measurements)) {
+    const spacing = measurements.pixel_spacing_mm ?? image?.pixel_spacing_mm ?? null;
+    return {
+      spacing: Number.isFinite(spacing) && spacing > 0 ? spacing : null,
+      trusted: true,
+      provisional: false,
+      source: measurements.calibration_source,
+    };
+  }
+  const hasAutoScalebar = measurements?.calibration_source === "auto_scalebar" || image?.calibration_source === "auto_scalebar";
+  const detected = measurements?.detected_pixel_spacing_mm ?? image?.detected_pixel_spacing_mm;
+  if (hasAutoScalebar && Number.isFinite(detected) && detected > 0) {
+    return { spacing: detected, trusted: false, provisional: true, source: "auto_scalebar" };
+  }
+  const source = measurements?.calibration_source ?? image?.calibration_source ?? "NONE";
+  return { spacing: null, trusted: false, provisional: false, source };
+}
+
 /** Physical diameter of an AI follicle candidate in mm, or null when the scale is not trusted. */
 export function follicleCandidateMm(measurements, item, index = -1) {
-  if (!trustedCalibration(measurements)) return null;
-  const mm = item?.diameter_mm ?? measurements.follicles?.diameters_mm?.[index];
-  if (Number.isFinite(mm)) return mm;
-  const spacing = measurements.pixel_spacing_mm;
+  const scale = resolvedScale(measurements);
+  if (!scale.trusted && !scale.provisional) return null;
+  if (scale.trusted) {
+    const mm = item?.diameter_mm ?? measurements.follicles?.diameters_mm?.[index];
+    if (Number.isFinite(mm)) return mm;
+  }
+  const spacing = scale.spacing;
   // Pixel diameters convert only when they are on the source grid the spacing refers to.
   return measurements.coordinate_space === "decoded-source-image" && Number.isFinite(item?.diameter_px) &&
     Number.isFinite(spacing) && spacing > 0 ? item.diameter_px * spacing : null;
@@ -49,13 +71,23 @@ export function aiMeasurementsMarkup(prediction) {
   const m = prediction?.measurements;
   if (!m || !Object.keys(m).length) return "";
 
-  const physical = trustedCalibration(m);
-  const calibrated = value => physical ? value : null;
-  // With a trusted scale only physical values are shown (1 decimal); pixels only without one.
-  const measurement = (physicalValue, unit, pixels, pixelUnit = "px") =>
-    physical ? format(physicalValue, unit, clinicalNumber) : format(pixels, pixelUnit, clinicalNumber);
-  const spacing = calibrated(m.pixel_spacing_mm ?? prediction.provenance?.pixel_spacing_mm);
-  const source = m.calibration_source === "DICOM" ? "DICOM" : "Hiệu chuẩn thủ công";
+  const scale = resolvedScale(m);
+  const physical = scale.trusted || scale.provisional;
+  const calibrated = value => scale.trusted ? value : null;
+  const fromPx = (px, factor = scale.spacing) =>
+    scale.provisional && Number.isFinite(px) && Number.isFinite(factor) ? px * factor : null;
+  // With a trusted or auto-scalebar scale physical values are shown (1 decimal); pixels only without one.
+  const measurement = (physicalValue, unit, pixels, pixelUnit = "px", areaScale = false) => {
+    if (scale.trusted) return format(physicalValue, unit, clinicalNumber);
+    if (scale.provisional && Number.isFinite(pixels) && Number.isFinite(scale.spacing)) {
+      const converted = areaScale ? pixels * (scale.spacing ** 2) / 100 : pixels * scale.spacing;
+      return format(converted, unit, clinicalNumber);
+    }
+    return format(pixels, pixelUnit, clinicalNumber);
+  };
+  const spacing = scale.spacing ?? (scale.trusted ? prediction.provenance?.pixel_spacing_mm : null);
+  const source = m.calibration_source === "DICOM" ? "DICOM"
+    : scale.provisional ? "Thước đo AI (chờ xác nhận)" : "Hiệu chuẩn thủ công";
   const reliability = {
     AUTO_CALIPER_ACCEPTABLE: "Đạt ngưỡng kiểm tra tự động",
     MANUAL_CALIPER_RECOMMENDED: "Nên kiểm tra lại bằng caliper thủ công",
@@ -68,7 +100,7 @@ export function aiMeasurementsMarkup(prediction) {
   const noRegion = m.total_lesions === 0;
   const secondary = rows([
     ...(noRegion ? [] : [
-      ["Tổng diện tích vùng", measurement(calibrated(m.total_area_cm2), "cm²", m.total_area_px, "px²")],
+      ["Tổng diện tích vùng", measurement(calibrated(m.total_area_cm2), "cm²", m.total_area_px, "px²", true)],
       ["D3", format(calibrated(m.d3_mm), "mm", clinicalNumber)],
       ["Tổng thể tích vùng", format(calibrated(m.total_volume_cm3), "cm³", clinicalNumber)],
     ]),
@@ -84,7 +116,7 @@ export function aiMeasurementsMarkup(prediction) {
     ["D1", diameter(region, "max_diameter")],
     ["D2", diameter(region, "ortho_diameter")],
     ["Đường kính tương đương", eqDiameter(region)],
-    ["Diện tích", measurement(calibrated(region.area_cm2), "cm²", region.area_px, "px²")],
+    ["Diện tích", measurement(calibrated(region.area_cm2), "cm²", region.area_px, "px²", true)],
     ["Chu vi", measurement(calibrated(region.perimeter_mm), "mm", region.perimeter_px)],
     ["D3", format(calibrated(region.d3_mm), "mm", clinicalNumber)],
     ["Thể tích", format(calibrated(region.volume_cm3), "cm³", clinicalNumber)],
@@ -95,14 +127,24 @@ export function aiMeasurementsMarkup(prediction) {
   const f = m.follicles;
   const detected = f && f.analysis_status !== "FAILED";
   const allItems = detected ? Array.from({
-    length: Math.max(f.items?.length ?? 0, f.diameters_px?.length ?? 0, physical ? (f.diameters_mm?.length ?? 0) : 0),
+    length: Math.max(f.items?.length ?? 0, f.diameters_px?.length ?? 0, scale.trusted ? (f.diameters_mm?.length ?? 0) : 0),
   }, (_, index) => ({ item: f.items?.[index] ?? {}, index })) : [];
   // Every candidate was lesion-sized: this image has no follicle estimate to show.
   const onlyLargeStructures = allItems.length > 0 && !allItems.some(({ item, index }) => isFollicleSized(m, item, index));
+  const provisionalInRange = scale.provisional && detected
+    ? allItems.filter(({ item, index }) => {
+      const mm = follicleCandidateMm(m, item, index) ?? fromPx(f.diameters_px?.[index] ?? item?.diameter_px);
+      return Number.isFinite(mm) && mm >= 2 && mm <= 9;
+    }).length
+    : null;
+  const inRangeValue = scale.trusted ? calibrated(f?.count_in_range) : provisionalInRange;
   const follicleSection = !f || onlyLargeStructures ? "" : [
     f.analysis_status === "FAILED" ? '<p class="small">AI chưa tách được các vùng nghi nang noãn trên ảnh này.</p>' : "",
     f.ambiguity_flags?.includes("AMBIGUOUS_STRUCTURE") ? '<p class="small">Có cấu trúc khó phân biệt nang noãn, cần rà soát trên ảnh.</p>' : "",
-    rows([["Nang noãn 2–9 mm (AI ước tính)", format(detected ? calibrated(f.count_in_range) : null)]]),
+    rows([[
+      scale.provisional ? "Nang noãn 2–9 mm (thước AI ước tính)" : "Nang noãn 2–9 mm (AI ước tính)",
+      format(detected ? inRangeValue : null),
+    ]]),
   ].join("");
   const details = [
     secondary,

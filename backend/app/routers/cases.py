@@ -1901,9 +1901,18 @@ def evaluate_ovarian_volume(
 
 def _assessment_prediction_measurements(prediction, image):
     measurements = prediction.measurements if isinstance(prediction.measurements, dict) else {}
-    if prediction_measurements_match_calibration(measurements, lay_hieu_chuan_anh(image), prediction.provenance_json):
+    hieu_chuan = lay_hieu_chuan_anh(image)
+    if prediction_measurements_match_calibration(measurements, hieu_chuan, prediction.provenance_json):
         return measurements
-    return _strip_unverified_physical_measurements(measurements)
+    stripped = _strip_unverified_physical_measurements(measurements)
+    if (
+        isinstance(stripped, dict)
+        and hieu_chuan.get("calibration_source") == "auto_scalebar"
+        and hieu_chuan.get("detected_pixel_spacing_mm") is not None
+    ):
+        stripped["calibration_source"] = "auto_scalebar"
+        stripped["detected_pixel_spacing_mm"] = hieu_chuan["detected_pixel_spacing_mm"]
+    return stripped
 
 
 def _assessment_review_measurements(db, image_id, fallback):

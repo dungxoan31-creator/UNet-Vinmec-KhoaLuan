@@ -130,6 +130,19 @@ test("calibrated AI candidates larger than 10 mm are not placed in the follicle 
   assert.equal(uncalibrated.manualFollicles.length, 2, 'without mm the size is unknown, so nothing is dropped');
 });
 
+test("auto_scalebar yields provisional 2-9 mm follicle count while remaining distinct from trusted calibration", async () => {
+  const { follicleMarksSummary } = await import('../frontend/app/viewer.js');
+  const image = { calibration_source: 'auto_scalebar', detected_pixel_spacing_mm: 0.2 };
+  setAiFollicles(image, { coordinate_space: 'decoded-source-image', follicles: { items: [
+    { center: [100, 100], diameter_px: 25 }, // 5 mm
+    { center: [200, 200], diameter_px: 80 }, // 16 mm -> dropped as lesion-sized
+  ] } }, letterbox(512, 512));
+  assert.equal(image.manualFollicles.length, 1);
+  const summary = follicleMarksSummary(image, { calibrated: false, calibration_source: 'UNKNOWN' });
+  assert.equal(summary.provisionalScale, true);
+  assert.equal(summary.inRange, 1);
+});
+
 test("the auto description shares the notes field without overwriting physician text", async () => {
   const { mergeAutoDraft } = await import('../frontend/app/viewer.js');
   const draft = 'Tổn thương, kích thước 24,0 × 18,0 mm (AI).';

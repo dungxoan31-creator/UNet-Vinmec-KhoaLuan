@@ -286,6 +286,39 @@ def evaluate_clinical_orads(
     }
 
 
+def _resolved_sizes_with_scalebar(
+    measurements: dict[str, Any] | None,
+    viewer: dict[str, Any],
+) -> tuple[dict[str, Any] | None, bool]:
+    """Return physical-scale measurements for rule evaluation and whether they come from auto_scalebar."""
+    if isinstance(viewer.get("d1_mm"), (int, float)) and not isinstance(viewer.get("d1_mm"), bool):
+        provisional = bool(
+            isinstance(measurements, dict)
+            and measurements.get("calibrated") is not True
+            and measurements.get("calibration_source") == "auto_scalebar"
+        )
+        return {"calibrated": True, "max_diameter_mm": viewer["d1_mm"]}, provisional
+    if isinstance(measurements, dict) and measurements.get("calibrated") is True:
+        return measurements, False
+    if (
+        isinstance(measurements, dict)
+        and measurements.get("calibration_source") == "auto_scalebar"
+        and _so_do_mm(measurements, "detected_pixel_spacing_mm") is not None
+        and _so_do_mm(measurements, "max_diameter_px") is not None
+    ):
+        spacing = float(measurements["detected_pixel_spacing_mm"])
+        d1_mm = round(float(measurements["max_diameter_px"]) * spacing, 1)
+        d2_px = _so_do_mm(measurements, "ortho_diameter_px")
+        d2_mm = round(d2_px * spacing, 1) if d2_px is not None else None
+        return {
+            **measurements,
+            "calibrated": True,
+            "max_diameter_mm": d1_mm,
+            "ortho_diameter_mm": d2_mm,
+        }, True
+    return measurements, False
+
+
 def generate_assessment_suggestions_v1(
     case_id: str,
     image_id: str | None,
@@ -322,9 +355,7 @@ def generate_assessment_suggestions_v1(
             }
 
     iota = viewer.get("iota") if viewer.get("iota") in VALID_IOTA_MORPHOLOGY_VALUES else morphology.get("value")
-    sizes = measurements
-    if isinstance(viewer.get("d1_mm"), (int, float)) and not isinstance(viewer.get("d1_mm"), bool):
-        sizes = {"calibrated": True, "max_diameter_mm": viewer["d1_mm"]}
+    sizes, provisional_scalebar = _resolved_sizes_with_scalebar(measurements, viewer)
     features = [f for f in viewer.get("echo_features") or [] if isinstance(f, str)]
     orads = evaluate_descriptor_orads(iota, features, sizes, patient_context)
 
@@ -334,6 +365,15 @@ def generate_assessment_suggestions_v1(
         clinical_orads = evaluate_clinical_orads(morphology, ai_diagnosis, sizes, patient_context)
         if clinical_orads.get("value") or (label in _LUAT and label != "simple_cyst"):
             orads = clinical_orads
+
+    if provisional_scalebar and orads.get("value"):
+        orads = {
+            **orads,
+            "evidence": [
+                *(orads.get("evidence") or []),
+                "Ước tính theo thước đo tự động trên ảnh (chờ bác sĩ xác nhận)",
+            ],
+        }
 
     echo_features = evaluate_suggested_echo_features(ai_diagnosis)
 

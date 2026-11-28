@@ -167,6 +167,49 @@ def test_draft_clinical_notes_logs_ollama_load_failure_and_falls_back(monkeypatc
     assert "HTTP 500" in caplog.text and "out-of-memory" in caplog.text
 
 
+def test_unknown_menopause_with_unconfirmed_right_slice_does_not_accept_ollama_hallucination():
+    payload = build_sanitized_llm_payload("R", None, None, None, None, findings={"region_count": 13})
+    invented = "Buồng trứng phải sau mãn kinh có 13 cấu trúc."
+    assert not validate_llm_notes(invented, payload)[0]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
+        "models": [],
+    } if request.url.path == "/api/tags" else {
+        "response": json.dumps({"findings": invented, "diagnostic_impression": ""}),
+    }))
+    with httpx.Client(transport=transport) as client:
+        notes, status = draft_clinical_notes(
+            "R", None, None, None, None, findings={"region_count": 13}, client=client,
+        )
+    assert status == "template_fallback"
+    assert notes == "Trên lát cắt ghi nhận 13 cấu trúc."
+
+
+def test_notes_use_confirmed_pcom_description_only_with_a_known_side():
+    features = ["Hình thái buồng trứng đa nang"]
+    data = {"echo_features": features, "physician_pcom_confirmed": True}
+    unconfirmed = build_sanitized_llm_payload("R", None, None, None, None, findings={"echo_features": features})
+    assert not validate_llm_notes("Buồng trứng phải có hình thái đa nang.", unconfirmed)[0]
+    assert generate_template_notes(unconfirmed) is None
+    assert draft_clinical_notes("R", None, None, None, None, findings=data) == (
+        "Buồng trứng phải có hình thái đa nang.", "suggested",
+    )
+    confirmed = build_sanitized_llm_payload("R", None, None, None, None, findings=data)
+    assert not validate_llm_notes("Buồng trứng phải có hội chứng buồng trứng đa nang.", confirmed)[0]
+    assert not validate_llm_notes("Buồng trứng phải có tổn thương dạng nang đa thùy.", confirmed)[0]
+    assert draft_clinical_notes(None, None, None, None, None, findings=data) == (None, "insufficient_data")
+
+
+@pytest.mark.parametrize(("recorded", "draft", "accepted"), [
+    ("PRE", "Buồng trứng phải sau mãn kinh.", False),
+    ("POST", "Buồng trứng phải tiền mãn kinh.", False),
+    ("POST", "Buồng trứng phải sau mãn kinh.", True),
+    (None, "Buồng trứng phải hậu mãn kinh.", False),
+])
+def test_menopause_wording_must_match_explicit_context(recorded, draft, accepted):
+    payload = build_sanitized_llm_payload("R", None, None, None, None, patient_context={"menopausal_status": recorded})
+    assert validate_llm_notes(draft, payload)[0] is accepted
+
+
 def test_draft_clinical_notes_ollama_mock_success():
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -830,3 +873,59 @@ def test_suggested_echo_features_and_uncalibrated_clinical_missing_reason(v1_tes
     assert teratoma_data["echo_features"] == ["Bóng cản âm", "Phản âm bên trong"]
     assert teratoma_data["orads"]["value"] is None
     assert teratoma_data["orads"]["missing"] == ["calibrated_max_diameter_mm"]
+
+
+def test_ollama_guard_blocks_all_ungrounded_clinical_fabrications():
+    payload = build_sanitized_llm_payload(
+        "R",
+        {"calibrated": False},
+        {"status": "ABSTAIN", "suggested_label": None},
+        "Nang đơn thùy dịch trong",
+        None,
+        patient_context={},
+        findings={"iota": "Nang đơn thùy dịch trong"},
+    )
+    for fabricated in (
+        "Buồng trứng phải có nang đơn thùy ở bệnh nhân sau mãn kinh.",
+        "Buồng trứng phải có nang đơn thùy ở bệnh nhân trẻ tuổi.",
+        "Buồng trứng phải có nang đơn thùy kích thước 35 mm.",
+        "Buồng trứng phải có 14 nang noãn trên lát cắt.",
+        "Buồng trứng phải có nang đơn thùy. O-RADS 2.",
+        "Buồng trứng phải nghi hội chứng PCOS.",
+        "Buồng trứng phải nghi ngờ tổn thương ác tính.",
+    ):
+        ok, _ = validate_llm_notes(fabricated, payload)
+        assert not ok, f"Should reject fabricated draft: {fabricated}"
+
+
+def test_auto_scalebar_orads_and_abstain_single_region_notes(v1_test_env):
+    from backend.services.assessment_suggestion_service import generate_assessment_suggestions_v1
+
+    with patch("httpx.Client.post", side_effect=httpx.ConnectError("offline")):
+        # Auto-scalebar detected on PNG/JPG -> provisional O-RADS with scalebar evidence
+        res_scalebar = generate_assessment_suggestions_v1(
+            "case", "img", 1, "R",
+            {"status": "PREDICTED", "suggested_label": "simple_cyst", "probabilities": {"simple_cyst": 0.9}},
+            {
+                "calibrated": False,
+                "calibration_source": "auto_scalebar",
+                "detected_pixel_spacing_mm": 0.2,
+                "max_diameter_px": 200.0,
+                "ortho_diameter_px": 150.0,
+            },
+            findings={"iota": "Nang đơn thùy dịch trong", "echo_features": ["Thành mỏng, nhẵn"]},
+        )
+        assert res_scalebar["orads"]["value"] == "O-RADS 2"
+        assert any("thước đo tự động" in e for e in res_scalebar["orads"]["evidence"])
+
+        # ABSTAIN with 1 segmented region and no mm scale still drafts a safe findings note
+        res_abstain = generate_assessment_suggestions_v1(
+            "case", "img", 1, "L",
+            {"status": "ABSTAIN", "suggested_label": None},
+            {"calibrated": False, "max_diameter_px": 180.0, "ortho_diameter_px": 120.0},
+            findings={"region_count": 1},
+        )
+        assert res_abstain["status"] == "suggested"
+        assert res_abstain["notes"]["text"] == (
+            "Trên lát cắt buồng trứng trái ghi nhận cấu trúc khu trú, cần rà soát hình thái và hiệu chuẩn kích thước."
+        )

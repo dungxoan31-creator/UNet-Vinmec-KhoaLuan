@@ -1121,6 +1121,41 @@ async function main() {
       }, null, 2));
       throw error;
     }
+    if (process.argv.includes("--pcom-section-only")) {
+      const status = page.locator("#pcomSectionStatus");
+      const eligibility = page.locator("#pcomSectionEligible");
+      const setMarks = (count, saved, { calibrated = saved, outsideRange = 0 } = {}) => page.evaluate(({ count, saved, calibrated, outsideRange }) => {
+        const image = window.__e2eState.case.images.find(({ laterality }) => laterality === "L");
+        const marks = Array.from({ length: count + outsideRange }, (_, i) => ({
+          points: [[20, 20 + i], [i < count ? 40 : 75, 20 + i]],
+        }));
+        image.manualFollicles = marks;
+        image.confirmFollicles = saved;
+        image.measurements = calibrated ? { calibrated: true, calibration_source: "MANUAL_CALIPER", pixel_spacing_mm: 0.2 } : null;
+        image.review = saved ? { review_status: "COMPLETED", follicle_review: {
+          confirmed: true, marks, calibration_source: "MANUAL_CALIPER", pixel_spacing_mm: 0.2,
+        } } : null;
+        document.querySelector("#page").dispatchEvent(new CustomEvent("ova:review-lock-changed"));
+      }, { count, saved, calibrated, outsideRange });
+      await setMarks(13, false);
+      assert.match(await status.textContent({ timeout: 3000 }), /hiệu chuẩn mm/);
+      assert.equal(await eligibility.isVisible(), false);
+      await setMarks(13, false, { calibrated: true });
+      assert.match(await status.textContent(), /cần lưu số đếm.*đã xác nhận/);
+      assert.equal(await eligibility.isVisible(), false);
+      await setMarks(9, true);
+      assert.match(await status.textContent(), /xác nhận điều kiện/);
+      await eligibility.check();
+      assert.match(await status.textContent(), /Dưới ngưỡng.*9 nang/);
+      await setMarks(10, true, { outsideRange: 3 });
+      assert.match(await status.textContent(), /Đạt ngưỡng.*10 nang/);
+      await setMarks(13, false);
+      assert.equal(await eligibility.isChecked(), false);
+      assert.match(await status.textContent(), /hiệu chuẩn mm/);
+      assert.deepEqual(errors, [], errors.join("\n"));
+      console.log("PASS: PCOM section threshold requires calibrated and confirmed marks plus clinician eligibility");
+      return;
+    }
     if (process.argv.includes("--calibration-only")) {
       await advanceRevisionViaLease(page, banSuaDoiBanXemXetMayChu);
       assert.deepEqual(errors, [], errors.join("\n"));
